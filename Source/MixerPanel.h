@@ -114,6 +114,7 @@ private:
     bool panIsOff() const;                           // the mix shown plays from one output: every pan is off
     bool hearsDoublerPlain() const;                  // ...and a channel in it is doubled: its listener hears it plain (07 A3b)
     String panOffLine() const;                       // the header band's line for that, or empty
+    String freePair() const;                         // a pair of outputs no other mix plays from, by name ("Outputs 1-2"), or empty
     bool tooLoud (int mixId) const                   { return tooLoudMixes.count (mixId) > 0; }
     void followLimiters();                           // (each tick) Lim, "Too loud: lower Mix level" and the dot on the mix button
     File hintsFile() const                           { return engine.dataFolder().getChildFile ("hints.xml"); }   // one-time lines already shown on this Mac (not the band's session)

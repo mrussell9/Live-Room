@@ -38,6 +38,9 @@ struct PageHost
         bool mainOneOutput = false;
     };
     std::function<Hearing (Processor&)> hearing;
+    /** The Doubler's one-output line clicked: the Mixes tab on the player's mix with Hears through open (with no mix of
+        their own: the Main mix, with Output open), as "No headphones chosen" on a Stage marker does. */
+    std::function<void (Processor&)> openHearsThrough;
 };
 PageHost& pageHost();
 

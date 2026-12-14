@@ -2079,6 +2079,20 @@ MainComponent::MainComponent()
 
         return h;
     };
+    // ...and its one-output line, clicked: that player's mix with Hears through open (with no mix of their own, the
+    // Main mix with Output open), as "No headphones chosen" on a Stage marker does
+    amp::pageHost().openHearsThrough = [this] (amp::Processor& p)
+    {
+        for (auto* m : engine.members)
+            if (m->processor() == &p)
+            {
+                const auto* person = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+                const auto ownMix = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;
+                showMixer (true, ownMix ? person->id : 0);
+                MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
+                return;
+            }
+    };
 
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
@@ -2191,6 +2205,7 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     amp::pageHost().hearing = nullptr;   // (it asks this engine)
+    amp::pageHost().openHearsThrough = nullptr;
 
    #if JUCE_MAC
     MenuBarModel::setMacMainMenu (nullptr);

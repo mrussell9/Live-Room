@@ -170,18 +170,21 @@ String panDoubledHelp (const String& channel, const String& player)
 }
 // ...and a mix on one output with a doubled channel in it: its listener hears that guitar plain (07 A3b; the phone says
 // "Not heard in your headphones: one output" under the player's own Doubler row)
-String doublerPlainBand (const String& listener)
+// `pair` is a free pair of outputs by name ("Outputs 1-2"), or empty when none is free (then "a pair": the reviewer, D7)
+String doublerPlainBand (const String& listener, const String& pair)
 {
     return String::fromUTF8 ("One output: pan is off and ") + (listener.isEmpty() ? String ("the room") : listener)
-         + String::fromUTF8 (" can't hear the Doubler \xc2\xb7 choose a pair in ") + (listener.isEmpty() ? "Output" : "Hears through");
+         + String::fromUTF8 (" can't hear the Doubler \xc2\xb7 choose ") + (pair.isEmpty() ? String ("a pair") : pair)
+         + " in " + (listener.isEmpty() ? "Output" : "Hears through");
 }
-String doublerPlainHelp (const String& listener)
+String doublerPlainHelp (const String& listener, const String& pair)
 {
+    const auto choose = pair.isEmpty() ? String ("then choose that pair in ") : "then choose " + pair + " in ";
     return listener.isEmpty()
-        ? String (" The room can't hear the Doubler. The Main mix plays from one output, so a doubled guitar plays plain, as with the Doubler off. "
-                  "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output.")
+        ? " The room can't hear the Doubler. The Main mix plays from one output, so a doubled guitar plays plain, as with the Doubler off. "
+          "To hear it, the room's speakers must be plugged into two outputs: " + choose + "Output."
         : " " + listener + " can't hear the Doubler. " + mixOf (listener) + " plays from one output, so a doubled guitar is heard plain, as with the Doubler off. "
-          "To hear it, " + listener + "'s headphones must be plugged into two outputs, left and right: then choose that pair in Hears through.";
+          "To hear it, " + listener + "'s headphones must be plugged into two outputs, left and right: " + choose + "Hears through.";
 }
 String firstMainPan (const String& channel)    { return "Pan in the Main mix also sets where " + channel + (channel.endsWithIgnoreCase ("s") ? "'" : "'s") + " takes play back."; }
 
@@ -1831,7 +1834,17 @@ String MixerPanel::panOffLine() const
         return {};
 
     auto* owner = mixOwner();
-    return hearsDoublerPlain() ? words::doublerPlainBand (owner != nullptr ? owner->name : String()) : words::panOffBand (owner != nullptr);
+    return hearsDoublerPlain() ? words::doublerPlainBand (owner != nullptr ? owner->name : String(), freePair()) : words::panOffBand (owner != nullptr);
+}
+
+String MixerPanel::freePair() const
+{
+    // the first pair of outputs the device offers that no other mix plays from (its name, "Outputs 1-2"), or none
+    for (const auto code : engine.outputChoices())
+        if (Engine::isStereoOutput (code) && playingAt (code, selectedMix).isEmpty())
+            return shortOutput (Engine::outputName (code));
+
+    return {};
 }
 
 void MixerPanel::panMoved (int channelId, float pan)
@@ -2522,7 +2535,7 @@ void MixerPanel::mouseMove (const MouseEvent& e)
     const auto overBand = bandArea.contains (e.getPosition());
     getProperties().set (ui::helpNameId, overBand ? mixName (selectedMix) : String());
     getProperties().set (ui::helpTextId, ! overBand ? String() : (owner != nullptr ? words::bandHelp (owner->name) : words::mainMixHelp) + warningHelp (selectedMix)
-                                                                 + (hearsDoublerPlain() ? words::doublerPlainHelp (owner != nullptr ? owner->name : String()) : String()));
+                                                                 + (hearsDoublerPlain() ? words::doublerPlainHelp (owner != nullptr ? owner->name : String(), freePair()) : String()));
 }
 
 //==============================================================================
@@ -2810,7 +2823,8 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("panOffLine", panOffLine());
         root->setProperty ("doublerPlain", hearsDoublerPlain());
         root->setProperty ("bandHelp", (mixOwner() != nullptr ? words::bandHelp (mixOwner()->name) : words::mainMixHelp) + warningHelp (selectedMix)
-                                       + (hearsDoublerPlain() ? words::doublerPlainHelp (mixOwner() != nullptr ? mixOwner()->name : String()) : String()));
+                                       + (hearsDoublerPlain() ? words::doublerPlainHelp (mixOwner() != nullptr ? mixOwner()->name : String(), freePair()) : String()));
+        root->setProperty ("freePair", freePair());
         root->setProperty ("hint", hint);
         root->setProperty ("hintSeen", hintSeen ("mainMixPan"));
         root->setProperty ("muteMenuFor", muteMenuFor);

@@ -1148,7 +1148,16 @@ void Knob::paint (Graphics& g)
     if (hasKeyboardFocus (false))   // (a thin ring in our lit colour, not the system's blue: the page is warm)
     {
         g.setColour (ui::lit.withAlpha (0.9f));
-        g.drawEllipse (getLocalBounds().toFloat().reduced (1.0f), 1.25f);
+
+        if (kind == Kind::strip)   // (inside the arc, round the disc: the tick dots at the edge stay in view, so a
+                                   //  focused strip knob looks like the others: the reviewer, D7)
+        {
+            const auto d = jmin ((float) getWidth(), (float) getHeight()) - 2.0f;
+            const auto ring = d * 0.5f - 9.0f + 2.5f;
+            g.drawEllipse (Rectangle<float> (ring * 2.0f, ring * 2.0f).withCentre (c), 1.25f);
+        }
+        else
+            g.drawEllipse (getLocalBounds().toFloat().reduced (1.0f), 1.25f);
     }
 }
 
@@ -1433,8 +1442,9 @@ public:
                     g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.5f);
                 }
             }, [this] { toggle ("doubler"); });
-            doublerNote = press ([this] (Graphics& g, Press& b) { drawDoublerNote (g, b); }, [] {});
-            doublerNote->setMouseCursor (MouseCursor::NormalCursor);
+            doublerNote = press ([this] (Graphics& g, Press& b) { drawDoublerNote (g, b); },
+                                 [this] { if (pageHost().openHearsThrough != nullptr) later ([this] { pageHost().openHearsThrough (amp); }); });
+            doublerNote->setMouseCursor (MouseCursor::PointingHandCursor);
         }
 
         const StringArray ampNames { "Gain", "Bass", "Middle", "Treble", "Presence", "Volume" };
@@ -1739,6 +1749,8 @@ public:
         return doublerKnob != nullptr && isOn (amp, "doubler") && hearing (amp).sides == PageHost::Hearing::Sides::oneOutput;
     }
     String doublerNoteWords() const   { return player() + " can't hear the Doubler: one output"; }
+    String doublerNoteMenu() const    { return hearing (amp).ownMix ? "Hears through" : "Output"; }
+    String doublerNoteLong() const    { return doublerNoteWords() + String::fromUTF8 (" \xc2\xb7 see ") + doublerNoteMenu(); }
     static String doublerNoteShort()  { return "Doubler not heard: one output"; }
     String doublerNoteHelp() const
     {
@@ -1747,34 +1759,56 @@ public:
         if (hearing (amp).ownMix)
             return who + " can't hear the Doubler. " + who + "'s mix plays from one output, so " + who + " hears the plain " + in + ", as with the Doubler off. "
                    "Bandmates whose mix plays from a pair of outputs (left and right) hear both " + in + "s. To hear it yourself, your headphones must be "
-                   "plugged into two outputs, left and right: then choose that pair in Hears through on the Mixes tab.";
+                   "plugged into two outputs, left and right: then choose that pair in Hears through on the Mixes tab. Click: " + who + "'s mix, with Hears through open.";
 
         return who + " can't hear the Doubler. The Main mix plays from one output, so it plays the plain " + in + ", as with the Doubler off. "
-               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output on the Mixes tab.";
+               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output on the Mixes tab. Click: the Main mix, with Output open.";
     }
 
-    /** The note's room: right-aligned, ending at the output meter, starting no further left than the right group. */
+    /** The note's room: right-aligned, ending at the output meter. It may reach left of the right group, by up to 90
+        points, where the chooser's row leaves room (so that "· see Hears through" fits); never closer than 12 points
+        to the chooser, its arrows or the Cab switch. */
     Rectangle<int> doublerNoteArea() const
     {
         const auto right = stripArea().getRight() - 28;   // (6 points short of the output meter's bar: outMeter is placed later in layout)
-        const auto left = rightGroupStart();
+        auto left = rightGroupStart() - 90;
+
+        for (auto* b : { previous, next, nameButton, cabSwitch, editButton })
+            if (b != nullptr && b->isVisible())
+                left = jmax (left, b->getRight() + 12);
+
+        left = jmin (left, rightGroupStart());
         return { left, stripArea().getY() + 92, jmax (0, right - left), 16 };
     }
 
-    /** What the note draws: the whole sentence, up to 15 % narrower, else the short form (07 A3b). */
+    /** What the note draws (07 A3b; the reviewer's D7 pass): the sentence and "· see Hears through" where there is room,
+        each up to 15 % narrower; else the sentence alone within the right group; else the short form. */
     String doublerNoteFitted() const
     {
-        const auto room = (float) doublerNoteArea().getWidth();
-        const auto whole = GlyphArrangement::getStringWidth (ui::small(), doublerNoteWords());
-        return whole * 0.85f <= room ? doublerNoteWords() : doublerNoteShort();
+        const auto all = (float) doublerNoteArea().getWidth();
+        const auto group = (float) (doublerNoteArea().getRight() - rightGroupStart());
+        const auto width = [] (const String& t) { return GlyphArrangement::getStringWidth (ui::small(), t) * 0.85f; };
+
+        if (width (doublerNoteLong()) <= all)     return doublerNoteLong();
+        if (width (doublerNoteWords()) <= group)  return doublerNoteWords();
+        return doublerNoteShort();
     }
 
     void drawDoublerNote (Graphics& g, Press& b)
     {
+        // the coaching line's grey (nothing is broken, 07 A3b), and a link: underlined while pointed at, a click opens
+        // the player's mix on the Mixes tab with Hears through open, as "No headphones chosen" on a Stage marker does
         const auto text = doublerNoteFitted();
-        g.setColour (readable (warm2, b.getBounds()));   // (the coaching line's grey: nothing is broken, 07 A3b)
+        const auto colour = readable (b.isMouseOver() ? warm1 : warm2, b.getBounds());
+        g.setColour (colour);
         g.setFont (ui::small());
         g.drawFittedText (text, b.getLocalBounds(), Justification::centredRight, 1, 0.85f);
+
+        if (b.isMouseOver())
+        {
+            const auto w = jmin ((float) b.getWidth(), GlyphArrangement::getStringWidth (ui::small(), text));
+            g.fillRect ((float) b.getWidth() - w, (float) b.getHeight() - 2.0f, w, 1.0f);
+        }
     }
 
     /** What the meter asks for, under the strip's left end, until loud playing has reached the green. */
@@ -6167,8 +6201,7 @@ void Page::layout()
         doublerSwitch->setBounds (Rectangle<int> (26, 14).withCentre ({ x, strip.getY() + 83 }));
         doublerSwitch->setHelpWords (switchHelpName(), switchHelp());
         doublerSwitch->setTitle (isOn (amp, "doubler") ? "Doubler, on" : "Doubler, off");
-        doublerNote->setBounds (doublerNoteArea());
-        doublerNote->setVisible (doublerNoteShown());
+        doublerNote->setVisible (doublerNoteShown());   // (its bounds after the chooser's row: below)
         doublerNote->setHelpWords (doublerNoteWords(), doublerNoteHelp());
         doublerNote->setTitle (doublerNoteWords());
         doublerNote->repaint();
@@ -6275,6 +6308,9 @@ void Page::layout()
         undoLink->setVisible (false);
         savedLink->setVisible (false);
     }
+
+    if (doublerNote != nullptr)   // (its room depends on the chooser's row and Edit pedals, placed above)
+        doublerNote->setBounds (doublerNoteArea());
 
     if (list != nullptr)
         list->refill();
@@ -6814,6 +6850,7 @@ var Page::describe() const
         d->setProperty ("nudged", Time::getMillisecondCounter() < doublerNudgeUntil);
         d->setProperty ("note", doublerNote->isVisible() ? doublerNoteFitted() : String());
         d->setProperty ("noteWhole", doublerNoteWords());
+        d->setProperty ("noteLong", doublerNoteLong());
         d->setProperty ("noteHelp", doublerNote->isVisible() ? doublerNoteHelp() : String());
         d->setProperty ("noteRect", rect (doublerNote->getBounds()));
         const auto h = hearing (amp);
@@ -6972,7 +7009,7 @@ String Page::test (const StringArray& w)
     {
         Component* c = w[1] == "prev" ? (Component*) previous : w[1] == "next" ? (Component*) next : w[1] == "name" ? (Component*) nameButton
                      : w[1] == "gate" ? (Component*) gateSwitch : w[1] == "cab" ? (Component*) cabSwitch
-                     : w[1] == "doubler" ? (Component*) doublerSwitch
+                     : w[1] == "doubler" ? (Component*) doublerSwitch : w[1] == "doublernote" ? (Component*) doublerNote
                      : w[1] == "footswitch" ? [this]() -> Component* { for (auto* b : boardPresses) if (b->words == "footswitch" && b->isVisible()) return b; return nullptr; }()
                      : w[1].startsWith ("tab") ? (Component*) tabs[w[1].getTrailingIntValue()]
                      : w[1] == "cardfirst" ? (Component*) &card->first : w[1] == "cardsecond" ? (Component*) &card->second : nullptr;
