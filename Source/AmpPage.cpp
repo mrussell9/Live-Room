@@ -1479,7 +1479,7 @@ public:
 
         tabs[0]->setHelpWords ("Pedals", "The Boost, before the amp. Turning a page changes no sound.");
         tabs[1]->setHelpWords ("Amp", "The amp sound and its knobs. Turning a page changes no sound.");
-        tabs[2]->setHelpWords ("Cab", "The cab: a recording of a speaker cabinet through a microphone (other apps call these IRs). Turning a page changes no sound.");
+        tabs[2]->setHelpWords ("Cab", "The cab: an impulse response (IR), a recording of a speaker cabinet through a microphone. Turning a page changes no sound.");
 
         // the chooser
         previous = press ([this] (Graphics& g, Press& b) { drawArrow (g, b, "<"); }, [this] { step (-1); });
@@ -1561,8 +1561,9 @@ public:
 
     float plateDim() const
     {
-        if (onAmp())  return amp.ampSound().id.isEmpty() || ampMissing() ? 0.4f : 1.0f;
-        if (onCab())  return amp.cab().id.isEmpty() || cabMissing() || ! isOn (amp, "cabOn") ? 0.4f : 1.0f;
+        // (no sound yet, or its file missing: drawn at full, the card is warning enough; the owner, 2026-12-14.
+        //  Only a cab that is there and switched off is dimmed.)
+        if (onCab())  return amp.cab().id.isNotEmpty() && ! cabMissing() && ! isOn (amp, "cabOn") ? 0.4f : 1.0f;
         return 1.0f;
     }
 
@@ -1639,7 +1640,7 @@ public:
             return;
 
         const auto cabs = onCab();
-        chooser = std::make_unique<FileChooser> (cabs ? "Add cabs" : "Add amp sounds", File::getSpecialLocation (File::userHomeDirectory), cabs ? "*.wav" : "*.nam");
+        chooser = std::make_unique<FileChooser> (cabs ? "Add impulse responses" : "Add amp sounds", File::getSpecialLocation (File::userHomeDirectory), cabs ? "*.wav" : "*.nam");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                               [safe = SafePointer<Page> (this)] (const FileChooser& fc)
         {
@@ -1860,7 +1861,7 @@ public:
             return "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it.";
 
         if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && amp.cab().id.isEmpty() && isOn (amp, "cabOn") && noSounds (true))
-            return "Add a cab too: without one most amp sounds sound thin.";
+            return "Add an impulse response (.wav) too: without one most amp sounds sound thin.";
 
         if (amp.ampSound().id.isEmpty() && ! noSounds (false))
             return "No amp sound chosen: you hear the " + instrument (amp) + " as it comes in, through the tone knobs.";
@@ -2338,7 +2339,7 @@ public:
             case CardKind::noAmp:
                 title = "No amp sound yet";
                 text = "An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)";
-                linkLead = "Most amp sounds also need a cab (.wav): ";
+                linkLead = "Most amp sounds also need an impulse response (.wav): ";
                 linkWords = "add one on the Cab page";
                 first.setButtonText ("Add amp sounds...");
                 aside = "or drop .nam files on this page";
@@ -2346,9 +2347,9 @@ public:
                 break;
             case CardKind::noCab:
                 linkLead.clear(); linkWords.clear();
-                title = "No cab yet";
-                text = "A cab is a small file (.wav) made by recording a real speaker through a microphone. Most amp sounds need one: without it they sound thin and fizzy.";
-                first.setButtonText ("Add cabs...");
+                title = "No impulse response yet";
+                text = "An impulse response (IR) is a small file (.wav) made by recording a real speaker cabinet through a microphone. Most amp sounds need one: without it they sound thin and fizzy.";
+                first.setButtonText ("Add impulse responses...");
                 aside = "or drop .wav files on this page";
                 foot.clear();
                 break;
@@ -2363,10 +2364,10 @@ public:
                 break;
             case CardKind::missingCab:
                 linkLead.clear(); linkWords.clear();
-                title = "The cab " + missingName + " is not on this computer";
-                text = "Playing without its cab until it is found.";
+                title = "The impulse response " + missingName + " is not on this computer";
+                text = "Playing without its impulse response until it is found.";
                 first.setButtonText ("Find the file...");
-                second.setButtonText ("Choose another cab");
+                second.setButtonText ("Choose another impulse response");
                 aside.clear();
                 foot = page.found;
                 break;
@@ -2557,7 +2558,7 @@ public:
 
         g.setColour (recording() ? ui::textOff : (overAdd ? ui::text1 : ui::text2));
         g.setFont (ui::body());
-        g.drawText (cabs ? "+ Add cabs..." : "+ Add amp sounds...", foot.withTrimmedLeft (12), Justification::centredLeft);
+        g.drawText (cabs ? "+ Add impulse responses..." : "+ Add amp sounds...", foot.withTrimmedLeft (12), Justification::centredLeft);
     }
 
     Rectangle<int> rowArea (int i) const   { return { 0, top + i * rowH, getWidth(), rowH }; }
@@ -2920,7 +2921,7 @@ public:
             (r->cab ? cabs : sounds) += 1;
         }
 
-        title = String ("Add ") + (sounds > 0 ? "amp sounds" : "") + (sounds > 0 && cabs > 0 ? " and " : "") + (cabs > 0 ? "cabs" : "");   // (the button carries the count)
+        title = String ("Add ") + (sounds > 0 ? "amp sounds" : "") + (sounds > 0 && cabs > 0 ? " and " : "") + (cabs > 0 ? "impulse responses" : "");   // (the button carries the count)
         const Row* only = list.size() == 1 ? list.getFirst() : nullptr;
 
         if (ready == 0 && only != nullptr && only->state == Row::State::already)
@@ -6473,7 +6474,7 @@ void Page::paint (Graphics& g)
     if (onCab() && ! lineArea.isEmpty())
     {
         const auto s = library.find (amp.ampSound().id);
-        String text = amp.cab().id.isEmpty() ? String ("No cab yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add a cab above.")
+        String text = amp.cab().id.isEmpty() ? String ("No impulse response yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add one above.")
                     : ! isOn (amp, "cabOn") ? (s && s->includesSpeaker ? String ("This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one.")
                                                                        : String ("Cab off: you hear the amp without its speaker cabinet. Most amp sounds sound thin and fizzy like this."))
                     : String ("This cab has one microphone position.");
@@ -6619,7 +6620,7 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
     // strength and underlined; a part that is off is dimmed and says so.
     const auto on = amp.view == v;
     const auto noCab = v == Processor::View::cab && amp.cab().id.isEmpty();
-    // (the Pedals tile: as many small pedals as the board has, "Pedals off" when none is on, "No pedals" when the
+    // (the Pedals tile: one pedal drawn, "Pedals off" when none is on, "No pedals" when the
     //  board is empty, dimmed like No cab: A17.2)
     const auto onBoard = v == Processor::View::pedals ? amp.board() : Array<Processor::BoardEntry>();
     auto anyOn = false;
@@ -6633,23 +6634,7 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
     g.setColour (ink);
     Path p;
 
-    if (v == Processor::View::pedals && onBoard.size() > 1)
-    {
-        // (narrower as there are more, side by side in the same 56 x 40)
-        const auto n = onBoard.size();
-        const auto gap = 3.0f, w = jmin (16.0f, (box.getWidth() - gap * (float) (n - 1)) / (float) n), h = 30.0f;
-        const auto x0 = box.getCentreX() - ((float) n * w + gap * (float) (n - 1)) * 0.5f;
-
-        for (int i = 0; i < n; ++i)
-        {
-            const auto body = Rectangle<float> (x0 + (float) i * (w + gap), box.getCentreY() - h * 0.5f, w, h);
-            p.addRoundedRectangle (body, 2.5f);
-            p.addEllipse (Rectangle<float> (5, 5).withCentre ({ body.getCentreX(), body.getBottom() - 6.0f }));
-        }
-
-        g.strokePath (p, line);
-    }
-    else if (v == Processor::View::pedals)
+    if (v == Processor::View::pedals)   // (one pedal, however many the board has: the owner, 2026-12-14)
     {
         const auto body = Rectangle<float> (22, 34).withCentre (box.getCentre());
         p.addRoundedRectangle (body, 4.0f);
@@ -7110,7 +7095,7 @@ void findMissing (Processor& p, bool cab, std::function<void (const String&)> sa
             if (! a.ok || a.sound.id != wanted.id)
             {
                 if (said != nullptr)
-                    said ("That is not " + wanted.name + ". Choose " + wanted.name + "'s file, or another " + (cab ? "cab." : "amp sound."));
+                    said ("That is not " + wanted.name + ". Choose " + wanted.name + "'s file, or another " + (cab ? "impulse response." : "amp sound."));
                 return;
             }
 

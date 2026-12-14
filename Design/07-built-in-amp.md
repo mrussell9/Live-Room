@@ -178,7 +178,7 @@ The page's help, when the pointer is over the cab: "A cab is a recording of a sp
   - A cab with one file has no positions to choose: the microphone stands in the middle, and the line reads "This cab has one microphone position." The line stands under the chooser, clear of the microphone's stand.
   - **As built (2026-12-12):** every cab is one file (the engine has no positions yet), so the microphone always stands at Middle with that line, and no position words or drag are drawn.
 - **Cab off:** the picture fades toward the ground, the positions go grey, and the line reads "Cab off: you hear the amp without its speaker cabinet. Most amp sounds sound thin and fizzy like this." The switch's help: "Click to hear the amp without the cab." (on) / "Click to hear the amp through the cab." (off).
-- **No cab:** "No cab yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add a cab above."
+- **No cab:** "No impulse response yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add one above."
 - **An amp sound that includes its speaker** (plan 2.4, `gear_type`): the cab turns off by itself and the line reads "This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one." The switch still works.
 
 ### All three pages
@@ -215,7 +215,7 @@ A click on the chooser's name opens **the list**. It is our own popover, drawn u
 - **The sounds are the band's.** A sound one player adds can be chosen by every player, and a phone shows it too. The list's grey caption says so: "Every player can use these."
 - **The row under the pointer shows "..."** at its right (as in T5). A click on it, or a right-click on the row, gives **Rename...** and **How it looks...** (the head pictures, A7). The name and the look are the band's for that sound.
 - **Remove from the list...** is *not* drawn in the first release. A scene or preset may still name the sound, and the engine has no rule for that yet (A13).
-- The cab's list is the same, with cab pictures, headed **Cabs**, ending in **+ Add cabs...**.
+- The cab's list is the same, with cab pictures, headed **Cabs**, ending in **+ Add impulse responses...**.
 - **Previous and next** (‹ ›) step through the same list without opening it, and wrap round.
 
 ## A6. The empty state: a player with no sounds yet
@@ -225,21 +225,21 @@ This is what every player sees first in the first release. Choosing the built-in
 **What plays:** with no amp sound, the amp passes the guitar through its Gate, Boost and tone knobs, and through the cab if one is chosen, at an even level. It is never silent. (Engine requirement: A13. Until plugin-host confirms it, the sentence below says whatever the engine really does.)
 
 **The Amp page, empty:**
-- The plain head is drawn at 40 %, with its knobs working and in view: nothing covers them.
+- The plain head is drawn at full strength (the owner, 2026-12-14: the card is warning enough), with its knobs working and in view: nothing covers them.
 - Between the chooser and the head, a card 560 wide (the head moves down to make room):
 
 > **No amp sound yet**
 > An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)
-> Most amp sounds also need a cab (.wav), on the Cab page.
+> Most amp sounds also need an impulse response (.wav): add one on the Cab page.
 > **[Add amp sounds...]**   or drop .nam files on this page
 > Until then you hear the guitar as it comes in, through the tone knobs.
 
 - The chooser reads ‹ **No amp sound** ▾ ›, and its list holds only **+ Add amp sounds...**.
 
-**The Cab page, empty:** the same card, headed **No cab yet**:
+**The Cab page, empty:** the same card, headed **No impulse response yet**:
 
 > A cab is a small file (.wav) made by recording a real speaker through a microphone. Most amp sounds need one: without it they sound thin and fizzy.
-> **[Add cabs...]**   or drop .wav files on this page
+> **[Add impulse responses...]**   or drop .wav files on this page
 
 **The sidebar's Sound card** says "No amp sound yet" in grey under the name. This is not orange: it plays, and nothing is broken. The live room draws the plain head on its cab.
 
@@ -251,14 +251,14 @@ This is what every player sees first in the first release. Choosing the built-in
 
 **Ways in:**
 - **+ Add amp sounds...** in the list or on the empty card. This opens the system file chooser, filtered to amp sound files (.nam), and several files can be chosen at once.
-- **+ Add cabs...** does the same for .wav files.
+- **+ Add impulse responses...** does the same for .wav files.
 - **Dropping files** anywhere on the page. While the files are dragged over it, the page shows "Drop to add 2 amp sounds", or "... 1 amp sound and 1 cab". A dropped `.nam` is an amp sound and a `.wav` is a cab. A `.zip`: "This is a .zip. Double-click it to open it, then drop the .nam and .wav files from inside." Any other file: "Only .nam and .wav files can be added here."
 
 **The adding panel.** It is shown over the page, 520 wide and centred, with one row per file.
 
 | Part | Holds |
 |---|---|
-| Title | **Add amp sounds** (or **Add cabs**, **Add amp sounds and cabs**; the button carries the count) |
+| Title | **Add amp sounds** (or **Add impulse responses**, **Add amp sounds and impulse responses**; the button carries the count) |
 | Each row | The name, from the file name and ready to change (a refused file's name is plain text) · its state · for an amp sound, **How it looks (picture only)**: the generic heads, the plain one chosen at first |
 | States | "Checking..." (a spinner, at most a few seconds) · "Ready" · or one refusal sentence, in orange: |
 | | "This file is not an amp sound Live Room can read: it may be damaged. Get the file again, or choose another." (a cab: "This file is not a cab Live Room can read: ...". A wrong ending is caught before: "Only .nam and .wav files can be added here.") |
@@ -307,7 +307,7 @@ A band file can come from another computer without its sounds (plan 2.4). In tha
 - **The sidebar's Sound card** is orange: "Yash's electric is silent: the amp sound Crunch is not on this computer." **[Find the file...]**
   - Find the file... opens the file chooser. The right file is recognised by its contents, whatever it is called, and plays at once.
   - Any other file: "That is not Crunch. Choose Crunch's file, or another amp sound."
-- **The Amp page:** the head at 40 %, with the same card between the chooser and the head (as in A6, nothing covers the knobs), plus **Choose another sound** (opens the list).
+- **The Amp page:** the head at full strength (2026-12-14), with the same card between the chooser and the head (as in A6, nothing covers the knobs), plus **Choose another sound** (opens the list).
 - **The cab** is the same: "the cab 2 x 12 is not on this computer". Here the instrument is not silent: it plays with the cab off, and the line is grey: "Playing without its cab until it is found."
 - The help line and **1 to fix** count the missing amp sound as they count a missing plugin. The take still records the player, silent, as for a missing plugin.
 
@@ -350,7 +350,7 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 | **Amp sound** | One `.nam` file: a recording of one real amp at one setting. The band's, chosen on the Amp page. "amp sound files (.nam)" where the file type must be named | Model, capture, profile, NAM, tone |
 | **Cab** | One `.wav` file: a recording of a speaker cabinet through a microphone. Chosen on the Cab page. **Cab off**: the amp sound plays without one | IR, impulse response, cabinet sim, speaker |
 | **Mic position** | Where the cab's microphone points at the speaker: **Middle**, **Halfway**, **Edge**, as many as the cab has files for | Mic placement, cap, cone, distance |
-| **Add amp sounds...**, **Add cabs...** | Adds files the player has. The one name for these buttons everywhere: the list, the empty cards, the phone. Live Room keeps a copy in the band's folder | Import, load, upload, "Add your own sound" |
+| **Add amp sounds...**, **Add impulse responses...** | Adds files the player has. The one name for these buttons everywhere: the list, the empty cards, the phone. Live Room keeps a copy in the band's folder | Import, load, upload, "Add your own sound" |
 | **Pedals**, **Amp**, **Cab** (pages) | The built-in amp's three pages, turned by the row of pictures. Turning a page changes no sound | Tabs, sections, FX, stompbox |
 | **Boost** | The pedal on the Pedals page. Its knobs are **Drive** and **Tight**, and it has a footswitch | Overdrive, TS, clean boost |
 | **Gain** | On the built-in amp: how hard the guitar hits the amp | Drive (that is the Boost's), input |
@@ -360,12 +360,12 @@ Protocol: `amps`, `cabs`, `amp`, `cab`, `mic`, `ampSound`, `cabSound` (plan 2.8)
 | **Transpose** | The strip's stepper: the instrument moved by half steps before the amp. Read **as tuned**, **half step down**, **whole step down**, *n* **half steps down**, **octave down** (and up) (A3a) | Pitch shift, semitones, drop tuning, key |
 | **Doubler**, **Spread** | The strip's switch and knob after the cab: two guitarists playing the same part, what is played on time on the left and a copy a moment behind on the right; Spread is how far behind the copy plays, 5 to 20 ms, read **6 ms · tight** (tight, medium, loose). **Doubler spread** on phones. A doubled channel's pan reads **doubled** (A3b) | Double tracker, ADT, width, stereo widener, chorus |
 | **Input level**, **Output level** | The strip's meter of what arrives, with its good zone, and its last level knob, which matches this amp to the player's other sounds (A3). Not **Input** (the sidebar's choice of the interface's input) and not **Output** (where a mix plays) | In, Out, Calibration, dBu |
-| **No amp sound yet**, **No cab yet** | The empty states. Never orange: the amp plays | Error, missing (for this case) |
+| **No amp sound yet**, **No impulse response yet** | The empty states. Never orange: the amp plays | Error, missing (for this case) |
 | **Find the file...** | For a sound the band file names but this computer does not have | Relink, locate |
 
 **Words that do not appear:** NAM (except as the short name, above), model, capture, IR, impulse response, A1, A2, Lite, Full, calibration, dBu, threshold, fingerprint and `gear_type`. Credits carries the notices (A10, Credits).
 
-**Two exceptions:** the Cab page's help says "(other apps call these IRs)", once; and the too-heavy refusal says "(often called lite or feather)", because that is what the smaller files are called where players get them. Neither is ever used as the app's own word.
+**Changed 2026-12-14 (the owner): the page and tab stay Cab, but the .wav file is an impulse response in every warning, button and message.** **Two exceptions:** the Cab page's help says "(other apps call these IRs)", once; and the too-heavy refusal says "(often called lite or feather)", because that is what the smaller files are called where players get them. Neither is ever used as the app's own word.
 
 ## A13. What others must provide
 
@@ -416,7 +416,7 @@ All fifteen points were taken, point 1 then undone by the owner's decision on A1
 | 11 | Words | Gate reads 0 to 10 with dB in its help; the input meter names the input; the Cab help says "(other apps call these IRs)" (A3, A4). **As built:** Gate reads in dB, as the strip's other knobs do, with a plain line at its lowest (A3); waiting on the owner's word on Gate before this row is final |
 | 12 | The plugin list with no sounds | Its grey line says there are none yet, and what plays until then (A10; "download" left out after A14.4) |
 | 13 | The first sound's confirmation | Said on the page under the chooser for 4 s, as well as in the help line (A7) |
-| 14 | Button names | **Add amp sounds...** and **Add cabs...** everywhere (A5 to A7, A11, A12) |
+| 14 | Button names | **Add amp sounds...** and **Add impulse responses...** everywhere (A5 to A7, A11, A12) |
 | 15 | The phone | Volume first among the sliders (A11, mockup) |
 | | **After the owner saw the mockup (2026-12-12)** | No Live Room name: it is listed as **Neural Amp Modeler** (NAM where tight), maker line "Built in · plays .nam amp sounds", with a Credits entry for NeuralAmpModelerCore and its libraries (A10 to A12, A14.1). The flat drawn gear is retired; the page waits for the renders of A16 |
 
@@ -532,7 +532,7 @@ At each end of the row, in line work level with the pedals' jacks: **"Electric -
   The Boost keeps its own Drive and Tight and their help lines (A4). A Boost's "Drive" and an added pedal's "Drive" are both "how hard it is pushed", so the word holds.
 - **The footswitch** works as the Boost's does today: click it to switch the pedal on or off. While it is held, the pressed layer shows. The light shows the switch's position in the maker's light colour, and is dark when the pedal is off (5d section 6). Help: "Green Drive on · Click to turn it off." / "Green Drive off · Click to turn it on."
 - **One line under each pedal**, centred under it, in the place where "Boost on" is today: "*Name* on", or "*Name* off · click the footswitch". With four pedals there is about 200 pt per line, so the long form "click the footswitch to turn it on" appears only when there is one pedal, as today. A pedal that is not playing has its reason here instead (A17.8, A17.9). **"Passed by" is the engine's word and never appears on screen:** the screen says **Not playing**.
-- **The chain's Pedals tile:** the line-art drawing shows **as many small pedal outlines as the board has** (1 to 4, side by side, narrower as there are more, in the same 56 x 40). The word is **Pedals** when at least one pedal is on, **Pedals off** when none is on (5d section 6; dimmed, as today), and **No pedals** when the board is empty (dimmed, like **No cab**). Hover help names them in order: "Pedals: Green Drive on, Boost off, Fuzz on." A missing pedal or one with no room does not turn the tile orange. The amp still plays, as with a missing cab.
+- **The chain's Pedals tile:** the line-art drawing is **one pedal**, however many the board has (the owner, 2026-12-14; it showed one outline per pedal before). The word is **Pedals** when at least one pedal is on, **Pedals off** when none is on (5d section 6; dimmed, as today), and **No pedals** when the board is empty (dimmed, like **No cab**). Hover help names them in order: "Pedals: Green Drive on, Boost off, Fuzz on." A missing pedal or one with no room does not turn the tile orange. The amp still plays, as with a missing cab.
 - **An empty board** (the Boost taken off and nothing else on it) shows the floor, and in the middle a grey line: "No pedals on the board. Press Edit pedals, above, to add one." The guitar goes straight to the amp.
 - **The rooms' pictures do not change.** The live room and the equipment room go on drawing one generic pedalboard (5d 13). Their hover line "Yash's pedals." gains the count when there is more than one pedal: "Yash's pedals: 3."
 

@@ -173,7 +173,7 @@ def main():
     check('the card adds, and says what plays meanwhile', d.get('cardButtons') == 'Add amp sounds...' and 'you hear the guitar as it comes in' in d.get('cardFoot', ''), (d.get('cardButtons'), d.get('cardFoot')))
     check('the card names no website and no search words', 'http' not in json.dumps(d) and 'search' not in d.get('cardText', '').lower())
     check('the chooser reads No amp sound', d.get('chooser') == 'No amp sound', d.get('chooser'))
-    check('the head is drawn at 40 %, its six knobs in view and working', abs(d.get('dim', 0) - 0.4) < 0.01 and [k['name'] for k in d['knobs'] if k['name'] in ('Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume')] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], (d.get('dim'), [k['name'] for k in d['knobs']]))
+    check('the head is drawn at full (the card is warning enough), its six knobs in view and working', d.get('dim') == 1.0 and [k['name'] for k in d['knobs'] if k['name'] in ('Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume')] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], (d.get('dim'), [k['name'] for k in d['knobs']]))
     card_bottom = None
     check('the strip has Gate and Output level, and Input level if the engine has it', knob(d, 'GATE') is not None and knob(d, 'OUTPUT LEVEL') is not None, [k['name'] for k in d['knobs']])
     say('        Input level knob: %s' % ('drawn (the engine has "input")' if d.get('inputKnob') else 'not drawn: the engine has no "input" parameter'))
@@ -181,7 +181,8 @@ def main():
     check('the sidebar\'s Sound card says "No amp sound yet", not in orange', 'No amp sound yet' in s, '')
     shots(G, 'amp-empty')
     page(G, 'page cab'); d = dump(G)
-    check('the Cab page, empty: No cab yet', d.get('card') == 'No cab yet' and d.get('cardButtons') == 'Add cabs...' and 'thin and fizzy' in d.get('cardText', ''), (d.get('card'), d.get('cardText')))
+    check('the Cab page, empty: No impulse response yet', d.get('card') == 'No impulse response yet' and d.get('cardButtons') == 'Add impulse responses...' and 'thin and fizzy' in d.get('cardText', ''), (d.get('card'), d.get('cardText')))
+    check('the Cab page, empty: the cab drawn at full (the card is warning enough)', d.get('dim') == 1.0, d.get('dim'))
     shots(G, 'cab-empty')
     page(G, 'page amp')
 
@@ -512,7 +513,7 @@ def main():
     do('select %d' % G, 300); do('activate %d' % G, 600); live(); page(G, 'page amp')
     d = dump(G)
     check('the page: the missing card, in orange, with Find the file... and Choose another sound', d.get('card', '').endswith(' is silent') and d.get('cardText') == 'The amp sound Crunch is not on this computer.' and d.get('cardButtons') == 'Find the file... | Choose another sound', (d.get('card'), d.get('cardText'), d.get('cardButtons')))
-    check('the head at 40 %, its knobs in view', abs(d.get('dim', 0) - 0.4) < 0.01 and knob(d, 'Gain') is not None)
+    check('the head at full (the card is warning enough), its knobs in view', d.get('dim') == 1.0 and knob(d, 'Gain') is not None)
     s = sidebar_text()
     check('the sidebar says it in the same words, with Find the file...', 'is silent: the amp sound Crunch is not on this computer.' in s and 'Find the file...' in s)
     shots(G, 'missing')
