@@ -4,6 +4,7 @@
 # scene that changes every board every few seconds, a file added every half minute. It reports late blocks, the slowest
 # block, device overruns, the count against `amp::Library::bandRoom`, and says what bandRoom the figures support.
 #
+# Section 18 (5e): run at --room 30 first; if it passes with the slowest block under 60 %, once more at --room 36.
 # Nothing is heard: the copy is muted (the test copy's output is cleared, as in every other test). No guitar is needed:
 # each player is given a made-up signal in place of the interface's input. Nothing is recorded to disk but the figures
 # (a log of counts in the work folder). Nothing of the real band's is read but the plugin list.
@@ -58,7 +59,7 @@ def main():
     u.prepare(dev, args.rate, args.block)
     u.start_copy(muted=True, stand_in=(args.device == 'builtin')); time.sleep(2)
     st = u.audio(); block, rate = st.get('deviceBlock', 0), st.get('deviceRate', 0)
-    say('the device opened: %s samples at %s Hz' % (block, rate))
+    say('the device opened: %s samples at %s Hz; "%s" has %d input and %d output channels' % (block, rate, dev[0], dev[1], dev[2]))
     if not block or not rate: sys.exit('the audio device did not open; stopped (nothing was measured)')
     if block != args.block:
         say('NOTE: asked for %d samples, the device runs %d: everything below is at %d.' % (args.block, block, block))
@@ -77,6 +78,11 @@ def main():
     if not args.no_drummer:
         D = u.add('Drums'); r = u.choose(D, u.SD); u.settle()
         lr.cmd(a='midiInput', id=D, device='A kit that is not here (Tests/umc_six_amps.py)', wait=0.5)   # (played by nothing but the notes below)
+        lr.DRUMS = D
+        kits = [x['name'] for x in lr.get('/params?id=%d' % D).get('presets', [])]
+        kit = next((k for k in kits if 'Dry Yamaha Rock' in k), kits[0] if kits else None)
+        if kit: lr.load_kit(kit)   # (a kit of Superior Drummer's own library, as the drum checks load; nothing of the band's settings)
+        say('        the drummer plays the kit "%s" (%d kits offered)' % (kit, len(kits)))
         r = u.rigs()[D]; check('Superior Drummer 3 runs for the drummer, default state (%s channels out)' % r.get('outs'), r.get('plugin') == u.SD and not r.get('error'), (r.get('plugin'), r.get('error')))
     # made-up playing in place of the interface's inputs: impulses (struck "notes" for the Doubler) and a tone
     for n, i in enumerate(G):
@@ -106,8 +112,8 @@ def main():
     for n, i in enumerate(G):
         u.amp_sound(i, A2 if n % 2 == 0 else A2B); u.cab_sound(i, CAB)
         u.doubler(i, True, (5, 6, 8, 11.5, 15, 20)[n])
-    for n, st_ in zip((0, 2, 4), (-5, 7, -12)): u.transpose(G[n], st_)
-    alone = measure('six amps, cabs, every Doubler on, Transpose on three', quick)
+    for n, st_ in enumerate((-5, -2, -1, 7, -12, 12)): u.transpose(G[n], st_)   # (all six, as 5d section 15 point 3 asks)
+    alone = measure('six amps, cabs, every Doubler on, Transpose on all six', quick)
 
     # ---- pedals: the limit tried, boards filled to it for three scenes
     lr.cmd(a='bandRoom', limit=1000, wait=0.2)
@@ -198,6 +204,7 @@ def main():
         say('What bandRoom the figures support: the run passed at a count of %.2f, so eight tenths of it is %.1f (5d section 15, point 5)%s.'
             % (worst_used, by_count, '' if per_point <= 1.5 else '; the count is not honest here (%.2f %% a point is over 1.5): in proportion it would come down to %.1f' % (per_point, by_cost)))
         say('The smaller of the two: bandRoom %.1f. %s' % (min(by_count, by_cost), 'That is under 21: the owner chooses between fewer pedals and amp sounds at Lite.' if min(by_count, by_cost) < 21 else 'It is not under 21.'))
+        if args.room <= 30 and slowest < 0.6 * block_us: say('The slowest block is under 60 %%: section 18 says run once more at --room 36 (python3 Tests/umc_six_amps.py --room 36).')
         if worst_used < args.room - 3: say('NOTE: the boards could not reach the limit of %.0f (they reached %.2f): try again with --room set lower, or add heavier pedal files.' % (args.room, worst_used))
     else: say('The run did NOT pass (see the failed checks above) at a count of %.2f: it supports no bandRoom from this run. If the failure was late blocks or a slow block, try --room lower (the count falls) and run again.' % worst_used)
     if args.device == 'builtin' and not args.dry_run: say('NOTE: this was the Mac\'s own output (%s), not the band\'s interface. The interface\'s own driver and its timing are NOT measured: the band\'s room is still to be confirmed on the UMC1820.' % dev[0])
