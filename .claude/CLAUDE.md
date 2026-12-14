@@ -14,7 +14,7 @@ A beginner-friendly, band-first DAW. A whole band plays through one computer: ea
 - The phone remote is a web page, `Assets/remote.html`, served by the desktop app over the room's Wi-Fi. `Companion/ios/` is a thin iOS wrapper around it.
 - Test build: `cmake --build build-drums` (run `cmake -S . -B build-drums` first after adding a source file to `CMakeLists.txt`).
 - Tests: `python3 Tests/<name>.py`, one at a time. Each starts and stops its own silent test copy through `Tests/lr.py`. Tests live in `Tests/` in the repo, never in a scratch folder.
-- How much to test (owner, 2026-12-13): a builder runs only the tests for what it changed, once, plus any test it adds. A reviewer reads the change and the builder's figures and reruns nothing unless a result looks wrong. Run a test several times only to set its pass mark or chase a flaky result. The full set (every test of the area, thread sanitizer, hold, heap) runs once, by qa-tester, at milestones: before a deploy, before merging into `studio`, and after an audio-thread change lands.
+- How much to test (owner, 2026-12-13): a builder runs only the tests for what it changed, once, plus any test it adds. A reviewer reads the change and the builder's figures and reruns nothing unless a result looks wrong. Run a test several times only to set its pass mark or chase a flaky result. The full set (every test of the area, thread sanitizer, hold, heap) runs once, by qa-tester, at milestones: before a deploy, before updating `main` for a release, and after an audio-thread change lands.
 - Screenshots of a test copy: set `LIVEROOM_STUDIO_TEST=<folder>` and drive `Source/Studio/StudioTest.cpp` (see `docs/architecture.md`).
 - Installed app: `./deploy.sh` builds `build/`, installs the signed `dist/Live Room.app` and starts it on port 8750 with data in `~/Library/Application Support/LiveRoom`.
 
@@ -31,7 +31,8 @@ The band rehearses with the installed app. These are not negotiable.
 
 ## Working rules
 - Other sessions edit this repo. Run `git status` before committing and commit only your own files.
-- Commit with `git -c user.name="Live Room" -c user.email="liveroom@localhost" commit`. Push only when the owner asks: `git push origin studio:main` (SSH). The `redesign` branch is local.
+- Commit with `git -c user.name="Live Room" -c user.email="liveroom@localhost" commit`. Push only when the owner asks: `git push origin redesign:devel` (SSH).
+- Branches (owner, 2026-12-14): all work lives on `devel` (locally the `redesign` branch, which tracks `origin/devel`). `main` holds only what is needed to build and run Live Room, as its own history: `Source`, `CMakeLists.txt`, `cmake`, `Companion`, `Assets` without `Assets/models` and `Assets/room`, `docs/images`, `.gitignore`, and a README for people downloading it. Never merge `devel` into `main`. `main` changes only at a release the owner asks for: one new commit carrying those paths from `devel`, built from scratch before it is pushed, tagged, and the built app attached to a GitHub Release. The old `main` is kept as the tag `main-before-devel`.
 - Visible text uses the words in `docs/glossary.md` ("player", "Record take", "song"); code identifiers keep their old names (`Member`, `Project`).
 - Do not draw a control the engine cannot back. Build the engine part first or leave it out.
 - Report what was checked and what was not. A screenshot you did not look at is not a check.
