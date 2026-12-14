@@ -39,22 +39,6 @@ import lr
 
 DRIVE = lr.WORK + '/drive-mix-doubler'
 AMP = 'Neural Amp Modeler'
-EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
-
-<LiveRoom masterDb="0.0" directInputs="1" mainOutput="1000" outputCodes="1" bpm="120.0" beatsPerBar="4"
-          click="0" velocityForm="3" currentScene="-1" recordStems="1" studioColourBy="0" studioColourScheme="0" anyPlugin="0"/>
-'''
-# A plugin list that is not empty, with the note that Audio Units have been looked for: with these the copy looks for no
-# plugin on this Mac when it starts (an empty list makes it look through all of them). The one entry is no plugin at all;
-# the built-in amp is not in this list and is offered all the same.
-NO_PLUGINS = '''<?xml version="1.0" encoding="UTF-8"?>
-
-<KNOWNPLUGINS>
-  <PLUGIN name="No plugin (Tests/mix_doubler.py)" format="VST3" category="Fx" manufacturer="Tests" version="1"
-          file="/nowhere/mix_doubler.vst3" uniqueId="1" isInstrument="0" fileTime="0" infoUpdateTime="0" numInputs="2"
-          numOutputs="2" isShell="0" hasARAExtension="0" uid="1"/>
-</KNOWNPLUGINS>
-'''
 failures = []
 count = [0]
 
@@ -64,16 +48,9 @@ def check(what, ok, detail=''):
     if not ok: failures.append(what)
 def say(text=''): print(text); sys.stdout.flush()
 
-def own_folder(path, session=None):
-    """a data folder that holds NO_PLUGINS (so nothing is scanned) and, if given, a band: nothing of the real band's"""
-    shutil.rmtree(path, ignore_errors=True); os.makedirs(path)
-    open(path + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
-    open(path + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
-    if session is not None: open(path + '/session.xml', 'w', encoding='utf-8').write(session)
-
 def once(args, timeout=120):
     """as lr.once (one of the copy's command-line checks that report and quit), with a data folder of this check's own"""
-    data = lr.WORK + '/once-mix-doubler'; own_folder(data)
+    data = lr.WORK + '/once-mix-doubler'; lr.own_band(data, session=None)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
     env.pop('LIVEROOM_STUDIO_TEST', None)
     lr.refuse_if_another_copy()
@@ -193,7 +170,7 @@ for l in lines[:-1]:
 
 # ---------------------------------------------------------------------------------------------------------------
 # 2. the engine in a silent copy
-own_folder(lr.DATA, EMPTY)
+lr.own_band()
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 lr.start(wait_for_kit=False)

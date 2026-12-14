@@ -12,13 +12,18 @@
 #  - mono follows the mix's output; pans are kept while it is mono;
 #  - hearsTwoSides: a mix on a pair, on a single output, and no mix with the Main mix on each; doubled is true for a
 #    doubled channel in every mix and changes nothing a phone can set;
-#  - limiterDb and limiting follow the mix's own limiter, with the 3 dB rule and the 3 s hold;
-#  - sends[].level is before the Main mix volume; stereo says how the instrument is wired;
+#  - limiterDb and limiting follow the mix's own limiter, with the 3 dB rule and the 3 s hold: each is asked of /state
+#    every tenth of a second until it is so, and then how long it took is checked (docs/nam-plan.md 5e section 15,
+#    asked for 3: one read after a fixed wait failed now and then);
+#  - sends[].level is before the Main mix volume; stereo says how the instrument is wired; the built-in amp
+#    (Neural Amp Modeler) is stereo only while its Doubler is on, and then reads doubled in every mix;
 #  - while the band is recorded both commands work, as `send` does, and the recording goes on;
 #  - simultaneous changes: the last command to arrive wins, from a phone or the Mac; pan, level and mute of one
 #    channel are separate values; a phone that was away (asleep, off the Wi-Fi) reads what changed meanwhile; a drag
 #    whose middle commands were lost ends where the last one put it; a broken command changes nothing.
 #
+# A band of the check's own (lr.own_band: three plain players and a guitar through the built-in amp, made here);
+# nothing of the real band is read, not its band, plugin list or audio settings (owner, 2026-12-12: made-up only).
 # Silent test copy, its own data folder (Tests/lr.py); never the real app.
 #   python3 Tests/phone_pan.py
 import json, math, os, shutil, sys, time, urllib.request, xml.etree.ElementTree as ET
@@ -78,15 +83,20 @@ def raw_cmd(body):
 def tone(who, level):
     lr.studio('signal', member=who, mode='sine' if level > 0 else 'off', level=level, frequency=440, period=1, delay=0, wait=0.3)
 
-lr.fresh_band()
+AMP = 'Neural Amp Modeler'
+
+lr.own_band()
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-lr.start(wait_for_kit=True)
+lr.start(wait_for_kit=False)
 try:
-    st = state()
-    band = [r['id'] for m in st['members'] for r in m['rig']]
-    for i in band: lr.cmd(a='mute', id=i, on=True)          # nothing of the real band is heard: a quiet tone only
+    check('a band of the check\'s own: nobody in it at the start, and no plugin was looked for (no scan\'s files in its folder)',
+          state()['members'] == [] and not os.path.exists(lr.DATA + '/crashed-plugins.txt') and not os.path.exists(lr.DATA + '/audio-unit-being-scanned.txt'), os.listdir(lr.DATA))
+    band = []
     for _ in range(3): lr.cmd(a='plainMember', wait=0.3)
+    for _ in range(40):
+        if len(state()['members']) >= 3: break
+        time.sleep(0.25)
     st = fresh()
     new = [m['id'] for m in st['members'] if m['id'] not in band]
     check('three plain players were added', len(new) == 3, new)
@@ -167,15 +177,33 @@ try:
     check('an audio source on a stereo pair of inputs is stereo', send(st, B, X)['stereo'] is True, rig(st, X))
     check('   in every mix', all(send(st, o, X)['stereo'] is True for o in new))
     lr.cmd(a='input', id=X, ch=-1, wait=0.5)
-    if lr.DRUMS is not None:
-        st = fresh(); r = rig(st, lr.DRUMS)
-        check('the drummer\'s %s (a plugin with stereo outputs) is stereo' % r.get('plugin'), send(st, B, lr.DRUMS)['stereo'] is True, r)
-    else:
-        check('the drummer\'s kit loaded, to check a plugin\'s outputs', False)
-    for m in st['members']:
-        for r in m['rig']:
-            if r['id'] in band and r.get('plugin'):
-                print('   (as wired: %s on %s reads stereo=%s)' % (r['plugin'], r['label'], send(st, B, r['id'])['stereo']))
+    # The built-in amp has two outputs; its two sides differ only while its Doubler is on (docs/nam-plan.md 5e 6), so
+    # `stereo` is the Doubler's switch for it, and `doubled` says the same in every mix (step D6).
+    had = set(r['id'] for m in state()['members'] for r in m['rig'])
+    lr.cmd(a='addMember', type='Guitar', wait=0.5)
+    G = next((r['id'] for m in state()['members'] for r in m['rig'] if r['id'] not in had), None)
+    names = {}
+    if G is not None:
+        lr.cmd(a='input', id=G, ch=-1, wait=0.3)                  # (nothing of the device's inputs)
+        lr.cmd(a='mute', id=G, on=True)                            # (and nothing heard of it: a check below needs B's mix quiet)
+        lr.cmd(a='plugin', id=G, name=AMP, wait=0.5)
+        for _ in range(120):
+            r = rig(state(), G)
+            if (r.get('plugin') or '') == AMP and not r.get('loading'): break
+            time.sleep(0.25)
+        try: names = {q['name']: q['i'] for q in lr.get('/params?id=%d' % G)['params']}
+        except Exception: names = {}
+    check('a guitar plays through %s, which lists a Doubler' % AMP, G is not None and rig(state(), G).get('plugin') == AMP and 'Doubler' in names, names)
+    if 'Doubler' in names:
+        st = fresh()
+        check('the built-in amp with its Doubler off is not stereo, and not doubled, in every mix (its two outputs are the same)',
+              all(send(st, o, G)['stereo'] is False and send(st, o, G)['doubled'] is False for o in new), [send(st, o, G) for o in new])
+        before = snapshot(st)
+        lr.cmd(a='param', id=G, i=names['Doubler'], v=1.0, wait=0.3); st = fresh()
+        check('its Doubler on, set as a phone sets it: stereo and doubled in every mix', all(send(st, o, G)['stereo'] is True and send(st, o, G)['doubled'] is True for o in new), [send(st, o, G) for o in new])
+        check('   and nothing a phone sets in a mix has changed with it', changes(before, snapshot(st)) == [], changes(before, snapshot(st)))
+        lr.cmd(a='param', id=G, i=names['Doubler'], v=0.0, wait=0.3); st = fresh()
+        check('off again: not stereo, not doubled', all(send(st, o, G)['stereo'] is False and send(st, o, G)['doubled'] is False for o in new))
     lr.cmd(a='detach', id=X, wait=0.8)
 
     print('--- sends[].level is before the Main mix volume')
@@ -236,22 +264,36 @@ try:
     lr.cmd(a='sendPan', owner=B, id=S, pan=0)
 
     print('--- mix.limiterDb and mix.limiting')
-    lr.cmd(a='send', owner=C, id=S, db=-20)
+    lr.cmd(a='send', owner=C, id=S, db=-20, wait=0.5)   # (C's level down before the tone goes up: a ramp still at the top would hold C's words for 3 s)
     tone(S, 1.5); time.sleep(1.0); st = fresh()
     want = 20 * math.log10(1.5 / 0.891)
     check('a tone too loud for B\'s mix: limiterDb about %.1f (%.2f)' % (want, mix(st, B)['limiterDb']), abs(mix(st, B)['limiterDb'] - want) < 0.6)
     check('   and limiting (Too loud: lower Mix level), 3 dB or more', mix(st, B)['limiting'] is True)
     check('C, who has it 20 dB down, is idle and not limiting (%.2f)' % mix(st, C)['limiterDb'], mix(st, C)['limiterDb'] == 0 and mix(st, C)['limiting'] is False)
-    lr.cmd(a='mixLevel', owner=B, db=-10); t0 = time.time(); time.sleep(0.9); st = fresh(0)
-    check('B pulls the Mix level down: the limiter lets go at once (%.2f)' % mix(st, B)['limiterDb'], mix(st, B)['limiterDb'] == 0)
-    check('   but the words stay for 3 s after (%.1f s)' % (time.time() - t0), mix(st, B)['limiting'] is True)
-    time.sleep(max(0, 3.6 - (time.time() - t0))); st = fresh()
-    check('   and are gone by 3.5 s (%.1f s)' % (time.time() - t0), mix(st, B)['limiting'] is False)
-    lr.cmd(a='mixLevel', owner=B, db=0); tone(S, 1.06); time.sleep(1.0); st = fresh()
+    # (asked every tenth of a second until it is so, then the time taken is checked: the read-out falls by a fifth at
+    #  each meter tick and reads 0 under 0.05 dB, two thirds of a second from 4.5 dB; the words are held 3 s from the
+    #  last tick at 3 dB or more, which is some time after the command, not from it)
+    t0 = last_loud = time.time(); lr.cmd(a='mixLevel', owner=B, db=-10)
+    idle_after = words_then = gone_at = None
+    while time.time() - t0 < 8:
+        x = state(); now = time.time(); m = mix(x, B)
+        if m['limiterDb'] >= 3: last_loud = now
+        if idle_after is None and m['limiterDb'] == 0: idle_after = now - t0; words_then = m['limiting']
+        if idle_after is not None and m['limiting'] is False: gone_at = now; break
+        time.sleep(0.1)
+    check('B pulls the Mix level down: the limiter lets go within 1.5 s (%s)' % ('%.2f s' % idle_after if idle_after is not None else 'not idle after 8 s'),
+          idle_after is not None and idle_after <= 1.5)
+    check('   but the words are still there at that moment', words_then is True)
+    gone = None if gone_at is None else gone_at - last_loud
+    check('   and are gone between 3.0 and 4.5 s after the last read at 3 dB or more (%s)' % ('%.2f s' % gone if gone is not None else 'still there after 8 s'),
+          gone is not None and 3.0 <= gone <= 4.5)
+    tone(S, 1.06); lr.cmd(a='mixLevel', owner=B, db=0); time.sleep(1.0); st = fresh()   # (the tone down before the level up: the other way B is at 4.5 dB for a moment and the words are held 3 s)
     small = mix(st, B)['limiterDb']
     check('a little limiting (%.2f dB, under 3) shows in limiterDb but not as Too loud' % small, 0 < small < 3 and mix(st, B)['limiting'] is False)
-    tone(S, 0.1); lr.cmd(a='send', owner=C, id=S, db=0, wait=1.5); st = fresh()
-    check('back to the quiet tone, every mix idle', all(mix(st, o)['limiterDb'] == 0 for o in new))
+    tone(S, 0.1); lr.cmd(a='send', owner=C, id=S, db=0); t0 = time.time()
+    while time.time() - t0 < 3 and not all(mix(state(), o)['limiterDb'] == 0 for o in new): time.sleep(0.1)
+    st = state()
+    check('back to the quiet tone, every mix idle (asked until so: %.1f s)' % (time.time() - t0), all(mix(st, o)['limiterDb'] == 0 for o in new))
 
     print('--- while the band is recorded')
     lr.cmd(a='bandRecord', tag=7001, wait=1.5); st = fresh()

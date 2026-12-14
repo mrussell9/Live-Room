@@ -50,6 +50,34 @@ def fixture_band(session_file):
         if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
     shutil.copy(session_file, DATA + '/session.xml')
 
+# A band of the check's own, nothing of the real band's (owner, 2026-12-12: "made-up only"). EMPTY is a band with no
+# players: a check adds its own. NO_PLUGINS is a plugin list that is not empty, with the note that Audio Units have been
+# looked for: with these the copy looks for no plugin on this Mac when it starts (an empty list makes it look through
+# all of them). The one entry is no plugin at all; the built-in amp is not in this list and is offered all the same.
+EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
+
+<LiveRoom masterDb="0.0" directInputs="1" mainOutput="1000" outputCodes="1" bpm="120.0" beatsPerBar="4"
+          click="0" velocityForm="3" currentScene="-1" recordStems="1" studioColourBy="0" studioColourScheme="0" anyPlugin="0"/>
+'''
+NO_PLUGINS = '''<?xml version="1.0" encoding="UTF-8"?>
+
+<KNOWNPLUGINS>
+  <PLUGIN name="No plugin (Tests/lr.py own_band)" format="VST3" category="Fx" manufacturer="Tests" version="1"
+          file="/nowhere/own_band.vst3" uniqueId="1" isInstrument="0" fileTime="0" infoUpdateTime="0" numInputs="2"
+          numOutputs="2" isShell="0" hasARAExtension="0" uid="1"/>
+</KNOWNPLUGINS>
+'''
+
+def own_band(path=None, session=EMPTY):
+    """a new data folder (the test copy's own, DATA, unless another is given) that holds NO_PLUGINS, so nothing is
+    scanned, and `session` as its band (EMPTY: no players; None: no band file at all). Nothing of the real band's is
+    read: not its band, plugin list, audio settings or levels. The copy opens whatever device the Mac offers, muted."""
+    path = path or DATA
+    shutil.rmtree(path, ignore_errors=True); os.makedirs(path)
+    open(path + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
+    open(path + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
+    if session is not None: open(path + '/session.xml', 'w', encoding='utf-8').write(session)
+
 def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
 def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').write(text)
 

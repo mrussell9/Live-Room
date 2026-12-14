@@ -1703,6 +1703,72 @@ String Remote::describeBand() const
 }
 
 //==============================================================================
+/*  The built-in amp's board for a phone (docs/nam-plan.md 5d section 15, "For the phones"; docs/protocol.md 7): in the
+    board's order, each pedal's name, paint and state, and the `i` of its switch and knobs while they are listed. A
+    pedal whose parameters are hidden (the band does not have it) has neither `on` nor `knobs`. */
+static const char* boardStateWord (amp::Processor::BoardEntry::State s)
+{
+    using State = amp::Processor::BoardEntry::State;
+    return s == State::playing ? "playing" : s == State::loading ? "loading" : s == State::missing ? "missing"
+         : s == State::unreadable ? "unreadable" : "noRoom";
+}
+
+/*  The `shape` a phone is told for the built-in amp. The amp's own `shape()` goes up with every change of its list, but
+    starts again at 0 in every new amp (the app started again, another plugin and back), where the same board may give
+    out its places in another order: a phone that slept across that must not find the number it had. So the amp's
+    count is told above a base that is this amp's alone: the graph node it plays in (never used twice while the app
+    runs) and the second the app started. Still a whole number, still going up while the amp lasts, and well inside
+    what a phone's JavaScript holds exactly (under 2^53). 0 stays "no list that can change" (every other plugin). */
+static int64 shapeFor (const Member& m, const amp::Processor& builtIn)
+{
+    static const auto started = Time::currentTimeMillis() / 1000;
+    const auto node = m.pluginNode != nullptr ? (int64) m.pluginNode->nodeID.uid : 0;
+    return ((started % 100000) * 1000 + node % 1000 + 1) * 1000000 + builtIn.shape();
+}
+
+static void describeBoard (const amp::Processor& builtIn, var& root, bool full)
+{
+    Array<var> entries, states;
+    const auto listed = [] (const RangedAudioParameter* p) { return p != nullptr && p->isAutomatable(); };
+
+    for (const auto& e : builtIn.board())
+    {
+        auto o = object();
+        set (o, "boost", e.boost);
+        set (o, "name", e.name);
+        set (o, "colour", e.pedal ? e.pedal->look.paint : String());
+        set (o, "state", boardStateWord (e.state));
+
+        if (listed (e.on))
+        {
+            set (o, "on", e.on->getParameterIndex());
+            Array<var> knobs;
+
+            const std::pair<const char*, const RangedAudioParameter*> all[] { { "drive", e.drive }, { "tone", e.tone }, { "blend", e.blend },
+                                                                             { "level", e.level }, { "tight", e.tight } };
+
+            for (const auto& [kind, p] : all)
+                if (listed (p))
+                {
+                    auto k = object();
+                    set (k, "kind", kind);
+                    set (k, "i", p->getParameterIndex());
+                    knobs.add (k);
+                }
+
+            set (o, "knobs", knobs);
+        }
+
+        entries.add (o);
+        states.add (boardStateWord (e.state));
+    }
+
+    set (root, "board", entries);
+
+    if (! full)
+        set (root, "states", states);   // (a pedal's state can change with no change of shape: 5d section 15a)
+}
+
 String Remote::describePlugin (Engine& engine, int memberId, bool full)
 {
     auto root = object();
@@ -1856,6 +1922,19 @@ String Remote::describePlugin (Engine& engine, int memberId, bool full)
     set (root, "v", values);
     set (root, "t", texts);
     set (root, "program", processor->getNumPrograms() > 1 ? processor->getCurrentProgram() : -1);
+
+    // `shape` (0 for every plugin but the built-in amp) goes up whenever this list would say anything else: the page
+    // asks for /params again when it moves. The amp's board, and on /values each pedal's state (docs/protocol.md 7).
+    if (auto* builtIn = dynamic_cast<const amp::Processor*> (processor))
+    {
+        set (root, "shape", shapeFor (*m, *builtIn));
+        describeBoard (*builtIn, root, full);
+    }
+    else
+    {
+        set (root, "shape", 0);
+    }
+
     return JSON::toString (root, true);
 }
 
@@ -2108,7 +2187,12 @@ void Remote::apply (Engine& engine, const var& command)
         const auto& all = thing->processor()->getParameters();
         const auto index = (int) command["i"];
 
-        if (isPositiveAndBelow (index, all.size()) && all[index]->isAutomatable())
+        // A phone's list read under another `shape` of the built-in amp names places that may hold other pedals now:
+        // nothing is done (docs/protocol.md 7). A `param` without `shape` works as it always has.
+        const auto* builtIn = dynamic_cast<const amp::Processor*> (thing->processor());
+        const auto staleList = builtIn != nullptr && command.hasProperty ("shape") && (int64) command["shape"] != shapeFor (*thing, *builtIn);
+
+        if (! staleList && isPositiveAndBelow (index, all.size()) && all[index]->isAutomatable())
         {
             all[index]->setValueNotifyingHost (jlimit (0.0f, 1.0f, (float) (double) command["v"]));
             engine.touch();   // plugin settings are part of the saved band

@@ -62,6 +62,23 @@
   select { flex:1; min-width:0; font:inherit; color:var(--text); background:#262a33; border:1px solid var(--line); border-radius:10px; min-height:42px; padding:0 10px; }
   .note { font-size:13px; color:var(--dim); margin-top:8px; }
   .note.bad { color:var(--red); }
+  /* My mix: a channel's name opens its pan and its mute in my mix (Design/04 2.2); an amp's pedal that is not playing */
+  .fader .labels .t.opens { cursor:pointer; }
+  .fader .labels .t.opens::after { content:'›'; color:var(--dim); display:inline-block; margin-left:7px; transition:transform .15s; }
+  .fader .labels .t.opens.open::after { transform:rotate(90deg); }
+  .sendnote { font-size:12px; color:var(--dim); margin-top:2px; }
+  .sendnote.mine { color:#6aa5ff; }
+  .panrow { display:flex; align-items:center; gap:8px; min-height:44px; margin:2px 0 8px; }
+  .panrow .cap { font-size:12px; color:var(--dim); flex:none; }
+  .panrow input[type=range] { flex:1; min-width:0; }
+  .panrow input[type=range]:disabled { opacity:.35; }
+  .panrow input[type=range]:disabled::-webkit-slider-thumb { visibility:hidden; }
+  .panrow input[type=range]:disabled::-moz-range-thumb { visibility:hidden; }
+  .panrow .ro { width:58px; flex:none; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; color:var(--dim); }
+  .panrow .ro.flash { color:var(--text); }
+  .panrow button.mm { flex:none; width:44px; min-width:44px; padding:0; font-weight:700; }
+  .panrow button.mm.on { background:#3d7be0; color:#fff; }
+  .card .why { font-size:13px; color:var(--dim); margin-top:6px; }
   button.wide { width:100%; margin-top:12px; background:#2c303a; }
   .chips { display:flex; gap:8px; overflow-x:auto; position:sticky; top:0; z-index:3; background:var(--bg); padding:10px 16px; margin:6px -16px 4px; scrollbar-width:none;
            -webkit-mask-image:linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); mask-image:linear-gradient(90deg, transparent, #000 16px, #000 calc(100% - 16px), transparent); }
@@ -1449,6 +1466,52 @@ function rigCard(p, r) {
   return card;
 }
 
+// My mix, one channel opened: where it sits in my headphones and M, "mute in my mix" (Design/04 2.2 point 6;
+// docs/protocol.md 5 and 6: sendPan, sendMute). The pan reads off when my mix plays from one output (mix.mono), and
+// "doubled" for an amp with its Doubler on (sends[].doubled): it plays on both sides, so its pan is kept and not used.
+let openSend = null;
+const anyRig = id => { for (const m of (band ? band.members : [])) { const r = m.rig.find(x => x.id === id); if (r) return r; } return null; };
+const panText = v => { const n = Math.round(Math.abs(v) * 100); return n === 0 ? 'Centre' : (v < 0 ? 'L' : 'R') + n; };
+
+function sendNote(s) {
+  const id = s.id, line = el('div', 'sendnote');
+  updaters.push(() => {
+    const now = sendOf(id) || {}, r = anyRig(id) || {};
+    const here = now.mutedHere ? (now.mine ? 'Muted in my mix: only you don\'t hear it' : 'Muted in my mix') : '';
+    line.textContent = r.muted ? 'Muted for everyone' + (here ? ' · muted in my mix' : '') : here;
+    line.classList.toggle('mine', !!here && !r.muted);
+    line.style.display = line.textContent ? '' : 'none';
+  });
+  return line;
+}
+
+function panRow(s) {
+  const id = s.id, key = 'pan' + me + '_' + id, row = el('div', 'panrow'), range = el('input'), ro = el('span', 'ro');
+  range.type = 'range'; range.min = -1; range.max = 1; range.step = 0.01; range.value = 0;
+  const m = toggle('sendMute' + me + '_' + id, 'mm', 'M', () => (sendOf(id) || {}).mutedHere, on => ({ a: 'sendMute', owner: me, id, on }));
+  row.append(el('span', 'cap', 'Pan'), range, ro, m);
+  const why = el('div', 'note');
+  range.addEventListener('input', () => { ro.textContent = panText(+range.value); postSoon(key, { a: 'sendPan', owner: me, id, pan: +range.value }); });
+  const down = () => { dragging++; hold(key); }, up = () => { dragging = Math.max(0, dragging - 1); hold(key); };
+  range.addEventListener('pointerdown', down);
+  range.addEventListener('pointerup', up);
+  range.addEventListener('pointercancel', up);
+  range.addEventListener('dblclick', () => { range.value = 0; range.dispatchEvent(new Event('input')); });   // double-tap: Centre
+  // a touch on a pan that cannot act changes nothing; its read-out lights for a moment to say so
+  let flash = 0;
+  row.addEventListener('pointerdown', () => { if (!range.disabled) return; ro.classList.add('flash'); clearTimeout(flash); flash = setTimeout(() => ro.classList.remove('flash'), 600); });
+  updaters.push(() => {
+    const now = sendOf(id) || {}, mono = !!(person() || { mix: {} }).mix.mono, doubled = !!now.doubled && !mono;
+    range.disabled = mono || doubled;
+    if (range.disabled) ro.textContent = mono ? 'off' : 'doubled';
+    else if (free(key)) { range.value = now.pan || 0; ro.textContent = panText(now.pan || 0); }
+    const whose = now.mine ? 'your' : (now.who || 'their') + '\'s';
+    why.textContent = doubled ? 'Doubled: plays on both sides. Turn off ' + whose + ' Doubler to pan it.' : '';
+    why.style.display = why.textContent ? '' : 'none';
+  });
+  return [row, why];
+}
+
 function showPerson(p) {
   const change = el('button', 'small', 'Not ' + p.name + '?');
   change.addEventListener('click', () => { me = 0; keep('me', ''); shape = ''; render(); });
@@ -1503,9 +1566,21 @@ function showPerson(p) {
 
     for (const s of ordered) {
       const who = el('em', '', s.mine ? 'Me' : s.who), id = s.id;
-      sends.append(fader('send' + p.id + '_' + id, [who, ' · ' + s.label], () => (sendOf(id) || {}).db, () => (sendOf(id) || {}).level,
-                         db => ({ a: 'send', owner: me, id, db })));
+      const row = fader('send' + p.id + '_' + id, [who, ' · ' + s.label], () => (sendOf(id) || {}).db, () => (sendOf(id) || {}).level,
+                        db => ({ a: 'send', owner: me, id, db }));
+      // Tapping the channel's name opens its pan and M (mute in my mix) under it; one open at a time.
+      const name = row.querySelector('.t');
+      name.classList.add('opens');
+      name.classList.toggle('open', openSend === id);
+      name.addEventListener('click', () => { openSend = openSend === id ? null : id; shape = ''; render(); });
+      sends.append(row, sendNote(s));
+      if (openSend === id) sends.append(...panRow(s));
     }
+
+    // a mix on one output: every pan reads off, said once (Design/04 2.2; the Mac says it in the header band)
+    const oneOutput = el('div', 'note', 'One output: pan is off.');
+    updaters.push(() => { oneOutput.style.display = (person() || { mix: {} }).mix.mono ? '' : 'none'; });
+    sends.append(oneOutput);
 
     if (ordered.length) { app.append(sends); return; }
     return;
@@ -1676,7 +1751,7 @@ async function loadPlugin() {
   const asked = view;
   try {
     const d = await (await api('/params?id=' + asked.id, { cache: 'no-store' })).json();
-    if (view === asked && d.params) { desc = d; vals = { v: d.v, t: d.t }; arrange(); shape = ''; render(); }
+    if (view === asked && d.params) { desc = d; vals = { v: d.v, t: d.t, states: d.board && d.board.map(e => e.state) }; arrange(); shape = ''; render(); }
   } catch (e) {}
   asked.loading = false;
 }
@@ -1723,6 +1798,25 @@ function arrange() {
     rest.forEach((p, n) => { const from = n - n % 20; cardIn((from + 1) + '–' + Math.min(from + 20, rest.length), '').items.push(p); });
   }
 
+  // The built-in amp's pedals: one card for each pedal in the board's order (the list comes in the order of the
+  // places), each knowing its entry of `board`; a pedal whose controls are hidden (not on this computer) still has a
+  // card, with its name and why it is not playing (docs/protocol.md 7; Design/07 A17.10).
+  if (Array.isArray(desc.board) && (desc.board.length || sections.has('Pedals'))) {
+    const was = sections.get('Pedals') || new Map(), cards = new Map();
+    const byOn = new Map([...was.values()].map(c => [c.items.length ? c.items[0].i : null, c]));
+    desc.board.forEach((e, n) => {
+      const card = (typeof e.on === 'number' && byOn.get(e.on)) || { title: e.name, items: [] };
+      card.entry = e; card.at = n;
+      cards.set('board' + n, card);
+    });
+    for (const [k, c] of was) if (!c.entry) cards.set(k, c);   // (a card the board does not name: kept, after it)
+    const ordered = new Map();
+    for (const [k, v] of sections) { ordered.set(k, k === 'Pedals' ? cards : v); if (k === 'Levels' && !sections.has('Pedals')) ordered.set('Pedals', cards); }
+    if (!ordered.has('Pedals')) ordered.set('Pedals', cards);
+    sections.clear();
+    for (const [k, v] of ordered) sections.set(k, v);
+  }
+
   // Inside a card the names needn't repeat what they share ("Delay Mix", "Delay Time" under Delay).
   for (const cards of sections.values())
     for (const card of cards.values()) {
@@ -1741,7 +1835,9 @@ function arrange() {
 
 const valueOf = p => (vals && vals.v[p.k]) || 0;
 const textOf = p => (vals && vals.t[p.k]) || '';
-const setParam = (p, v) => postSoon('p' + view.id + '_' + p.i, { a: 'param', id: view.id, i: p.i, v });
+// (the built-in amp: with the `shape` the list was read under, so a knob turned on a list a moment old does nothing
+//  rather than land on whichever pedal now stands in that place; docs/protocol.md 7)
+const setParam = (p, v) => postSoon('p' + view.id + '_' + p.i, Object.assign({ a: 'param', id: view.id, i: p.i, v }, desc && desc.board ? { shape: desc.shape || 0 } : {}));
 const isOnOff = o => o.length === 2 && /^off$/i.test(o[0]) && /^on$/i.test(o[1]);
 
 function onOffButton(p) {
@@ -5316,9 +5412,53 @@ function showPlugin() {
       box.append(top);
     }
 
-    for (const item of items) box.append(control(item));
+    const controls = el('div');
+    for (const item of items) {
+      controls.append(control(item));
+      if (desc.board && item.group === 'Levels' && item.name === 'Doubler') controls.append(doublerNote(item));
+    }
+    box.append(controls);
+    if (card.entry) pedalState(card, box, controls);
     if (items.length || card.title) app.append(box);
   }
+
+  // the built-in amp: what is on a board is the computer's to change (Design/07 A17.10)
+  if (desc.board && section === 'Pedals') {
+    const owner = ownerOf(view.id);
+    app.append(el('p', 'hint', 'Adding and moving pedals is on the computer: ' + (owner ? owner.name + '\'s gear' : 'the player\'s gear') + ', ' + desc.plugin + ', Pedals, Edit pedals.'));
+  }
+}
+
+// The built-in amp (docs/protocol.md 7; Design/07 A17.8 to A17.10, the glossary's "Not playing"). A pedal that is
+// not playing says why under its name, in grey, never red: its file is not on this computer or could not be read
+// (only its name and the reason: the Mac draws no knobs for it either), or the computer is at its limit (its
+// footswitch and knobs still work and are kept, dimmed). `states` in /values says it as it changes.
+const ownerOf = id => band && band.members.find(m => m.rig.some(r => r.id === id));
+const pedalWhy = state => state === 'missing' ? 'Not playing: not on this computer'
+                        : state === 'unreadable' ? 'Not playing: its file could not be read'
+                        : state === 'noRoom' ? 'Not playing: computer at its limit' : '';
+
+function pedalState(card, box, controls) {
+  const why = el('div', 'why'), at = card.at;
+  box.append(why);
+  updaters.push(() => {
+    const state = (vals && vals.states && vals.states[at]) || card.entry.state;
+    why.textContent = pedalWhy(state);
+    why.style.display = why.textContent ? '' : 'none';
+    box.classList.toggle('off', state === 'noRoom');
+    controls.style.display = state === 'missing' || state === 'unreadable' ? 'none' : '';
+  });
+}
+
+// Under the Doubler's row: a player whose own mix plays from one output hears the plain guitar. Only then (mix.mono),
+// as the Mac's amp page and Mixes tab say it: hearsTwoSides is false with no output chosen too, and nothing is said then.
+function doublerNote(item) {
+  const line = el('div', 'note', 'Not heard in your headphones: one output');
+  updaters.push(() => {
+    const owner = ownerOf(view.id);
+    line.style.display = valueOf(item) > 0.5 && owner && owner.mix && owner.mix.mono === true ? '' : 'none';
+  });
+  return line;
 }
 
 
@@ -5650,6 +5790,9 @@ async function poll() {
 
       if (!d.plugin) { if (!(t && t.loading)) closePlugin(); }          // the plugin was taken away
       else if (!desc || d.plugin !== desc.plugin || d.count !== desc.params.length) loadPlugin();
+      // the built-in amp's list has changed (another pedal in a place, the board's order...): none of these values
+      // is drawn; the list is read again first (docs/protocol.md 7, `shape`; a `states` that does not fit `board` too)
+      else if ((d.shape || 0) !== (desc.shape || 0) || (desc.board && !(d.states && d.states.length === desc.board.length))) loadPlugin();
       else if (typeof d.presetCount === 'number' && d.presetCount !== (desc.presets || []).length) loadPlugin();   // the preset list arrived, or changed
       else vals = d;
     }

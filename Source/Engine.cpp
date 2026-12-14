@@ -2616,11 +2616,9 @@ bool Engine::isDoubled (const Member& m) const
     if (const auto forced = doubledForTest.find (m.id); forced != doubledForTest.end())   // (a test copy's only)
         return forced->second;
 
-    // The built-in amp's switch, by its parameter's id. An amp from before it had a Doubler has no such parameter.
-    if (auto* builtIn = dynamic_cast<amp::Processor*> (m.processor()))
-        for (auto* p : builtIn->getParameters())
-            if (auto* named = dynamic_cast<AudioProcessorParameterWithID*> (p); named != nullptr && named->paramID == "doubler")
-                return p->getValue() >= 0.5f;
+    // The built-in amp's own switch (docs/nam-plan.md 5e section 15, asked for 1); no other plugin is ever doubled.
+    if (auto* builtIn = dynamic_cast<const amp::Processor*> (m.processor()))
+        return builtIn->doubled();
 
     return false;
 }
