@@ -1,0 +1,3555 @@
+{
+ "room": "equipment-room",
+ "roomVersion": 3,
+ "blender": "3.6.0",
+ "master": [
+  2880,
+  1800
+ ],
+ "safe": [
+  90,
+  150,
+  2700,
+  1500
+ ],
+ "scale": 1.0,
+ "samples": 128,
+ "plate": {
+  "png": "plate.png",
+  "jpeg": "plate.jpg",
+  "smaller": [
+   {
+    "png": "plate@75.png",
+    "scale": 0.75
+   }
+  ]
+ },
+ "standIn": {
+  "strat": [
+   "lespaul",
+   "es335"
+  ],
+  "lespaul": [
+   "strat",
+   "es335"
+  ],
+  "es335": [
+   "strat",
+   "lespaul"
+  ],
+  "acoustic": [
+   "es335",
+   "strat",
+   "lespaul"
+  ],
+  "pbass": [
+   "pjbass"
+  ],
+  "pjbass": [
+   "pbass"
+  ],
+  "drums_blue": [
+   "drums_black"
+  ],
+  "drums_black": [
+   "drums_blue"
+  ],
+  "darkglass_2x10_b7k": [
+   "darkglass_2x10"
+  ],
+  "darkglass_2x10_vdu": [
+   "darkglass_2x10"
+  ],
+  "darkglass_8x10_b7k": [
+   "darkglass_8x10"
+  ],
+  "darkglass_8x10_vdu": [
+   "darkglass_8x10"
+  ],
+  "toneking_turquoise": [
+   "toneking_red",
+   "toneking_brown",
+   "toneking_cream"
+  ],
+  "toneking_red": [
+   "toneking_turquoise",
+   "toneking_brown",
+   "toneking_cream"
+  ],
+  "toneking_brown": [
+   "toneking_turquoise",
+   "toneking_red",
+   "toneking_cream"
+  ],
+  "toneking_cream": [
+   "toneking_turquoise",
+   "toneking_red",
+   "toneking_brown"
+  ],
+  "nolly_clean_clean": [
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_rhythm_clean",
+   "nolly_lead_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_clean_crunch": [
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_crunch",
+   "nolly_rhythm_crunch",
+   "nolly_lead_crunch",
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_clean_rhythm": [
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_rhythm",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead"
+  ],
+  "nolly_clean_lead": [
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_lead",
+   "nolly_lead_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm"
+  ],
+  "nolly_crunch_clean": [
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_clean_clean",
+   "nolly_rhythm_clean",
+   "nolly_lead_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_crunch_crunch": [
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_clean_crunch",
+   "nolly_rhythm_crunch",
+   "nolly_lead_crunch",
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_crunch_rhythm": [
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_clean_rhythm",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_rhythm",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead"
+  ],
+  "nolly_crunch_lead": [
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_clean_lead",
+   "nolly_rhythm_lead",
+   "nolly_lead_lead",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm"
+  ],
+  "nolly_rhythm_clean": [
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_clean_clean",
+   "nolly_crunch_clean",
+   "nolly_lead_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_rhythm_crunch": [
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead",
+   "nolly_clean_crunch",
+   "nolly_crunch_crunch",
+   "nolly_lead_crunch",
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead"
+  ],
+  "nolly_rhythm_rhythm": [
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead",
+   "nolly_clean_rhythm",
+   "nolly_crunch_rhythm",
+   "nolly_lead_rhythm",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead"
+  ],
+  "nolly_rhythm_lead": [
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_lead",
+   "nolly_lead_lead",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm"
+  ],
+  "nolly_lead_clean": [
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead",
+   "nolly_clean_clean",
+   "nolly_crunch_clean",
+   "nolly_rhythm_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead"
+  ],
+  "nolly_lead_crunch": [
+   "nolly_lead_clean",
+   "nolly_lead_rhythm",
+   "nolly_lead_lead",
+   "nolly_clean_crunch",
+   "nolly_crunch_crunch",
+   "nolly_rhythm_crunch",
+   "nolly_clean_clean",
+   "nolly_clean_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_rhythm",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_rhythm",
+   "nolly_rhythm_lead"
+  ],
+  "nolly_lead_rhythm": [
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_lead",
+   "nolly_clean_rhythm",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_rhythm",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_lead",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_lead",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_lead"
+  ],
+  "nolly_lead_lead": [
+   "nolly_lead_clean",
+   "nolly_lead_crunch",
+   "nolly_lead_rhythm",
+   "nolly_clean_lead",
+   "nolly_crunch_lead",
+   "nolly_rhythm_lead",
+   "nolly_clean_clean",
+   "nolly_clean_crunch",
+   "nolly_clean_rhythm",
+   "nolly_crunch_clean",
+   "nolly_crunch_crunch",
+   "nolly_crunch_rhythm",
+   "nolly_rhythm_clean",
+   "nolly_rhythm_crunch",
+   "nolly_rhythm_rhythm"
+  ]
+ },
+ "plain": {
+  "amp": "plain_combo",
+  "bassAmp": "plain_basscab"
+ },
+ "leads": {
+  "toneking_turquoise": "lead_toneking",
+  "toneking_red": "lead_toneking",
+  "toneking_brown": "lead_toneking",
+  "toneking_cream": "lead_toneking",
+  "nolly_clean_clean": "lead_nolly_clean",
+  "nolly_clean_crunch": "lead_nolly_clean",
+  "nolly_clean_rhythm": "lead_nolly_clean",
+  "nolly_clean_lead": "lead_nolly_clean",
+  "nolly_crunch_clean": "lead_nolly_crunch",
+  "nolly_crunch_crunch": "lead_nolly_crunch",
+  "nolly_crunch_rhythm": "lead_nolly_crunch",
+  "nolly_crunch_lead": "lead_nolly_crunch",
+  "nolly_rhythm_clean": "lead_nolly_rhythm",
+  "nolly_rhythm_crunch": "lead_nolly_rhythm",
+  "nolly_rhythm_rhythm": "lead_nolly_rhythm",
+  "nolly_rhythm_lead": "lead_nolly_rhythm",
+  "nolly_lead_clean": "lead_nolly_lead",
+  "nolly_lead_crunch": "lead_nolly_lead",
+  "nolly_lead_rhythm": "lead_nolly_lead",
+  "nolly_lead_lead": "lead_nolly_lead",
+  "darkglass_2x10": "lead_darkglass_2x10",
+  "darkglass_8x10": "lead_darkglass_8x10"
+ },
+ "prefer": {},
+ "stations": [
+  {
+   "id": "eq",
+   "name": "Equipment room: kit",
+   "art": "eq",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  },
+  {
+   "id": "eq1",
+   "name": "Equipment room: left",
+   "art": "eq1",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  },
+  {
+   "id": "eq2",
+   "name": "Equipment room: centre",
+   "art": "eq2",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  },
+  {
+   "id": "eq3",
+   "name": "Equipment room: right",
+   "art": "eq3",
+   "kind": "floor",
+   "tagAnchor": null,
+   "tagFloats": false,
+   "tagWidth": null,
+   "floor": null
+  }
+ ],
+ "spots": [
+  {
+   "id": "eq.kit",
+   "station": "eq",
+   "kind": "kit",
+   "order": 10
+  },
+  {
+   "id": "eq1.amp",
+   "station": "eq1",
+   "kind": "amp",
+   "order": 20
+  },
+  {
+   "id": "eq2.amp",
+   "station": "eq2",
+   "kind": "amp",
+   "order": 30
+  },
+  {
+   "id": "eq3.amp",
+   "station": "eq3",
+   "kind": "amp",
+   "order": 40
+  },
+  {
+   "id": "eq1.lead",
+   "station": "eq1",
+   "kind": "lead",
+   "order": 50
+  },
+  {
+   "id": "eq2.lead",
+   "station": "eq2",
+   "kind": "lead",
+   "order": 60
+  },
+  {
+   "id": "eq3.lead",
+   "station": "eq3",
+   "kind": "lead",
+   "order": 70
+  },
+  {
+   "id": "eq1.keys",
+   "station": "eq1",
+   "kind": "keys",
+   "order": 80
+  },
+  {
+   "id": "eq2.keys",
+   "station": "eq2",
+   "kind": "keys",
+   "order": 90
+  },
+  {
+   "id": "eq3.keys",
+   "station": "eq3",
+   "kind": "keys",
+   "order": 100
+  },
+  {
+   "id": "eq1.stand",
+   "station": "eq1",
+   "kind": "stand",
+   "order": 110
+  },
+  {
+   "id": "eq2.stand",
+   "station": "eq2",
+   "kind": "stand",
+   "order": 120
+  },
+  {
+   "id": "eq3.stand",
+   "station": "eq3",
+   "kind": "stand",
+   "order": 130
+  },
+  {
+   "id": "eq1.mic",
+   "station": "eq1",
+   "kind": "mic",
+   "order": 140
+  },
+  {
+   "id": "eq2.mic",
+   "station": "eq2",
+   "kind": "mic",
+   "order": 150
+  },
+  {
+   "id": "eq3.mic",
+   "station": "eq3",
+   "kind": "mic",
+   "order": 160
+  },
+  {
+   "id": "eq2.board",
+   "station": "eq2",
+   "kind": "board",
+   "order": 170
+  },
+  {
+   "id": "eq3.board",
+   "station": "eq3",
+   "kind": "board",
+   "order": 180
+  },
+  {
+   "id": "eq1.board",
+   "station": "eq1",
+   "kind": "board",
+   "order": 190
+  }
+ ],
+ "oneOf": [
+  [
+   "eq.kit"
+  ],
+  [
+   "eq1.keys"
+  ],
+  [
+   "eq1.stand",
+   "eq1.amp",
+   "eq1.board",
+   "eq1.lead"
+  ],
+  [
+   "eq1.mic"
+  ],
+  [
+   "eq2.keys"
+  ],
+  [
+   "eq2.stand",
+   "eq2.amp",
+   "eq2.board",
+   "eq2.lead"
+  ],
+  [
+   "eq2.mic"
+  ],
+  [
+   "eq3.keys"
+  ],
+  [
+   "eq3.stand",
+   "eq3.amp",
+   "eq3.board",
+   "eq3.lead"
+  ],
+  [
+   "eq3.mic"
+  ]
+ ],
+ "layers": {
+  "eq2.stand": {
+   "strat": {
+    "box": [
+     1179,
+     705,
+     235,
+     645
+    ],
+    "shadowBox": [
+     1051,
+     1175,
+     714,
+     321
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.11,
+    "seconds": 38.9,
+    "bytes": 143588,
+    "memoryMB": 7974
+   },
+   "lespaul": {
+    "box": [
+     1179,
+     701,
+     235,
+     649
+    ],
+    "shadowBox": [
+     1055,
+     1175,
+     716,
+     325
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.203,
+    "seconds": 30.7,
+    "bytes": 131493,
+    "memoryMB": 7974
+   },
+   "es335": {
+    "box": [
+     1171,
+     676,
+     243,
+     674
+    ],
+    "shadowBox": [
+     1030,
+     1171,
+     742,
+     337
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.145,
+    "seconds": 40.0,
+    "bytes": 168598,
+    "memoryMB": 8572
+   },
+   "acoustic": {
+    "box": [
+     1179,
+     686,
+     235,
+     664
+    ],
+    "shadowBox": [
+     1021,
+     1172,
+     749,
+     333
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.158,
+    "seconds": 36.4,
+    "bytes": 158333,
+    "memoryMB": 8572
+   },
+   "pjbass": {
+    "box": [
+     1179,
+     611,
+     235,
+     739
+    ],
+    "shadowBox": [
+     1033,
+     1165,
+     748,
+     342
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.091,
+    "seconds": 45.6,
+    "bytes": 172703,
+    "memoryMB": 8572
+   },
+   "pbass": {
+    "box": [
+     1179,
+     611,
+     235,
+     739
+    ],
+    "shadowBox": [
+     1042,
+     1166,
+     757,
+     357
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.13,
+    "seconds": 45.6,
+    "bytes": 163925,
+    "memoryMB": 8572
+   }
+  },
+  "eq2.board": {
+   "board_toneking": {
+    "box": [
+     1121,
+     1326,
+     482,
+     163
+    ],
+    "shadowBox": [
+     1091,
+     1357,
+     534,
+     142
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.048,
+    "seconds": 18.5,
+    "bytes": 74592,
+    "memoryMB": 7974
+   },
+   "board_nolly": {
+    "box": [
+     1153,
+     1339,
+     416,
+     135
+    ],
+    "shadowBox": [
+     1125,
+     1369,
+     463,
+     115
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.039,
+    "seconds": 16.1,
+    "bytes": 53598,
+    "memoryMB": 7974
+   },
+   "board_darkglass_b7k": {
+    "box": [
+     1115,
+     1339,
+     487,
+     137
+    ],
+    "shadowBox": [
+     1086,
+     1368,
+     537,
+     117
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.06,
+    "seconds": 17.4,
+    "bytes": 66980,
+    "memoryMB": 8572
+   },
+   "board_darkglass_vdu": {
+    "box": [
+     1115,
+     1339,
+     487,
+     137
+    ],
+    "shadowBox": [
+     1086,
+     1368,
+     537,
+     117
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.06,
+    "seconds": 17.8,
+    "bytes": 67778,
+    "memoryMB": 8572
+   }
+  },
+  "eq2.amp": {
+   "toneking_cream": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1362,
+     1155,
+     579,
+     160
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.707,
+    "seconds": 13.3,
+    "bytes": 158383,
+    "memoryMB": 7974
+   },
+   "nolly_crunch_crunch": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1178,
+     1127,
+     867,
+     274
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.865,
+    "seconds": 27.1,
+    "bytes": 275288,
+    "memoryMB": 7974
+   },
+   "toneking_red": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1362,
+     1155,
+     601,
+     158
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.627,
+    "seconds": 16.6,
+    "bytes": 170760,
+    "memoryMB": 7974
+   },
+   "toneking_turquoise": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1362,
+     1155,
+     588,
+     158
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.625,
+    "seconds": 13.7,
+    "bytes": 173405,
+    "memoryMB": 8572
+   },
+   "toneking_brown": {
+    "box": [
+     1515,
+     985,
+     298,
+     274
+    ],
+    "shadowBox": [
+     1361,
+     1155,
+     603,
+     159
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.611,
+    "seconds": 13.5,
+    "bytes": 156517,
+    "memoryMB": 8572
+   },
+   "nolly_clean_clean": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1178,
+     1127,
+     873,
+     285
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.345,
+    "seconds": 26.2,
+    "bytes": 284098,
+    "memoryMB": 8572
+   },
+   "nolly_clean_crunch": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1180,
+     1127,
+     864,
+     279
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.5,
+    "seconds": 26.9,
+    "bytes": 250946,
+    "memoryMB": 8572
+   },
+   "nolly_clean_rhythm": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1178,
+     1127,
+     874,
+     285
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.314,
+    "seconds": 25.9,
+    "bytes": 239362,
+    "memoryMB": 8572
+   },
+   "nolly_clean_lead": {
+    "box": [
+     1459,
+     745,
+     371,
+     521
+    ],
+    "shadowBox": [
+     1178,
+     1127,
+     874,
+     285
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.314,
+    "seconds": 26.6,
+    "bytes": 263755,
+    "memoryMB": 8572
+   },
+   "nolly_crunch_clean": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1177,
+     1127,
+     874,
+     282
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.675,
+    "seconds": 27.1,
+    "bytes": 308304,
+    "memoryMB": 8572
+   },
+   "nolly_crunch_rhythm": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1177,
+     1127,
+     875,
+     282
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.653,
+    "seconds": 27.2,
+    "bytes": 264881,
+    "memoryMB": 8572
+   },
+   "nolly_crunch_lead": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1177,
+     1127,
+     875,
+     282
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.653,
+    "seconds": 40.2,
+    "bytes": 289077,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_clean": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1177,
+     1127,
+     876,
+     285
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.579,
+    "seconds": 41.9,
+    "bytes": 284119,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_crunch": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1178,
+     1127,
+     869,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.713,
+    "seconds": 41.3,
+    "bytes": 249362,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1127,
+     877,
+     287
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.56,
+    "seconds": 35.0,
+    "bytes": 240037,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_lead": {
+    "box": [
+     1459,
+     741,
+     371,
+     525
+    ],
+    "shadowBox": [
+     1176,
+     1127,
+     877,
+     286
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.56,
+    "seconds": 28.6,
+    "bytes": 264127,
+    "memoryMB": 8572
+   },
+   "nolly_lead_clean": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1183,
+     1131,
+     863,
+     265
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.527,
+    "seconds": 25.6,
+    "bytes": 265133,
+    "memoryMB": 8572
+   },
+   "nolly_lead_crunch": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1185,
+     1131,
+     852,
+     261
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.674,
+    "seconds": 26.6,
+    "bytes": 230916,
+    "memoryMB": 8572
+   },
+   "nolly_lead_rhythm": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1183,
+     1131,
+     863,
+     266
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.514,
+    "seconds": 25.6,
+    "bytes": 220784,
+    "memoryMB": 8572
+   },
+   "nolly_lead_lead": {
+    "box": [
+     1459,
+     756,
+     371,
+     510
+    ],
+    "shadowBox": [
+     1183,
+     1131,
+     863,
+     266
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.515,
+    "seconds": 26.6,
+    "bytes": 245052,
+    "memoryMB": 8572
+   },
+   "darkglass_2x10": {
+    "box": [
+     1469,
+     806,
+     316,
+     460
+    ],
+    "shadowBox": [
+     1226,
+     1139,
+     755,
+     263
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.237,
+    "seconds": 21.5,
+    "bytes": 171685,
+    "memoryMB": 8572
+   },
+   "darkglass_8x10": {
+    "box": [
+     1458,
+     670,
+     343,
+     599
+    ],
+    "shadowBox": [
+     1132,
+     1115,
+     932,
+     394
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.286,
+    "seconds": 35.6,
+    "bytes": 245034,
+    "memoryMB": 8572
+   },
+   "plain_combo": {
+    "box": [
+     1491,
+     1019,
+     268,
+     238
+    ],
+    "shadowBox": [
+     1357,
+     1159,
+     529,
+     147
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.235,
+    "seconds": 12.2,
+    "bytes": 75118,
+    "memoryMB": 8572
+   },
+   "plain_basscab": {
+    "box": [
+     1474,
+     893,
+     303,
+     375
+    ],
+    "shadowBox": [
+     1281,
+     1147,
+     656,
+     198
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.278,
+    "seconds": 15.8,
+    "bytes": 126130,
+    "memoryMB": 8572
+   }
+  },
+  "eq2.lead": {
+   "lead_toneking": {
+    "box": [
+     1045,
+     1027,
+     607,
+     473
+    ],
+    "shadowBox": [
+     1037,
+     1231,
+     621,
+     277
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.154,
+    "seconds": 17.0,
+    "bytes": 119969,
+    "memoryMB": 7974
+   },
+   "lead_nolly_crunch": {
+    "box": [
+     1058,
+     867,
+     554,
+     617
+    ],
+    "shadowBox": [
+     1050,
+     1229,
+     573,
+     267
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.268,
+    "seconds": 18.1,
+    "bytes": 139456,
+    "memoryMB": 7974
+   },
+   "lead_nolly_clean": {
+    "box": [
+     1058,
+     867,
+     554,
+     617
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     574,
+     268
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.278,
+    "seconds": 17.3,
+    "bytes": 139741,
+    "memoryMB": 8572
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     1058,
+     867,
+     554,
+     617
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     574,
+     268
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.278,
+    "seconds": 17.2,
+    "bytes": 139815,
+    "memoryMB": 8572
+   },
+   "lead_nolly_lead": {
+    "box": [
+     1058,
+     875,
+     554,
+     609
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     574,
+     268
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.267,
+    "seconds": 17.1,
+    "bytes": 139376,
+    "memoryMB": 8572
+   },
+   "lead_darkglass_2x10": {
+    "box": [
+     1042,
+     1112,
+     608,
+     374
+    ],
+    "shadowBox": [
+     1033,
+     1220,
+     625,
+     277
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.038,
+    "seconds": 15.5,
+    "bytes": 98025,
+    "memoryMB": 8572
+   },
+   "lead_darkglass_8x10": {
+    "box": [
+     1042,
+     1114,
+     608,
+     372
+    ],
+    "shadowBox": [
+     1034,
+     1219,
+     624,
+     278
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.042,
+    "seconds": 15.0,
+    "bytes": 97453,
+    "memoryMB": 8572
+   }
+  },
+  "eq.kit": {
+   "drums_blue": {
+    "box": [
+     979,
+     576,
+     986,
+     562
+    ],
+    "shadowBox": [
+     828,
+     628,
+     1271,
+     518
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.215,
+    "seconds": 55.0,
+    "bytes": 766395,
+    "memoryMB": 7974
+   },
+   "drums_black": {
+    "box": [
+     979,
+     576,
+     986,
+     562
+    ],
+    "shadowBox": [
+     828,
+     628,
+     1274,
+     518
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.21,
+    "seconds": 56.3,
+    "bytes": 754179,
+    "memoryMB": 7974
+   }
+  },
+  "eq3.stand": {
+   "acoustic": {
+    "box": [
+     1993,
+     686,
+     247,
+     662
+    ],
+    "shadowBox": [
+     1862,
+     1160,
+     612,
+     355
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.58,
+    "seconds": 38.2,
+    "bytes": 167649,
+    "memoryMB": 7974
+   },
+   "es335": {
+    "box": [
+     1988,
+     676,
+     252,
+     672
+    ],
+    "shadowBox": [
+     1863,
+     1159,
+     597,
+     369
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.203,
+    "seconds": 30.1,
+    "bytes": 179816,
+    "memoryMB": 8572
+   },
+   "strat": {
+    "box": [
+     1997,
+     706,
+     243,
+     642
+    ],
+    "shadowBox": [
+     1870,
+     1163,
+     569,
+     343
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.137,
+    "seconds": 27.0,
+    "bytes": 150648,
+    "memoryMB": 8572
+   },
+   "lespaul": {
+    "box": [
+     1997,
+     701,
+     243,
+     647
+    ],
+    "shadowBox": [
+     1871,
+     1163,
+     578,
+     350
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.143,
+    "seconds": 26.5,
+    "bytes": 136879,
+    "memoryMB": 8572
+   },
+   "pjbass": {
+    "box": [
+     1997,
+     611,
+     243,
+     737
+    ],
+    "shadowBox": [
+     1854,
+     1151,
+     606,
+     381
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.2,
+    "seconds": 31.4,
+    "bytes": 182359,
+    "memoryMB": 8572
+   },
+   "pbass": {
+    "box": [
+     1997,
+     612,
+     243,
+     736
+    ],
+    "shadowBox": [
+     1851,
+     1151,
+     599,
+     388
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.255,
+    "seconds": 31.7,
+    "bytes": 172393,
+    "memoryMB": 8572
+   }
+  },
+  "eq3.board": {
+   "board_toneking": {
+    "box": [
+     1963,
+     1347,
+     538,
+     140
+    ],
+    "shadowBox": [
+     1950,
+     1364,
+     579,
+     132
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.059,
+    "seconds": 30.7,
+    "bytes": 74062,
+    "memoryMB": 7974
+   },
+   "board_nolly": {
+    "box": [
+     1999,
+     1348,
+     459,
+     122
+    ],
+    "shadowBox": [
+     1983,
+     1378,
+     494,
+     101
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.064,
+    "seconds": 16.0,
+    "bytes": 53087,
+    "memoryMB": 8572
+   },
+   "board_darkglass_b7k": {
+    "box": [
+     1963,
+     1347,
+     530,
+     124
+    ],
+    "shadowBox": [
+     1948,
+     1378,
+     568,
+     102
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.059,
+    "seconds": 16.4,
+    "bytes": 66353,
+    "memoryMB": 8572
+   },
+   "board_darkglass_vdu": {
+    "box": [
+     1963,
+     1347,
+     530,
+     124
+    ],
+    "shadowBox": [
+     1948,
+     1378,
+     568,
+     102
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.059,
+    "seconds": 16.5,
+    "bytes": 67171,
+    "memoryMB": 8572
+   }
+  },
+  "eq3.amp": {
+   "toneking_cream": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2156,
+     1155,
+     599,
+     186
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.657,
+    "seconds": 19.0,
+    "bytes": 155303,
+    "memoryMB": 7974
+   },
+   "nolly_crunch_crunch": {
+    "box": [
+     2177,
+     741,
+     443,
+     529
+    ],
+    "shadowBox": [
+     2069,
+     1127,
+     764,
+     208
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.525,
+    "seconds": 27.6,
+    "bytes": 290248,
+    "memoryMB": 8572
+   },
+   "toneking_turquoise": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2144,
+     1155,
+     614,
+     146
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.65,
+    "seconds": 15.4,
+    "bytes": 175545,
+    "memoryMB": 8572
+   },
+   "toneking_red": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2075,
+     1155,
+     683,
+     147
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.646,
+    "seconds": 15.9,
+    "bytes": 175520,
+    "memoryMB": 8572
+   },
+   "toneking_brown": {
+    "box": [
+     2233,
+     986,
+     357,
+     277
+    ],
+    "shadowBox": [
+     2074,
+     1155,
+     685,
+     185
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.646,
+    "seconds": 15.8,
+    "bytes": 155902,
+    "memoryMB": 8572
+   },
+   "nolly_clean_clean": {
+    "box": [
+     2177,
+     745,
+     443,
+     524
+    ],
+    "shadowBox": [
+     2004,
+     1127,
+     859,
+     305
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.295,
+    "seconds": 23.3,
+    "bytes": 283257,
+    "memoryMB": 8572
+   },
+   "nolly_clean_crunch": {
+    "box": [
+     2177,
+     745,
+     443,
+     525
+    ],
+    "shadowBox": [
+     2074,
+     1127,
+     760,
+     193
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.388,
+    "seconds": 22.9,
+    "bytes": 259135,
+    "memoryMB": 8572
+   },
+   "nolly_clean_rhythm": {
+    "box": [
+     2177,
+     745,
+     443,
+     524
+    ],
+    "shadowBox": [
+     2002,
+     1127,
+     861,
+     308
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.295,
+    "seconds": 22.6,
+    "bytes": 240977,
+    "memoryMB": 8572
+   },
+   "nolly_clean_lead": {
+    "box": [
+     2177,
+     745,
+     443,
+     524
+    ],
+    "shadowBox": [
+     2002,
+     1127,
+     861,
+     313
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.295,
+    "seconds": 22.9,
+    "bytes": 263808,
+    "memoryMB": 8572
+   },
+   "nolly_crunch_clean": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1995,
+     1127,
+     885,
+     364
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.437,
+    "seconds": 26.4,
+    "bytes": 315652,
+    "memoryMB": 8572
+   },
+   "nolly_crunch_rhythm": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1994,
+     1127,
+     886,
+     364
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.424,
+    "seconds": 25.3,
+    "bytes": 272976,
+    "memoryMB": 8572
+   },
+   "nolly_crunch_lead": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1994,
+     1127,
+     886,
+     364
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.423,
+    "seconds": 24.9,
+    "bytes": 295992,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_clean": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1991,
+     1127,
+     889,
+     383
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.421,
+    "seconds": 26.1,
+    "bytes": 285683,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_crunch": {
+    "box": [
+     2177,
+     741,
+     443,
+     529
+    ],
+    "shadowBox": [
+     2022,
+     1127,
+     812,
+     212
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.507,
+    "seconds": 26.3,
+    "bytes": 258096,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1990,
+     1127,
+     890,
+     383
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.415,
+    "seconds": 24.7,
+    "bytes": 243216,
+    "memoryMB": 8572
+   },
+   "nolly_rhythm_lead": {
+    "box": [
+     2177,
+     741,
+     443,
+     528
+    ],
+    "shadowBox": [
+     1990,
+     1127,
+     890,
+     383
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.415,
+    "seconds": 24.9,
+    "bytes": 266435,
+    "memoryMB": 8572
+   },
+   "nolly_lead_clean": {
+    "box": [
+     2177,
+     756,
+     443,
+     513
+    ],
+    "shadowBox": [
+     2000,
+     1127,
+     874,
+     382
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.364,
+    "seconds": 23.6,
+    "bytes": 268126,
+    "memoryMB": 8572
+   },
+   "nolly_lead_crunch": {
+    "box": [
+     2177,
+     756,
+     443,
+     514
+    ],
+    "shadowBox": [
+     2030,
+     1127,
+     835,
+     209
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.451,
+    "seconds": 23.4,
+    "bytes": 242443,
+    "memoryMB": 8572
+   },
+   "nolly_lead_rhythm": {
+    "box": [
+     2177,
+     756,
+     443,
+     513
+    ],
+    "shadowBox": [
+     1998,
+     1127,
+     876,
+     383
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.352,
+    "seconds": 21.8,
+    "bytes": 225043,
+    "memoryMB": 8572
+   },
+   "nolly_lead_lead": {
+    "box": [
+     2177,
+     756,
+     443,
+     513
+    ],
+    "shadowBox": [
+     1998,
+     1127,
+     876,
+     383
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.352,
+    "seconds": 22.0,
+    "bytes": 247890,
+    "memoryMB": 8572
+   },
+   "darkglass_2x10": {
+    "box": [
+     2187,
+     805,
+     393,
+     464
+    ],
+    "shadowBox": [
+     2014,
+     1135,
+     792,
+     293
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.504,
+    "seconds": 19.3,
+    "bytes": 184012,
+    "memoryMB": 8572
+   },
+   "darkglass_8x10": {
+    "box": [
+     2176,
+     669,
+     432,
+     604
+    ],
+    "shadowBox": [
+     1974,
+     1115,
+     906,
+     338
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.193,
+    "seconds": 25.3,
+    "bytes": 257329,
+    "memoryMB": 8572
+   },
+   "plain_combo": {
+    "box": [
+     2210,
+     1018,
+     318,
+     241
+    ],
+    "shadowBox": [
+     2076,
+     1156,
+     616,
+     164
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.283,
+    "seconds": 13.2,
+    "bytes": 79372,
+    "memoryMB": 8572
+   },
+   "plain_basscab": {
+    "box": [
+     2191,
+     892,
+     371,
+     378
+    ],
+    "shadowBox": [
+     2036,
+     1147,
+     709,
+     223
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.31,
+    "seconds": 17.9,
+    "bytes": 134542,
+    "memoryMB": 8572
+   }
+  },
+  "eq3.lead": {
+   "lead_toneking": {
+    "box": [
+     1839,
+     1026,
+     719,
+     472
+    ],
+    "shadowBox": [
+     1831,
+     1223,
+     737,
+     286
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.178,
+    "seconds": 25.7,
+    "bytes": 137450,
+    "memoryMB": 7974
+   },
+   "lead_nolly_crunch": {
+    "box": [
+     1851,
+     866,
+     660,
+     616
+    ],
+    "shadowBox": [
+     1842,
+     1219,
+     678,
+     274
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.362,
+    "seconds": 20.9,
+    "bytes": 160060,
+    "memoryMB": 8572
+   },
+   "lead_nolly_clean": {
+    "box": [
+     1851,
+     866,
+     660,
+     616
+    ],
+    "shadowBox": [
+     1842,
+     1219,
+     677,
+     271
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.374,
+    "seconds": 26.0,
+    "bytes": 159955,
+    "memoryMB": 8572
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     1851,
+     866,
+     660,
+     616
+    ],
+    "shadowBox": [
+     1842,
+     1219,
+     677,
+     271
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.374,
+    "seconds": 20.9,
+    "bytes": 160166,
+    "memoryMB": 8572
+   },
+   "lead_nolly_lead": {
+    "box": [
+     1851,
+     874,
+     660,
+     608
+    ],
+    "shadowBox": [
+     1842,
+     1223,
+     678,
+     270
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.294,
+    "seconds": 20.1,
+    "bytes": 159233,
+    "memoryMB": 8572
+   },
+   "lead_darkglass_2x10": {
+    "box": [
+     1838,
+     1109,
+     711,
+     374
+    ],
+    "shadowBox": [
+     1828,
+     1211,
+     731,
+     282
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.069,
+    "seconds": 18.3,
+    "bytes": 110616,
+    "memoryMB": 8572
+   },
+   "lead_darkglass_8x10": {
+    "box": [
+     1838,
+     1111,
+     711,
+     372
+    ],
+    "shadowBox": [
+     1828,
+     1211,
+     731,
+     282
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.053,
+    "seconds": 18.1,
+    "bytes": 109945,
+    "memoryMB": 8572
+   }
+  },
+  "eq1.mic": {
+   "mic": {
+    "box": [
+     393,
+     434,
+     298,
+     975
+    ],
+    "shadowBox": [
+     0,
+     1165,
+     885,
+     592
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.028,
+    "seconds": 38.3,
+    "bytes": 184670,
+    "memoryMB": 7974
+   }
+  },
+  "eq2.mic": {
+   "mic": {
+    "box": [
+     1324,
+     434,
+     273,
+     975
+    ],
+    "shadowBox": [
+     1094,
+     1304,
+     737,
+     229
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.011,
+    "seconds": 65.2,
+    "bytes": 143169,
+    "memoryMB": 7974
+   }
+  },
+  "eq1.stand": {
+   "strat": {
+    "box": [
+     595,
+     705,
+     247,
+     646
+    ],
+    "shadowBox": [
+     368,
+     1163,
+     569,
+     346
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.074,
+    "seconds": 27.7,
+    "bytes": 152522,
+    "memoryMB": 7974
+   },
+   "lespaul": {
+    "box": [
+     595,
+     701,
+     247,
+     650
+    ],
+    "shadowBox": [
+     369,
+     1163,
+     577,
+     349
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.088,
+    "seconds": 26.3,
+    "bytes": 139335,
+    "memoryMB": 7974
+   },
+   "es335": {
+    "box": [
+     595,
+     676,
+     247,
+     675
+    ],
+    "shadowBox": [
+     332,
+     1159,
+     614,
+     360
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.071,
+    "seconds": 28.2,
+    "bytes": 178635,
+    "memoryMB": 8063
+   },
+   "acoustic": {
+    "box": [
+     595,
+     686,
+     247,
+     665
+    ],
+    "shadowBox": [
+     334,
+     1163,
+     608,
+     332
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.071,
+    "seconds": 32.8,
+    "bytes": 166692,
+    "memoryMB": 8063
+   },
+   "pjbass": {
+    "box": [
+     595,
+     611,
+     247,
+     740
+    ],
+    "shadowBox": [
+     320,
+     1151,
+     633,
+     334
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.078,
+    "seconds": 31.8,
+    "bytes": 183276,
+    "memoryMB": 8063
+   },
+   "pbass": {
+    "box": [
+     595,
+     611,
+     247,
+     740
+    ],
+    "shadowBox": [
+     328,
+     1151,
+     627,
+     336
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.108,
+    "seconds": 32.2,
+    "bytes": 175009,
+    "memoryMB": 8063
+   }
+  },
+  "eq1.amp": {
+   "toneking_turquoise": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     189,
+     1155,
+     603,
+     122
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.443,
+    "seconds": 14.8,
+    "bytes": 164303,
+    "memoryMB": 8063
+   },
+   "toneking_red": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     188,
+     1154,
+     643,
+     127
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.444,
+    "seconds": 15.7,
+    "bytes": 165048,
+    "memoryMB": 8063
+   },
+   "toneking_brown": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     187,
+     1154,
+     647,
+     145
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.443,
+    "seconds": 14.0,
+    "bytes": 145156,
+    "memoryMB": 8063
+   },
+   "toneking_cream": {
+    "box": [
+     351,
+     983,
+     347,
+     275
+    ],
+    "shadowBox": [
+     190,
+     1155,
+     580,
+     146
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.442,
+    "seconds": 14.6,
+    "bytes": 144803,
+    "memoryMB": 8063
+   },
+   "nolly_clean_clean": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     53,
+     1126,
+     832,
+     251
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.141,
+    "seconds": 23.0,
+    "bytes": 272620,
+    "memoryMB": 8129
+   },
+   "nolly_clean_crunch": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     58,
+     1127,
+     771,
+     206
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.151,
+    "seconds": 22.8,
+    "bytes": 257344,
+    "memoryMB": 8129
+   },
+   "nolly_clean_rhythm": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     53,
+     1126,
+     834,
+     252
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.14,
+    "seconds": 22.5,
+    "bytes": 228599,
+    "memoryMB": 8129
+   },
+   "nolly_clean_lead": {
+    "box": [
+     273,
+     744,
+     440,
+     524
+    ],
+    "shadowBox": [
+     53,
+     1126,
+     834,
+     252
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.14,
+    "seconds": 22.5,
+    "bytes": 253397,
+    "memoryMB": 8129
+   },
+   "nolly_crunch_clean": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     0,
+     1125,
+     865,
+     390
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.386,
+    "seconds": 24.1,
+    "bytes": 304532,
+    "memoryMB": 8129
+   },
+   "nolly_crunch_crunch": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     54,
+     1126,
+     762,
+     208
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.389,
+    "seconds": 27.4,
+    "bytes": 286286,
+    "memoryMB": 8129
+   },
+   "nolly_crunch_rhythm": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     0,
+     1125,
+     869,
+     390
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.385,
+    "seconds": 22.4,
+    "bytes": 259539,
+    "memoryMB": 8129
+   },
+   "nolly_crunch_lead": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     0,
+     1125,
+     869,
+     390
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.385,
+    "seconds": 23.1,
+    "bytes": 285794,
+    "memoryMB": 8129
+   },
+   "nolly_rhythm_clean": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     46,
+     1125,
+     822,
+     390
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.388,
+    "seconds": 23.1,
+    "bytes": 275326,
+    "memoryMB": 8129
+   },
+   "nolly_rhythm_crunch": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     52,
+     1125,
+     771,
+     215
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.392,
+    "seconds": 24.5,
+    "bytes": 256499,
+    "memoryMB": 8129
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     46,
+     1125,
+     876,
+     390
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.386,
+    "seconds": 22.2,
+    "bytes": 230511,
+    "memoryMB": 8129
+   },
+   "nolly_rhythm_lead": {
+    "box": [
+     273,
+     741,
+     440,
+     527
+    ],
+    "shadowBox": [
+     46,
+     1125,
+     876,
+     390
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.387,
+    "seconds": 23.4,
+    "bytes": 256792,
+    "memoryMB": 8129
+   },
+   "nolly_lead_clean": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     50,
+     1127,
+     814,
+     342
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.39,
+    "seconds": 22.0,
+    "bytes": 258908,
+    "memoryMB": 8129
+   },
+   "nolly_lead_crunch": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     54,
+     1127,
+     764,
+     212
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.391,
+    "seconds": 22.4,
+    "bytes": 240800,
+    "memoryMB": 8129
+   },
+   "nolly_lead_rhythm": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     49,
+     1127,
+     876,
+     343
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.388,
+    "seconds": 20.9,
+    "bytes": 213828,
+    "memoryMB": 8129
+   },
+   "nolly_lead_lead": {
+    "box": [
+     273,
+     755,
+     440,
+     513
+    ],
+    "shadowBox": [
+     49,
+     1127,
+     876,
+     343
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.388,
+    "seconds": 23.0,
+    "bytes": 239526,
+    "memoryMB": 8129
+   },
+   "darkglass_2x10": {
+    "box": [
+     276,
+     805,
+     395,
+     464
+    ],
+    "shadowBox": [
+     69,
+     1135,
+     801,
+     243
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.106,
+    "seconds": 23.1,
+    "bytes": 175439,
+    "memoryMB": 8129
+   },
+   "darkglass_8x10": {
+    "box": [
+     246,
+     669,
+     435,
+     604
+    ],
+    "shadowBox": [
+     0,
+     1115,
+     908,
+     323
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.143,
+    "seconds": 29.5,
+    "bytes": 250060,
+    "memoryMB": 8129
+   },
+   "plain_combo": {
+    "box": [
+     329,
+     1018,
+     319,
+     241
+    ],
+    "shadowBox": [
+     166,
+     1161,
+     618,
+     169
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.204,
+    "seconds": 14.4,
+    "bytes": 75088,
+    "memoryMB": 8129
+   },
+   "plain_basscab": {
+    "box": [
+     293,
+     892,
+     374,
+     379
+    ],
+    "shadowBox": [
+     109,
+     1147,
+     731,
+     216
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.163,
+    "seconds": 15.9,
+    "bytes": 128311,
+    "memoryMB": 8129
+   }
+  },
+  "eq1.keys": {
+   "keys": {
+    "box": [
+     231,
+     928,
+     748,
+     403
+    ],
+    "shadowBox": [
+     39,
+     1195,
+     1098,
+     284
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.569,
+    "seconds": 20.5,
+    "bytes": 223408,
+    "memoryMB": 8129
+   }
+  },
+  "eq2.keys": {
+   "keys": {
+    "box": [
+     1088,
+     930,
+     704,
+     398
+    ],
+    "shadowBox": [
+     937,
+     1195,
+     1010,
+     253
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.486,
+    "seconds": 20.5,
+    "bytes": 216437,
+    "memoryMB": 8572
+   }
+  },
+  "eq3.keys": {
+   "keys": {
+    "box": [
+     1901,
+     930,
+     743,
+     399
+    ],
+    "shadowBox": [
+     1743,
+     1195,
+     1137,
+     282
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.579,
+    "seconds": 22.7,
+    "bytes": 223310,
+    "memoryMB": 8572
+   }
+  },
+  "eq3.mic": {
+   "mic": {
+    "box": [
+     2189,
+     435,
+     254,
+     973
+    ],
+    "shadowBox": [
+     1920,
+     1160,
+     959,
+     280
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.108,
+    "seconds": 35.6,
+    "bytes": 151420,
+    "memoryMB": 8572
+   }
+  },
+  "eq1.board": {
+   "board_toneking": {
+    "box": [
+     260,
+     1330,
+     547,
+     178
+    ],
+    "shadowBox": [
+     235,
+     1355,
+     587,
+     162
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.06,
+    "seconds": 18.5,
+    "bytes": 85652,
+    "memoryMB": 8572
+   },
+   "board_nolly": {
+    "box": [
+     301,
+     1344,
+     471,
+     147
+    ],
+    "shadowBox": [
+     278,
+     1368,
+     507,
+     134
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.063,
+    "seconds": 16.0,
+    "bytes": 61165,
+    "memoryMB": 8572
+   },
+   "board_darkglass_b7k": {
+    "box": [
+     265,
+     1343,
+     544,
+     151
+    ],
+    "shadowBox": [
+     237,
+     1369,
+     586,
+     134
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.051,
+    "seconds": 16.4,
+    "bytes": 76394,
+    "memoryMB": 8572
+   },
+   "board_darkglass_vdu": {
+    "box": [
+     265,
+     1343,
+     544,
+     151
+    ],
+    "shadowBox": [
+     237,
+     1369,
+     586,
+     134
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.051,
+    "seconds": 16.3,
+    "bytes": 77218,
+    "memoryMB": 8572
+   }
+  },
+  "eq1.lead": {
+   "lead_toneking": {
+    "box": [
+     195,
+     1033,
+     679,
+     486
+    ],
+    "shadowBox": [
+     185,
+     1251,
+     697,
+     274
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.125,
+    "seconds": 17.3,
+    "bytes": 124015,
+    "memoryMB": 8572
+   },
+   "lead_nolly_clean": {
+    "box": [
+     245,
+     873,
+     597,
+     630
+    ],
+    "shadowBox": [
+     235,
+     1261,
+     617,
+     252
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.196,
+    "seconds": 17.6,
+    "bytes": 141023,
+    "memoryMB": 8572
+   },
+   "lead_nolly_crunch": {
+    "box": [
+     245,
+     872,
+     597,
+     631
+    ],
+    "shadowBox": [
+     235,
+     1261,
+     617,
+     252
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.213,
+    "seconds": 18.3,
+    "bytes": 141411,
+    "memoryMB": 8572
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     245,
+     873,
+     597,
+     630
+    ],
+    "shadowBox": [
+     235,
+     1261,
+     617,
+     252
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.196,
+    "seconds": 18.3,
+    "bytes": 141146,
+    "memoryMB": 8572
+   },
+   "lead_nolly_lead": {
+    "box": [
+     245,
+     880,
+     597,
+     623
+    ],
+    "shadowBox": [
+     235,
+     1257,
+     617,
+     256
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.175,
+    "seconds": 20.2,
+    "bytes": 140026,
+    "memoryMB": 8572
+   },
+   "lead_darkglass_2x10": {
+    "box": [
+     201,
+     1126,
+     678,
+     379
+    ],
+    "shadowBox": [
+     194,
+     1238,
+     690,
+     279
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.069,
+    "seconds": 16.9,
+    "bytes": 102680,
+    "memoryMB": 8572
+   },
+   "lead_darkglass_8x10": {
+    "box": [
+     201,
+     1129,
+     678,
+     376
+    ],
+    "shadowBox": [
+     194,
+     1242,
+     689,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.076,
+    "seconds": 16.1,
+    "bytes": 102127,
+    "memoryMB": 8572
+   }
+  }
+ },
+ "truth": {
+  "drummer": {
+   "mean": 1.27,
+   "p99": 6.0,
+   "max": 75,
+   "over8": 0.48
+  },
+  "drummer3": {
+   "mean": 1.25,
+   "p99": 6.0,
+   "max": 93,
+   "over8": 0.53
+  },
+  "full3": {
+   "mean": 1.84,
+   "p99": 12.0,
+   "max": 156,
+   "over8": 1.81
+  },
+  "guitarist": {
+   "mean": 1.44,
+   "p99": 6.0,
+   "max": 86,
+   "over8": 0.43
+  },
+  "guitarist3": {
+   "mean": 1.57,
+   "p99": 8.0,
+   "max": 106,
+   "over8": 0.87
+  },
+  "singer": {
+   "mean": 1.07,
+   "p99": 3.0,
+   "max": 56,
+   "over8": 0.07
+  }
+ },
+ "pauses": [],
+ "exposure": 0.5,
+ "liftCheck": {
+  "curveWorst": 1.64
+ }
+}

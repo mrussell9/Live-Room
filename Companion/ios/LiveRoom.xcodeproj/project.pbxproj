@@ -1,0 +1,24 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A1B2C3D4E5F60718293A4B01 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LiveRoom.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F60718293A4B02 = {isa = PBXFileSystemSynchronizedRootGroup; path = LiveRoom; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B03 = {isa = PBXGroup; children = (A1B2C3D4E5F60718293A4B02, A1B2C3D4E5F60718293A4B04, ); sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B04 = {isa = PBXGroup; children = (A1B2C3D4E5F60718293A4B01, ); name = Products; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B05 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F60718293A4B06 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F60718293A4B07 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F60718293A4B08 = {isa = PBXNativeTarget; buildConfigurationList = A1B2C3D4E5F60718293A4B0B; buildPhases = (A1B2C3D4E5F60718293A4B05, A1B2C3D4E5F60718293A4B06, A1B2C3D4E5F60718293A4B07, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A1B2C3D4E5F60718293A4B02, ); name = LiveRoom; productName = LiveRoom; productReference = A1B2C3D4E5F60718293A4B01; productType = "com.apple.product-type.application"; };
+		A1B2C3D4E5F60718293A4B09 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; }; buildConfigurationList = A1B2C3D4E5F60718293A4B0A; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = A1B2C3D4E5F60718293A4B03; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = A1B2C3D4E5F60718293A4B04; projectDirPath = ""; projectRoot = ""; targets = (A1B2C3D4E5F60718293A4B08, ); };
+		A1B2C3D4E5F60718293A4B0A = {isa = XCConfigurationList; buildConfigurations = (A1B2C3D4E5F60718293A4B0C, A1B2C3D4E5F60718293A4B0D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1B2C3D4E5F60718293A4B0B = {isa = XCConfigurationList; buildConfigurations = (A1B2C3D4E5F60718293A4B0E, A1B2C3D4E5F60718293A4B0F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1B2C3D4E5F60718293A4B0C = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; }; name = Debug; };
+		A1B2C3D4E5F60718293A4B0D = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; name = Release; };
+		A1B2C3D4E5F60718293A4B0E = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 753RBXT8C9; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_CFBundleDisplayName = "Live Room"; INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait; INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleLightContent; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.local.liveroom.companion; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = NO; TARGETED_DEVICE_FAMILY = 1; }; name = Debug; };
+		A1B2C3D4E5F60718293A4B0F = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; DEVELOPMENT_TEAM = 753RBXT8C9; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_CFBundleDisplayName = "Live Room"; INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait; INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleLightContent; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.local.liveroom.companion; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = NO; TARGETED_DEVICE_FAMILY = 1; }; name = Release; };
+	};
+	rootObject = A1B2C3D4E5F60718293A4B09;
+}

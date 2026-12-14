@@ -1,0 +1,256 @@
+#pragma once
+
+#include "Project.h"
+
+class Engine;
+struct Member;
+
+/** The Studio: Live Room's recorder and timeline. It plays a Project (Project.h) through the same band,
+    plugins and mixer as the live room, and records the band into it.
+
+    HOW IT FITS THE LIVE ROOM
+      - The band keeps playing live exactly as before; the Studio adds recorded tracks beside them.
+      - An audio track, "wet" or "dry", plays into the main mix and every monitor mix like one more
+        instrument. Wet is the sound as it was heard (after the player's plugin); dry is the bare input from
+        the interface, to be built on with the track's own effects.
+      - A "midi" track plays through its member's plugin, in place of that member's live MIDI while the
+        timeline is playing (so a recorded drum performance can be given a new kit). A member whose midi
+        track is ARMED plays live instead.
+      - The timeline has a position. Plugins see it as their host transport (Superior Drummer's grooves, tempo
+        delays), and the click follows it.
+
+    WHAT RECORDING CAPTURES, for every armed track, all at once and sample-aligned:
+      wet track    the member's sound after their plugin and before their volume
+      dry track    the member's bare input, before their plugin
+      midi track   what the member's MIDI instrument (the e-drums) sent
+    Recording a member for the first time makes their tracks. Recording over existing clips makes a new take
+    and keeps the old ones beneath it (Project: take groups). Latency is compensated: what is recorded lines
+    up with what the player heard.
+
+    Everything here is called on the message thread. The audio thread reads a snapshot of the project that is
+    rebuilt whenever the project changes: it never touches the ValueTree, takes a lock or reads a file itself.
+*/
+namespace studio
+{
+class Studio final : public ChangeBroadcaster   // tells listeners when play/record state or the open project changes
+{
+public:
+    explicit Studio (Engine&);
+    ~Studio() override;
+
+    // ---- the open project (there is always one; it may be new and unsaved)
+    Project& project();
+    File projectsFolder() const;                 // <data folder>/Projects
+    /** Where an export goes unless another folder is chosen: Music > Live Room > the song's name (Music > Live Room
+        for a song not yet saved), where people look for their music, never the app's data folder the songs live
+        in. A test copy (LIVEROOM_DATA_DIR) uses <data folder>/Recordings in place of Music > Live Room, as the band's
+        recordings do (Engine::recordingsFolder). Not made here: the export makes it. */
+    File exportsFolder() const;
+    bool newProject (const String& name);        // at the audio device's sample rate and the band's tempo
+    bool openProject (const String& name);
+    void saveProject();                          // also happens by itself after edits, and when recording stops
+
+    // ---- songs. Each song the band records is a project of its own. The ones in use are kept as tabs, in
+    //      order; switching is quick and loses nothing (the song being left is saved first). None of these
+    //      work while recording or exporting (they return false).
+    StringArray songTabs() const;                // project names, in tab order; always includes the open one
+    String currentSong() const;
+    bool newSong (const String& name);           // a fresh project (band's tempo, device's rate) in a new tab, and opens it
+    bool switchSong (const String& name);        // opens it, adding a tab if it has none
+    bool renameSong (const String& newName);     // the open one
+    void closeSongTab (const String& name);      // takes the tab away; the project stays on disk. Not the last tab.
+    void moveSongTab (const String& name, int toIndex);
+
+    // ---- recording the whole band in one go, from anywhere in the app
+    /** Records every band member at once as one band take: makes sure each has their tracks, inside the folder
+        "Full band takes" (made if missing, kept closed), starts from the beginning of the song after the
+        count-in, and while recording nothing recorded earlier in that folder is heard. When it stops, the take is
+        a BANDTAKE (Project.h) named "Take N" and is the chosen one; arming is put back as it was.
+        False, with message() saying why, if it can't start.
+    */
+    bool recordBand();
+    bool isRecordingBand() const;
+    /** For the Stage's R light and red wash. Message thread only; reads nothing the audio thread writes.
+        isRecordingMember: a take is being recorded (recordBand or record(), count-in included) and it has at
+        least one track of this member (Member::uid). Becomes false when the take stops.
+        wouldRecordInBandTake: recordBand() pressed now would record this member: the same rule recordBand uses
+        (on the band, not on standby, and given what plays it: an instrument played over MIDI with no MIDI
+        device chosen is left out, unless it is a drum kit heard as its module's own sound; so is any other
+        instrument with no input chosen, with an amp or effect plugin or without). False for an unknown uid. */
+    bool isRecordingMember (const String& uid) const;
+    bool wouldRecordInBandTake (const String& uid) const;
+    /** What this instrument has not been given that it cannot be heard without, in the words shown for it:
+        "No input chosen" (it comes in through an input and none is chosen), or for one played over MIDI with
+        no MIDI device chosen "Electronic kit not chosen" / "Keyboard not chosen" / "No MIDI device chosen". Empty when
+        nothing is missing. Every live instrument wouldRecordInBandTake leaves out has one, and it is the reason:
+        the Stage's rows, inspector and "Not being recorded" sentence and recordBand's refusal all take the words
+        from here, the only place they are written. (A kit heard as its module's own sound can have one and
+        still be recorded.) Message thread only (reads Member). */
+    static String notChosen (const Member&);
+    ValueTree bandFolder (bool createIfMissing);
+
+    // ---- the Studio's own Record take: one button that says what it will record (docs/stage4-plan.md 1.3)
+    /** What the Studio's own Record take would record if it were pressed now; while a take is being recorded,
+        what that take is recording.
+          - With no armed track that record() would record: the band, as one band take (`band`, no `tracks`).
+          - Otherwise those armed tracks, named as the song shows them, in its order: a player's dry or MIDI copy
+            armed beside their wet track (same player, same folder) is part of that track and not counted again,
+            so arming one player is "1 track".
+        `leftOut` is filled in whichever it is: every instrument in use that a band take would leave out, with the
+        reason in notChosen's words (during a band take: the ones that take is not recording, with what they
+        still lack).
+        ONLY the Studio's own Record take names a target and records armed tracks. Record take on the Stage, on
+        the Mixes tab and on a phone (bandRecord) is always recordBand(), whatever is armed here, and shows no
+        target (the owner, 2026-12-13). Message thread only.
+    */
+    struct RecordTarget
+    {
+        bool band = true;
+        StringArray tracks;                      // empty for the band
+        struct LeftOut { String uid, name, why; };   // name: "Mason's vocals"; why: "No input chosen"
+        std::vector<LeftOut> leftOut;
+        String words() const   { return band ? String ("Band") : tracks.size() == 1 ? String ("1 track") : String (tracks.size()) + " tracks"; }
+    };
+
+    RecordTarget recordTarget() const;
+    /** The Studio's own Record take: recordBand() with the band as its target, record() with armed tracks.
+        False, with message() saying why, if nothing started. */
+    bool recordTake();
+
+    // ---- transport
+    void play();                                 // from the current position
+    /** Stops playing or recording. Stopping a take puts the playhead back where the take began: the top of the
+        song for a band take; for armed tracks, where the timeline started rolling for it (with punch, the start
+        of the run-up). So does a take that ends by itself (the device lost, the disk full). A punch that has run
+        its course leaves playback going: the Stop that ends that playing goes back too, unless the playhead was
+        moved by hand meanwhile. A second stop returns to where play began, as it always did. */
+    void stop();
+    void record();                               // records every armed track, after the count-in if there is one
+    bool isPlaying() const;
+    bool isRecording() const;
+    bool isCountingIn() const;
+    int64 position() const;                      // the playhead, in samples (safe to call at screen refresh rate)
+    void locate (int64 position);                // works while stopped or playing
+    void setCountInBars (int bars);              // 0..4
+    int countInBars() const;
+
+    /** Punch: with a range set, record() plays from a little before it and records only inside it. */
+    void setPunch (int64 from, int64 to, bool on);
+    bool punchOn() const;
+    int64 punchStart() const;
+    int64 punchEnd() const;
+
+    // ---- tracks and the band
+    /** Makes sure this member's instrument has its tracks (wet and dry for a guitar, bass or voice; wet and midi
+        for a MIDI instrument) outside the band's folder, and returns them. Used when arming someone for the first time.
+    */
+    Array<ValueTree> tracksFor (int memberId);
+    /** Arming is for the member's tracks outside the band's folder (made if there are none: a track added in the
+        Studio never goes into "Full band takes"); with inBandFolder, for the ones already in it. Disarming
+        is for all of them.
+    */
+    void armMember (int memberId, bool armed, bool inBandFolder = false);
+
+    // ---- effects on an audio track (wet or dry): plugins its sound passes through, in order, before its volume.
+    //      Kept with the song (Project.h, FX). A MIDI track has none: it plays through its player's plugin.
+    Array<PluginDescription> effectChoices() const;              // every installed plugin that is not a MIDI instrument
+    bool addEffect (int trackId, const PluginDescription&);      // at the end of the track's effects
+    void removeEffect (int effectId);
+    bool loadEffectAgain (int effectId);                         // one that could not be loaded, with the settings the song has for it. False: nothing done
+    void moveEffect (int effectId, int by);                      // earlier (-1) or later (+1) in its track's chain
+
+    /** Separate outputs: a plugin with several stereo outputs (a drum plugin with one per drum) can have each
+        recorded on a track of its own. Pairs count from 0. */
+    int outputPairsOf (const ValueTree& track) const;            // of the plugin of the member whose track this is (1 for most)
+    Array<int> outputsInUse (const ValueTree& track) const;      // the pairs that have carried sound since the plugin was loaded
+    int addOutputTracks (const ValueTree& beside, const Array<int>& pairs);   // returns how many tracks were made
+    void setEffectBypassed (int effectId, bool bypassed);
+    void openEffect (int effectId);                              // its own window (or that window to the front)
+    void closeEffectWindow (int effectId);                       // its settings are kept first
+    bool effectInOwnWindow (int effectId) const;
+    void setEffectInPanel (int effectId);                        // the one the effects panel shows: its settings are kept like an open window's (0: none)
+    std::shared_ptr<AudioProcessor> effectProcessor (int effectId) const;   // none while it is loading, or if it could not be loaded. Whoever shows its editor keeps this for as long as the editor lives
+    std::function<void (int effectId)> onEffectGoing;            // its plugin is about to be let go: give its view up before this returns
+    String effectStatus (int effectId) const;                    // empty when it is working; else "Loading..." or what went wrong
+
+    float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
+
+    /** One take heard alone (Option-click a take lane): this track is heard as if it were soloed, whatever its mute,
+        playing these clips (one take's pieces, muted or not) in place of what it plays. Not an edit, not saved,
+        nothing to undo: it reaches the audio thread as a new snapshot. It ends with endAudition(), at Stop, at any
+        edit of that track, when a take starts and when the song changes. False (nothing changed) during a take or
+        an export, or for no such track or no clips. Message thread only. */
+    bool auditionTake (int trackId, const Array<int>& clipIds);
+    void endAudition();
+    int auditionedTrack() const;                 // 0 when no take is heard alone
+
+    /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
+        test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
+        (Arrange::setTrackMix, which puts itself here for as long as it lives). Nothing else calls it. */
+    std::function<bool (int trackId, const String& property, const var& value, bool sameGesture)> trackMixDoor;
+    /** Test copies only, likewise: the word "arrange" (`studio do=arrange verb=...`) is handed to the arrange view
+        (Arrange::testDoor), and its answer is shown in the state as "arrange". Nothing else calls it. */
+    std::function<var (const var& command)> arrangeDoor;
+
+    // ---- pictures of the audio
+    AudioThumbnailCache& thumbnails();
+    AudioFormatManager& formats();
+
+    /** A take while it is being recorded, for drawing it as it grows (the file itself can't be read for a
+        thumbnail until it is closed). `start` is where the clip will begin on the timeline and `length` how much
+        of it there is so far, in samples. Its picture is one lowest and one highest sample (-1..1, all channels
+        together) for every `samplesPerPeak` samples from `start`; there are `numPeaks` of them so far.
+        takeSoFar fills in `info` and appends the peaks from number `firstPeak` on to `minima` and `maxima` (pass
+        how many you already have, so each call only brings the new ones). It returns false if that track is not
+        being recorded. A MIDI track's take has a start and a length but no peaks. Message thread.
+    */
+    struct TakeSoFar
+    {
+        int64 start = 0, length = 0;
+        int samplesPerPeak = 0, numPeaks = 0;
+    };
+
+    bool takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const;
+
+    // ---- undo and redo. Go through these, not project().undo: while a recording is being made nothing may be
+    //      undone or redone (the take is not on the timeline yet, and what is there must stay put), so both
+    //      refuse then (false, with message() saying why) and canUndo/canRedo are false.
+    bool canUndo() const;
+    bool canRedo() const;
+    bool undo();
+    bool redo();
+
+    /** While recordBand's take is being recorded: the name it will get ("Take 3"). Empty otherwise. */
+    String recordingTakeName() const;
+
+    // ---- what the user must be told
+    /** The latest thing the user has to know about, in a sentence or two ready to show: a recording that stopped
+        and why, a project that couldn't be saved, a damaged project opened from its backup, a disk nearly full,
+        why Record or Play did nothing. Empty when there is nothing. It stays until clearMessage() is called or
+        something newer replaces it (only the latest is kept); nothing else clears it, except that "couldn't save"
+        goes by itself once a save succeeds. A change message is sent whenever it changes. Message thread.
+    */
+    String message() const;
+    void clearMessage();
+
+    /** Plays one note through that member's instrument plugin only (trying a note in the piano roll), on MIDI
+        channel 1. It is let go by itself after about 0.4 s, or when the next one is asked for. Not recorded.
+    */
+    void audition (int memberId, int note, int velocity);
+
+    // ---- export
+    /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
+        and optionally a file per track. `progress` is called on the message thread with 0..1; returning false
+        from it cancels. Returns false if it could not start (already exporting, or recording).
+    */
+    bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
+                    std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished);
+    bool isExporting() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Studio)
+};
+}

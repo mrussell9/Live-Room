@@ -1,0 +1,4297 @@
+#include "Studio.h"
+#include "Timeline.h"
+#include "../Engine.h"
+
+/*  The message-thread half of the Studio. What it does, in the order it appears below:
+
+    THE PROJECT     keeps one open, remembers which, saves it a few seconds after any edit.
+    THE SNAPSHOT    whenever the project or the band changes, flattens the project into what the audio thread
+                    plays (Timeline.h) and hands it over.
+    RECORDING       gives every armed track a tap and a file, starts the timeline, and when it stops turns the
+                    files into clips: one undoable edit, as new takes over whatever they cover.
+    EXPORT          takes the graph away from the audio device, runs it as fast as it will go on another
+                    thread, and gives it back.
+
+    LATENCY         A player hears timeline position P when the block that contains P has passed through the
+                    graph's delay compensation (G samples: zero unless a plugin reports a delay) and the
+                    output's latency (O). What they play in answer comes back through the input's latency (I),
+                    one device buffer later (B). So a sample recorded at the bare input belongs G + O + B + I
+                    earlier on the timeline than the block it arrived in; one recorded after the member's
+                    plugin belongs that plugin's own delay earlier still; and a MIDI message, which has no
+                    input latency, belongs G + O + B earlier (as does the sound an instrument plugin makes of
+                    it, plus that plugin's delay). Each file is longer than its clip by that much
+                    at the front (the clip's offset skips it), and the taps run on that much longer after
+                    stop, so nothing played before the stop is lost.
+*/
+namespace studio
+{
+namespace
+{
+int64 intOf (const ValueTree& v, const Identifier& name)     { return (int64) v.getProperty (name, 0); }
+String textOf (const ValueTree& v, const Identifier& name)   { return v.getProperty (name).toString(); }
+bool flagOf (const ValueTree& v, const Identifier& name)     { return (bool) v.getProperty (name, false); }
+
+var object()   { return var (new DynamicObject()); }
+void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->setProperty (name, value); }
+
+std::unique_ptr<AudioFormatWriter> wavWriter (const File& file, double sampleRate, int channels, int bits)
+{
+    if (file.existsAsFile())   // never write over anything
+        return {};
+
+    std::unique_ptr<OutputStream> stream { file.createOutputStream() };
+
+    if (stream == nullptr)
+        return {};
+
+    WavAudioFormat wav;
+    return wav.createWriterFor (stream, AudioFormatWriterOptions{}.withSampleRate (sampleRate)
+                                                                    .withNumChannels (channels)
+                                                                    .withBitsPerSample (bits)
+                                                                    .withSampleFormat (bits == 32 ? AudioFormatWriterOptions::SampleFormat::floatingPoint
+                                                                                                  : AudioFormatWriterOptions::SampleFormat::integral));
+}
+}
+
+//==============================================================================
+struct Studio::Impl final : private ValueTree::Listener,
+                            private AsyncUpdater,
+                            private Timer,
+                            private ChangeListener
+{
+    Impl (Studio& o, Engine& e) : owner (o), engine (e), timeline (e.timeline)
+    {
+        formats.registerBasicFormats();
+        project.tree.addListener (this);
+
+        if (const auto saved = parseXML (settingsFile()))
+        {
+            countIn = jlimit (0, 4, saved->getIntAttribute ("countInBars", 0));
+            const auto last = saved->getStringAttribute ("project");
+
+            for (auto* song : saved->getChildWithTagNameIterator ("Song"))   // the tabs, as they were left
+                if (const auto name = song->getStringAttribute ("name"); projectsFolder().getChildFile (name).getChildFile ("project.xml").existsAsFile())
+                    tabs.addIfNotAlreadyThere (name);
+
+            // Loading the tree at launch must not hand the project's tempo to the band.
+            const ScopedValueSetter<bool> quiet (ownChange, true);
+
+            if (last.isNotEmpty() && openFolder (projectsFolder().getChildFile (last)))
+                opened (false);
+        }
+
+        if (project.folder() == File())
+            followBandTempo();
+
+        currentTab = project.name();
+        syncTabs();
+
+        project.undo.clearUndoHistory();
+        engine.addChangeListener (this);
+        engine.onBandChanging = [this] (int memberId) { bandChanging (memberId); };
+        timeline.describe = [this] { return describe(); };
+        timeline.command = [this] (const var& c) { command (c); };
+        rebuild();
+        startTimer (50);
+    }
+
+    ~Impl() override
+    {
+        stopTimer();
+        cancelExport();
+        closing = true;
+        halt();
+        finishRecording();
+        engine.onBandChanging = nullptr;
+        timeline.describe = nullptr;
+        timeline.command = nullptr;
+        engine.removeChangeListener (this);
+        project.tree.removeListener (this);
+        cancelPendingUpdate();
+        releaseTestCapture();
+
+        keepOpenEffectStates();
+
+        if (project.isDirty())
+            saveNow();
+
+        *alive = false;
+        writeSettings();
+        timeline.setSnapshot (nullptr);
+        timeline.waitForAudioThread();
+        effectsGoing();
+        effects.clear();
+    }
+
+    //==========================================================================
+    // WHAT THE USER MUST BE TOLD
+    /** The latest thing the user has to know (a recording that stopped and why, a save that failed, a disk
+        nearly full). It stays until they dismiss it or something newer takes its place.
+    */
+    void tell (const String& text)
+    {
+        if (text != notice)
+        {
+            notice = text;
+            owner.sendChangeMessage();
+        }
+    }
+
+    /** Saves the project. If that can't be done the user is told, once, and it is tried again at longer and
+        longer intervals (5 s, 10 s... up to a minute) rather than on every tick.
+    */
+    bool saveNow()
+    {
+        if (project.folder() == File())
+            return false;
+
+        const auto saveFailedText = "Couldn't save the project in " + project.folder().getFullPathName()
+                                  + " (is the disk full, or the folder read-only?). It will be tried again; nothing is lost while Live Room stays open.";
+
+        ++saveAttempts;
+
+        if (project.save())
+        {
+            saveRetryIn = 0;
+
+            if (notice.startsWith ("Couldn't save the project"))
+                tell ({});
+
+            removeFinishedJournal();
+            return true;
+        }
+
+        saveRetryIn = saveRetryIn == 0 ? 5000u : jmin (60000u, saveRetryIn * 2);
+        nextSaveAt = Time::getMillisecondCounter() + saveRetryIn;
+        tell (saveFailedText);
+        return false;
+    }
+
+    /** Opens a project folder. If its project.xml can't be read, the last good copy kept beside it is used
+        instead (the unreadable one is kept too, under another name), and the user is told.
+    */
+    bool openFolder (const File& folder)
+    {
+        if (project.open (folder))
+            return true;
+
+        const auto main = folder.getChildFile ("project.xml"), backup = folder.getChildFile ("project.xml.bak");
+
+        if (! backup.existsAsFile())
+            return false;
+
+        const auto aside = folder.getChildFile ("project.xml.damaged").getNonexistentSibling();
+
+        if (main.existsAsFile() && ! main.moveFileTo (aside))
+            return false;
+
+        if (! backup.copyFileTo (main) || ! project.open (folder))
+            return false;
+
+        tell ("The project file of \"" + folder.getFileName() + "\" could not be read, so its last good copy was opened instead. "
+              "Anything done since that copy was made may be missing. (The unreadable file is kept as " + aside.getFileName() + ".)");
+        return true;
+    }
+
+    //==========================================================================
+    // THE PROJECT
+    File settingsFile() const     { return engine.dataFolder().getChildFile ("studio.xml"); }
+    File projectsFolder() const   { return engine.dataFolder().getChildFile ("Projects"); }
+
+    /** Keeps the list of song tabs true to the open project: it always has a tab; a tab whose project has been
+        renamed (or has only now been given a name and a folder) follows it.
+    */
+    void syncTabs()
+    {
+        const auto now = project.name();
+
+        if (now != currentTab)
+        {
+            const auto old = tabs.indexOf (currentTab);
+            const auto oldIsGone = old >= 0 && ! projectsFolder().getChildFile (currentTab).getChildFile ("project.xml").existsAsFile();
+
+            if (oldIsGone && ! tabs.contains (now))      tabs.set (old, now);
+            else if (oldIsGone)                          tabs.remove (old);
+            else if (! tabs.contains (now))              tabs.insert (old >= 0 ? old + 1 : tabs.size(), now);
+
+            currentTab = now;
+        }
+
+        if (! tabs.contains (now))
+            tabs.add (now);
+    }
+
+    /** studio.xml: the song tabs in order, which one is open, and the count-in. Written whenever any of it changes. */
+    void writeSettings()
+    {
+        syncTabs();
+        XmlElement settings ("Studio");
+        settings.setAttribute ("project", project.folder() != File() ? project.folder().getFileName() : String());
+        settings.setAttribute ("countInBars", countIn);
+
+        for (const auto& tab : tabs)
+            if (projectsFolder().getChildFile (tab).isDirectory())   // (an unsaved song has nothing to come back to)
+                settings.createNewChildElement ("Song")->setAttribute ("name", tab);
+
+        settings.writeTo (settingsFile());
+    }
+
+    //==========================================================================
+    // SONGS: each a project of its own, kept as tabs
+    bool busy() const   { return recording != nullptr || exporting != nullptr; }
+
+    /** Undo and redo for the screens: refused while a recording is being made. */
+    bool undoOrRedo (bool back)
+    {
+        if (recording != nullptr)
+        {
+            tell ("Not while recording: press Stop first.");
+            return false;
+        }
+
+        return back ? project.undo.undo() : project.undo.redo();
+    }
+
+    String recordingTakeName() const
+    {
+        if (recording == nullptr || ! recording->band)
+            return {};
+
+        auto number = 1;
+
+        for (const auto& take : project.bandTakes())
+            if (const auto text = textOf (take, ids::name); text.startsWith ("Take "))
+                number = jmax (number, text.substring (5).getIntValue() + 1);
+
+        return "Take " + String (number);
+    }
+
+    /** Before the open song is left: one that has something in it but no folder yet is given one, so it is there to come back to. */
+    void keepUnsavedSong()
+    {
+        if (project.folder() == File() && project.numTracks() > 0)
+            giveProjectAHome();
+    }
+
+    bool newSong (const String& name)
+    {
+        if (busy())
+            return false;
+
+        keepUnsavedSong();
+        return newProject (name);
+    }
+
+    bool switchSong (const String& name)
+    {
+        if (busy() || name.isEmpty())
+            return false;
+
+        if (name == project.name())
+            return true;
+
+        const auto started = Time::getMillisecondCounterHiRes();
+        keepUnsavedSong();
+
+        if (notice.startsWith ("This project was recorded at"))   // (said of the song being left)
+            tell ({});
+
+        if (! openProject (name))
+        {
+            const auto folder = projectsFolder().getChildFile (name);
+            tell (! folder.isDirectory() ? "The song \"" + name + "\" is no longer on the disk."
+                                         : "The song \"" + name + "\" could not be opened: its project file can't be read, and there is no earlier copy of it.");
+            return false;
+        }
+
+        lastSwitchMs = Time::getMillisecondCounterHiRes() - started;
+        return true;
+    }
+
+    bool renameSong (const String& newName)
+    {
+        if (busy() || newName.trim().isEmpty())
+            return false;
+
+        if (newName.trim() == project.name())
+            return true;
+
+        if (! (project.folder() == File() ? project.saveAs (projectsFolder(), newName.trim()) : project.rename (newName.trim())))
+        {
+            tell (projectsFolder().getChildFile (File::createLegalFileName (newName.trim())).exists()
+                    ? "There is already a song called \"" + newName.trim() + "\"." : "The song could not be renamed to \"" + newName.trim() + "\".");
+            return false;
+        }
+
+        writeSettings();   // (the tab follows the name)
+        owner.sendChangeMessage();
+        return true;
+    }
+
+    void closeSongTab (const String& name)
+    {
+        syncTabs();
+        const auto index = tabs.indexOf (name);
+
+        if (index < 0 || tabs.size() < 2)
+            return;
+
+        if (name == project.name() && ! switchSong (tabs[index > 0 ? index - 1 : 1]))
+            return;
+
+        tabs.removeString (name);
+        writeSettings();
+        owner.sendChangeMessage();
+    }
+
+    void moveSongTab (const String& name, int toIndex)
+    {
+        syncTabs();
+
+        if (const auto index = tabs.indexOf (name); index >= 0)
+        {
+            tabs.move (index, jlimit (0, tabs.size() - 1, toIndex));
+            writeSettings();
+            owner.sendChangeMessage();
+        }
+    }
+
+    double deviceRate() const
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        return device != nullptr ? device->getCurrentSampleRate() : 0.0;
+    }
+
+    bool hasClips() const
+    {
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && track.getChildWithName (ids::CLIP).isValid())
+                return true;
+
+        return false;
+    }
+
+    /** True if the project can be played as it is. An empty project simply takes the device's rate. */
+    bool rateMatches()
+    {
+        const auto rate = deviceRate();
+
+        if (rate <= 0.0)
+            return false;
+
+        if (std::abs (rate - project.sampleRate()) < 0.5)
+            return true;
+
+        if (hasClips())
+            return false;
+
+        const ScopedValueSetter<bool> quiet (ownChange, true);
+        return project.setSampleRate (rate);
+    }
+
+    String rateMessage() const
+    {
+        const auto rate = deviceRate();
+
+        if (rate <= 0.0)
+            return "There is no audio device.";
+
+        return "This project was recorded at " + String (project.sampleRate() / 1000.0, 1) + " kHz but the audio device is running at "
+             + String (rate / 1000.0, 1) + " kHz. Its tracks are not played, and nothing can be recorded, until the device is set to "
+             + String (project.sampleRate() / 1000.0, 1) + " kHz.";
+    }
+
+    /** After a project has been opened: a recording that a crash cut short is put on its tracks, and the
+        tempo is settled (see agreeOnTempo). `byTheUser` is false for the project reopened at launch.
+    */
+    void opened (bool byTheUser)
+    {
+        recover();
+        project.undo.clearUndoHistory();
+        writeSettings();
+
+        if (! heldForBand)
+            agreeOnTempo (byTheUser);
+    }
+
+    /** One clock, and the band's tempo is what it runs at.
+          - A project with nothing recorded in it simply has the band's tempo, and follows it (no undo step:
+            it is not an edit).
+          - A project with recordings keeps its own tempo, whatever the band's does. It gives its tempo to the
+            band when the user opens it in the Studio, or changes its tempo there: never by itself at launch.
+    */
+    void agreeOnTempo (bool projectMayLead)
+    {
+        const ScopedValueSetter<bool> quiet (ownChange, true);
+
+        if (! hasClips())
+        {
+            followBandTempo();
+        }
+        else if (projectMayLead)
+        {
+            engine.transport.bpm.store ((float) project.bpm());
+            engine.transport.beatsPerBar.store (project.beatsPerBar());
+            engine.sendChangeMessage();
+        }
+    }
+
+    void followBandTempo()
+    {
+        const auto bpm = (double) engine.transport.bpm.load();
+        const auto beats = engine.transport.beatsPerBar.load();
+
+        if (std::abs (bpm - project.bpm()) > 1.0e-4 || beats != project.beatsPerBar())
+        {
+            const ScopedValueSetter<bool> quiet (ownChange, true);
+            project.tree.setProperty (ids::bpm, bpm, nullptr);            // (straight onto the tree: following the band
+            project.tree.setProperty (ids::beatsPerBar, beats, nullptr);  //  is not something to undo)
+        }
+    }
+
+    bool leaveProject()   // before another takes its place
+    {
+        if (exporting != nullptr)
+            return false;
+
+        finishRecording();   // (a recording in progress ends here, and the timeline with it)
+        endAudition();
+        keepOpenEffectStates();
+
+        if (project.isDirty())
+            saveNow();
+
+        return true;
+    }
+
+    /** The project has just been replaced by another. If the band's clock is running (they are playing to the
+        click), it is left alone: same tempo, same place, and the new project's tracks stay silent until the
+        transport is next stopped. Otherwise the new project starts from its beginning.
+    */
+    void arrived()
+    {
+        if (! heldForBand)
+        {
+            timeline.go ({});
+            playBegan = 0;
+        }
+
+        trackStates.clear();   // (ids start again in another project: no old meter may be taken for a new track's)
+        effectsGoing();
+        effects.clear();       // (nor an old effect for a new track's: the new project's are loaded afresh)
+        triggerAsyncUpdate();
+    }
+
+    bool newProject (const String& name)
+    {
+        if (! leaveProject())
+            return false;
+
+        const auto rate = deviceRate() > 0.0 ? deviceRate() : 48000.0;
+
+        if (! project.create (projectsFolder(), name, rate, (double) engine.transport.bpm.load(), engine.transport.beatsPerBar.load()))
+            return false;
+
+        heldForBand = false;   // (an empty project at the band's tempo: nothing to hold back)
+        arrived();
+        writeSettings();
+        changed();
+        return true;
+    }
+
+    bool openProject (const String& name)
+    {
+        if (! leaveProject() || name.isEmpty())
+            return false;
+
+        // (decided before the project is read: its tempo must not reach a band that is playing)
+        const auto wasHeld = std::exchange (heldForBand, playing);
+
+        if (! openFolder (projectsFolder().getChildFile (name)))
+        {
+            heldForBand = wasHeld;
+            return false;
+        }
+
+        arrived();
+        opened (true);
+        changed();
+        return true;
+    }
+
+    /** Recording needs somewhere to put its files: an unsaved project is given a folder, named by the day. */
+    bool giveProjectAHome()
+    {
+        if (project.folder() != File())
+            return true;
+
+        if (! project.saveAs (projectsFolder(), "Practice " + Time::getCurrentTime().formatted ("%Y-%m-%d")))
+            return false;
+
+        writeSettings();
+        return true;
+    }
+
+    void changed()
+    {
+        handleAsyncUpdate();
+        owner.sendChangeMessage();
+    }
+
+    // ValueTree::Listener: any change to the project
+    void projectEdited()
+    {
+        lastEdit = Time::getMillisecondCounter();
+        triggerAsyncUpdate();
+    }
+
+    //==========================================================================
+    // ONE TAKE HEARD ALONE (Studio::auditionTake)
+    bool auditionTake (int trackId, const Array<int>& clipIds)
+    {
+        if (recording != nullptr || exporting != nullptr || ! project.trackWithId (trackId).isValid() || clipIds.isEmpty())
+            return false;
+
+        auditionTrack = trackId;
+        auditionClips.clear();
+
+        for (const auto id : clipIds)
+            auditionClips.insert (id);
+
+        triggerAsyncUpdate();   // (a new snapshot, as for any edit; nothing is saved and nothing is undone)
+        return true;
+    }
+
+    void endAudition()
+    {
+        if (std::exchange (auditionTrack, 0) == 0)
+            return;
+
+        auditionClips.clear();
+        triggerAsyncUpdate();
+    }
+
+    /** Any edit of the track a take is heard alone on ends that (its clips may have been moved, cut or chosen). */
+    void endAuditionIfOf (const ValueTree& changed)
+    {
+        if (auditionTrack == 0)
+            return;
+
+        for (auto node = changed; node.isValid(); node = node.getParent())
+            if (node.hasType (ids::TRACK))
+            {
+                if ((int) intOf (node, ids::id) == auditionTrack)
+                    endAudition();
+
+                return;
+            }
+    }
+
+    void valueTreePropertyChanged (ValueTree& tree, const Identifier& name) override
+    {
+        endAuditionIfOf (tree);
+
+        if (tree == project.tree && (name == ids::bpm || name == ids::beatsPerBar) && ! ownChange && ! heldForBand)
+        {
+            // The project's tempo is the band's tempo.
+            const ScopedValueSetter<bool> quiet (ownChange, true);
+            engine.transport.bpm.store ((float) project.bpm());
+            engine.transport.beatsPerBar.store (project.beatsPerBar());
+            engine.sendChangeMessage();
+        }
+
+        projectEdited();
+    }
+
+    void valueTreeChildAdded (ValueTree& parent, ValueTree&) override             { endAuditionIfOf (parent); projectEdited(); }
+    void valueTreeChildRemoved (ValueTree& parent, ValueTree& child, int) override
+    {
+        endAuditionIfOf (parent);
+
+        if (child.hasType (ids::TRACK) && (int) intOf (child, ids::id) == auditionTrack)
+            endAudition();
+
+        projectEdited();
+    }
+    void valueTreeChildOrderChanged (ValueTree&, int, int) override     { projectEdited(); }
+    void valueTreeRedirected (ValueTree&) override                      { projectEdited(); }
+
+    void handleAsyncUpdate() override
+    {
+        cancelPendingUpdate();
+        rebuild();
+        owner.sendChangeMessage();
+    }
+
+    // ChangeListener: the band changed (someone joined or left, a plugin, the tempo...)
+    void changeListenerCallback (ChangeBroadcaster*) override
+    {
+        if (! ownChange && ! heldForBand && ! hasClips())   // an empty project has the band's tempo
+            followBandTempo();
+
+        if (bandSignature() != builtFor)
+            triggerAsyncUpdate();
+    }
+
+    //==========================================================================
+    // EFFECTS ON RECORDED TRACKS
+    /*  An audio track (wet or dry) can have effect plugins of its own: the track's sound passes through them,
+        in order, before the track's volume. The project keeps which plugins and their settings (an FX child of
+        the track, see Project.h); the plugins themselves are loaded here, one for each FX the project holds, and
+        handed to the audio thread in the snapshot. A MIDI track has none: it plays through its player's own
+        plugin.
+    */
+    struct EffectWindow final : public DocumentWindow
+    {
+        EffectWindow (const String& title, std::shared_ptr<AudioProcessor> plugin, std::function<void()> onCloseIn)
+            : DocumentWindow (title, Colour (0xff1a1a1a), DocumentWindow::closeButton | DocumentWindow::minimiseButton),
+              onClose (std::move (onCloseIn)), keptAlive (std::move (plugin))
+        {
+            auto& p = *keptAlive;
+            setUsingNativeTitleBar (true);
+            AudioProcessorEditor* editor = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
+
+            if (editor == nullptr)
+                editor = new GenericAudioProcessorEditor (p);
+
+            setContentOwned (editor, true);
+            setResizable (editor->isResizable(), false);
+            centreWithSize (getWidth(), getHeight());
+            setVisible (true);
+        }
+
+        ~EffectWindow() override   { clearContentComponent(); }
+
+        void closeButtonPressed() override
+        {
+            auto f = onClose;   // the callback deletes this window
+            f();
+        }
+
+        std::function<void()> onClose;
+        std::shared_ptr<AudioProcessor> keptAlive;   // the plugin lives as long as its editor does, whatever lets go of the effect meanwhile (architect, 2026-12-11); the destructor above deletes the editor first
+    };
+
+    struct LiveEffect
+    {
+        int id = 0;
+        String pluginId;
+        std::shared_ptr<AudioPluginInstance> plugin;   // none while it is loading, or if it could not be loaded
+        bool loading = false;
+        String error;
+        double rate = 0.0;
+        int block = 0;                                 // what it was last made ready for
+        std::unique_ptr<DocumentWindow> window;        // (declared last: it goes before the plugin it shows)
+    };
+
+    /** A plugin is deleted on the message thread, whichever thread lets go of it last (an old snapshot is let
+        go of by the timeline's own thread).
+    */
+    static std::shared_ptr<AudioPluginInstance> sharedPlugin (std::unique_ptr<AudioPluginInstance> plugin)
+    {
+        return { plugin.release(), [] (AudioPluginInstance* gone)
+                                   {
+                                       if (MessageManager::existsAndIsCurrentThread())
+                                           delete gone;
+                                       else
+                                           MessageManager::callAsync ([gone] { delete gone; });
+                                   } };
+    }
+
+    static void makeReady (AudioPluginInstance& plugin, double rate, int block)
+    {
+        // stereo in and out, where the plugin will have it
+        auto layout = plugin.getBusesLayout();
+
+        if (! layout.inputBuses.isEmpty())    layout.inputBuses.getReference (0) = AudioChannelSet::stereo();
+        if (! layout.outputBuses.isEmpty())   layout.outputBuses.getReference (0) = AudioChannelSet::stereo();
+
+        if (layout != plugin.getBusesLayout())
+            plugin.setBusesLayout (layout);
+
+        plugin.setRateAndBufferSizeDetails (rate, block);
+        plugin.prepareToPlay (rate, block);
+    }
+
+    std::pair<double, int> deviceShape() const
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        return { device != nullptr ? device->getCurrentSampleRate() : 48000.0, device != nullptr ? device->getCurrentBufferSizeSamples() : 512 };
+    }
+
+    /** Before a plugin is let go of: whoever shows its view gives that up first. */
+    void effectGoing (int effectId)
+    {
+        if (effects.count (effectId) == 0)
+            return;
+
+        if (owner.onEffectGoing != nullptr)
+            owner.onEffectGoing (effectId);
+
+        engine.editors.releaseEffect (effectId);   // (the net under the panel's own call: no editor of it is left anywhere)
+
+        if (effectInPanel == effectId)
+            effectInPanel = 0;
+    }
+
+    void effectsGoing()
+    {
+        for (auto& [id, live] : effects)
+            effectGoing (id);
+    }
+
+    void startEffect (const ValueTree& node)
+    {
+        auto live = std::make_shared<LiveEffect>();
+        live->id = (int) intOf (node, ids::id);
+        live->pluginId = textOf (node, ids::plugin);
+        effectGoing (live->id);   // (if another plugin was there under this number)
+        effects[live->id] = live;
+        const auto desc = engine.effectNamed (live->pluginId);
+
+        if (desc == nullptr)
+        {
+            live->error = "This plugin is not installed on this computer";
+            return;
+        }
+
+        live->loading = true;
+        engine.loadEffect (*desc, [this, stillHere = alive, weak = std::weak_ptr<LiveEffect> (live)] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+        {
+            if (! *stillHere)
+                return;
+
+            const auto loaded = weak.lock();
+
+            if (loaded == nullptr)
+                return;   // taken off the track (or another song opened) while it was loading
+
+            loaded->loading = false;
+
+            if (instance == nullptr)
+            {
+                loaded->error = error.isNotEmpty() ? error : String ("The plugin could not be loaded");
+            }
+            else
+            {
+                if (const auto kept = project.effectWithId (loaded->id); kept.isValid())
+                    if (MemoryBlock state; state.fromBase64Encoding (textOf (kept, ids::state)) && state.getSize() > 0)
+                        instance->setStateInformation (state.getData(), (int) state.getSize());
+
+                instance->setPlayHead (&engine.transport);
+                const auto [rate, block] = deviceShape();
+                makeReady (*instance, rate, block);
+                loaded->rate = rate;
+                loaded->block = block;
+                loaded->plugin = sharedPlugin (std::move (instance));
+            }
+
+            triggerAsyncUpdate();   // (into the snapshot, and the screen is told)
+        });
+    }
+
+    /** One loaded plugin for each effect the project holds; the ones it no longer holds are let go. */
+    void syncEffects()
+    {
+        std::set<int> wanted;
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK))
+                for (const auto& child : track)
+                    if (child.hasType (ids::FX))
+                    {
+                        const auto id = (int) intOf (child, ids::id);
+                        wanted.insert (id);
+
+                        if (const auto found = effects.find (id); found == effects.end() || found->second->pluginId != textOf (child, ids::plugin))
+                            startEffect (child);
+                    }
+
+        for (auto it = effects.begin(); it != effects.end();)
+            if (wanted.count (it->first) == 0)
+            {
+                effectGoing (it->first);
+                it = effects.erase (it);
+            }
+            else
+            {
+                ++it;
+            }
+    }
+
+    /** What the plugin holds now is written into the project, so that it is saved with the song. */
+    void keepEffectState (LiveEffect& live)
+    {
+        if (live.plugin == nullptr)
+            return;
+
+        MemoryBlock state;
+        live.plugin->getStateInformation (state);
+        project.setEffectState (project.effectWithId (live.id), state.toBase64Encoding());
+    }
+
+    void keepOpenEffectStates()   // (only a plugin whose window is open can have been changed)
+    {
+        for (auto& [id, live] : effects)
+            if (live->window != nullptr || id == effectInPanel)
+                keepEffectState (*live);
+    }
+
+    /** The device's rate or block size changed: every effect is taken out of the sound, made ready again, and
+        put back.
+    */
+    void readyEffectsFor (double rate, int block)
+    {
+        effectsHeld = true;
+        rebuild();
+        timeline.waitForAudioThread();
+
+        for (auto& [id, live] : effects)
+            if (live->plugin != nullptr)
+            {
+                live->plugin->releaseResources();
+                makeReady (*live->plugin, rate, block);
+                live->rate = rate;
+                live->block = block;
+            }
+
+        effectsHeld = false;
+        rebuild();
+    }
+
+    bool addEffect (int trackId, const PluginDescription& desc)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return false;
+
+        project.beginEdit ("Add effect");
+        return project.addEffect (project.trackWithId (trackId), desc.createIdentifierString(), desc.name).isValid();
+    }
+
+    void removeEffect (int effectId)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        if (const auto found = effects.find (effectId); found != effects.end())
+            keepEffectState (*found->second);   // (so that an undo brings it back as it was)
+
+        project.beginEdit ("Remove effect");
+        project.removeEffect (project.effectWithId (effectId));
+    }
+
+    bool loadEffectAgain (int effectId)
+    {
+        const auto found = effects.find (effectId);
+        const auto node = project.effectWithId (effectId);
+
+        if (recording != nullptr || exporting != nullptr || found == effects.end() || found->second->loading || found->second->plugin != nullptr || ! node.isValid())
+            return false;
+
+        startEffect (node);
+        triggerAsyncUpdate();
+        return true;
+    }
+
+    void moveEffect (int effectId, int by)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        project.beginEdit ("Move effect");
+        project.moveEffect (project.effectWithId (effectId), by);
+    }
+
+    void setEffectBypassed (int effectId, bool bypassed)
+    {
+        // (not during a take or an export, like every other change to the effects: turning one off or on changes
+        //  the track's delay, which would move its clips under the take; architect's review R2 of M2)
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        project.beginEdit (bypassed ? "Turn effect off" : "Turn effect on");
+        project.setEffectBypassed (project.effectWithId (effectId), bypassed);
+    }
+
+    void openEffect (int effectId)
+    {
+        const auto found = effects.find (effectId);
+
+        if (found == effects.end() || found->second->plugin == nullptr)
+            return;
+
+        const auto holding = found->second;   // (the record outlives the making of its window: see below)
+        auto& live = *holding;
+
+        if (live.window != nullptr)
+        {
+            live.window->toFront (true);
+            return;
+        }
+
+        // One editor to a plugin: the one in the effects panel goes first, whichever road led here (the panel's
+        // own button gives it up itself; the phones' and tests' openEffect does not pass the panel). EffectWindow
+        // would otherwise be handed that same editor and take it out of the panel's view.
+        engine.editors.releaseEffect (effectId);
+
+        const auto node = project.effectWithId (effectId);
+        auto window = std::make_unique<EffectWindow> (textOf (node.getParent(), ids::name) + " - " + live.plugin->getName(), std::shared_ptr<AudioProcessor> (live.plugin),
+                                                      [this, effectId]
+                                                      {
+                                                          if (const auto still = effects.find (effectId); still != effects.end())
+                                                          {
+                                                              keepEffectState (*still->second);
+                                                              still->second->window.reset();
+                                                          }
+                                                      });
+
+        // A plugin that runs the event loop while it makes its editor lets the effect be removed, or another plugin
+        // put under its number, underneath (none is known to do it): syncEffects has then let go of the record this
+        // function began with. The window is kept only if the effect is still the one it was; otherwise it goes
+        // here, its editor first, then its hold on the plugin (architect's review of 87010b5).
+        if (const auto still = effects.find (effectId); still != effects.end() && still->second == holding)
+            live.window = std::move (window);
+    }
+
+    void closeEffectWindow (int effectId)
+    {
+        if (const auto found = effects.find (effectId); found != effects.end() && found->second->window != nullptr)
+        {
+            keepEffectState (*found->second);
+            found->second->window.reset();
+        }
+    }
+
+    void setEffectInPanel (int effectId)
+    {
+        const auto before = std::exchange (effectInPanel, effectId);
+
+        if (before != 0 && before != effectId)
+            if (const auto found = effects.find (before); found != effects.end())
+                keepEffectState (*found->second);
+    }
+
+    String effectStatus (int effectId) const
+    {
+        const auto found = effects.find (effectId);
+
+        if (found == effects.end())          return {};
+        if (found->second->loading)          return "Loading...";
+        return found->second->error;
+    }
+
+    std::map<int, std::shared_ptr<LiveEffect>> effects;
+    int effectInPanel = 0;
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);
+    bool effectsHeld = false;        // out of the sound while they are made ready again
+    uint32 effectStatesKeptAt = 0;
+
+    //==========================================================================
+    // THE SNAPSHOT
+    Member* memberWithUid (const String& uid) const
+    {
+        if (uid.isNotEmpty())
+            for (auto* m : engine.members)
+                if (m->uid == uid)
+                    return m;
+
+        return nullptr;
+    }
+
+    String bandSignature() const
+    {
+        String text;
+
+        for (auto* m : engine.members)
+            text << m->id << ":" << m->uid << ";";
+
+        return text << deviceRate();
+    }
+
+    std::shared_ptr<Source> sourceFor (const File& file, double rate)
+    {
+        const auto key = file.getFullPathName() + "|" + String (rate);
+
+        if (auto existing = sources[key].lock())
+            return existing;
+
+        auto made = std::make_shared<Source> (file, formats, rate);
+        sources[key] = made;
+        return made;
+    }
+
+    void rebuild()
+    {
+        syncEffects();
+        auto snap = std::make_shared<Snapshot>();
+        problems.clear();
+        builtFor = bandSignature();
+        const auto playable = rateMatches() && ! heldForBand;
+        const auto rate = project.sampleRate();
+
+        if (heldForBand)
+            problems.add ("This project was opened while the band's transport was running: its tracks will play, at its own tempo, once the transport has been stopped.");
+
+        snap->sampleRate = rate;
+        snap->loopStart = intOf (project.tree, ids::loopStart);
+        snap->loopEnd = intOf (project.tree, ids::loopEnd);
+        snap->loopOn = flagOf (project.tree, ids::loopOn) && snap->loopEnd > snap->loopStart;
+
+        if (! playable && ! heldForBand && hasClips())
+            problems.add (rateMessage());
+
+        // A folder has no sound of its own; its mute and its solo are those of every track inside it.
+        const auto isFolder = [] (const ValueTree& track) { return textOf (track, ids::kind) == "folder"; };
+        const auto heldAbove = [this] (const ValueTree& track, const Identifier& flag)
+        {
+            for (const auto& folder : project.foldersAbove (track))
+                if (flagOf (folder, flag))
+                    return true;
+
+            return false;
+        };
+        const auto auditioned = [this] (const ValueTree& track) { return auditionTrack != 0 && (int) intOf (track, ids::id) == auditionTrack; };
+        const auto muted = [&] (const ValueTree& track) { return ! auditioned (track) && (flagOf (track, ids::mute) || heldAbove (track, ids::mute)); };
+        // S on a wet track solos what is heard of that instrument (docs/stage4-plan.md, M4): its copy, dry or MIDI,
+        // is let through by the wet track's solo, so a soloed guitar with Hear dry on is heard. M stays each track's own.
+        const auto ownSolo = [&] (const ValueTree& track) { return flagOf (track, ids::solo) || heldAbove (track, ids::solo); };
+        // A take heard alone (auditionTake): its track as if soloed, whatever its mute, and only that take on it.
+        const auto soloed = [&] (const ValueTree& track)
+        {
+            if (ownSolo (track) || auditioned (track))
+                return true;
+
+            const auto wet = project.wetOf (track);
+            return wet.isValid() && ownSolo (wet);
+        };
+        auto anySolo = false;
+        const auto bandFolderId = (int) intOf (bandFolder (false), ids::id);
+
+        for (const auto& track : project.tree)
+            anySolo = anySolo || (track.hasType (ids::TRACK) && soloed (track));
+
+        // Buses (see Project.h): each has a slot in the mix, where what plays into it is collected. With a solo
+        // somewhere, a bus is heard if it is soloed or anything that plays into it is; a track, if it or the bus
+        // it plays into or sends to is.
+        std::map<int, int> busSlots;
+
+        for (const auto& bus : project.buses())
+            if ((int) busSlots.size() < StudioMix::mostBuses)
+                busSlots[(int) intOf (bus, ids::id)] = (int) busSlots.size();
+
+        const auto heardThroughSolo = [&] (const ValueTree& track)
+        {
+            if (soloed (track) || project.isMaster (track))
+                return true;
+
+            if (project.isBus (track))
+            {
+                for (const auto& other : project.tree)
+                    if (other.hasType (ids::TRACK) && soloed (other))
+                    {
+                        if (project.outputOf (other) == track)
+                            return true;
+
+                        for (const auto& send : project.sendsOf (other))
+                            if (send.bus == track)
+                                return true;
+                    }
+
+                return false;
+            }
+
+            if (soloed (project.outputOf (track)))
+                return true;
+
+            for (const auto& send : project.sendsOf (track))
+                if (soloed (send.bus))
+                    return true;
+
+            return false;
+        };
+
+        for (const auto& track : project.tree)
+        {
+            if (! track.hasType (ids::TRACK) || ! playable || isFolder (track))
+                continue;
+
+            TrackPlan plan;
+            plan.id = (int) intOf (track, ids::id);
+            const auto midi = textOf (track, ids::kind) == "midi";
+            plan.kind = midi ? TrackPlan::Kind::midi : textOf (track, ids::source) == "dry" ? TrackPlan::Kind::dry : TrackPlan::Kind::wet;
+
+            if (auto* m = memberWithUid (textOf (track, ids::member)))
+                plan.memberId = m->id;
+
+            plan.audible = ! muted (track) && (! anySolo || heardThroughSolo (track));
+            plan.bus = project.isBus (track);
+            plan.master = project.isMaster (track);
+
+            if (plan.bus && ! plan.master)
+            {
+                if (const auto slot = busSlots.find (plan.id); slot != busSlots.end())
+                    plan.slot = slot->second;
+            }
+            else if (! plan.bus && ! midi)
+            {
+                if (const auto slot = busSlots.find ((int) intOf (project.outputOf (track), ids::id)); slot != busSlots.end())
+                    plan.outputSlot = slot->second;
+
+                for (const auto& send : project.sendsOf (track))
+                    if (const auto slot = busSlots.find ((int) intOf (send.bus, ids::id)); slot != busSlots.end())
+                        plan.sends.push_back ({ slot->second, Decibels::decibelsToGain ((float) send.gainDb, -100.0f) });
+            }
+
+            plan.armed = flagOf (track, ids::armed) && ! plan.bus;
+            plan.inBandFolder = bandFolderId != 0 && (int) intOf (track, ids::parent) == bandFolderId;
+            plan.gainDb.fixed = (float) (double) track.getProperty (ids::gainDb, 0.0);
+            plan.pan.fixed = (float) (double) track.getProperty (ids::pan, 0.0);
+
+            auto& state = trackStates[plan.id];
+
+            if (state == nullptr)
+                state = std::make_shared<TrackState>();
+
+            plan.state = state;
+            state->latency.store (effectLatencyOf (track));
+
+            if (plan.kind != TrackPlan::Kind::midi && ! effectsHeld)
+                for (const auto& node : project.effectsOf (track))
+                    if (const auto found = effects.find ((int) intOf (node, ids::id));
+                        found != effects.end() && found->second->plugin != nullptr && ! flagOf (node, ids::bypass))
+                    {
+                        EffectPlan effect;
+                        effect.plugin = found->second->plugin;
+                        effect.ins = effect.plugin->getTotalNumInputChannels();
+                        effect.outs = effect.plugin->getTotalNumOutputChannels();
+                        effect.channels = jmax (2, effect.ins, effect.outs);
+                        effect.blockSize = found->second->block;
+
+                        if (effect.outs >= 1)
+                            plan.effects.push_back (std::move (effect));
+                    }
+
+            for (const auto& child : track)
+            {
+                if (child.hasType (ids::AUTOMATION))
+                {
+                    auto& curve = textOf (child, ids::parameter) == "pan" ? plan.pan : plan.gainDb;
+
+                    for (const auto& point : child)
+                        if (point.hasType (ids::POINT))
+                            curve.points.push_back ({ intOf (point, ids::t), (float) (double) point.getProperty (ids::value, 0.0) });
+
+                    std::stable_sort (curve.points.begin(), curve.points.end(), [] (const auto& a, const auto& b) { return a.first < b.first; });
+
+                    // (two points at the same moment would mean dividing by nothing: nudge the later one on)
+                    for (size_t i = 1; i < curve.points.size(); ++i)
+                        if (curve.points[i].first <= curve.points[i - 1].first)
+                            curve.points[i].first = curve.points[i - 1].first + 1;
+                }
+
+                if (! child.hasType (ids::CLIP))
+                    continue;
+
+                if (auditioned (track) ? auditionClips.count ((int) intOf (child, ids::id)) == 0 : flagOf (child, ids::mute))
+                    continue;
+
+                const auto start = intOf (child, ids::start), end = start + intOf (child, ids::length);
+
+                if (end <= start)
+                    continue;
+
+                if (! midi)
+                {
+                    const auto file = project.mediaFile (textOf (child, ids::file));
+                    auto source = file != File() ? sourceFor (file, rate) : nullptr;
+
+                    if (source == nullptr || ! source->usable)
+                    {
+                        problems.addIfNotAlreadyThere ("Can't read " + textOf (child, ids::file));
+                        continue;
+                    }
+
+                    ClipPlan clip;
+                    clip.start = start;
+                    clip.end = end;
+                    clip.fileStart = intOf (child, ids::offset);
+                    clip.gain = Decibels::decibelsToGain ((float) (double) child.getProperty (ids::gainDb, 0.0), -90.0f);
+                    clip.fadeIn = jlimit ((int64) 0, end - start, intOf (child, ids::fadeIn));
+                    clip.fadeOut = jlimit ((int64) 0, end - start, intOf (child, ids::fadeOut));
+                    clip.source = source;
+                    plan.clips.push_back (clip);
+
+                    if (std::find (snap->sources.begin(), snap->sources.end(), source) == snap->sources.end())
+                        snap->sources.push_back (source);
+                }
+                else
+                {
+                    const auto zero = start - intOf (child, ids::offset);   // where the clip's own time begins
+                    auto lastOff = end;
+
+                    for (const auto& item : child)
+                    {
+                        const auto t = zero + intOf (item, ids::t);
+
+                        if (t < start || t >= end)
+                            continue;
+
+                        const auto channel = (uint8) (jlimit (1, 16, (int) item.getProperty (ids::channel, 1)) - 1);
+                        const auto d1 = (int) intOf (item, ids::d1), d2 = (int) intOf (item, ids::d2);
+                        const auto seven = [] (int64 value) { return (uint8) jlimit (0, 127, (int) value); };
+
+                        if (item.hasType (ids::NOTE))
+                        {
+                            // A note that begins inside the clip sounds to its own end, even past the clip's
+                            // (so a clip cut through a held note doesn't cut the note short).
+                            const auto off = t + jmax ((int64) 1, intOf (item, ids::length));
+                            lastOff = jmax (lastOff, off);
+                            plan.events.push_back ({ t, { (uint8) (0x90 | channel), seven (intOf (item, ids::note)), (uint8) jlimit (1, 127, (int) intOf (item, ids::velocity)) } });
+                            plan.events.push_back ({ off, { (uint8) (0x80 | channel), seven (intOf (item, ids::note)), 0 } });
+                        }
+                        else if (item.hasType (ids::CC))
+                        {
+                            plan.events.push_back ({ t, { (uint8) (0xb0 | channel), seven (intOf (item, ids::number)), seven (intOf (item, ids::value)) } });
+                        }
+                        else if (item.hasType (ids::EVENT))
+                        {
+                            const auto kind = textOf (item, ids::status);
+
+                            if (kind == "polyAftertouch")    plan.events.push_back ({ t, { (uint8) (0xa0 | channel), seven (d1), seven (d2) } });
+                            else if (kind == "aftertouch")   plan.events.push_back ({ t, { (uint8) (0xd0 | channel), seven (d1), 0 } });
+                            else if (kind == "program")      plan.events.push_back ({ t, { (uint8) (0xc0 | channel), seven (d1), 0 } });
+                            else if (kind == "pitchBend")    plan.events.push_back ({ t, { (uint8) (0xe0 | channel), (uint8) (jlimit (0, 16383, d1) & 0x7f), (uint8) (jlimit (0, 16383, d1) >> 7) } });
+                        }
+                    }
+
+                    plan.spans.push_back ({ start, lastOff + 1 });   // where this clip plays the member's instrument
+                }
+            }
+
+            // A doubled recording (docs/stage4-plan.md 1.4) plays on both sides: its pan and pan curve are not used,
+            // the centre is. Worked out here, on the message thread; the audio thread only sees the centre. The
+            // stored pan and its points are untouched and come back once a take that was not doubled is heard.
+            // A take heard alone is centred by its own clips, not by the take the track has chosen.
+            const auto doubled = [&]
+            {
+                if (! auditioned (track))
+                    return project.isDoubled (track);
+
+                for (const auto& clip : track)
+                    if (clip.hasType (ids::CLIP) && auditionClips.count ((int) intOf (clip, ids::id)) != 0 && flagOf (clip, ids::doubled))
+                        return true;
+
+                return false;
+            };
+
+            if (plan.kind == TrackPlan::Kind::wet && doubled())
+            {
+                plan.pan.fixed = 0.0f;
+                plan.pan.points.clear();
+            }
+
+            // Where two clips of a track overlap, the later one in the track's list (the newer) is the one
+            // heard; the other is cut away beneath it. Only under the newer clip's own fade in and fade out are
+            // both heard, the older one fading the opposite way: a crossfade. (So a punched-in take, which
+            // overlaps its neighbours by exactly its fades, plays as it always did.)
+            {
+                std::vector<ClipPlan> heard;
+
+                for (size_t i = 0; i < plan.clips.size(); ++i)
+                {
+                    std::vector<ClipPlan> pieces { plan.clips[i] };
+
+                    for (size_t j = i + 1; j < plan.clips.size(); ++j)
+                    {
+                        const auto& top = plan.clips[j];
+                        const auto coreFrom = top.start + top.fadeIn, coreTo = top.end - top.fadeOut;
+                        std::vector<ClipPlan> left;
+
+                        for (const auto& piece : pieces)
+                        {
+                            if (coreTo <= coreFrom || piece.end <= coreFrom || piece.start >= coreTo)
+                            {
+                                left.push_back (piece);
+                                continue;
+                            }
+
+                            if (piece.start < coreFrom)
+                            {
+                                auto before = piece;
+                                before.end = coreFrom;
+                                before.fadeIn = jmin (piece.fadeIn, before.end - before.start);
+                                before.fadeOut = jmin (top.fadeIn, before.end - before.start);
+                                left.push_back (before);
+                            }
+
+                            if (piece.end > coreTo)
+                            {
+                                auto after = piece;
+                                after.start = coreTo;
+                                after.fileStart = piece.fileStart + (coreTo - piece.start);
+                                after.fadeIn = jmin (top.fadeOut, after.end - after.start);
+                                after.fadeOut = jmin (piece.fadeOut, after.end - after.start);
+                                left.push_back (after);
+                            }
+                        }
+
+                        pieces.swap (left);
+                    }
+
+                    heard.insert (heard.end(), pieces.begin(), pieces.end());
+                }
+
+                plan.clips.swap (heard);
+            }
+
+            std::sort (plan.clips.begin(), plan.clips.end(), [] (const ClipPlan& a, const ClipPlan& b) { return a.start < b.start; });
+            std::sort (plan.spans.begin(), plan.spans.end());
+
+            // At the same moment: note-offs, then controllers and the rest, then note-ons (so a re-struck note sounds).
+            const auto rank = [] (const MidiEvent& e) { return (e.bytes[0] & 0xf0) == 0x80 ? 0 : (e.bytes[0] & 0xf0) == 0x90 ? 2 : 1; };
+            std::stable_sort (plan.events.begin(), plan.events.end(),
+                              [&rank] (const MidiEvent& a, const MidiEvent& b) { return a.t != b.t ? a.t < b.t : rank (a) < rank (b); });
+
+            snap->tracks.push_back (std::move (plan));
+        }
+
+        // Which MIDI tracks have the notes they had (Timeline.h, notesMark): a member's feed ends the notes its plugin
+        // is holding only for a snapshot that changed them, so a level moved while a chord is held does not cut it.
+        {
+            const auto before = timeline.snapshot();
+            markNotes (*snap, before.get());
+        }
+
+        timeline.setSnapshot (snap);
+    }
+
+    //==========================================================================
+    // TRANSPORT
+    void halt()   // stops the timeline (not a recording: see finishRecording)
+    {
+        timeline.stop();
+        playing = false;
+        engine.transport.playing.store (false);
+
+        if (std::exchange (heldForBand, false))   // a project opened while the band played now takes its place properly
+        {
+            agreeOnTempo (true);
+            timeline.go ({});
+            playBegan = 0;
+            triggerAsyncUpdate();
+        }
+    }
+
+    bool deviceRunning() const
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        return device != nullptr && device->isPlaying();
+    }
+
+    void play()
+    {
+        if (playing || exporting != nullptr)
+            return;
+
+        if (! deviceRunning())   // nothing would move: say so rather than look as if it were playing
+        {
+            tell ("The audio device is not running.");
+            return;
+        }
+
+        handleUpdateNowIfNeeded();
+        takeBeganAt = -1;
+        playBegan = timeline.position();
+        timeline.setHome (playBegan);
+
+        Timeline::Start start;
+        start.pos = playBegan;
+        start.play = true;
+        timeline.go (start);
+
+        playing = true;
+        blocksSeen = timeline.blocksMade.load();
+        blocksSeenAt = Time::getMillisecondCounter();
+        engine.transport.playing.store (true);
+        owner.sendChangeMessage();
+        engine.sendChangeMessage();
+    }
+
+    void stop()
+    {
+        endAudition();   // (a take heard alone ends at Stop)
+
+        if (recording != nullptr || playing)
+        {
+            halt();
+            finishRecording();   // (a take being recorded: the playhead goes back where it began, see playheadBackTo)
+
+            // A take that ended earlier in this playing (a punch that had run its course) and left it going:
+            // this is the Stop that ends it.
+            if (const auto began = std::exchange (takeBeganAt, (int64) -1); began >= 0)
+                locate (began);
+        }
+        else
+        {
+            locate (playBegan);   // the second stop: back to where play began
+        }
+
+        owner.sendChangeMessage();
+        engine.sendChangeMessage();
+    }
+
+    void locate (int64 pos)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        takeBeganAt = -1;   // (the playhead was put somewhere by hand: Stop leaves it where it stops)
+        Timeline::Start start;
+        start.pos = jmax ((int64) 0, pos);
+        timeline.go (start);
+
+        if (! playing)
+            timeline.setHome (start.pos);
+
+        owner.sendChangeMessage();
+    }
+
+    //==========================================================================
+    // TRACKS
+    Array<ValueTree> tracksOf (const String& uid) const
+    {
+        Array<ValueTree> found;
+
+        if (uid.isNotEmpty())
+            for (const auto& track : project.tree)
+                if (track.hasType (ids::TRACK) && textOf (track, ids::member) == uid)
+                    found.add (track);
+
+        return found;
+    }
+
+    /** A member's track of one sort, either the one in the band's folder or the one outside it. The two are
+        kept apart: what the band records together lives in the folder, and a track added in the Studio (an
+        overdub) never goes in there.
+    */
+    ValueTree memberTrack (const String& uid, const String& kind, const String& source, bool inBandFolder)
+    {
+        const auto folderId = (int) intOf (bandFolder (false), ids::id);
+
+        for (const auto& track : project.tracksFor (uid, kind, source))
+            if ((folderId != 0 && (int) intOf (track, ids::parent) == folderId) == inBandFolder)
+                return track;
+
+        return {};
+    }
+
+    /** A player's Main mix level and pan, as a track takes them (docs/stage4-plan.md 1.1, K1): the level and the
+        STORED pan, never the centre the engine uses while the Main mix plays from one output or the amp is doubled.
+        The bottom of the Main mix's fader is silence there (Engine::mainSides: -60 dB and under), so it is the
+        track's silence too (the project keeps it at its own lowest level).
+        Message thread only (reads Member).
+    */
+    static double mainLevelOf (const Member& m)   { return m.gainDb <= -60.0f ? -1000.0 : (double) m.gainDb; }
+    static double mainPanOf (const Member& m)     { return (double) m.pan; }
+
+    /** Makes a member's two tracks where they are missing. The wet track is made at the player's Main mix level and
+        pan as they are now, which are its own from then on (K1); the second, dry or MIDI, at 0 dB and the centre
+        (K2: the dry track is the plain input; a MIDI track's level is not used, it plays through the player's
+        own volume stage and so goes on following the Main mix).
+    */
+    Array<ValueTree> tracksFor (int memberId, bool forBand = false)
+    {
+        auto* m = engine.find (memberId);
+
+        if (m == nullptr)
+            return {};
+
+        const auto playsMidi = m->type == InstrumentType::drums || m->type == InstrumentType::keys || m->isInstrumentPlugin();
+        auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+        const auto name = (holder != nullptr ? holder->name : m->name) + " - " + engine.instrumentName (*m);
+        // (a player's tracks are named by the instrument alone, in the band's folder or not: the header's kind line says
+        //  the player, "Yash · wet", and the mixer's plate adds "· Yash" where two names are the same. The undo step
+        //  keeps the player's name. Files, the journal and recovery go by the player's uid and the file, never this.)
+        const auto trackName = engine.instrumentName (*m);
+
+        auto wet = memberTrack (m->uid, "audio", "wet", forBand);
+        auto second = playsMidi ? memberTrack (m->uid, "midi", {}, forBand) : memberTrack (m->uid, "audio", "dry", forBand);
+
+        if (! (wet.isValid() && second.isValid()))
+        {
+            if (! preparingBand)
+                project.beginEdit ("Add tracks for " + name);
+
+            if (! wet.isValid())
+            {
+                wet = project.addTrack (trackName, "audio", m->uid, "wet");
+                project.takeLevel (wet, mainLevelOf (*m), mainPanOf (*m));
+            }
+
+            if (! second.isValid())
+            {
+                // The second track plays through the member's plugin in place of them. It starts muted, so that
+                // what was recorded is heard once (the wet track) and the member can still play along.
+                second = playsMidi ? project.addTrack (trackName + " (MIDI)", "midi", m->uid, {})
+                                   : project.addTrack (trackName + " (dry)", "audio", m->uid, "dry");
+                project.set (second, ids::mute, true);
+            }
+        }
+
+        return { wet, second };   // (for the band, the caller puts them in the band's folder)
+    }
+
+    void armMember (int memberId, bool armed, bool inBandFolder = false)
+    {
+        auto* m = engine.find (memberId);
+
+        if (m == nullptr || recording != nullptr)
+            return;
+
+        // (Who is armed is a state of the session, like the playhead: it is not an edit and is never undone.)
+        // Arming is for the tracks outside the band's folder, which are made if there are none; the ones in
+        // the folder are armed only when asked for by one of them (its own arm button), and are never made here.
+        Array<ValueTree> wanted;
+
+        if (! armed)
+            wanted = tracksOf (m->uid);
+        else if (! inBandFolder)
+            wanted = tracksFor (memberId);
+        else
+            for (const auto& track : tracksOf (m->uid))
+                if (track.getParent().isValid() && project.folderOf (track) == bandFolder (false))
+                    wanted.add (track);
+
+        if (armed && ! inBandFolder)   // (their separate-output tracks outside the band's folder are recorded with them)
+            for (const auto& track : project.outputTracksFor (m->uid))
+                if (const auto band = bandFolder (false); ! (band.isValid() && project.folderOf (track) == band))
+                    wanted.add (track);
+
+        for (const auto& track : wanted)
+            setArmed (track, armed);
+    }
+
+    //==========================================================================
+    // SEPARATE OUTPUTS (a drum plugin with an output for each drum: see OutputTap in Engine.h)
+    /** The output pairs (from 0) of a member's plugin that have carried any sound since it was loaded. */
+    Array<int> outputsInUse (const Member& m) const
+    {
+        Array<int> used;
+
+        if (auto* tap = m.outputTap())
+            for (int pair = 0; pair < m.outputPairs(); ++pair)
+                if (tap->loudest[pair].load (std::memory_order_relaxed) > 1.0e-5f)
+                    used.add (pair);
+
+        return used;
+    }
+
+    /** Makes a track for each of these output pairs of the member whose track this is, just under it and in the
+        same folder (so in the band's folder they are recorded with the band, and outside it with the member).
+        A pair that already has a track there is left alone. Returns how many were made.
+    */
+    int addOutputTracks (const ValueTree& beside, const Array<int>& pairs)
+    {
+        auto* m = memberWithUid (textOf (beside, ids::member));
+
+        if (m == nullptr || recording != nullptr || m->outputPairs() < 2 || pairs.isEmpty())
+            return 0;
+
+        const auto folder = project.folderOf (beside);
+        std::set<int> there;
+
+        for (const auto& track : project.outputTracksFor (m->uid))
+            if (project.folderOf (track) == folder)
+                there.insert (project.pluginOutOf (track));
+
+        auto* holder = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+        const auto base = engine.instrumentName (*m);   // (the instrument alone, as the player's other tracks)
+        auto made = 0;
+        auto at = project.tree.indexOf (beside) + 1;
+
+        for (const auto pair : pairs)
+        {
+            if (pair < 0 || pair >= m->outputPairs() || there.count (pair + 1) != 0)
+                continue;
+
+            if (made == 0)
+                project.beginEdit ("Add separate outputs");
+
+            auto track = project.addOutputTrack (base + " " + m->outputName (pair), m->uid, pair + 1, at);
+
+            if (! track.isValid())
+                continue;
+
+            project.takeLevel (track, mainLevelOf (*m), mainPanOf (*m));   // (K1, as the member's wet track)
+
+            if (project.folderOf (track) != folder)
+                project.setParent (track, folder);
+
+            setArmed (track, flagOf (beside, ids::armed));
+            at = project.tree.indexOf (track) + 1;
+            there.insert (pair + 1);
+            ++made;
+        }
+
+        return made;
+    }
+
+    //==========================================================================
+    // RECORDING
+    struct Take
+    {
+        int trackId = 0, memberId = 0;
+        int pluginOut = 0;                     // an output pair of the member's plugin (from 1), or 0: their whole sound
+        TrackPlan::Kind kind = TrackPlan::Kind::wet;
+        int64 shift = 0;                       // how many samples (see LATENCY) the file runs ahead of the timeline
+        double mainDb = 0.0, mainPan = 0.0;    // wet (and an output pair): the player's Main mix level and pan when the take began (see takeLevelFor)
+        bool doubled = false;                  // wet (the whole sound) only: the player's Doubler was on at the start, or when asked since (see doubledNow)
+        File file;
+        std::unique_ptr<CaptureSink> sink;
+        std::unique_ptr<MidiSink> midi;
+        std::unique_ptr<AudioFormatWriter> writer;
+        std::vector<MidiSink::Event> events;
+        std::atomic<int64> written { 0 };
+        std::atomic<bool> failed { false };
+        int64 onDisk = 0;                      // samples the file really holds, once it is closed
+        int64 padded = 0;                      // silence written where the queue overflowed, so the take keeps its length
+        String trackName, trackKind, trackSource, memberUid;   // enough to make the track again, should it be gone when a crash is recovered from
+        std::shared_ptr<TrackState> meter;
+
+        // MIDI is kept in memory until the take ends; a copy goes to a small file as it arrives, so that a
+        // take cut short by a crash can be put back like the audio.
+        File midiFile;
+        std::unique_ptr<FileOutputStream> midiOut;
+        size_t midiWritten = 0;
+
+        // A picture of the take as it grows, for the screen: the lowest and highest sample of every
+        // `samplesPerPeak`, counted from the take's first sample on the timeline (after `shift`).
+        static constexpr int samplesPerPeak = 512;
+        CriticalSection peakLock;
+        std::vector<float> minima, maxima;
+        float low = 0.0f, high = 0.0f;
+        int inPeak = 0;
+        int64 seen = 0;
+
+        void addToPicture (const AudioBuffer<float>& buffer, int count)
+        {
+            for (int i = 0; i < count; ++i, ++seen)
+            {
+                if (seen < shift)
+                    continue;
+
+                for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                {
+                    const auto v = buffer.getSample (ch, i);
+                    low = jmin (low, v);
+                    high = jmax (high, v);
+                }
+
+                if (++inPeak == samplesPerPeak)
+                {
+                    const ScopedLock guard (peakLock);
+                    minima.push_back (low);
+                    maxima.push_back (high);
+                    low = high = 0.0f;
+                    inPeak = 0;
+                }
+            }
+        }
+    };
+
+    /** One pass of recording: the takes, and the thread that writes their audio to disk as it arrives. */
+    struct Recording final : private Thread
+    {
+        Recording() : Thread ("Live Room studio recorder") {}
+        ~Recording() override   { finish(); }
+
+        void begin()            { startThread(); }
+
+        void finish()           // writes whatever is still queued and closes the files
+        {
+            if (isThreadRunning())
+            {
+                signalThreadShouldExit();
+                notify();
+                stopThread (10000);
+            }
+
+            drain();
+
+            for (auto* take : takes)
+            {
+                // Samples the queue had no room for are made up with silence, so the take keeps its length and
+                // everything after the gap stays where it belongs. (Gaps in the middle were filled as they happened.)
+                if (take->sink != nullptr && take->writer != nullptr && ! take->failed.load())
+                    for (auto owed = take->sink->takeOwed(); owed > 0;)
+                    {
+                        const auto count = (int) jmin ((int64) 1 << 16, owed);
+                        buffer.setSize (take->sink->channels, count, false, true, true);
+                        buffer.clear();
+
+                        if (! take->writer->writeFromAudioSampleBuffer (buffer, 0, count))
+                            break;
+
+                        take->written += count;
+                        owed -= count;
+                    }
+
+                take->writer.reset();
+                take->midiOut.reset();
+            }
+        }
+
+        void drain()
+        {
+            for (auto* take : takes)
+            {
+                if (take->midi != nullptr)
+                {
+                    take->midi->pull (take->events);
+
+                    if (take->midiOut != nullptr && take->midiWritten < take->events.size())
+                    {
+                        for (; take->midiWritten < take->events.size(); ++take->midiWritten)
+                        {
+                            const auto& e = take->events[take->midiWritten];
+                            *take->midiOut << String (e.at) << " " << (int) e.bytes[0] << " " << (int) e.bytes[1] << " " << (int) e.bytes[2] << "\n";
+                        }
+
+                        take->midiOut->flush();
+                    }
+
+                    if (take->meter != nullptr)
+                        take->meter->peak.store (jmax (take->meter->peak.load(), take->midi->peak.exchange (0.0f)));
+                }
+
+                if (take->sink == nullptr)
+                    continue;
+
+                if (take->meter != nullptr)   // an armed track's meter shows what is coming in
+                    take->meter->peak.store (jmax (take->meter->peak.load(), take->sink->peak.exchange (0.0f)));
+
+                while (take->sink->ready() > 0)
+                {
+                    const auto count = take->sink->pull (buffer);
+
+                    if (count <= 0)
+                        break;
+
+                    if (take->writer != nullptr && ! take->failed.load())
+                    {
+                        if (take->writer->writeFromAudioSampleBuffer (buffer, 0, count))
+                        {
+                            take->written += count;
+                            take->addToPicture (buffer, count);
+                        }
+                        else
+                        {
+                            // (a full disk, most likely.) Nothing more is written; the recording is ended from
+                            // the message thread, and the clip is laid from what the file really holds.
+                            take->failed.store (true);
+                            diskFailed.store (true);
+                        }
+                    }
+                }
+            }
+        }
+
+        void run() override
+        {
+            auto sinceFlush = 0;
+
+            while (! threadShouldExit())
+            {
+                drain();
+
+                // Every couple of seconds the files are made whole on disk, so that if the app is killed in
+                // the middle of a take, everything up to that moment can still be read.
+                if (++sinceFlush >= 100)
+                {
+                    sinceFlush = 0;
+
+                    for (auto* take : takes)
+                        if (take->writer != nullptr && ! take->failed.load() && ! take->writer->flush())
+                        {
+                            take->failed.store (true);
+                            diskFailed.store (true);
+                        }
+                }
+
+                wait (20);
+            }
+        }
+
+        OwnedArray<Take> takes;
+        AudioBuffer<float> buffer;
+        std::atomic<bool> diskFailed { false };
+        bool punched = false;
+        int64 heardFrom = 0, heardTo = 0;      // punch: the stretch asked for (the files run a crossfade's length either side)
+        int64 handles = 0;
+        int64 plannedStart = 0, longestShift = 0;
+        uint32 serialAtStart = 0;
+        bool journalHasStart = false;
+        double sampleRate = 48000.0;
+        bool band = false;                     // a take of the whole band (recordBand): it becomes a BANDTAKE
+        std::map<int, bool> armedBefore;       // ...and who was armed before it, to put back
+        std::vector<Project::LeftOut> leftOut; // ...and who of the band it left out, and why (the take's LEFTOUT)
+        int64 rolledFrom = 0;                  // where the timeline started rolling for this take: the playhead goes back there when it stops
+        int redoDepth = 0;                     // how much could be redone when it began (see finishRecording)
+        int prepared = 0;                      // ...and how many changes recordBand made getting the tracks ready
+    };
+
+    /** Whether a take about to be laid on this wet track (or an output pair's) gives the track the player's Main
+        mix level and pan as they were when the take began (docs/stage4-plan.md 1.1, K3). Asked BEFORE the clip is
+        laid; the level is then taken with Project::takeLevel inside the take's own undo step, so undoing the take
+        puts the level back.
+          - A track made for this take (its own had gone) is made at them, like any new wet track.
+          - Otherwise only while the Studio has not changed the track's level or pan since it last took them
+            (Project::levelUntouched), and, for anything but a band take, only if the track held no clip before:
+            an overdub or a punch never moves the level of what is already on the track.
+        A track whose level or pan was changed in the Studio is the Studio's and is never moved by a take; so is a
+        track from before levels were taken (it has no recordedDb).
+    */
+    bool takeLevelFor (const ValueTree& track, bool madeForThisTake, bool bandTake) const
+    {
+        if (madeForThisTake)
+            return true;
+
+        if (! project.levelUntouched (track))
+            return false;
+
+        return bandTake || ! track.getChildWithName (ids::CLIP).isValid();
+    }
+
+    /** A take that was doubled (docs/stage4-plan.md 1.4): Engine::isDoubled is asked at the start of a take, each
+        time the journal is written, and at its stop; on at any of them, the wet clip laid for that player is marked.
+        Only the wet take of the player's whole sound: dry, MIDI and output pairs never are. Message thread only. */
+    void noteDoubled (Take& take) const
+    {
+        if (take.kind == TrackPlan::Kind::wet && take.pluginOut == 0)
+            if (auto* m = engine.find (take.memberId))
+                take.doubled = take.doubled || engine.isDoubled (*m);
+    }
+
+    File journalFile() const   { return project.folder().getChildFile ("recording.xml"); }
+
+    /** Notes what is being recorded and where it belongs, so it can be put on the timeline if the app dies. */
+    void writeJournal (int64 start) const
+    {
+        if (recording == nullptr || project.folder() == File())
+            return;
+
+        XmlElement journal ("Recording");
+        journal.setAttribute ("start", String (start));
+        journal.setAttribute ("band", recording->band);
+
+        for (auto* take : recording->takes)
+        {
+            noteDoubled (*take);
+            auto* e = journal.createNewChildElement ("Take");
+            e->setAttribute ("track", take->trackId);
+            e->setAttribute ("shift", String (take->shift));
+            e->setAttribute ("name", take->trackName);
+            e->setAttribute ("kind", take->trackKind);
+            e->setAttribute ("source", take->trackSource);
+            e->setAttribute ("member", take->memberUid);
+
+            if (take->kind == TrackPlan::Kind::wet)   // (what takeLevelFor needs if this take is put back after a crash)
+            {
+                e->setAttribute ("mainDb", take->mainDb);
+                e->setAttribute ("mainPan", take->mainPan);
+
+                if (take->doubled)
+                    e->setAttribute ("doubled", 1);
+            }
+
+            if (take->sink != nullptr)   e->setAttribute ("file", take->file.getFileName());
+            else                         e->setAttribute ("midi", take->midiFile.getFileName());
+        }
+
+        for (const auto& out : recording->leftOut)
+        {
+            auto* e = journal.createNewChildElement ("LeftOut");
+            e->setAttribute ("member", out.member);
+            e->setAttribute ("name", out.name);
+            e->setAttribute ("why", out.why);
+        }
+
+        journal.writeTo (journalFile());
+    }
+
+    /** The journal and the MIDI files beside it have done their work once their takes are on the timeline AND
+        the project holding them is safely on disk. Until then they stay, so nothing can be lost in between.
+    */
+    void removeFinishedJournal()
+    {
+        if (! std::exchange (journalDone, false))
+            return;
+
+        if (const auto journal = parseXML (journalFile()))
+            for (auto* e : journal->getChildWithTagNameIterator ("Take"))
+                if (const auto name = e->getStringAttribute ("midi"); name.isNotEmpty())
+                    project.folder().getChildFile (name).deleteFile();
+
+        journalFile().deleteFile();
+    }
+
+    /** A journal left behind means the app stopped in the middle of a recording: what reached the disk goes on
+        its tracks. How much there is of each file is taken from the file's size, not from its header, which
+        is only brought up to date every couple of seconds.
+    */
+    void recover()
+    {
+        const auto journal = parseXML (journalFile());
+
+        if (journal == nullptr)
+            return;
+
+        const auto start = journal->getStringAttribute ("start").getLargeIntValue();
+        const auto band = journal->getBoolAttribute ("band");
+        project.beginEdit ("Recovered recording");
+        auto end = start;
+        const ScopedValueSetter<bool> asBand (layingBand, band);
+        const ScopedValueSetter<bool> preparing (preparingBand, true);   // (all one edit)
+        laidForBand.clear();
+
+        // The take's track, made again if it isn't in the project (it was added after the project was last saved).
+        const auto trackOf = [this] (const XmlElement& e, bool& madeAgain)
+        {
+            auto track = project.trackWithId (e.getIntAttribute ("track"));
+            madeAgain = false;
+
+            if (! track.isValid() && e.hasAttribute ("kind"))
+            {
+                track = memberTrack (e.getStringAttribute ("member"), e.getStringAttribute ("kind"), e.getStringAttribute ("source"), layingBand);
+
+                if (! track.isValid())
+                {
+                    track = project.addTrack (e.getStringAttribute ("name"), e.getStringAttribute ("kind"),
+                                              e.getStringAttribute ("member"), e.getStringAttribute ("source"));
+                    madeAgain = track.isValid();
+                }
+            }
+
+            if (track.isValid() && layingBand)   // a band take's tracks belong in the band's folder
+                project.setParent (track, bandFolder (true));
+
+            return track;
+        };
+
+        for (auto* e : journal->getChildWithTagNameIterator ("Take"))
+        {
+            const auto name = e->getStringAttribute ("file");
+
+            if (name.isEmpty())
+                continue;
+
+            const auto file = project.mediaFile (name);
+            const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
+            const auto frames = wavFramesOnDisk (file, true);
+
+            if (frames <= 0)   // killed before a sample was written (during a count-in, say): nothing to keep
+            {
+                if (file.existsAsFile() && file.getSize() < 4096)
+                    file.deleteFile();
+
+                continue;
+            }
+
+            auto madeAgain = false;
+
+            if (const auto track = trackOf (*e, madeAgain); track.isValid() && frames > shift)
+            {
+                // (the player's level and pan as the journal has them from the take's start: the same the take
+                //  would have given its track had it ended in good order. A journal from before they were kept has none.)
+                const auto takesLevel = e->hasAttribute ("mainDb") && takeLevelFor (track, madeAgain, band);
+                const auto length = frames - shift;
+                end = jmax (end, start + length);
+                const auto laid = layTake (track, start, start + length, start, start + length, 0,
+                                           [&] { return project.addAudioClip (track, name, start, length, shift); });
+
+                if (laid.isValid() && takesLevel)
+                    project.takeLevel (track, e->getDoubleAttribute ("mainDb"), e->getDoubleAttribute ("mainPan"));
+
+                if (laid.isValid() && e->getBoolAttribute ("doubled"))
+                    project.markDoubled (laid);
+            }
+        }
+
+        for (auto* e : journal->getChildWithTagNameIterator ("Take"))   // then the MIDI, as long as the audio beside it
+        {
+            const auto file = project.folder().getChildFile (e->getStringAttribute ("midi"));
+
+            if (e->getStringAttribute ("midi").isEmpty() || ! file.existsAsFile())
+                continue;
+
+            const auto shift = e->getStringAttribute ("shift").getLargeIntValue();
+            std::vector<MidiSink::Event> events;
+
+            for (const auto& line : StringArray::fromLines (file.loadFileAsString()))
+            {
+                const auto parts = StringArray::fromTokens (line, " ", "");
+
+                if (parts.size() == 4)
+                    events.push_back ({ parts[0].getLargeIntValue(), { (uint8) parts[1].getIntValue(), (uint8) parts[2].getIntValue(), (uint8) parts[3].getIntValue() } });
+            }
+
+            if (events.empty())
+                continue;
+
+            auto madeAgain = false;
+
+            if (const auto track = trackOf (*e, madeAgain); track.isValid())
+            {
+                const auto to = jmax (end, start + events.back().at - shift + (int64) (project.sampleRate() * 0.5));
+                layMidi (track, start, to, start, to, events, shift);
+            }
+        }
+
+        if (band)
+        {
+            std::vector<Project::LeftOut> leftOut;
+
+            for (auto* e : journal->getChildWithTagNameIterator ("LeftOut"))
+                leftOut.push_back ({ e->getStringAttribute ("member"), e->getStringAttribute ("name"), e->getStringAttribute ("why") });
+
+            finishBandTake (start, leftOut);
+
+            for (auto track : project.tree)   // (nobody is left armed by a pass that never finished)
+                if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
+                    setArmed (track, false);
+        }
+
+        journalDone = true;
+        saveNow();   // (the journal and its MIDI files go only once this has succeeded)
+    }
+
+    //==========================================================================
+    // THE WHOLE BAND IN ONE GO
+    static constexpr const char* bandFolderName = "Full band takes";
+    static constexpr const char* bandFolderNameBefore = "Full Band Live Takes";   // (its name until stage 4: still found)
+    static constexpr const char* bandEditName = "Record take";   // (a band take is a take: the words are the button's)
+
+    ValueTree bandFolder (bool createIfMissing)
+    {
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) == "folder"
+                  && (textOf (track, ids::name) == bandFolderName || textOf (track, ids::name) == bandFolderNameBefore))
+                return track;
+
+        if (! createIfMissing)
+            return {};
+
+        if (! preparingBand)
+            project.beginEdit ("Add the band's folder");
+
+        auto folder = project.addFolder (bandFolderName, 0);
+        project.set (folder, ids::open, false);
+        return folder;
+    }
+
+    /** What an instrument has not been given that it cannot be heard without: the one fact behind who a band
+        take records (playsInBandTake) and the words for why not (notChosen).
+        An instrument played over MIDI (an instrument plugin: a drum kit, a keyboard) needs a MIDI device chosen,
+        Member::midiInput; its input is not heard (Engine::rewire). Everything else (a microphone, an audio
+        source, a guitar through its amp or effect plugin) comes in through an input, Member::inputChannel.
+    */
+    enum class Missing { nothing, input, midiDevice };
+
+    static Missing missing (const Member& m)
+    {
+        if (m.isInstrumentPlugin())
+            return m.midiInput.isEmpty() ? Missing::midiDevice : Missing::nothing;
+
+        return m.inputChannel < 0 ? Missing::input : Missing::nothing;
+    }
+
+    /** The one rule for who a band take records: an instrument that would be heard if the band played now:
+        in use (not on standby) and given what plays it.
+        An instrument played over MIDI with no MIDI device chosen is played by nothing, and an instrument that
+        comes in through an input with no input chosen has nothing coming in, plugin or not (an amp with no
+        guitar): both are left out rather than recorded as silence. The one that is still heard is a drum kit
+        playing its module's own sound, which comes in through its input pair (Member::hearsModule): that one
+        is recorded.
+        A device that is chosen but not connected now keeps its place in the take: it plays again as soon as it is back.
+        Message thread only (reads Member).
+    */
+    static bool playsInBandTake (const Member& m)
+    {
+        return ! m.standby && (missing (m) == Missing::nothing || m.hearsModule());
+    }
+
+    /** Studio::notChosen: the only place these words are written. */
+    static String notChosen (const Member& m)
+    {
+        switch (missing (m))
+        {
+            case Missing::input:        return "No input chosen";
+            case Missing::midiDevice:   return m.type == InstrumentType::drums ? "Electronic kit not chosen"
+                                             : m.type == InstrumentType::keys ? "Keyboard not chosen" : "No MIDI device chosen";
+            case Missing::nothing:      break;
+        }
+
+        return {};
+    }
+
+    /** Everyone who would be heard if the band played now: each instrument in use and each microphone. */
+    Array<Member*> bandToRecord() const
+    {
+        Array<Member*> band;
+
+        for (auto* m : engine.members)
+            if (playsInBandTake (*m))
+                band.add (m);
+
+        return band;
+    }
+
+    /** Why Record take has nobody to record. A band with no instruments at all is empty; otherwise each live
+        instrument left out is named with its reason, notChosen, as on the Stage (its row says "<reason>: not
+        being recorded"): "Nothing can be recorded yet: Mason's drums (electronic kit not chosen), Yash's electric (no input chosen)."
+    */
+    String nothingToRecord() const
+    {
+        StringArray who;
+        auto anyInstrument = false;
+
+        for (auto* m : engine.members)
+        {
+            anyInstrument = true;
+
+            if (m->standby || playsInBandTake (*m))
+                continue;
+
+            const auto why = notChosen (*m);   // (never empty here: playsInBandTake leaves out only what is missing something)
+            who.add (whose (*m) + " (" + why.toLowerCase() + ")");
+        }
+
+        if (! anyInstrument)
+            return "There is nobody in the band to record.";
+
+        return who.isEmpty() ? String ("Nothing can be recorded yet: every instrument is on standby.")
+                             : "Nothing can be recorded yet: " + who.joinIntoString (", ") + ".";
+    }
+
+    bool wouldRecordInBandTake (const String& uid) const
+    {
+        auto* m = memberWithUid (uid);
+        return m != nullptr && playsInBandTake (*m);
+    }
+
+    /** True while a take is being made (count-in included) and one of its tracks belongs to this member. */
+    bool isRecordingMember (const String& uid) const
+    {
+        if (recording == nullptr || uid.isEmpty())
+            return false;
+
+        for (auto* take : recording->takes)
+            if (take->memberUid == uid)
+                return true;
+
+        return false;
+    }
+
+    static void setArmed (const ValueTree& track, bool armed)   { ValueTree (track).setProperty (ids::armed, armed, nullptr); }
+
+    /** Room on the disk for a recording that writes this many bytes a second: half a minute of it, over and
+        above what is always kept free. Tells the user if there isn't, or if there isn't much.
+    */
+    bool roomToRecord (int64 perSecond)
+    {
+        bytesPerSecond = perSecond;
+        const auto free = project.mediaFolder().getBytesFreeOnVolume();
+
+        if (free < headroomBytes() + 30 * perSecond)
+        {
+            tell ("There is not enough room on the disk to record (" + File::descriptionOfSizeInBytes (free) + " free). Nothing was recorded.");
+            return false;
+        }
+
+        if (perSecond > 0 && (free - headroomBytes()) / perSecond < 600)
+            tell ("The disk is nearly full: room for about " + String (jmax ((int64) 1, (free - headroomBytes()) / perSecond / 60)) + " minutes of this recording.");
+
+        return true;
+    }
+
+    /** The folder and tracks recordBand made for a pass are still the open, untouched edit at the top of the
+        undo history (nobody has undone it or begun another edit since).
+    */
+    bool preparationStillOpen (int actions)
+    {
+        return actions > 0 && project.undo.getCurrentTransactionName() == bandEditName
+            && project.undo.getNumActionsInCurrentTransaction() == actions;
+    }
+
+    bool recordBand()
+    {
+        if (busy())
+        {
+            tell (recording != nullptr ? "Already recording." : "An export is running.");
+            return false;
+        }
+
+        if (! deviceRunning() || ! rateMatches())
+        {
+            tell (deviceRunning() ? rateMessage() : String ("The audio device is not running."));
+            return false;
+        }
+
+        const auto band = bandToRecord();
+
+        if (band.isEmpty())
+        {
+            tell (nothingToRecord());
+            return false;
+        }
+
+        // From the top, whatever was going on: a transport that is running is stopped first.
+        if (playing || heldForBand || timeline.isRolling())
+        {
+            halt();
+
+            for (int i = 0; i < 400 && timeline.isBusy(); ++i)
+                Thread::sleep (1);
+        }
+
+        handleUpdateNowIfNeeded();
+
+        // Everything that could refuse the recording is settled BEFORE anything is made for it, so a refusal
+        // leaves the project exactly as it was: somewhere to put the files, the project safely saved, room on the disk.
+        if (! giveProjectAHome())
+        {
+            tell ("Couldn't make a folder for the project in " + projectsFolder().getFullPathName());
+            return false;
+        }
+
+        if (project.isDirty() && ! saveNow())
+            return false;
+
+        auto perSecond = (int64) 0;
+
+        for (auto* m : band)
+            perSecond += (int64) (deviceRate() * 3.0 * (m->isInstrumentPlugin() || m->type == InstrumentType::drums || m->type == InstrumentType::keys ? 2.0 : 3.0));
+
+        if (! roomToRecord (perSecond))
+            return false;
+
+        // The folder and the members' tracks, where they are new. This is an edit: it stays open (and the take
+        // joins it when the recording stops, as one undo step) unless something else is done to the project
+        // meanwhile, in which case the take becomes a step of its own. Nothing else is left open.
+        std::map<int, bool> armedBefore;
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+                armedBefore[(int) intOf (track, ids::id)] = flagOf (track, ids::armed);
+
+        project.beginEdit (bandEditName);
+        auto prepared = 0;
+
+        {
+            const ScopedValueSetter<bool> preparing (preparingBand, true);
+            const auto folder = bandFolder (true);
+
+            for (auto* m : band)
+                for (const auto& track : tracksFor (m->id, true))
+                    project.setParent (track, folder);
+
+            prepared = project.undo.getNumActionsInCurrentTransaction();
+
+            // The tracks of everyone being recorded are armed for the pass, and nothing else is: not a track
+            // outside the folder (an overdub or a backing track plays, and is not recorded), nor the folder
+            // track of an instrument that is on standby. Arming is not an edit: it is put back, without undo,
+            // when the pass ends. (Nothing recorded earlier in the folder is heard during the pass, armed or
+            // not: the engine sees to that.)
+            const auto folderId = (int) intOf (folder, ids::id);
+
+            for (const auto& track : project.tree)
+                if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+                    setArmed (track, (int) intOf (track, ids::parent) == folderId && band.contains (memberWithUid (textOf (track, ids::member))));
+        }
+
+        timeline.bandPass.store (true);
+        record (true);
+
+        if (recording == nullptr)   // it could not start after all (the user has been told why): as it was
+        {
+            timeline.bandPass.store (false);
+            restoreArming (armedBefore);
+
+            if (preparationStillOpen (prepared))
+                project.undo.undo();
+
+            return false;
+        }
+
+        recording->armedBefore = armedBefore;
+        recording->prepared = prepared;
+
+        // Who this take leaves out and why, as Record take said it before it began: kept with the take, so a row
+        // with nothing in it can say "Not in Take 3: no input was chosen" for as long as the song is kept.
+        for (auto* m : engine.members)
+            if (! m->standby && ! playsInBandTake (*m))
+                recording->leftOut.push_back ({ m->uid, whose (*m), notChosen (*m) });
+
+        writeJournal (recording->plannedStart);   // (again, with them)
+        return true;
+    }
+
+    /** Who record() records: every armed track whose member is in the room. The one rule, for record() itself
+        and for what the Studio's Record take says it will record (recordTarget). Message thread only.
+    */
+    Array<ValueTree> armedToRecord (bool isBand) const
+    {
+        Array<ValueTree> armed;
+        const auto band = bandToRecord();
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && flagOf (track, ids::armed))
+                if (auto* m = memberWithUid (textOf (track, ids::member)))
+                    if (! isBand || band.contains (m))   // (a band take records who is playing: not an instrument on standby)
+                    {
+                        // (a track for one of the plugin's outputs: only while the plugin has that output, and one track for each)
+                        if (const auto pair = project.pluginOutOf (track); pair > 0)
+                        {
+                            auto taken = m->outputTap() == nullptr || pair > m->outputPairs();
+
+                            for (const auto& other : armed)
+                                taken = taken || (project.pluginOutOf (other) == pair && textOf (other, ids::member) == m->uid);
+
+                            if (taken)
+                                continue;
+                        }
+
+                        armed.add (track);
+                    }
+
+        return armed;
+    }
+
+    //==========================================================================
+    // THE STUDIO'S OWN RECORD TAKE (docs/stage4-plan.md 1.3)
+    /** These tracks as the song shows them, by name and in its order: a player's dry or MIDI copy that is among
+        them beside their wet track (same player, same folder) is part of that track, not one more.
+    */
+    StringArray namesAsShown (const Array<ValueTree>& tracks) const
+    {
+        const auto isWet = [this] (const ValueTree& t)
+        {
+            return textOf (t, ids::kind) == "audio" && textOf (t, ids::source) == "wet" && project.pluginOutOf (t) == 0 && ! project.isBus (t);
+        };
+        const auto isCopy = [this] (const ValueTree& t)
+        {
+            return project.pluginOutOf (t) == 0 && ! project.isBus (t)
+                && (textOf (t, ids::kind) == "midi" || (textOf (t, ids::kind) == "audio" && textOf (t, ids::source) == "dry"));
+        };
+
+        StringArray names;
+
+        for (const auto& track : tracks)
+        {
+            auto besideItsWet = false;
+
+            if (isCopy (track) && textOf (track, ids::member).isNotEmpty())
+                for (const auto& other : tracks)
+                    besideItsWet = besideItsWet || (isWet (other) && textOf (other, ids::member) == textOf (track, ids::member)
+                                                    && intOf (other, ids::parent) == intOf (track, ids::parent));
+
+            if (! besideItsWet)
+                names.add (textOf (track, ids::name));
+        }
+
+        return names;
+    }
+
+    /** "Mason's vocals": an instrument by its player, as it is named wherever one is left out of a take. */
+    String whose (const Member& m) const
+    {
+        auto* holder = m.ownerId != 0 ? engine.find (m.ownerId) : &m;
+        return (holder != nullptr ? holder->name : m.name) + "'s " + engine.instrumentName (m).toLowerCase();
+    }
+
+    Studio::RecordTarget recordTarget() const
+    {
+        Studio::RecordTarget target;
+        Array<ValueTree> tracks;
+
+        if (recording != nullptr)   // being recorded: what this take is recording
+        {
+            target.band = recording->band;
+
+            if (! target.band)
+                for (auto* take : recording->takes)
+                    if (const auto track = project.trackWithId (take->trackId); track.isValid())
+                        tracks.add (track);
+        }
+        else
+        {
+            tracks = armedToRecord (false);
+            target.band = tracks.isEmpty();
+        }
+
+        if (! target.band)
+            target.tracks = namesAsShown (tracks);
+
+        // Who a band take leaves out, and why: every instrument in use that is missing what plays it. While a band
+        // take is being recorded, the ones it is not recording (whatever has been chosen for them since it began:
+        // `why` is what they still lack, and empty if nothing).
+        const auto inThisTake = [this] (const Member& m)
+        {
+            for (auto* take : recording->takes)
+                if (take->memberId == m.id)
+                    return true;
+
+            return false;
+        };
+
+        for (auto* m : engine.members)
+            if (! m->standby && (recording != nullptr && recording->band ? ! inThisTake (*m) : ! playsInBandTake (*m)))
+                target.leftOut.push_back ({ m->uid, whose (*m), notChosen (*m) });
+
+        return target;
+    }
+
+    bool recordTake()
+    {
+        if (busy())
+        {
+            tell (recording != nullptr ? "Already recording." : "An export is running.");
+            return false;
+        }
+
+        if (armedToRecord (false).isEmpty())
+            return recordBand();
+
+        record();
+        return recording != nullptr;
+    }
+
+    void restoreArming (const std::map<int, bool>& before)
+    {
+        // (a track made for the pass was not armed before it: there was no such track)
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK) && textOf (track, ids::kind) != "folder")
+            {
+                const auto found = before.find ((int) intOf (track, ids::id));
+                const auto was = found != before.end() && found->second;
+
+                if (flagOf (track, ids::armed) != was)
+                    setArmed (track, was);
+            }
+    }
+
+    void record (bool isBand = false)
+    {
+        if (recording != nullptr || exporting != nullptr)
+            return;
+
+        endAudition();   // (and when a take starts)
+        handleUpdateNowIfNeeded();
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+
+        if (device == nullptr || ! device->isPlaying() || ! rateMatches() || heldForBand)
+        {
+            tell (heldForBand ? String ("Stop the transport first: this project was opened while it was running.")
+                   : device != nullptr && ! device->isPlaying() ? String ("The audio device is not running.") : rateMessage());
+            return;
+        }
+
+        const auto armed = armedToRecord (isBand);
+
+        if (armed.isEmpty() || ! giveProjectAHome())
+        {
+            tell (armed.isEmpty() ? "Arm someone to record them." : "Couldn't make a folder for the project in " + projectsFolder().getFullPathName());
+            return;
+        }
+
+        // Everything so far (a track made a moment ago by arming someone, say) is on disk before the first
+        // sample is: if the app dies in the middle of this take, the take has a project to come back to.
+        if (project.isDirty() && ! saveNow())
+            return;   // (the user has been told why)
+
+        {
+            auto perSecond = (int64) 0;
+
+            for (const auto& track : armed)
+                if (textOf (track, ids::kind) != "midi")
+                    perSecond += (int64) (device->getCurrentSampleRate() * 3.0 * (textOf (track, ids::source) == "dry" ? 1.0 : 2.0));
+
+            if (! roomToRecord (perSecond))
+                return;
+        }
+
+        const auto rate = device->getCurrentSampleRate();
+        const auto deviceIn = device->getInputLatencyInSamples(), deviceOut = device->getOutputLatencyInSamples();
+        const auto deviceBlock = device->getCurrentBufferSizeSamples();
+        const auto graphDelay = engine.audioGraph().getLatencySamples();
+        timeline.graphLatency.store (graphDelay);
+
+        auto rec = std::make_unique<Recording>();
+        rec->sampleRate = rate;
+        rec->band = isBand;
+        rec->redoDepth = project.undo.getRedoDescriptions().size();
+
+        for (const auto& track : armed)
+        {
+            auto* m = memberWithUid (textOf (track, ids::member));
+            auto* take = rec->takes.add (new Take());
+            take->trackId = (int) intOf (track, ids::id);
+            take->memberId = m->id;
+            take->trackName = textOf (track, ids::name);
+            take->trackKind = textOf (track, ids::kind);
+            take->trackSource = textOf (track, ids::source);
+            take->memberUid = textOf (track, ids::member);
+            take->meter = trackStates[take->trackId];
+            const auto midi = textOf (track, ids::kind) == "midi";
+            take->kind = midi ? TrackPlan::Kind::midi : textOf (track, ids::source) == "dry" ? TrackPlan::Kind::dry : TrackPlan::Kind::wet;
+            take->pluginOut = project.pluginOutOf (track);
+            take->mainDb = mainLevelOf (*m);
+            take->mainPan = mainPanOf (*m);
+            noteDoubled (*take);
+
+            if (midi)
+            {
+                take->shift = graphDelay + deviceOut + deviceBlock;
+                take->midi = std::make_unique<MidiSink> (1 << 15);
+                take->midi->gate = &timeline.now.capturing;
+                take->midiFile = project.folder().getChildFile ("recording-midi-" + String (take->trackId) + ".txt");
+                take->midiFile.deleteFile();
+                take->midiOut = take->midiFile.createOutputStream();
+                continue;
+            }
+
+            // (see LATENCY. The sound of an instrument plugin is made from MIDI, which has no input latency: its
+            //  audio is as late as its MIDI is, plus the plugin's own delay.)
+            const auto pluginDelay = m->processor() != nullptr ? m->processor()->getLatencySamples() : 0;
+            const auto throughInput = ! (take->kind == TrackPlan::Kind::wet && m->isInstrumentPlugin());
+            take->shift = graphDelay + deviceOut + deviceBlock + (throughInput ? deviceIn : 0) + (take->kind == TrackPlan::Kind::wet ? pluginDelay : 0);
+            const auto channels = take->kind == TrackPlan::Kind::wet ? 2 : 1;
+            take->sink = std::make_unique<CaptureSink> (channels, (int) (rate * 10.0));
+            take->sink->gate = &timeline.now.capturing;
+            take->file = project.newMediaFile (textOf (track, ids::name));
+            take->writer = wavWriter (take->file, rate, channels, 24);
+
+            if (take->writer == nullptr)
+            {
+                tell ("Couldn't make " + take->file.getFullPathName());
+
+                for (auto* made : rec->takes)   // the files already made for this pass have nothing in them yet
+                    if (made->writer != nullptr)
+                    {
+                        made->writer.reset();
+                        made->file.deleteFile();
+                    }
+
+                return;
+            }
+        }
+
+        for (auto* take : rec->takes)
+            rec->longestShift = jmax (rec->longestShift, take->shift);
+
+        lastLatency = "input " + String (deviceIn) + ", output " + String (deviceOut) + ", buffer " + String (deviceBlock)
+                    + ", graph " + String (graphDelay) + " samples";
+
+        // Where it starts and what stretch it covers.
+        Timeline::Start start;
+        start.play = true;
+        start.capture = true;
+        start.captureTail = rec->longestShift;
+        const auto onTheFly = playing && ! isBand;   // already playing: recording begins right where the playhead is
+
+        if (punch && punchTo > punchFrom && ! onTheFly && ! isBand)
+        {
+            const auto perBar = rate * 60.0 / project.bpm() * (double) project.beatsPerBar();
+            rec->punched = true;
+            rec->handles = (int64) (rate * punchFadeSeconds);
+            rec->heardFrom = punchFrom;
+            rec->heardTo = punchTo;
+            start.pos = jmax ((int64) 0, punchFrom - (int64) (2.0 * perBar));   // two bars of run-up
+            start.captureFrom = jmax (start.pos, punchFrom - rec->handles);
+            start.captureTo = punchTo + rec->handles;
+            start.muteFrom = punchFrom;
+            start.muteTo = punchTo;
+        }
+        else
+        {
+            start.pos = isBand ? 0 : onTheFly ? -1 : timeline.position();   // (the band's take is always from the top)
+            start.captureFrom = start.muteFrom = jmax ((int64) 0, start.pos);
+            start.captureTo = start.muteTo = std::numeric_limits<int64>::max();
+        }
+
+        if (! onTheFly)
+        {
+            start.countIn = (int64) std::llround ((double) (countIn * project.beatsPerBar()) * rate * 60.0 / project.bpm());
+            playBegan = start.pos;
+            timeline.setHome (playBegan);
+        }
+
+        rec->rolledFrom = playBegan;   // (begun while playing: where that playing began)
+        takeBeganAt = -1;
+        rec->plannedStart = start.captureFrom;
+        rec->serialAtStart = timeline.capturesFinished();
+
+        // Hook the taps up, then go.
+        for (auto* take : rec->takes)
+            if (auto* m = engine.find (take->memberId))
+            {
+                auto* feed = static_cast<MemberFeed*> (m->feedNode->getProcessor());
+
+                if (take->pluginOut > 0)
+                {
+                    if (auto* tap = m->outputTap(); tap != nullptr && take->pluginOut <= OutputTap::mostPairs)
+                        tap->sinks[take->pluginOut - 1].store (take->sink.get());
+                }
+                else if (take->kind == TrackPlan::Kind::wet)   static_cast<GainProcessor*> (m->gainNode->getProcessor())->wetSink.store (take->sink.get());
+                else if (take->kind == TrackPlan::Kind::dry)   feed->drySink.store (take->sink.get());
+                else                                           feed->midiSink.store (take->midi.get());
+            }
+
+        recording = std::move (rec);
+        writeJournal (recording->plannedStart);
+        recording->begin();
+        timeline.go (start);
+
+        playing = true;
+        blocksSeen = timeline.blocksMade.load();
+        blocksSeenAt = Time::getMillisecondCounter();
+        engine.transport.playing.store (true);
+        owner.sendChangeMessage();
+        engine.sendChangeMessage();
+    }
+
+    bool takeSoFar (int trackId, Studio::TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const
+    {
+        if (recording == nullptr)
+            return false;
+
+        for (auto* take : recording->takes)
+        {
+            if (take->trackId != trackId)
+                continue;
+
+            const auto begun = timeline.isCapturing() || timeline.capturesFinished() != recording->serialAtStart;
+            info.start = begun ? timeline.captureStart() : recording->plannedStart;
+            info.samplesPerPeak = Take::samplesPerPeak;
+
+            if (take->sink == nullptr)   // MIDI: no picture, only how far it has got
+            {
+                info.length = begun ? jmax ((int64) 0, timeline.position() - info.start) : 0;
+                info.numPeaks = 0;
+                return true;
+            }
+
+            const ScopedLock guard (take->peakLock);
+            info.numPeaks = (int) take->minima.size();
+            info.length = jmax ((int64) 0, take->written.load() - take->shift);
+
+            for (auto i = (size_t) jmax (0, firstPeak); i < take->minima.size(); ++i)
+            {
+                minima.push_back (take->minima[i]);
+                maxima.push_back (take->maxima[i]);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    void detachTaps()
+    {
+        for (auto* m : engine.members)
+        {
+            static_cast<GainProcessor*> (m->gainNode->getProcessor())->wetSink.store (nullptr);
+            auto* feed = static_cast<MemberFeed*> (m->feedNode->getProcessor());
+            feed->drySink.store (nullptr);
+            feed->midiSink.store (nullptr);
+
+            if (auto* tap = m->outputTap())
+                for (auto& sink : tap->sinks)
+                    sink.store (nullptr);
+        }
+
+        timeline.waitForAudioThread();
+    }
+
+    /** Puts a new take on a track over [from, to): whatever it covers is cut at its edges, and the covered
+        pieces are kept, muted, in its take group. `heardFrom..heardTo` is the stretch it replaces (inside
+        from..to when it has crossfade handles). `add` adds the new clip.
+    */
+    template <typename AddClip>
+    ValueTree layTake (const ValueTree& track, int64 from, int64 to, int64 heardFrom, int64 heardTo, int64 handles, AddClip&& add)
+    {
+        // A recorded clip is named after its track ("Electric"); which take it is, its take carries. (Its file keeps
+        // its own name, "Electric 2.wav": files, the journal and recovery go by the file, never the clip's name.)
+        const auto named = [&track, this] (ValueTree clip)
+        {
+            if (clip.isValid())
+                clip.setProperty (ids::name, textOf (track, ids::name), &project.undo);
+
+            return clip;
+        };
+
+        // A band take is laid whole over the earlier ones, which are left whole too (they are not cut at its
+        // edges): which is heard is settled for the entire band at once, by chooseBandTake.
+        if (layingBand)
+        {
+            auto group = 0;
+
+            for (const auto& clip : track)
+                if (group == 0 && clip.hasType (ids::CLIP) && (int) intOf (clip, ids::pass) > 0)
+                    group = (int) intOf (clip, ids::take);
+
+            auto made = named (add());
+
+            if (made.isValid())
+            {
+                if (group != 0)
+                    project.setTakeGroup (made, group);
+
+                laidForBand.add (made);
+            }
+
+            return made;
+        }
+
+        const auto edge = jmax (handles, (int64) (project.sampleRate() * jumpFadeSeconds));
+        const auto endOf = [] (const ValueTree& c) { return intOf (c, ids::start) + intOf (c, ids::length); };
+        auto group = 0;
+
+        for (auto clip : project.clipsOverlapping (track, heardFrom, heardTo))
+        {
+            const auto heard = ! flagOf (clip, ids::mute);
+
+            if (intOf (clip, ids::start) < heardFrom)   // sticks out before: that part stays, fading out as the take comes in
+            {
+                auto inside = project.splitClip (clip, heardFrom);
+
+                if (heard)
+                    project.setFades (clip, intOf (clip, ids::fadeIn), edge);
+
+                clip = inside;
+            }
+
+            if (clip.isValid() && endOf (clip) > heardTo)   // sticks out after: that part stays, fading in as the take goes out
+            {
+                auto after = project.splitClip (clip, heardTo);
+
+                if (heard && after.isValid())
+                    project.setFades (after, edge, intOf (after, ids::fadeOut));
+            }
+
+            if (! clip.isValid())
+                continue;
+
+            if (group == 0)
+                group = (int) intOf (clip, ids::take);
+            else if ((int) intOf (clip, ids::take) != group)
+                project.setTakeGroup (clip, group);
+        }
+
+        auto made = named (add());
+
+        if (made.isValid())
+        {
+            if (group != 0)
+                project.setTakeGroup (made, group);
+
+            if (handles > 0)
+                project.setFades (made, from < heardFrom ? heardFrom - from : 0, to > heardTo ? to - heardTo : 0);
+
+            project.chooseTake (made);   // the new take is heard; what it covers is kept, muted, beneath it
+        }
+
+        return made;
+    }
+
+    /** The clips just laid for the whole band become one band take, and the one that is heard. */
+    void finishBandTake (int64 from, const std::vector<Project::LeftOut>& leftOut)
+    {
+        if (laidForBand.isEmpty())
+            return;
+
+        const auto take = project.addBandTake (from);
+
+        for (const auto& out : leftOut)
+            project.addLeftOut (take, out);
+
+        for (const auto& clip : laidForBand)
+            project.setPass (clip, take);
+
+        project.chooseBandTake (take);
+        laidForBand.clear();
+    }
+
+    /** Puts recorded MIDI on a track as a clip over [from, to). Each message's `at` is the sample it arrived on,
+        counted from where the taps began; `shift` moves it back to when it was played (see LATENCY).
+    */
+    bool layMidi (const ValueTree& track, int64 from, int64 to, int64 heardFrom, int64 heardTo,
+                  const std::vector<MidiSink::Event>& events, int64 shift)
+    {
+        auto clip = layTake (track, from, to, heardFrom, heardTo, 0, [&] { return project.addMidiClip (track, from, to - from); });
+
+        if (! clip.isValid())
+            return false;
+
+        std::array<std::array<int64, 128>, 16> startedAt;
+        std::array<std::array<int, 128>, 16> velocity {};
+
+        for (auto& channel : startedAt)
+            channel.fill (-1);
+
+        const auto endNote = [&] (int channel, int note, int64 at)
+        {
+            auto& began = startedAt[(size_t) channel][(size_t) note];
+
+            if (began >= 0)
+                project.addNote (clip, began, jmax ((int64) 1, at - began), note, velocity[(size_t) channel][(size_t) note], channel + 1);
+
+            began = -1;
+        };
+
+        for (const auto& e : events)
+        {
+            const auto at = e.at - shift;   // from the clip's start
+            const auto status = e.bytes[0] & 0xf0;
+            const auto channel = e.bytes[0] & 0x0f;
+            const auto d1 = (int) (e.bytes[1] & 0x7f), d2 = (int) (e.bytes[2] & 0x7f);
+            const auto isOff = status == 0x80 || (status == 0x90 && d2 == 0);
+
+            if (at < 0 || at >= to - from)   // outside the take: only the end of a note that began inside it matters
+            {
+                if (isOff)
+                    endNote (channel, d1, jlimit ((int64) 0, to - from, at));
+
+                continue;
+            }
+
+            if (isOff)
+            {
+                endNote (channel, d1, at);
+            }
+            else if (status == 0x90)
+            {
+                endNote (channel, d1, at);
+                startedAt[(size_t) channel][(size_t) d1] = at;
+                velocity[(size_t) channel][(size_t) d1] = d2;
+            }
+            else if (status == 0xb0)   project.addCC (clip, at, d1, d2, channel + 1);
+            else if (status == 0xa0)   project.addEvent (clip, at, "polyAftertouch", d1, d2, channel + 1);
+            else if (status == 0xd0)   project.addEvent (clip, at, "aftertouch", d1, 0, channel + 1);
+            else if (status == 0xc0)   project.addEvent (clip, at, "program", d1, 0, channel + 1);
+            else if (status == 0xe0)   project.addEvent (clip, at, "pitchBend", d1 | (d2 << 7), 0, channel + 1);
+        }
+
+        for (int channel = 0; channel < 16; ++channel)   // still held at the end
+            for (int note = 0; note < 128; ++note)
+                endNote (channel, note, to - from);
+
+        return true;
+    }
+
+    /** Stops the taps, closes the files and puts what was recorded on the timeline. The timeline itself may
+        still be playing (a punch that has ended) or stopping.
+    */
+    void finishRecording()
+    {
+        if (recording == nullptr)
+            return;
+
+        tookSomething = false;
+        tookGaps.clear();
+        auto rec = std::move (recording);
+
+        if (timeline.capturesFinished() == rec->serialAtStart)   // still being made: stop the timeline first
+            halt();
+
+        struct NoLongerBand { Timeline& t; ~NoLongerBand() { t.bandPass.store (false); } } noLongerBand { timeline };
+
+        // The taps run on for a moment after the stop (see LATENCY). Wait for them, but not for ever.
+        const auto patience = Time::getMillisecondCounter() + 700 + (uint32) (1000.0 * (double) rec->longestShift / rec->sampleRate);
+
+        while (timeline.capturesFinished() == rec->serialAtStart && Time::getMillisecondCounter() < patience)
+            Thread::sleep (2);
+
+        // If the audio device has stopped calling (unplugged, say) the taps never finish: what they had taken
+        // by then is still a take, as long as what there is of it.
+        const auto finished = timeline.capturesFinished() != rec->serialAtStart;
+        const auto captured = finished || timeline.isCapturing();
+
+        for (auto* take : rec->takes)   // (the Doubler asked again at the stop: switched on during the take counts)
+            noteDoubled (*take);
+
+        detachTaps();
+        rec->finish();
+
+        // How much each file really holds (and its header made to say so): after a write that failed, that is
+        // less than was handed to the writer.
+        for (auto* take : rec->takes)
+            if (take->sink != nullptr)
+            {
+                const auto frames = wavFramesOnDisk (take->file, true);
+                take->onDisk = frames >= 0 ? frames : take->written.load();
+            }
+
+        const auto began = timeline.captureStart();
+        auto ended = timeline.captureEnd();
+
+        if (! finished)
+        {
+            ended = began;
+
+            for (auto* take : rec->takes)
+                if (take->sink != nullptr)
+                    ended = jmax (ended, began + take->onDisk - take->shift);
+        }
+
+        auto from = began, to = ended;   // the stretch the files cover
+        auto heardFrom = from, heardTo = to;
+
+        if (rec->punched)
+        {
+            heardFrom = jmax (from, rec->heardFrom);
+            heardTo = jmin (to, rec->heardTo);
+        }
+
+        auto anything = false;
+
+        const ScopedValueSetter<bool> asBand (layingBand, rec->band);
+        laidForBand.clear();
+
+        // Nothing may be undone while a recording is made (Studio::undo refuses). Should something have been
+        // undone all the same, straight at the project, it is put back before the take is laid: otherwise the
+        // take would land on a project missing what was undone, and laying it would throw the redo away for good.
+        while (project.undo.getRedoDescriptions().size() > rec->redoDepth && project.undo.redo()) {}
+
+        // A band take stopped before half a second of it existed (during the count-in, or by a second press of
+        // the button) is not a take: it leaves nothing behind. Not its files (made a moment ago, with nothing
+        // in them worth keeping), not the folder and tracks if they were made for it, not an undo step.
+        if (rec->band && ! (captured && heardTo - heardFrom >= (int64) (0.5 * rec->sampleRate)))
+        {
+            for (auto* take : rec->takes)
+                if (take->sink != nullptr)
+                    take->file.deleteFile();
+
+            restoreArming (rec->armedBefore);
+
+            if (preparationStillOpen (rec->prepared))
+                project.undo.undo();
+
+            journalDone = true;
+            removeFinishedJournal();
+            tell ("Recording stopped before anything was recorded.");
+            playheadBackTo (rec->rolledFrom);
+            changed();
+            return;
+        }
+
+        if (captured && to - from > (int64) (0.02 * rec->sampleRate) && heardTo > heardFrom)
+        {
+            // The undo step begins here, not when the recording did: nothing is held open across a take. (The one
+            // exception: the folder and tracks recordBand made for this pass, if nothing has touched the project
+            // since, are joined by the take, so that one undo takes back both.)
+            if (! (rec->band && preparationStillOpen (rec->prepared)))
+                project.beginEdit (rec->band ? bandEditName : "Record take");
+
+            const ScopedValueSetter<bool> oneEdit (preparingBand, true);
+
+            for (auto* take : rec->takes)
+            {
+                // A take is never lost to something done to the project while it was being recorded: if its
+                // track has gone (removed, or undone away), it is made again; a band take's track that was
+                // moved out of the band's folder is put back in it.
+                auto track = project.trackWithId (take->trackId);
+                auto madeAgain = false;
+
+                if (! track.isValid() && take->pluginOut > 0)
+                {
+                    track = project.addOutputTrack (take->trackName, take->memberUid, take->pluginOut);
+                    madeAgain = track.isValid();
+                }
+
+                if (! track.isValid())
+                    track = memberTrack (take->memberUid, take->trackKind, take->trackSource, rec->band);
+
+                if (! track.isValid())
+                {
+                    track = project.addTrack (take->trackName, take->trackKind, take->memberUid, take->trackSource);
+                    madeAgain = track.isValid();
+                }
+
+                if (! track.isValid())
+                    continue;
+
+                if (rec->band)
+                    project.setParent (track, bandFolder (true));
+
+                if (take->sink != nullptr)
+                {
+                    const auto length = jmin (to - from, take->onDisk - take->shift);
+
+                    if (length <= 0)
+                        continue;
+
+                    // (K3: a wet track the Studio has not changed takes the player's Main mix level and pan again,
+                    //  as they were when this take began; decided before the clip is laid, taken once it is)
+                    const auto takesLevel = take->kind == TrackPlan::Kind::wet && takeLevelFor (track, madeAgain, rec->band);
+                    const auto name = take->file.getFileName();
+                    const auto offset = take->shift;
+                    const auto clip = layTake (track, from, from + length, heardFrom, jmin (heardTo, from + length), rec->handles,
+                                               [&] { return project.addAudioClip (track, name, from, length, offset); });
+                    const auto laid = clip.isValid();
+
+                    if (laid && takesLevel)
+                        project.takeLevel (track, take->mainDb, take->mainPan);
+
+                    if (laid && take->doubled)
+                        project.markDoubled (clip);
+
+                    anything = laid || anything;
+                }
+                else if (! take->events.empty())
+                {
+                    anything = layMidi (track, from, to, heardFrom, heardTo, take->events, take->shift) || anything;
+                }
+            }
+        }
+
+        if (rec->band)
+        {
+            finishBandTake (from, rec->leftOut);
+            restoreArming (rec->armedBefore);
+        }
+
+        // A file nothing was written to is of no use to anyone; anything with sound in it is always kept.
+        for (auto* take : rec->takes)
+            if (take->sink != nullptr && take->onDisk == 0)
+                take->file.deleteFile();
+
+        auto lost = (int64) 0;
+
+        for (auto* take : rec->takes)
+            lost += take->sink != nullptr ? take->sink->dropped.load() : 0;
+
+        droppedInLastTake = lost;
+
+        if (lost > 0)
+        {
+            const String gaps = "The disk could not keep up: " + String (lost) + " samples of the recording are missing (there is silence in their place).";
+            tookGaps = " " + gaps;
+            tell (gaps);
+        }
+
+        journalDone = true;   // its takes are on the timeline: it goes as soon as the project is safely saved
+
+        tookSomething = anything;
+
+        if (! anything || saveNow())
+            removeFinishedJournal();
+
+        playheadBackTo (rec->rolledFrom);
+        changed();
+    }
+
+    /** When a take stops, the playhead goes back where the take began (docs/stage4-plan.md 1.3): the top of the
+        song for a band take; for armed tracks, where the timeline started rolling for it (with punch, the start
+        of the run-up). Whatever ended it: Stop, or the take ending by itself (the device lost, the disk full,
+        someone being recorded leaving). The one take that does not stop the timeline is a punch that has run its
+        course: playback carries on, so nothing is moved under it, and the Stop that ends that playing goes back
+        instead (stop()). Message thread: a locate like any other, done once the taps have finished.
+    */
+    void playheadBackTo (int64 where)
+    {
+        if (closing)
+            return;
+
+        if (playing)
+        {
+            takeBeganAt = where;
+            return;
+        }
+
+        locate (where);
+    }
+
+    //==========================================================================
+    /** A recording that ended by itself: what became of it first, so that a narrow window cannot cut that off. */
+    void tellStopped (const String& why)
+    {
+        tell (String (tookSomething ? "The take was kept." : "Nothing was recorded.") + " Recording stopped: " + why + tookGaps);
+    }
+
+    bool tookSomething = false;      // whether the recording that ended last left anything
+    String tookGaps;                 // what is missing in it, if the disk could not keep up
+
+    //==========================================================================
+    // EXPORT
+    struct Export final : public Thread
+    {
+        explicit Export (Timeline& t) : Thread ("Live Room studio export"), timeline (t) {}
+
+        struct Out
+        {
+            File file;
+            std::unique_ptr<CaptureSink> sink;
+            std::unique_ptr<AudioFormatWriter> writer;
+        };
+
+        void run() override
+        {
+            AudioBuffer<float> buffer;
+
+            while (done.load() < total && ! threadShouldExit() && ! failed.load())
+            {
+                const auto pos = from + done.load();
+                timeline.ensureLoaded (pos, pos + blockSize);   // (the disk is waited for here: this is not the audio thread)
+                timeline.renderOffline (blockSize);
+
+                for (auto* out : outs)
+                    if (const auto count = out->sink->pull (buffer); count > 0)
+                        if (! out->writer->writeFromAudioSampleBuffer (buffer, 0, count))
+                            failed.store (true);
+
+                done.fetch_add (blockSize);
+            }
+
+            renderedAt = Time::getMillisecondCounter();
+            finished.store (true);
+        }
+
+        uint32 askedAt = 0, startedAt = 0, renderedAt = 0;
+
+        Timeline& timeline;
+        OwnedArray<Out> outs;
+        int64 from = 0, total = 0, restoreTo = 0;
+        int blockSize = 512;
+        std::atomic<int64> done { 0 };
+        std::atomic<bool> failed { false }, finished { false };
+        bool cancelled = false;
+        Array<int> rested;                    // members whose plugins were given the export off
+        std::function<bool (double)> progress;
+        std::function<void (bool, String)> whenFinished;
+    };
+
+    bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
+                    std::function<bool (double)> progress, std::function<void (bool, String)> finished)
+    {
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+
+        if (exporting != nullptr || recording != nullptr || device == nullptr || to <= from || from < 0
+            || ! rateMatches() || ! folder.createDirectory())
+            return false;
+
+        endAudition();   // (the whole song is exported, never a take heard alone)
+        handleUpdateNowIfNeeded();
+        const auto snap = timeline.snapshot();
+        const auto rate = device->getCurrentSampleRate();
+        const auto blockSize = device->getCurrentBufferSizeSamples();
+
+        halt();
+
+        for (int i = 0; i < 500 && timeline.isBusy(); ++i)   // let the timeline fade out and stop
+            Thread::sleep (1);
+
+        auto job = std::make_unique<Export> (timeline);
+        job->askedAt = Time::getMillisecondCounter();
+        job->restoreTo = timeline.position();
+        job->from = from;
+        job->blockSize = blockSize;
+        job->progress = std::move (progress);
+        job->whenFinished = std::move (finished);
+
+        // Take the graph away from the audio device: nothing reaches the speakers while it is rendered at full
+        // speed. Its plugins are told they are rendering offline, the way they are told the sample rate.
+        auto& graph = engine.audioGraph();
+        engine.deviceManager.removeAudioCallback (&timeline);
+        graph.setNonRealtime (true);
+        graph.prepareToPlay (rate, blockSize);
+        const auto graphDelay = graph.getLatencySamples();
+        timeline.graphLatency.store (graphDelay);
+
+        // The mix leaves the master stage `graphDelay` samples after the timeline position it belongs to; each
+        // file skips whatever its own path is late by, so every file starts exactly at `from`.
+        const auto addOut = [&] (const String& name, int64 skip) -> CaptureSink*
+        {
+            auto* out = job->outs.add (new Export::Out());
+            out->file = folder.getChildFile (File::createLegalFileName (name) + ".wav").getNonexistentSibling();
+            out->writer = wavWriter (out->file, rate, 2, 24);
+            out->sink = std::make_unique<CaptureSink> (2, blockSize * 8);
+            out->sink->skip.store (skip);
+            out->sink->remaining.store (to - from);
+            return out->sink.get();
+        };
+
+        engine.masterStage().mixSink.store (addOut (project.name() + " - mix", graphDelay));
+
+        if (stemsToo && snap != nullptr)
+        {
+            Array<int> membersDone;
+
+            for (const auto& track : snap->tracks)
+            {
+                if (! track.audible)
+                    continue;
+
+                const auto name = project.name() + " - " + textOf (project.trackWithId (track.id), ids::name);
+
+                if (track.kind != TrackPlan::Kind::midi)
+                {
+                    if (! track.clips.empty())
+                        track.state->stem.store (addOut (name, 0));
+                }
+                else if (auto* m = engine.find (track.memberId); m != nullptr && ! track.armed && ! membersDone.contains (m->id)
+                                                                 && ! (track.clips.empty() && track.events.empty()))
+                {
+                    // A track that plays through a member's plugin: its stem is that member's output.
+                    membersDone.add (m->id);
+                    const auto pluginDelay = m->processor() != nullptr ? m->processor()->getLatencySamples() : 0;
+                    static_cast<GainProcessor*> (m->gainNode->getProcessor())->stemSink.store (addOut (name, pluginDelay));
+                }
+            }
+        }
+
+        // A plugin no track plays through would only be turning silence into silence (the band is not being
+        // recorded here). It is given the block off: that is most of the time an export takes.
+        Array<int> working;
+
+        if (snap != nullptr)
+            for (const auto& track : snap->tracks)
+                if (track.kind == TrackPlan::Kind::midi && track.audible && ! track.armed && ! track.events.empty())
+                    working.addIfNotAlreadyThere (track.memberId);
+
+        for (auto* m : engine.members)
+            if (auto* plugin = m->processor(); plugin != nullptr && ! working.contains (m->id) && ! plugin->isSuspended())
+            {
+                plugin->suspendProcessing (true);
+                job->rested.add (m->id);
+            }
+
+        auto ready = true;
+
+        for (auto* out : job->outs)
+            ready = ready && out->writer != nullptr;
+
+        job->total = (to - from) + graphDelay + blockSize;
+        timeline.beginOffline (from, rate, blockSize);
+        exporting = std::move (job);
+
+        if (! ready)
+        {
+            exporting->failed.store (true);
+            finishExport();
+            return false;
+        }
+
+        exporting->startedAt = Time::getMillisecondCounter();
+        exporting->startThread (Thread::Priority::high);
+        owner.sendChangeMessage();
+        return true;
+    }
+
+    void cancelExport()
+    {
+        if (exporting != nullptr)
+        {
+            exporting->cancelled = true;
+            finishExport();
+        }
+    }
+
+    /** Stops the rendering thread (if it hasn't finished) and gives the graph back to the audio device. */
+    void finishExport()
+    {
+        if (exporting == nullptr)
+            return;
+
+        auto job = std::move (exporting);
+        job->stopThread (20000);
+
+        engine.masterStage().mixSink.store (nullptr);
+
+        for (auto& [id, state] : trackStates)
+            state->stem.store (nullptr);
+
+        for (auto* m : engine.members)
+            static_cast<GainProcessor*> (m->gainNode->getProcessor())->stemSink.store (nullptr);
+
+        const auto complete = job->finished.load() && ! job->failed.load() && ! job->cancelled && job->done.load() >= job->total;
+        String files;
+
+        for (auto* out : job->outs)
+        {
+            out->writer.reset();
+
+            if (! complete)
+                out->file.deleteFile();   // (a half-made file of our own, made a moment ago)
+            else
+                files << (files.isEmpty() ? "" : ", ") << out->file.getFileName();
+        }
+
+        for (auto id : job->rested)
+            if (auto* m = engine.find (id); m != nullptr && m->processor() != nullptr)
+                m->processor()->suspendProcessing (false);
+
+        timeline.endOffline();
+        auto& graph = engine.audioGraph();
+        graph.releaseResources();
+        graph.setNonRealtime (false);
+        engine.deviceManager.addAudioCallback (&timeline);   // prepares the graph for playing again
+
+        Timeline::Start back;
+        back.pos = job->restoreTo;
+        timeline.go (back);
+
+        const auto seconds = [] (uint32 from, uint32 to) { return String ((double) (to - from) * 0.001, 2) + " s"; };
+        const auto timing = " (getting the plugins ready " + seconds (job->askedAt, job->startedAt) + ", rendering "
+                          + seconds (job->startedAt, job->renderedAt) + ", back to playing " + seconds (job->renderedAt, Time::getMillisecondCounter()) + ")";
+
+        lastExport = complete ? "Exported " + files + timing : job->cancelled ? String ("Export cancelled") : String ("Export failed: couldn't write the files");
+
+        if (job->whenFinished != nullptr)
+            job->whenFinished (complete, lastExport);
+
+        owner.sendChangeMessage();
+    }
+
+    //==========================================================================
+    /** The band is about to change under us: a member or their plugin is leaving (their id), or anything might (0). */
+    void bandChanging (int memberId)
+    {
+        cancelExport();
+
+        if (recording != nullptr)
+        {
+            auto involved = memberId == 0;
+
+            for (auto* take : recording->takes)
+                involved = involved || take->memberId == memberId;
+
+            if (involved)   // the recording ends here, cleanly, with what there is
+            {
+                halt();
+                finishRecording();
+                tellStopped (memberId == 0 ? "the audio device changed." : "someone being recorded left, or their plugin was changed.");
+            }
+        }
+
+        if (memberId == 0 && playing)
+            halt();
+
+        // Nothing of the member's may be left in the audio thread's hands when their nodes go.
+        if (auto* m = engine.find (memberId))
+        {
+            static_cast<GainProcessor*> (m->gainNode->getProcessor())->wetSink.store (nullptr);
+            static_cast<GainProcessor*> (m->gainNode->getProcessor())->stemSink.store (nullptr);
+            auto* feed = static_cast<MemberFeed*> (m->feedNode->getProcessor());
+            feed->drySink.store (nullptr);
+            feed->midiSink.store (nullptr);
+
+            if (auto* tap = m->outputTap())
+                for (auto& sink : tap->sinks)
+                    sink.store (nullptr);
+        }
+
+        triggerAsyncUpdate();
+    }
+
+    /** An audio track (wet or dry) plays at its player's volume in the main mix, as that is now; a track of no
+        one in the room, at its own volume alone.
+    */
+    /** How late a track's effects deliver its sound, in samples: the sum of what each one that is on says it adds. */
+    int effectLatencyOf (const ValueTree& track)
+    {
+        auto total = 0;
+
+        const auto add = [&] (const ValueTree& one)
+        {
+            for (const auto& node : project.effectsOf (one))
+                if (const auto found = effects.find ((int) intOf (node, ids::id));
+                    found != effects.end() && found->second->plugin != nullptr && ! flagOf (node, ids::bypass))
+                    total += jmax (0, found->second->plugin->getLatencySamples());
+        };
+
+        if (! effectsHeld && track.isValid())
+        {
+            // its own effects, then those of the bus it plays into, then the master's: all the way to the main mix
+            add (track);
+
+            if (const auto bus = project.outputOf (track); bus.isValid())
+                add (bus);
+
+            if (const auto master = project.masterTrack(); master.isValid() && master != track)
+                add (master);
+        }
+
+        return total;
+    }
+
+    void timerCallback() override
+    {
+        const auto now = Time::getMillisecondCounter();
+
+        // The effects on recorded tracks: what was changed in an open plugin window is kept with the song,
+        // and all of them follow the device when its rate or block size changes.
+        if (now - effectStatesKeptAt > 3000)
+        {
+            effectStatesKeptAt = now;
+            keepOpenEffectStates();
+        }
+
+        if (exporting == nullptr && recording == nullptr && ! effects.empty())
+        {
+            const auto [rate, block] = deviceShape();
+
+            for (auto& [id, live] : effects)
+                if (live->plugin != nullptr && (live->rate != rate || live->block != block))
+                {
+                    readyEffectsFor (rate, block);
+                    break;
+                }
+        }
+
+        // (Nothing here copies a player's Main mix volume or pan into the song: a recorded track plays at its own.)
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK))
+                if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
+                    found->second->latency.store (effectLatencyOf (track));   // (a plugin can change its own delay as it is set)
+
+        if (exporting == nullptr)
+            timeline.graphLatency.store (engine.audioGraph().getLatencySamples());
+
+        if (exporting != nullptr)
+        {
+            const auto fraction = jlimit (0.0, 1.0, (double) exporting->done.load() / (double) jmax ((int64) 1, exporting->total));
+
+            if (exporting->finished.load())
+                finishExport();
+            else if (exporting->progress != nullptr && ! exporting->progress (fraction))
+                cancelExport();
+        }
+
+        if (recording != nullptr)
+        {
+            // Once the taps have really begun, the journal is told exactly where.
+            if (! recording->journalHasStart && timeline.isCapturing())
+            {
+                recording->journalHasStart = true;
+                writeJournal (timeline.captureStart());
+            }
+
+            // A punch that has run its course: the take goes on the timeline while playback carries on.
+            if (timeline.capturesFinished() != recording->serialAtStart)
+                finishRecording();
+        }
+
+        // Playing, but the audio device has stopped calling (unplugged, or switched off): nothing is moving, so
+        // this must not go on looking as if it were. A recording keeps what reached the disk.
+        if (playing && exporting == nullptr)
+        {
+            if (const auto made = timeline.blocksMade.load(); made != blocksSeen)
+            {
+                blocksSeen = made;
+                blocksSeenAt = now;
+            }
+            else if (now - blocksSeenAt > 1500)
+            {
+                const auto wasRecording = recording != nullptr;
+                finishRecording();
+                halt();
+                
+                if (wasRecording)   tellStopped ("the audio device is not running.");
+                else                tell ("Stopped: the audio device is not running.");
+
+                engine.sendChangeMessage();
+            }
+        }
+
+        if (recording != nullptr)
+        {
+            // A write failed, or the disk is down to what is always kept free: the recording ends here, in
+            // good order, with everything that reached the disk.
+            if (recording->diskFailed.load())
+            {
+                finishRecording();
+                tellStopped ("the disk is full or could not be written to.");
+            }
+            else if (now - spaceCheckedAt > 1000)
+            {
+                spaceCheckedAt = now;
+
+                if (project.mediaFolder().getBytesFreeOnVolume() < headroomBytes())
+                {
+                    finishRecording();
+                    tellStopped ("the disk is nearly full.");
+                }
+            }
+        }
+
+        if (project.isDirty() && recording == nullptr && project.folder() != File() && now - lastEdit > 3000
+            && (saveRetryIn == 0 || (int32) (now - nextSaveAt) >= 0))
+            saveNow();
+
+        if (const auto rolling = timeline.isRolling(); rolling != wasRolling)
+        {
+            wasRolling = rolling;
+            owner.sendChangeMessage();
+        }
+    }
+
+    //==========================================================================
+    // TEST AIDS and the state the phone remote reports
+    void releaseTestCapture()
+    {
+        if (testCapture != nullptr)
+        {
+            engine.masterStage().mixSink.store (nullptr);
+            engine.masterStage().monitorSink.store (nullptr);
+            timeline.waitForAudioThread();
+            testCapture.reset();
+        }
+    }
+
+    var describe()
+    {
+        auto root = object();
+        set (root, "tick", ++describeCount);   // (lets a test see that this state is newer than a command it sent)
+        set (root, "project", project.name());
+        set (root, "folder", project.folder().getFullPathName());
+        set (root, "sampleRate", project.sampleRate());
+        set (root, "bpm", project.bpm());
+        set (root, "beatsPerBar", project.beatsPerBar());
+        set (root, "bandBpm", (double) engine.transport.bpm.load());
+        set (root, "playing", playing);
+        set (root, "rolling", timeline.isRolling());
+        set (root, "recording", recording != nullptr);
+        set (root, "countingIn", timeline.isCountingIn());
+        set (root, "position", timeline.position());
+        set (root, "length", project.length());
+        set (root, "countInBars", countIn);
+        set (root, "punchOn", punch);
+        set (root, "punchStart", punchFrom);
+        set (root, "punchEnd", punchTo);
+        set (root, "loopOn", flagOf (project.tree, ids::loopOn));
+        set (root, "loopStart", intOf (project.tree, ids::loopStart));
+        set (root, "loopEnd", intOf (project.tree, ids::loopEnd));
+        set (root, "message", problems.joinIntoString (" ") + (problems.isEmpty() || notice.isEmpty() ? "" : " ") + notice);
+        set (root, "notice", notice);
+        set (root, "audition", auditionTrack);
+        {
+            Array<var> clips;
+
+            for (const auto id : auditionClips)
+                clips.add (id);
+
+            set (root, "auditionClips", clips);
+        }
+
+        {
+            syncTabs();
+            Array<var> songs, takes;
+
+            for (const auto& tab : tabs)
+                songs.add (tab);
+
+            const auto chosen = project.chosenBandTake();
+
+            for (const auto& take : project.bandTakes())
+            {
+                auto o = object();
+                set (o, "id", (int) intOf (take, ids::id));
+                set (o, "name", textOf (take, ids::name));
+                set (o, "start", intOf (take, ids::start));
+                set (o, "length", intOf (take, ids::length));
+                set (o, "when", textOf (take, ids::when));
+                set (o, "clips", project.clipsOf (take).size());
+                set (o, "chosen", take == chosen);
+                Array<var> left;
+
+                for (const auto& out : project.leftOutOf (take))
+                {
+                    auto l = object();
+                    set (l, "member", out.member);
+                    set (l, "name", out.name);
+                    set (l, "why", out.why);
+                    left.add (l);
+                }
+
+                set (o, "leftOut", left);
+                takes.add (o);
+            }
+
+            set (root, "songs", songs);
+            set (root, "song", project.name());
+            set (root, "bandFolder", (int) intOf (bandFolder (false), ids::id));
+            set (root, "bandTakes", takes);
+            set (root, "recordingBand", recording != nullptr && recording->band);
+
+            {
+                const auto target = recordTarget();
+                auto o = object();
+                Array<var> names, left;
+
+                for (const auto& name : target.tracks)
+                    names.add (name);
+
+                for (const auto& out : target.leftOut)
+                {
+                    auto l = object();
+                    set (l, "uid", out.uid);
+                    set (l, "name", out.name);
+                    set (l, "why", out.why);
+                    left.add (l);
+                }
+
+                set (o, "band", target.band);
+                set (o, "words", target.words());
+                set (o, "tracks", names);
+                set (o, "leftOut", left);
+                set (root, "recordTarget", o);
+                set (root, "trackMix", trackMixAnswer);
+                set (root, "arrange", arrangeAnswer);
+            }
+            set (root, "takeName", recordingTakeName());
+            set (root, "switchMs", lastSwitchMs);
+        }
+        set (root, "saveRetryIn", (int) saveRetryIn);
+        set (root, "saves", saveAttempts);
+        set (root, "diskFree", project.folder() != File() ? (double) project.mediaFolder().getBytesFreeOnVolume() : 0.0);
+        set (root, "exporting", exporting != nullptr);
+        set (root, "exported", lastExport);
+        set (root, "exportsFolder", owner.exportsFolder().getFullPathName());
+        set (root, "canUndo", project.undo.canUndo());
+        set (root, "undo", project.undo.getUndoDescription());
+        set (root, "dirty", project.isDirty());
+
+        // how the engine is doing
+        set (root, "underruns", timeline.underruns.load());
+        set (root, "dropped", droppedInLastTake);   // (of the take that ended last)
+        set (root, "lateBlocks", timeline.lateBlocks.load());
+        set (root, "slowestBlockMicros", timeline.slowestBlockMicros.load());
+        set (root, "blocks", timeline.blocksMade.load());
+        set (root, "slowestStudioMicros", timeline.slowestStudioMicros.load());
+        set (root, "studioMicros", timeline.studioMicros.load());
+        set (root, "blockMicros", timeline.blockMicros.load());
+        set (root, "deviceXruns", engine.deviceManager.getXRunCount());
+        set (root, "graphLatency", engine.audioGraph().getLatencySamples());
+        set (root, "recordLatency", lastLatency);
+
+        if (auto* device = engine.deviceManager.getCurrentAudioDevice())
+        {
+            set (root, "deviceRate", device->getCurrentSampleRate());
+            set (root, "deviceBlock", device->getCurrentBufferSizeSamples());
+            set (root, "deviceIn", device->getInputLatencyInSamples());
+            set (root, "deviceOut", device->getOutputLatencyInSamples());
+        }
+
+        Array<var> tracks;
+
+        for (const auto& track : project.tree)
+        {
+            if (! track.hasType (ids::TRACK))
+                continue;
+
+            auto t = object();
+            const auto id = (int) intOf (track, ids::id);
+            set (t, "id", id);
+            set (t, "name", textOf (track, ids::name));
+            set (t, "kind", textOf (track, ids::kind));
+            set (t, "source", textOf (track, ids::source));
+            set (t, "member", textOf (track, ids::member));
+            set (t, "bus", project.isBus (track));
+            set (t, "master", project.isMaster (track));
+            set (t, "output", (int) intOf (project.outputOf (track), ids::id));
+            set (t, "pluginOut", project.pluginOutOf (track));
+            {
+                Array<var> sends;
+
+                for (const auto& send : project.sendsOf (track))
+                {
+                    auto o = object();
+                    set (o, "bus", (int) intOf (send.bus, ids::id));
+                    set (o, "db", send.gainDb);
+                    sends.add (o);
+                }
+
+                set (t, "sends", sends);
+            }
+            set (t, "colour", colourFor (track, (ColourBy) engine.studioColourBy, engine.studioColourScheme, [this] (const String& uid)
+            {
+                auto* m = memberWithUid (uid);
+                return m != nullptr ? (int) m->type : -1;
+            }).toDisplayString (false).toLowerCase());
+
+            if (auto* m = memberWithUid (textOf (track, ids::member)))
+                set (t, "memberId", m->id);
+
+            {
+                Studio::TakeSoFar take;
+                std::vector<float> lows, highs;
+
+                if (takeSoFar (id, take, 0, lows, highs))   // being recorded: how the screen would draw it so far
+                {
+                    set (t, "takeStart", take.start);
+                    set (t, "takeLength", take.length);
+                    set (t, "takePeaks", take.numPeaks);
+                    set (t, "takeHighest", highs.empty() ? 0.0f : *std::max_element (highs.begin(), highs.end()));
+                }
+            }
+
+            {
+                Array<var> list;
+
+                for (const auto& node : project.effectsOf (track))
+                {
+                    auto e = object();
+                    const auto effectId = (int) intOf (node, ids::id);
+                    const auto found = effects.find (effectId);
+                    set (e, "id", effectId);
+                    set (e, "name", textOf (node, ids::name));
+                    set (e, "bypass", flagOf (node, ids::bypass));
+                    set (e, "loaded", found != effects.end() && found->second->plugin != nullptr);
+                    set (e, "status", effectStatus (effectId));
+                    set (e, "saved", textOf (node, ids::state).length());
+                    set (e, "latency", found != effects.end() && found->second->plugin != nullptr ? found->second->plugin->getLatencySamples() : 0);
+                    list.add (e);
+                }
+
+                set (t, "effects", list);
+            }
+
+            set (t, "parent", (int) intOf (track, ids::parent));
+            set (t, "open", flagOf (track, ids::open));
+            set (t, "armed", flagOf (track, ids::armed));
+            set (t, "mute", flagOf (track, ids::mute));
+            set (t, "solo", flagOf (track, ids::solo));
+            set (t, "gainDb", (double) track.getProperty (ids::gainDb, 0.0));
+            set (t, "pan", (double) track.getProperty (ids::pan, 0.0));
+
+            if (project.hasRecordedLevel (track))   // (the player's Main mix level and pan it last took: wet tracks only)
+            {
+                set (t, "recordedDb", project.recordedDb (track));
+                set (t, "recordedPan", project.recordedPan (track));
+            }
+
+            set (t, "levelUntouched", project.levelUntouched (track));
+            set (t, "doubled", project.isDoubled (track));
+            set (t, "level", trackStates.count (id) != 0 ? trackStates[id]->peak.load() : 0.0f);   // (a look: the screen's meters empty it)
+
+            Array<var> clips;
+
+            for (const auto& clip : track)
+            {
+                if (! clip.hasType (ids::CLIP))
+                    continue;
+
+                auto c = object();
+                set (c, "id", (int) intOf (clip, ids::id));
+                set (c, "start", intOf (clip, ids::start));
+                set (c, "length", intOf (clip, ids::length));
+                set (c, "offset", intOf (clip, ids::offset));
+                set (c, "name", textOf (clip, ids::name));
+                set (c, "file", textOf (clip, ids::file));
+                set (c, "mute", flagOf (clip, ids::mute));
+                set (c, "take", (int) intOf (clip, ids::take));
+                set (c, "pass", (int) intOf (clip, ids::pass));
+                set (c, "doubled", flagOf (clip, ids::doubled));
+                set (c, "fadeIn", intOf (clip, ids::fadeIn));
+                set (c, "fadeOut", intOf (clip, ids::fadeOut));
+                set (c, "notes", clip.getNumChildren());
+                clips.add (c);
+            }
+
+            set (t, "clips", clips);
+            tracks.add (t);
+        }
+
+        set (root, "tracks", tracks);
+        return root;
+    }
+
+    MemberFeed* feedOf (const var& memberId) const
+    {
+        auto* m = engine.find ((int) memberId);
+        return m != nullptr ? static_cast<MemberFeed*> (m->feedNode->getProcessor()) : nullptr;
+    }
+
+    /** Commands for driving the Studio over HTTP in a test copy (see Remote::apply, action "studio"). */
+    void command (const var& c)
+    {
+        const auto what = c["do"].toString();
+        const auto number = [&c] (const char* name) { return (int64) (double) c[name]; };
+        const auto track = project.trackWithId ((int) c["track"]);
+        const auto clip = project.clipWithId ((int) c["clip"]);
+
+        if (what == "undoRaw")              project.undo.undo();   // (straight at the project, as a screen that didn't ask might)
+        else if (what == "play")            owner.play();
+        else if (what == "stop")            owner.stop();
+        else if (what == "record")          owner.record();
+        else if (what == "locate")          owner.locate (number ("pos"));
+        else if (what == "countIn")         owner.setCountInBars ((int) c["bars"]);
+        else if (what == "punch")           owner.setPunch (number ("from"), number ("to"), (bool) c["on"]);
+        else if (what == "loop")            project.setLoop (number ("from"), number ("to"), (bool) c["on"]);
+        else if (what == "arm")             owner.armMember ((int) c["member"], (bool) c["on"]);
+        else if (what == "tracksFor")       owner.tracksFor ((int) c["member"]);
+        else if (what == "new")             owner.newProject (c["name"].toString());
+        else if (what == "open")            owner.openProject (c["name"].toString());
+        else if (what == "save")            owner.saveProject();
+        else if (what == "undo")            owner.undo();
+        else if (what == "redo")            owner.redo();
+        else if (what == "resetCounters")   timeline.resetCounters();
+        else if (what == "bandPlay")        engine.setPlaying ((bool) c["on"]);   // the live room's own play button
+        else if (what == "chooseTake")      { project.beginEdit ("Choose take"); project.chooseTake (clip); }
+        else if (what == "removeClip")      { project.beginEdit ("Remove clip"); project.removeClip (clip); }
+        else if (what == "removeTrack")     { project.beginEdit ("Remove track"); project.removeTrack (track); }
+        else if (what == "addEffect")
+        {
+            for (const auto& d : engine.effectChoices())
+                if (d.name.containsIgnoreCase (c["plugin"].toString()))
+                {
+                    addEffect ((int) c["track"], d);
+                    break;
+                }
+        }
+        else if (what == "removeEffect")    removeEffect ((int) c["effect"]);
+        else if (what == "moveEffect")      moveEffect ((int) c["effect"], (int) c["by"]);
+        else if (what == "addOutputs")
+        {
+            // tracks for these output pairs (from 0) of the plugin of the member whose track this is; with none given, those in use
+            Array<int> pairs;
+
+            if (auto* list = c["pairs"].getArray())
+                for (const auto& pair : *list)
+                    pairs.add ((int) pair);
+            else if (auto* m = memberWithUid (textOf (track, ids::member)))
+                pairs = outputsInUse (*m);
+
+            addOutputTracks (track, pairs);
+        }
+        else if (what == "bypassEffect")    setEffectBypassed ((int) c["effect"], (bool) c["on"]);
+        else if (what == "openEffect")      openEffect ((int) c["effect"]);
+        else if (what == "addBus")
+        {
+            project.beginEdit ("Add bus");
+            project.addBus (c["name"].toString(), (bool) c["master"]);
+        }
+        else if (what == "output")          { project.beginEdit ("Output"); project.setOutput (track, project.trackWithId ((int) c["bus"])); }
+        else if (what == "send")            { project.beginEdit ("Send"); project.setSend (track, project.trackWithId ((int) c["bus"]), (double) c["db"], (bool) c["on"]); }
+        else if (what == "colours")
+        {
+            engine.studioColourBy = jlimit (0, 2, (int) c["by"]);
+            engine.studioColourScheme = jlimit (0, (int) colourSchemes().size() - 1, (int) c["scheme"]);
+            engine.touch();
+        }
+        else if (what == "removeFolder")    { project.beginEdit ("Delete folder"); project.removeFolder (track); }
+        else if (what == "addFolder")       { project.beginEdit ("Add folder"); project.addFolder (c["name"].toString()); }
+        else if (what == "moveTrack")       { project.beginEdit ("Move track"); project.moveTrack (track, (int) c["to"]); }
+        else if (what == "fades")           { project.beginEdit ("Fades"); project.setFades (clip, number ("in"), number ("out")); }
+        else if (what == "tempo")           project.setTempo ((double) c["bpm"], (int) c["beats"]);
+        else if (what == "export")
+        {
+            owner.exportMix (File (c["folder"].toString()), number ("from"), number ("to"), (bool) c["stems"], nullptr, nullptr);
+        }
+        else if (what == "addTrack")
+        {
+            auto* m = engine.find ((int) c["member"]);
+            project.beginEdit ("Add track");
+            project.addTrack (c["name"].toString(), c["kind"].toString(), m != nullptr ? m->uid : String(), c["source"].toString());
+        }
+        else if (what == "addClip" && track.isValid() && giveProjectAHome())
+        {
+            // brings a file into the project's media folder (a copy), and puts a clip of it on a track
+            const File given (c["file"].toString());
+            auto name = given.getFileName();
+
+            if (given.getParentDirectory() != project.mediaFolder())
+            {
+                const auto copy = project.newMediaFile (given.getFileName());
+                given.copyFileTo (copy);
+                name = copy.getFileName();
+            }
+
+            project.beginEdit ("Add clip");
+            project.addAudioClip (project.trackWithId ((int) c["track"]), name, number ("start"), number ("length"), number ("offset"));
+        }
+        else if (what == "addMidiClip" && track.isValid())
+        {
+            project.beginEdit ("Add MIDI clip");
+            auto made = project.addMidiClip (track, number ("start"), number ("length"));
+
+            if (const auto* notes = c["notes"].getArray())
+                for (const auto& n : *notes)
+                    project.addNote (made, (int64) (double) n["t"], (int64) (double) n["len"], (int) n["note"], (int) n["vel"]);
+        }
+        else if (what == "set" && (track.isValid() || clip.isValid()))
+        {
+            project.beginEdit ("Change");
+            project.set (clip.isValid() ? clip : track, Identifier (c["name"].toString()), c["value"]);
+        }
+        else if (what == "automation" && track.isValid())
+        {
+            project.beginEdit ("Automation");
+            auto lane = project.automation (track, c["parameter"].toString(), true);
+
+            if (const auto* points = c["points"].getArray())
+                for (const auto& p : *points)
+                    project.addPoint (lane, (int64) (double) p[0], (double) p[1]);
+        }
+        else if (what == "signal")
+        {
+            // a made-up signal in place of a member's input: {member, mode: off|silence|impulses|sine, period, delay, level, frequency}
+            if (auto* feed = feedOf (c["member"]))
+            {
+                const auto mode = c["mode"].toString();
+                feed->test.period.store (jmax ((int64) 1, number ("period")));
+                feed->test.delay.store (number ("delay"));
+                feed->test.level.store (c.hasProperty ("level") ? (float) (double) c["level"] : 0.5f);
+                feed->test.frequency.store (c.hasProperty ("frequency") ? (float) (double) c["frequency"] : 440.0f);
+                feed->test.mode.store (mode == "silence" ? TestSignal::silence : mode == "impulses" ? TestSignal::impulses
+                                     : mode == "sine" ? TestSignal::sine : TestSignal::off);
+            }
+        }
+        else if (what == "notes")
+        {
+            // MIDI notes sent to a member as if played live, at exact timeline positions: {member, delay, notes: [{pos, note, vel, len}]}
+            if (auto* feed = feedOf (c["member"]))
+            {
+                auto list = std::make_shared<TestNotes>();
+
+                if (const auto* notes = c["notes"].getArray())
+                    for (const auto& n : *notes)
+                    {
+                        const auto at = (int64) (double) n["pos"] + number ("delay");
+                        const auto note = (uint8) jlimit (0, 127, (int) n["note"]);
+                        const auto channel = (uint8) (jlimit (1, 16, n.hasProperty ("channel") ? (int) n["channel"] : 1) - 1);
+                        list->events.push_back ({ at, { (uint8) (0x90 | channel), note, (uint8) jlimit (1, 127, (int) n["vel"]) } });
+                        list->events.push_back ({ at + jmax ((int64) 1, (int64) (double) n["len"]), { (uint8) (0x80 | channel), note, 0 } });
+                    }
+
+                if (const auto* messages = c["messages"].getArray())   // any other channel message: {pos, bytes: [status, d1, d2]}
+                    for (const auto& m : *messages)
+                        list->events.push_back ({ (int64) (double) m["pos"] + number ("delay"),
+                                                  { (uint8) (int) m["bytes"][0], (uint8) (int) m["bytes"][1], (uint8) (int) m["bytes"][2] } });
+
+                std::stable_sort (list->events.begin(), list->events.end(), [] (const MidiEvent& a, const MidiEvent& b) { return a.t < b.t; });
+                feed->setTestNotes (timeline, list->events.empty() ? nullptr : list);
+            }
+        }
+        else if (what == "midiLog")
+        {
+            // what a member's plugin was sent while the timeline rolled: {member, file} writes it out, {member, clear} empties it
+            if (auto* feed = feedOf (c["member"]))
+            {
+                if ((bool) c["clear"])
+                {
+                    feed->numSent.store (0);
+                }
+                else
+                {
+                    String text;
+                    const auto count = feed->numSent.load();
+
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const auto& e = feed->sent[(size_t) i];
+                        text << String (e.at) << " " << (int) e.bytes[0] << " " << (int) e.bytes[1] << " " << (int) e.bytes[2]
+                             << " " << (e.fromTrack ? "track" : "live") << "\n";
+                    }
+
+                    File (c["file"].toString()).replaceWithText (text);
+                }
+            }
+        }
+        else if (what == "device")
+        {
+            // changes the audio device's buffer size ({block}), which restarts it: the same road as plugging in another interface
+            auto setup = engine.deviceManager.getAudioDeviceSetup();
+            setup.bufferSize = jlimit (32, 4096, (int) c["block"]);
+            engine.deviceManager.setAudioDeviceSetup (setup, true);
+        }
+        else if (what == "newSong")        owner.newSong (c["name"].toString());
+        else if (what == "switchSong")     owner.switchSong (c["name"].toString());
+        else if (what == "renameSong")     owner.renameSong (c["name"].toString());
+        else if (what == "closeSongTab")   owner.closeSongTab (c["name"].toString());
+        else if (what == "moveSongTab")    owner.moveSongTab (c["name"].toString(), (int) c["to"]);
+        else if (what == "recordBand")     owner.recordBand();
+        else if (what == "recordTake")     owner.recordTake();   // the Studio's own Record take: the band, or the armed tracks
+        else if (what == "trackMix")
+        {
+            // a track's level, pan, mute or solo through the one door the headers and strips use (Arrange::setTrackMix):
+            // {track, name: gainDb|pan|mute|solo, value, same: a later step of the same drag}
+            trackMixAnswer = owner.trackMixDoor != nullptr
+                               && owner.trackMixDoor ((int) c["track"], c["name"].toString(), c["value"], (bool) c["same"]) ? 1 : 0;
+        }
+        else if (what == "arrange")
+        {
+            // the arrange view's own edits and what it lays out (Arrange::testDoor, which puts itself here while it lives):
+            // {verb, ...}; its answer is the state's "arrange"
+            arrangeAnswer = owner.arrangeDoor != nullptr ? owner.arrangeDoor (c) : var ("no arrange view");
+        }
+        else if (what == "dropMaster")
+        {
+            // test copies only: the Song master taken away, not undoably, so that a test can hear the song without it
+            // (every song is given one again when it is next opened)
+            if (const auto master = project.masterTrack(); master.isValid())
+                project.tree.removeChild (master, nullptr);
+        }
+        else if (what == "click")          engine.setClick ((bool) c["on"]);
+        else if (what == "setParent")      { project.beginEdit ("Move track"); project.setParent (track, project.trackWithId ((int) c["folder"])); }
+        else if (what == "removeBandTake")
+        {
+            for (const auto& take : project.bandTakes())
+                if ((int) intOf (take, ids::id) == (int) c["take"])
+                {
+                    project.beginEdit ("Remove band take");
+                    project.removeBandTake (take);
+                }
+        }
+        else if (what == "chooseBandTake")
+        {
+            for (const auto& take : project.bandTakes())
+                if ((int) intOf (take, ids::id) == (int) c["take"])
+                {
+                    project.beginEdit ("Choose band take");
+                    project.chooseBandTake (take);
+                }
+        }
+        else if (what == "bandTempo")     engine.setBpm ((float) (double) c["bpm"]);           // the live room's own tempo control
+        else if (what == "deviceNudge")   engine.deviceManager.sendChangeMessage();          // as when a device is plugged in somewhere else
+        else if (what == "audition")      owner.audition ((int) c["member"], (int) c["note"], (int) c["vel"]);
+        else if (what == "clearMessage")  owner.clearMessage();
+        else if (what == "split")         { project.beginEdit ("Split"); project.splitClip (clip, number ("at")); }
+        else if (what == "deviceClose")   engine.deviceManager.closeAudioDevice();          // as if the interface were unplugged
+        else if (what == "deviceOpen")    engine.deviceManager.restartLastAudioDevice();
+        else if (what == "capture")
+        {
+            // keeps what the main mix produces while the timeline rolls: {seconds} starts, {file} writes it out
+            // ({mix: a player's id}: what that player's own mix sends to its output instead; nothing if they have no mix)
+            if (c.hasProperty ("seconds"))
+            {
+                releaseTestCapture();
+                const auto rate = deviceRate() > 0.0 ? deviceRate() : 48000.0;
+                testCapture = std::make_unique<CaptureSink> (2, (int) (rate * jlimit (1.0, 1200.0, (double) c["seconds"])));
+                testCapture->gate = (bool) c["always"] ? nullptr : &timeline.now.rolling;   // (always: stopped too, to hear a tail)
+
+                if (! c.hasProperty ("mix"))
+                {
+                    engine.masterStage().mixSink.store (testCapture.get());
+                }
+                else if (auto* listener = engine.find ((int) c["mix"]); listener != nullptr && listener->mixIndex >= 0)
+                {
+                    engine.masterStage().monitorSinkMix.store (listener->mixIndex);
+                    engine.masterStage().monitorSink.store (testCapture.get());
+                }
+            }
+            else if (testCapture != nullptr)
+            {
+                engine.masterStage().mixSink.store (nullptr);
+                engine.masterStage().monitorSink.store (nullptr);
+                timeline.waitForAudioThread();
+                AudioBuffer<float> all;
+                const auto count = testCapture->pull (all);
+                const File file (c["file"].toString());
+                file.deleteFile();
+
+                if (auto writer = wavWriter (file, deviceRate(), 2, 32))
+                    writer->writeFromAudioSampleBuffer (all, 0, count);
+
+                testCapture.reset();
+            }
+        }
+
+        owner.sendChangeMessage();
+    }
+
+    //==========================================================================
+    Studio& owner;
+    Engine& engine;
+    Timeline& timeline;
+    Project project;
+    AudioFormatManager formats;
+    AudioThumbnailCache thumbnails { 128 };
+
+    int countIn = 0;
+    bool punch = false;
+    int64 punchFrom = 0, punchTo = 0;
+
+    int describeCount = 0;
+    bool playing = false, wasRolling = false;
+    int64 takeBeganAt = -1;          // a take ended and left playback going (a punch that ran its course): where the Stop that ends it puts the playhead. -1: nowhere
+    bool closing = false;            // the Studio is going: a recording still ends cleanly, and nothing is located after it
+    int trackMixAnswer = -1;         // test copies: what the one door said to the last "trackMix" (1 done, 0 refused, -1 never asked)
+    var arrangeAnswer;               // test copies: what the arrange view answered to the last "arrange"
+    int auditionTrack = 0;           // a take heard alone on this track (0: none): its clips, in place of what it plays
+    std::set<int> auditionClips;
+    int64 droppedInLastTake = 0;     // samples the last take's taps had no room for (silence stands in their place): for the test's figures
+    bool heldForBand = false;        // a project opened while the band's transport ran: silent until the next stop
+    int64 blocksSeen = 0;            // to notice the audio device stopping while we think we are playing
+    uint32 blocksSeenAt = 0;
+    int64 playBegan = 0;
+    bool ownChange = false;          // we are changing the band's tempo to match the project's, or the other way round
+    uint32 lastEdit = 0;
+    String notice, lastLatency, lastExport, builtFor;
+    uint32 saveRetryIn = 0, nextSaveAt = 0, spaceCheckedAt = 0;   // a save that failed is tried again later, not at once
+    int64 bytesPerSecond = 0;
+    int saveAttempts = 0;
+    StringArray tabs;                // the songs kept as tabs, in order (project names)
+    String currentTab;               // the open one, as the tabs last knew it
+    double lastSwitchMs = 0.0;
+    bool preparingBand = false;      // inside recordBand's one edit: nothing begins another
+    bool layingBand = false;         // the clips being laid are a band take's
+    Array<ValueTree> laidForBand;
+    bool journalDone = false;        // the journal's takes are on the timeline: it goes once the project is safely saved
+
+    /** How much of the disk is never recorded into (a full disk stops more than the recording). */
+    static int64 headroomBytes()
+    {
+        const auto test = SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_HEADROOM_MB", {});
+        const auto megabytes = test.isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() ? test.getLargeIntValue() : 200;
+        return megabytes * 1024 * 1024;
+    }
+    StringArray problems;
+
+    std::map<String, std::weak_ptr<Source>> sources;
+    std::map<int, std::shared_ptr<TrackState>> trackStates;
+    std::unique_ptr<Recording> recording;
+    std::unique_ptr<Export> exporting;
+    std::unique_ptr<CaptureSink> testCapture;
+};
+
+//==============================================================================
+Studio::Studio (Engine& engine) : impl (std::make_unique<Impl> (*this, engine)) {}
+Studio::~Studio() = default;
+
+Project& Studio::project()                     { return impl->project; }
+File Studio::projectsFolder() const            { return impl->projectsFolder(); }
+
+File Studio::exportsFolder() const
+{
+    const auto music = impl->engine.recordingsFolder();
+    return impl->project.folder() != File() ? music.getChildFile (File::createLegalFileName (impl->project.name())) : music;
+}
+bool Studio::newProject (const String& name)   { return impl->newProject (name); }
+bool Studio::openProject (const String& name)  { return impl->openProject (name); }
+
+void Studio::saveProject()
+{
+    if (impl->project.folder() != File())
+        impl->project.save();
+}
+
+void Studio::play()                            { impl->play(); }
+void Studio::stop()                            { impl->stop(); }
+void Studio::record()                          { impl->record(); }
+bool Studio::isPlaying() const                 { return impl->playing; }
+bool Studio::isRecording() const               { return impl->recording != nullptr; }
+bool Studio::isCountingIn() const              { return impl->timeline.isCountingIn(); }
+int64 Studio::position() const                 { return impl->timeline.position(); }
+void Studio::locate (int64 position)           { impl->locate (position); }
+
+void Studio::setCountInBars (int bars)
+{
+    impl->countIn = jlimit (0, 4, bars);
+    impl->writeSettings();
+    sendChangeMessage();
+}
+
+int Studio::countInBars() const                { return impl->countIn; }
+
+void Studio::setPunch (int64 from, int64 to, bool on)
+{
+    impl->punchFrom = jmax ((int64) 0, jmin (from, to));
+    impl->punchTo = jmax (from, to);
+    impl->punch = on && impl->punchTo > impl->punchFrom;
+    sendChangeMessage();
+}
+
+bool Studio::punchOn() const                   { return impl->punch; }
+int64 Studio::punchStart() const               { return impl->punchFrom; }
+int64 Studio::punchEnd() const                 { return impl->punchTo; }
+
+Array<PluginDescription> Studio::effectChoices() const              { return impl->engine.effectChoices(); }
+bool Studio::addEffect (int trackId, const PluginDescription& d)     { return impl->addEffect (trackId, d); }
+void Studio::removeEffect (int effectId)                             { impl->removeEffect (effectId); }
+bool Studio::loadEffectAgain (int effectId)                          { return impl->loadEffectAgain (effectId); }
+void Studio::moveEffect (int effectId, int by)                       { impl->moveEffect (effectId, by); }
+int Studio::outputPairsOf (const ValueTree& track) const
+{
+    auto* m = impl->memberWithUid (textOf (track, ids::member));
+    return m != nullptr ? m->outputPairs() : 1;
+}
+Array<int> Studio::outputsInUse (const ValueTree& track) const
+{
+    auto* m = impl->memberWithUid (textOf (track, ids::member));
+    return m != nullptr ? impl->outputsInUse (*m) : Array<int>();
+}
+int Studio::addOutputTracks (const ValueTree& beside, const Array<int>& pairs)   { return impl->addOutputTracks (beside, pairs); }
+void Studio::setEffectBypassed (int effectId, bool bypassed)         { impl->setEffectBypassed (effectId, bypassed); }
+void Studio::openEffect (int effectId)                               { impl->openEffect (effectId); }
+void Studio::closeEffectWindow (int effectId)                        { impl->closeEffectWindow (effectId); }
+bool Studio::effectInOwnWindow (int effectId) const                  { const auto e = impl->effects.find (effectId); return e != impl->effects.end() && e->second->window != nullptr; }
+void Studio::setEffectInPanel (int effectId)                         { impl->setEffectInPanel (effectId); }
+std::shared_ptr<AudioProcessor> Studio::effectProcessor (int effectId) const   { const auto e = impl->effects.find (effectId); return e != impl->effects.end() ? std::shared_ptr<AudioProcessor> (e->second->plugin) : nullptr; }
+String Studio::effectStatus (int effectId) const                     { return impl->effectStatus (effectId); }
+
+Array<ValueTree> Studio::tracksFor (int memberId)        { return impl->tracksFor (memberId); }
+void Studio::armMember (int memberId, bool armed, bool inBandFolder)   { impl->armMember (memberId, armed, inBandFolder); }
+
+bool Studio::auditionTake (int trackId, const Array<int>& clipIds)   { return impl->auditionTake (trackId, clipIds); }
+void Studio::endAudition()                                           { impl->endAudition(); }
+int Studio::auditionedTrack() const                                  { return impl->auditionTrack; }
+
+float Studio::trackLevel (int trackId) const
+{
+    const auto found = impl->trackStates.find (trackId);
+    return found != impl->trackStates.end() ? jlimit (0.0f, 1.0f, found->second->peak.exchange (0.0f)) : 0.0f;
+}
+
+AudioThumbnailCache& Studio::thumbnails()      { return impl->thumbnails; }
+AudioFormatManager& Studio::formats()          { return impl->formats; }
+
+bool Studio::exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
+                        std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished)
+{
+    return impl->exportMix (folder, from, to, stemsToo, std::move (progress), std::move (finished));
+}
+
+bool Studio::isExporting() const               { return impl->exporting != nullptr; }
+
+String Studio::message() const                 { return impl->notice; }
+void Studio::clearMessage()                    { impl->tell ({}); }
+
+void Studio::audition (int memberId, int note, int velocity)
+{
+    if (auto* m = impl->engine.find (memberId); m != nullptr && m->feedNode != nullptr)
+        static_cast<MemberFeed*> (m->feedNode->getProcessor())->audition (jlimit (0, 127, note), jlimit (1, 127, velocity));
+}
+
+bool Studio::takeSoFar (int trackId, TakeSoFar& info, int firstPeak, std::vector<float>& minima, std::vector<float>& maxima) const
+{
+    return impl->takeSoFar (trackId, info, firstPeak, minima, maxima);
+}
+}
+
+namespace studio
+{
+StringArray Studio::songTabs() const                 { impl->syncTabs(); return impl->tabs; }
+String Studio::currentSong() const                   { return impl->project.name(); }
+bool Studio::newSong (const String& name)            { return impl->newSong (name); }
+bool Studio::switchSong (const String& name)         { return impl->switchSong (name); }
+bool Studio::renameSong (const String& newName)      { return impl->renameSong (newName); }
+void Studio::closeSongTab (const String& name)       { impl->closeSongTab (name); }
+void Studio::moveSongTab (const String& name, int toIndex)   { impl->moveSongTab (name, toIndex); }
+bool Studio::recordBand()                            { return impl->recordBand(); }
+Studio::RecordTarget Studio::recordTarget() const    { return impl->recordTarget(); }
+bool Studio::recordTake()                            { return impl->recordTake(); }
+bool Studio::isRecordingBand() const                 { return impl->recording != nullptr && impl->recording->band; }
+bool Studio::isRecordingMember (const String& uid) const     { return impl->isRecordingMember (uid); }
+bool Studio::wouldRecordInBandTake (const String& uid) const { return impl->wouldRecordInBandTake (uid); }
+String Studio::notChosen (const Member& m)                   { return Impl::notChosen (m); }
+ValueTree Studio::bandFolder (bool createIfMissing)  { return impl->bandFolder (createIfMissing); }
+
+bool Studio::canUndo() const                         { return ! isRecording() && impl->project.undo.canUndo(); }
+bool Studio::canRedo() const                         { return ! isRecording() && impl->project.undo.canRedo(); }
+bool Studio::undo()                                  { return impl->undoOrRedo (true); }
+bool Studio::redo()                                  { return impl->undoOrRedo (false); }
+String Studio::recordingTakeName() const             { return impl->recordingTakeName(); }
+}

@@ -1,0 +1,612 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+class Transport;        // Engine.h: the band's clock, which the timeline drives
+class GainProcessor;
+
+/** The audio-thread half of the Studio (Studio.h is the half the screens talk to).
+
+    HOW A BLOCK OF SOUND IS MADE
+      The audio device calls Timeline (it stands between the device and the app's AudioProcessorPlayer).
+      Timeline decides where the playhead is for this block, publishes that in `now`, and lets the graph run.
+      Whenever something must happen at an exact sample (the loop wraps, a count-in ends, a punch begins,
+      a locate lands) the device's block is cut in two there and the graph is run once for each part, so
+      inside any one graph block the timeline is continuous and nothing changes half way.
+
+    WHO READS `now`
+      StudioMix    one node: plays the audio tracks (wet and dry) into the main mix and the Studio's slot in
+                   the monitor mixer
+      MemberFeed   one node per band member, between their input and their plugin: plays their "midi" track
+                   into the plugin in place of the live MIDI, and is where the bare input and the incoming
+                   MIDI are tapped for recording
+      CaptureSink  a tap: samples go into a lock-free queue, and a background thread writes them to disk
+
+    WHAT THE AUDIO THREAD MAY TOUCH
+      Only things reached through `now.snapshot` (an immutable picture of the project, swapped in whole when
+      the project changes) and atomics. It never locks, allocates or reads a file. Audio comes from Source,
+      which a background thread (Loader) keeps filled ahead of the playhead.
+*/
+namespace studio
+{
+constexpr double jumpFadeSeconds = 0.005;    // how long the timeline's sound takes to fade when it stops or jumps
+constexpr double readAheadSeconds = 4.0;     // how far ahead of the playhead recordings are kept in memory
+constexpr double punchFadeSeconds = 0.010;   // the crossfade at each edge of a punched-in recording
+
+//==============================================================================
+/** One recording on disk, as the audio thread reads it: in pieces that a background thread loads ahead of
+    the playhead and drops behind it. Positions are in samples at the project's rate (a file made at another
+    rate is resampled as it is loaded).
+*/
+class Source final
+{
+public:
+    Source (const File&, AudioFormatManager&, double projectRate);
+    ~Source();
+
+    static constexpr int chunkFrames = 1 << 14;
+
+    const File file;
+    bool usable = false;          // false if the file is missing or can't be read
+    std::atomic<int> failures { 0 };   // pieces that could not be read from disk (they play as silence)
+    bool resampled = false;
+    int channels = 0;             // 1 or 2 (only the first two of a wider file are played)
+    int64 length = 0;             // in project samples
+
+    /** Audio thread: copies [from, from + n) into left and right. Returns false (and gives silence for the
+        missing part) if some of it hasn't been loaded.
+    */
+    bool fetch (int64 from, int n, float* left, float* right) const noexcept;
+
+    // ---- everything below is for the loading threads
+    bool isLoaded (int chunk) const noexcept      { return table[(size_t) chunk].load (std::memory_order_acquire) != nullptr; }
+    int numChunks() const noexcept                { return (int) table.size(); }
+    bool load (int chunk);                         // reads it from disk if it isn't there. False if it couldn't.
+    struct Chunk { HeapBlock<float> data; };
+    Chunk* unload (int chunk);                     // unhooks it: the caller frees it once the audio thread has moved on
+
+    std::vector<uint32> wantedAt;                  // for the Loader: the pass in which each piece was last wanted
+    std::vector<int> loaded;                       // which pieces are in memory
+
+private:
+    std::vector<std::atomic<Chunk*>> table;
+    CriticalSection readLock;
+    std::unique_ptr<AudioFormatReader> reader;
+    double ratio = 1.0;                            // file samples per project sample
+    int64 sourceFrames = 0;                        // samples the file really holds (its header may claim more)
+    AudioBuffer<float> scratch;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Source)
+};
+
+//==============================================================================
+/** A tap. The audio thread pushes samples in; another thread pulls them out and writes them to a file.
+    It can skip its first samples (to line a file up with the timeline) and stop after a set number.
+*/
+class CaptureSink final
+{
+public:
+    CaptureSink (int numChannels, int capacityFrames);
+
+    const int channels;
+    const bool* gate = nullptr;                   // if set, samples are taken only while this is true (audio thread's flag)
+    std::atomic<int64> skip { 0 };                // samples still to ignore before the first one kept
+    std::atomic<int64> remaining { std::numeric_limits<int64>::max() };
+    std::atomic<int64> taken { 0 }, dropped { 0 };   // dropped: samples lost because the queue was full
+    std::atomic<float> peak { 0.0f };
+
+    void push (const float* const* data, int numAvailable, int numSamples) noexcept;   // audio thread
+    int pull (AudioBuffer<float>& dest);          // any one other thread: returns how many samples it put in dest
+    int ready() const                             { return fifo.getNumReady(); }
+
+    /** When the queue is full, what can't be taken is counted (`dropped`) and silence of the same length is
+        put into the queue as soon as there is room, so that what comes out is as long as what went in and
+        everything after the gap stays in its place. Whatever silence is still owed when the tap is taken
+        off is fetched with this (once the audio thread has let go of the sink) and written by the caller.
+    */
+    int64 takeOwed()                              { return owed.exchange (0); }
+
+private:
+    AbstractFifo fifo;
+    std::vector<std::vector<float>> store;        // (plain memory: one thread writes it while another reads it)
+    std::atomic<int64> owed { 0 };
+    int64 debt = 0;                               // the audio thread's own count of it
+    void write (const float* const* data, int numAvailable, int from, int n) noexcept;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CaptureSink)
+};
+
+/** How many samples a WAV file really holds, going by its size (-1 if it isn't a plain WAV). A recording
+    that was cut off (a crash, a full disk) has a header that says something else: zero, or more than is
+    there. With `mend`, the header is made to say what the file holds.
+*/
+int64 wavFramesOnDisk (const File&, bool mend);
+
+/** The same for MIDI: each message with the sample it arrived on, counted from the start of the recording. */
+class MidiSink final
+{
+public:
+    struct Event { int64 at; uint8 bytes[3]; };
+
+    explicit MidiSink (int capacity) : fifo (capacity), store ((size_t) capacity) {}
+
+    const bool* gate = nullptr;
+    std::atomic<int> dropped { 0 };
+    std::atomic<float> peak { 0.0f };
+
+    void push (int64 at, const MidiMessage&) noexcept;   // audio thread
+    void pull (std::vector<Event>& dest);
+
+private:
+    AbstractFifo fifo;
+    std::vector<Event> store;
+};
+
+//==============================================================================
+/** What the audio thread plays: the project, flattened. Built on the message thread whenever the project or
+    the band changes, then handed over whole. Nothing in it changes afterwards, except the little per-track
+    state the audio thread keeps for itself.
+*/
+struct Curve   // a track's volume or pan over time: fixed, or straight lines between points
+{
+    float fixed = 0.0f;
+    std::vector<std::pair<int64, float>> points;
+    float at (int64 t) const noexcept;
+};
+
+struct ClipPlan
+{
+    int64 start = 0, end = 0;      // on the timeline
+    int64 fileStart = 0;           // where in the recording the clip's first sample is
+    float gain = 1.0f;
+    int64 fadeIn = 0, fadeOut = 0;
+    std::shared_ptr<Source> source;
+};
+
+/** How many bytes a channel message has, from its first: two for a program change or channel pressure, else three. */
+inline int midiSize (uint8 status) noexcept   { return (status & 0xf0) == 0xc0 || (status & 0xf0) == 0xd0 ? 2 : 3; }
+
+struct MidiEvent   // a channel message of any kind, with its channel
+{
+    int64 t = 0;                   // on the timeline
+    uint8 bytes[3] {};
+};
+
+struct TrackState   // lives as long as the track does, across snapshots
+{
+    std::atomic<float> peak { 0.0f };
+    std::atomic<CaptureSink*> stem { nullptr };   // export: this track's own file
+    std::atomic<int> latency { 0 };                // how late the track's effects deliver its sound, in samples: its clips are read that far ahead
+
+    // the audio thread's own
+    float gate = 1.0f;             // fades an armed track out while it is being recorded over
+    float gainL = 1.0f, gainR = 1.0f;
+    bool primed = false;
+    bool ringing = false;          // its effects may still be sounding (a reverb, a delay): they are run on after the timeline stops
+    int64 quietFor = 0, rungFor = 0;   // ...until they have been silent for a moment, or have rung for far too long
+};
+
+/** One effect on a recorded track: a plugin the track's sound passes through before its volume. The plugin is
+    made ready (prepareToPlay) before it is put in a snapshot, and is deleted on the message thread.
+*/
+struct EffectPlan
+{
+    std::shared_ptr<AudioPluginInstance> plugin;
+    int ins = 2, outs = 2, channels = 2;   // channels: as many as its buffer must have
+    int blockSize = 0;                     // the largest block it was made ready for
+};
+
+struct TrackPlan
+{
+    enum class Kind { wet, dry, midi };
+
+    int id = 0;
+    Kind kind = Kind::wet;
+    int memberId = 0;              // the band member it belongs to (a midi track plays through their plugin), or 0
+    bool audible = true;           // not muted, and not silenced by another track's solo
+    bool armed = false;
+    bool inBandFolder = false;     // one of the band's own tracks: silent while a take of the whole band is recorded
+    Curve gainDb, pan;
+    std::vector<ClipPlan> clips;
+    std::vector<EffectPlan> effects; // audio tracks: in the order the sound passes through them
+
+    // Buses (see Project.h). A bus has a slot, where the tracks that play into it or send to it put their sound;
+    // the master has none: everything left over arrives there. A track that is not a bus has where it plays into
+    // (a slot, or -1: the main mix, by way of the master if there is one) and its sends.
+    bool bus = false, master = false;
+    int slot = -1;
+    int outputSlot = -1;
+    std::vector<std::pair<int, float>> sends;   // slot, gain
+    std::vector<MidiEvent> events; // in order of time; at the same time, note-offs first
+    std::vector<std::pair<int64, int64>> spans;   // midi: where its clips are (to the end of their last note), in order
+
+    /** midi: a mark for this track's notes, which are `events` and `spans` (0: not a MIDI track). Given by `markNotes`
+        on the message thread before the snapshot is handed over. The same track has the same mark in two snapshots
+        only if it has the same events and spans in both and in every snapshot between them; no two tracks ever
+        have the same mark. A member's feed compares it (MemberFeed::processBlock), so that a new snapshot ends the
+        notes its plugin is holding only when it changed them, not when a level was moved somewhere in the song.
+    */
+    uint64 notesMark = 0;
+    std::shared_ptr<TrackState> state;
+};
+
+struct Snapshot
+{
+    std::vector<TrackPlan> tracks;
+    std::vector<std::shared_ptr<Source>> sources;
+    bool loopOn = false;
+    int64 loopStart = 0, loopEnd = 0;
+    double sampleRate = 48000.0;
+};
+
+/** Message thread, on a snapshot that has not been handed over yet: gives each MIDI track of `next` its `notesMark`.
+    A track keeps the mark it has in `previous` (the snapshot in use until now, or none) if it is there, a MIDI track
+    of the same member, with the same events and the same spans; otherwise it is given one never used before.
+*/
+void markNotes (Snapshot& next, const Snapshot* previous);
+
+//==============================================================================
+/** Test aids, for a copy of the app run with LIVEROOM_DATA_DIR: a signal that stands in for a member's
+    input, and MIDI notes sent to a member at exact timeline positions.
+*/
+struct TestSignal
+{
+    enum Mode { off, silence, impulses, sine };
+    std::atomic<int> mode { off };
+    std::atomic<int64> period { 24000 }, delay { 0 };   // impulses: one every `period` samples of timeline, `delay` samples late
+    std::atomic<float> level { 0.5f }, frequency { 440.0f };
+};
+
+struct TestNotes   // immutable once handed over
+{
+    std::vector<MidiEvent> events;   // t is the timeline position the message is sent at
+};
+
+//==============================================================================
+class Timeline final : public AudioIODeviceCallback,
+                       private Thread
+{
+public:
+    explicit Timeline (Transport&);
+    ~Timeline() override;
+
+    /** The player the device used to call directly, and the graph it plays (for rendering offline). */
+    void attach (AudioProcessorPlayer&, AudioProcessorGraph&);
+
+    //==========================================================================
+    /** What the nodes read while the graph runs. Written by the audio thread just before each graph block. */
+    struct Block
+    {
+        const Snapshot* snapshot = nullptr;
+        int64 pos = 0;               // the timeline position of this block's first sample
+        bool rolling = false;        // the position moves on through this block
+        bool flush = false;          // the timeline stopped or jumped just before this block: end any sounding notes
+        bool capturing = false;      // the recording taps take this block
+        int64 captureIndex = 0;      // how many samples the taps have taken before this block
+        bool recordPass = false;     // a recording is being made: armed tracks are silent between muteFrom and muteTo
+        bool bandPass = false;       // ...and it is a take of the whole band: so are all the band folder's tracks
+        int64 muteFrom = 0, muteTo = 0;
+        float fade = 1.0f, fadeStep = 0.0f;   // the fade every timeline sound is given: fade + i * fadeStep
+        bool offline = false;        // being rendered to a file, not played
+        int graphLatency = 0;        // how late the graph delivers the timeline (its plugins' delay compensation)
+    };
+
+    Block now;
+
+    //==========================================================================
+    // Message thread (or the loader): what the timeline should do next.
+    struct Start   // "go to `pos`", optionally playing, optionally recording
+    {
+        int64 pos = 0;
+        bool play = false;
+        int64 countIn = 0;                    // samples of click before the position moves
+        bool capture = false;
+        int64 captureFrom = 0, captureTo = 0; // the taps run between these (plus `captureTail` more samples)
+        int64 muteFrom = 0, muteTo = 0;       // armed tracks are silent between these
+        int64 captureTail = 0;
+    };
+
+    void go (const Start&);          // loads what will be heard at `pos` first, so the jump is clean
+    void stop();
+    void setHome (int64 pos)         { home.store (pos); }   // somewhere playback may return to: kept loaded
+
+    bool isRolling() const           { return mode.load() != 0; }
+    bool isCountingIn() const        { return mode.load() == 2; }
+    bool isCapturing() const         { return captureActive.load(); }
+    bool isBusy() const              { return mode.load() != 0 || captureActive.load() || pendingStarts.load() > 0; }
+    int64 position() const;
+    int64 captureStart() const       { return captureStartPos.load(); }   // where the taps began, and where the
+    int64 captureEnd() const         { return captureEndPos.load(); }     // recorded stretch ended, on the timeline
+    uint32 capturesFinished() const  { return captureSerial.load(); }     // goes up each time the taps finish
+
+    void setSnapshot (std::shared_ptr<const Snapshot>);
+    std::shared_ptr<const Snapshot> snapshot() const;
+
+    /** Frees something once the audio thread can no longer be using it. */
+    void retire (std::shared_ptr<void>);
+    void waitForAudioThread() const;          // returns once the block now being made (if any) is finished
+
+    // ---- how it is going
+    std::atomic<int> underruns { 0 };         // times a clip had to play silence because its audio wasn't loaded
+    std::atomic<int> lateBlocks { 0 };        // device blocks that took longer to make than they last
+    std::atomic<int> slowestBlockMicros { 0 };
+    std::atomic<int64> blocksMade { 0 };
+    std::atomic<int> slowestStudioMicros { 0 };   // the most the Studio's own nodes (not the plugins) took in one device block
+    std::atomic<int64> studioMicros { 0 };        // and what they have taken in all
+    std::atomic<int64> blockMicros { 0 };         // what whole device blocks (plugins and all) have taken in all
+    int64 studioTicks = 0;                    // audio thread: the Studio's nodes add their time here
+    void resetCounters()                      { underruns = 0; lateBlocks = 0; slowestBlockMicros = 0; blocksMade = 0; slowestStudioMicros = 0; studioMicros = 0; blockMicros = 0; }
+
+    struct Stopwatch   // times one of the Studio's nodes
+    {
+        explicit Stopwatch (Timeline& t) : owner (t), began (Time::getHighResolutionTicks()) {}
+        ~Stopwatch()   { owner.studioTicks += Time::getHighResolutionTicks() - began; }
+        Timeline& owner;
+        int64 began;
+    };
+
+    // ---- rendering to a file: the device is not calling, and another thread makes the blocks
+    void beginOffline (int64 from, double sampleRate, int blockSize);
+    void renderOffline (int numSamples);      // runs the graph for one block
+    void endOffline();
+    bool ensureLoaded (int64 from, int64 to); // loading thread or offline renderer: blocks until that stretch is in memory
+
+    // ---- for the screens and the phone remote's test commands (set by Studio)
+    std::function<var()> describe;
+    std::function<void (const var&)> command;
+
+    bool muteOutput = false;                  // test copies: nothing reaches the speakers
+
+    /** How late the graph delivers the timeline. The graph works it out on the message thread whenever its
+        plugins change; Studio copies it here, so the audio thread never reads the graph's own figure.
+    */
+    std::atomic<int> graphLatency { 0 };
+    std::atomic<bool> bandPass { false };     // set by Studio while a take of the whole band is being recorded
+    double rate() const                       { return sampleRate.load (std::memory_order_relaxed); }
+
+    // AudioIODeviceCallback
+    void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int, const AudioIODeviceCallbackContext&) override;
+    void audioDeviceAboutToStart (AudioIODevice*) override;
+    void audioDeviceStopped() override;
+    void audioDeviceError (const String&) override;
+
+private:
+    struct Render;
+    void makeBlocks (int numSamples, Render&);
+    void takeCommands();
+    void apply (const Start&, uint32 serial);
+    void publish (const Snapshot*, int numSamples);
+    double beatsAt (int64 pos) const;
+    void run() override;
+    void keepLoaded();
+    bool loadFor (const Snapshot&, int64 from, int64 to, uint32 pass, bool mayStop);
+
+    Transport& transport;
+    AudioProcessorPlayer* player = nullptr;
+    AudioProcessorGraph* graph = nullptr;
+
+    // ---- commands for the audio thread
+    struct Command { enum Type { start, halt } type = halt; Start what; uint32 serial = 0; };
+    AbstractFifo commandFifo { 64 };
+    std::array<Command, 64> commands;
+    CriticalSection commandLock;              // between the threads that send commands, never the audio thread
+    void send (const Command&);
+    std::atomic<uint32> nextSerial { 1 };
+    std::atomic<int> pendingStarts { 0 };
+
+    CriticalSection startLock;                // starts waiting for their audio to be loaded
+    std::vector<Command> waitingStarts;
+
+    // ---- the audio thread's own state
+    int state = 0;                            // 0 stopped, 1 rolling, 2 counting in
+    int64 pos = 0;
+    int64 countInLeft = 0;
+    float fade = 1.0f;
+    int fadeLength = 240;
+    bool flushNext = false;
+    enum class After { nothing, stop, jump } afterFade = After::nothing;
+    Start jumpTo;
+    uint32 jumpSerial = 0;
+    int64 relocate = -1;                      // where to end up once a stop has faded out, if a locate came with it
+    uint32 haltSerial = 0;
+    bool loopFading = false;
+
+    bool captureArmed = false, captureInRange = false;
+    int64 captureFrom = 0, captureTo = 0, captureTail = 0, captureTailLeft = 0, captureCount = 0;
+    int64 muteFrom = 0, muteTo = 0;
+    std::atomic<double> sampleRate { 48000.0 };
+    bool offline = false;
+
+    // ---- what other threads may read of it
+    std::atomic<int> mode { 0 };
+    std::atomic<int64> shownPos { 0 };
+    std::atomic<bool> captureActive { false };
+    std::atomic<int64> captureStartPos { 0 }, captureEndPos { 0 };
+    std::atomic<uint32> captureSerial { 0 };
+    std::atomic<int64> home { 0 };
+    std::atomic<int64> locating { -1 };       // a position asked for that the audio thread hasn't reached yet
+    std::atomic<uint64> blockCount { 0 };     // odd while a block is being made
+
+    // ---- the project as the audio thread sees it
+    std::atomic<const Snapshot*> liveSnapshot { nullptr };
+    mutable CriticalSection snapshotLock;
+    std::shared_ptr<const Snapshot> heldSnapshot;
+
+    struct Retired { std::shared_ptr<void> thing; uint64 stamp; };
+    CriticalSection retireLock;
+    std::vector<Retired> retired;
+    void collect (bool everything);
+    bool passed (uint64 stamp) const          { return (stamp & 1) == 0 || blockCount.load() > stamp; }
+
+    uint32 loaderPass = 0;
+    std::atomic<bool> loaderPaused { false };
+
+    // ---- device blocks
+    std::vector<const float*> inputPointers;
+    std::vector<float*> outputPointers;
+    AudioBuffer<float> offlineBuffer;
+    MidiBuffer offlineMidi;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Timeline)
+};
+
+//==============================================================================
+/** Plays the audio tracks, wet and dry alike: straight into the main mix, and into the Studio's slot of the
+    monitor mixer. (A dry track is the bare input as it was recorded: nothing is put on it but its own effects.)
+*/
+class StudioMix final : public AudioProcessor
+{
+public:
+    explicit StudioMix (Timeline&);
+
+    const String getName() const override                 { return "Studio"; }
+    void prepareToPlay (double, int blockSize) override;
+    void releaseResources() override                      {}
+    void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
+    double getTailLengthSeconds() const override          { return 0.0; }
+    bool acceptsMidi() const override                     { return false; }
+    bool producesMidi() const override                    { return false; }
+    AudioProcessorEditor* createEditor() override         { return nullptr; }
+    bool hasEditor() const override                       { return false; }
+    int getNumPrograms() override                         { return 1; }
+    int getCurrentProgram() override                      { return 0; }
+    void setCurrentProgram (int) override                 {}
+    const String getProgramName (int) override            { return {}; }
+    void changeProgramName (int, const String&) override  {}
+    void getStateInformation (MemoryBlock&) override      {}
+    void setStateInformation (const void*, int) override  {}
+
+private:
+    Timeline& timeline;
+    bool renderTrack (const TrackPlan&, const Timeline::Block&, int numSamples, const float* inL, const float* inR, float gateMove);
+    AudioBuffer<float> scratch;   // 0-1: one track; 2-3: one clip
+    AudioBuffer<float> busScratch;   // two channels for each bus slot, then two for the master: what plays into them in this block
+    AudioBuffer<float> effectScratch;   // what an effect plugin is given: as many channels as it asks for, up to these
+    MidiBuffer noMidi;
+    static constexpr int mostEffectChannels = 16;
+
+public:
+    static constexpr int mostBuses = 16;
+};
+
+//==============================================================================
+/** Stands between a band member's input and their plugin. Idle, it passes the input and the MIDI straight
+    through. While the timeline plays, it gives the plugin the member's "midi" track instead of the live
+    MIDI (unless the track is armed, or silent). The live input always passes.
+    The bare input and the incoming MIDI are tapped here for recording.
+*/
+/** How hard each note is taken to have been hit, for how hard it arrived: Live Room's own velocity curves,
+    worked out in full for every note and velocity so the audio thread only has to look one number up.
+    out[note][velocity]; made once and never changed afterwards.
+*/
+struct VelocityTable
+{
+    uint8 out[128][128];
+};
+
+/** What a drummer's hi-hat pedal settings come to, worked out in full so the audio thread only looks things up:
+    which note each note is passed on as (a hi-hat hit becomes the plugin's "trigger" note, which lets the pedal
+    choose the sound), and what each position of the pedal's controller is passed on as (the player's own
+    "fully open" and "fully closed" stretched to the whole range). Made once and never changed afterwards.
+*/
+struct HatPedalTable
+{
+    uint8 note[128];
+    uint8 position[128];
+    int controller = 4;   // the pedal's controller number
+};
+
+/** The MIDI of one chosen device, for one member. While it is active the member's feed plays what arrives here
+    in place of the MIDI of every device (which is what the graph hands it). Filled on the MIDI thread by the
+    engine's router, emptied on the audio thread by the feed.
+*/
+struct MidiRoute
+{
+    MidiMessageCollector collector;
+    std::atomic<bool> active { false };
+};
+
+class MemberFeed final : public AudioProcessor
+{
+public:
+    MemberFeed (Timeline&, int memberId);
+
+    std::shared_ptr<MidiRoute> route;          // set before the feed joins the graph, and never changed
+
+    /** The member's velocity curves, or none (every hit passes as it came). Message thread. The audio thread
+        picks the new table up at its next block; the old one is freed once no block can still be reading it.
+    */
+    void setVelocityTable (Timeline&, std::shared_ptr<const VelocityTable>);
+
+    /** The member's hi-hat pedal settings, or none (every note and controller passes as it came). As above. */
+    void setHatPedalTable (Timeline&, std::shared_ptr<const HatPedalTable>);
+
+    std::atomic<CaptureSink*> drySink { nullptr };
+    std::atomic<MidiSink*> midiSink { nullptr };
+    AudioProcessorGraph::Node::Ptr gainNode;   // the member's volume stage, which is told the track's own volume and pan
+
+    /** Plays one note through this member's instrument alone (the piano roll trying a note): note, velocity
+        and for how long, packed for the audio thread to pick up.
+    */
+    void audition (int note, int velocity)        { auditionAsked.store (((uint32) (note & 0x7f) << 8) | (uint32) (velocity & 0x7f) | 0x10000u); }
+
+    // test aids
+    TestSignal test;
+    void setTestNotes (Timeline&, std::shared_ptr<const TestNotes>);
+    static constexpr int logSize = 8192;
+    struct Sent { int64 at; uint8 bytes[3]; bool fromTrack; };
+    std::array<Sent, logSize> sent;            // every MIDI message handed to the plugin while the timeline rolled
+    std::atomic<int> numSent { 0 };
+
+    const String getName() const override                 { return "Feed"; }
+    void prepareToPlay (double sampleRate, int blockSize) override;
+    void releaseResources() override                      {}
+    void processBlock (AudioBuffer<float>&, MidiBuffer&) override;
+    double getTailLengthSeconds() const override          { return 0.0; }
+    bool acceptsMidi() const override                     { return true; }
+    bool producesMidi() const override                    { return true; }
+    AudioProcessorEditor* createEditor() override         { return nullptr; }
+    bool hasEditor() const override                       { return false; }
+    int getNumPrograms() override                         { return 1; }
+    int getCurrentProgram() override                      { return 0; }
+    void setCurrentProgram (int) override                 {}
+    const String getProgramName (int) override            { return {}; }
+    void changeProgramName (int, const String&) override  {}
+    void getStateInformation (MemoryBlock&) override      {}
+    void setStateInformation (const void*, int) override  {}
+
+private:
+    void endNotes (MidiBuffer&, bool everyChannel);
+    void shapeVelocities (MidiBuffer&) noexcept;
+    void noteSent (const uint8* bytes) noexcept;
+    void log (int64 at, const uint8* bytes, bool fromTrack) noexcept;
+
+    Timeline& timeline;
+    const int memberId;
+    AudioBuffer<float> scratch;                // 0: the tracks, summed; 1-2: one track; 3-4: one clip
+    std::atomic<const VelocityTable*> velocityTable { nullptr };
+    std::shared_ptr<const VelocityTable> heldVelocityTable;   // message thread: keeps the one in use alive
+    std::atomic<const HatPedalTable*> hatPedalTable { nullptr };
+    std::shared_ptr<const HatPedalTable> heldHatPedalTable;
+    std::atomic<uint32> auditionAsked { 0 };
+    int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
+    int64 auditionLeft = 0;
+    bool midiDriven = false;
+    const Snapshot* lastSnapshot = nullptr;
+    uint64 drivenMark = 0;                     // the notesMark of the track that played the plugin in the last block one did
+    // what the track has left the plugin holding, to be put right when it stops, jumps or lets go
+    std::array<std::bitset<128>, 16> sounding, pressed;   // notes on, and notes with pressure on them (a cymbal being choked)
+    std::array<std::bitset<128>, 16> grabbed;  // cymbals grabbed and not yet let go (shapeVelocities)
+    int grabsToLetGo = 0;                      // blocks until they are
+    uint16 used = 0, bent = 0, pressured = 0;              // channels played on, with the pitch wheel moved, with channel pressure
+    double sinePhase = 0.0;
+    std::atomic<const TestNotes*> testNotes { nullptr };
+    std::shared_ptr<const TestNotes> heldTestNotes;
+    MidiBuffer outgoing;
+};
+
+/** Mixes one track's clips into left and right (which it clears first). `spare` is two more channels of
+    room to work in. Returns false if some audio wasn't loaded in time.
+*/
+bool renderClips (const TrackPlan&, int64 pos, int numSamples, float* left, float* right, float* spareL, float* spareR) noexcept;
+}
