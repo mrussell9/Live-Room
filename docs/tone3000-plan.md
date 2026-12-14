@@ -1,5 +1,7 @@
 # Sounds from TONE3000: the plan
 
+**On hold (the owner, 2026-12-14: "let's hold off on tone3000").** Nothing of it is to be started, T0 included, until the owner says so. The owner is downloading sounds by hand to try the built-in amp with.
+
 Written by the architect on 2026-12-14. The owner said yes that day to planning it: a player gets amp sounds (`.nam`), impulse responses (`.wav`, the Cab page) and pedal files (`.nam`) from TONE3000 without leaving Live Room to download, unzip and add by hand. It is for Neural Amp Modeler, built in (`Source/Amp.*`, `Source/AmpPage.*`; `docs/nam-plan.md`).
 
 Nothing here is built. Nothing was downloaded, no account was made, no key was generated and nobody signed in to write it. Read: `docs/realtime-rules.md`, `docs/architecture.md`, `docs/protocol.md`, `docs/nam-plan.md`, `Design/07-built-in-amp.md`, `Source/Amp.h`, parts of `Source/Amp.cpp`, `Source/AmpPage.cpp`, `Source/Remote.cpp`, `CMakeLists.txt`, `deploy.sh`; and TONE3000's public pages and example code (section 16 lists them, and what was not checked). Where a fact is TONE3000's own statement and not something we tried, it says so.
