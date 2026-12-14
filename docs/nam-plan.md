@@ -6,6 +6,8 @@ Nothing here is built. Nothing was downloaded or installed to write it: the code
 
 Working name used below: **Live Room Amp**. The name is the owner's to choose (section 8).
 
+**Getting sounds from TONE3000 from inside Live Room** (the owner's yes to planning it, 2026-12-14) is planned in `docs/tone3000-plan.md`; nothing of it is built. Point 4 below still holds: nothing from TONE3000 is bundled or put in the repository.
+
 ## 1. The recommendations in one page
 
 1. **Build the Neural Amp Modeler engine into Live Room. Do not host the NAM plugin.** The engine (NeuralAmpModelerCore, MIT licence) becomes a built-in amp that Live Room treats exactly like a plugin: it appears in the plugin list for guitars and basses, is saved with the band and in scenes, and is reached from phones, with almost no change to what is already built. It is free, always installed, and never "missing on this Mac".
