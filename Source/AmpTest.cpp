@@ -2441,6 +2441,7 @@ String runOfflineTests (const File& folder, const File& report)
             Library bare (aside);
             r->setProperty ("unmeasuredCountsAs", bare.costOf (a2));
             r->setProperty ("limitAtStart", bare.room().limit);
+            r->setProperty ("bandRoom", Library::bandRoom);
             o->setProperty ("room", var (r));
         }
 

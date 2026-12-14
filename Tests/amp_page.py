@@ -157,6 +157,9 @@ def main():
     lr.fixture_band(f)
     start_when_free(); time.sleep(2)
     run('size 1440 900', 'wait 400')
+    # The band's limit as this copy was built (amp::Library::bandRoom), read here and put back wherever the check has
+    # moved it. No number is written: docs/nam-plan.md 5e section 18 (22 until P7, which may raise it).
+    LIMIT = amps()['room']['limit']
 
     say('== 1. The page, with no sounds yet')
     G = add('Guitar'); r = choose(G, NAME)
@@ -673,7 +676,7 @@ def main():
     rows = {r['name']: r for r in b['list']['rows']}
     check('the computer at its limit: a pedal that would not fit is grey, "Computer at its limit", and says what to do', rows['Comp']['reason'] == 'Computer at its limit' and 'cannot go on the board: this computer is at its limit' in rows['Comp']['help'], rows['Comp'])
     page(G, 'board list %d' % row_of(b, 'Comp')); check('a click on it says the sentence and changes nothing', 'Comp cannot go on the board' in dump(G).get('said', '') and names(B()) == ['Boost', 'Green Drive', 'Big Fuzz'], dump(G).get('said'))
-    lr.cmd(a='bandRoom', limit=30, wait=0.2)
+    lr.cmd(a='bandRoom', limit=LIMIT, wait=0.2)
     gone = add_pedal(pmade['a1_1'], name='Gone', knobs='drive', paint='olive', knobStyle='black', light='green')
     os.remove(lr.DATA + '/Pedals/' + gone['id'] + '.nam'); page(G, 'board listkey escape', 300); page(G, 'board press outline 0', 400)
     r = {x['name']: x for x in B()['list']['rows']}.get('Gone', {})
@@ -724,7 +727,7 @@ def main():
     used = ready(G)['room']['used']; lr.cmd(a='bandRoom', limit=used + 0.0001, wait=0.2)
     page(G, 'board pedalfile ' + pmade['a2_3'], 300); m = maker()
     check('the computer at its limit: the maker opens, says so, and saves without placing', m.get('stage') == 'make' and m['atLimit'] and m['main'] == 'Save to saved pedals', m)
-    shots(G, 'maker-limit'); page(G, 'board maker cancel', 300); lr.cmd(a='bandRoom', limit=30, wait=0.2)
+    shots(G, 'maker-limit'); page(G, 'board maker cancel', 300); lr.cmd(a='bandRoom', limit=LIMIT, wait=0.2)
     page(G, 'board saved', 300) if B().get('savedLink') else page(G, 'board press outline 0', 400)
     page(G, 'board look %d' % row_of(B(), 'Green Drive'), 300); page(G, 'board maker tick drive off'); m = B()['maker']
     check('Change how it looks: taking a knob from a pedal in use warns, and Save reads Save for everyone', m['mode'] == 'change' and m['title'] == 'Change Green Drive' and "board" in m['warning'] and 'Drive goes back to 5' in m['warning'] and m['main'] == 'Save for everyone', (m['warning'], m['main']))
@@ -776,7 +779,7 @@ def main():
     check('in edit mode, a pedal\'s arrows stand clear of its Try again', all(p['parts']['left']['rect'][1] >= p['parts']['again']['rect'][1] + p['parts']['again']['rect'][3] for p in nr if 'left' in p['parts']), [(p['parts'].get('again'), p['parts'].get('left')) for p in nr])
     check('settings that bring pedals with no room: drawn at 40 %, light dark, "Not playing: computer at its limit", Try again', nr and all(abs(p['dim'] - 0.4) < 1e-6 and not p['lit'] and p['line'] == 'Not playing: computer at its limit' and 'again' in p['parts'] for p in nr), [(p['name'], p['state'], p['dim'], p['line']) for p in b['pedals']])
     shots(G, 'no-room')
-    lr.cmd(a='bandRoom', limit=30, wait=0.2); i = b['pedals'].index(nr[0]) if nr else 1; page(G, 'board press again %d' % i, 600)
+    lr.cmd(a='bandRoom', limit=LIMIT, wait=0.2); i = b['pedals'].index(nr[0]) if nr else 1; page(G, 'board press again %d' % i, 600)
     check('Try again with room: it plays', bp(i)['state'] in ('playing', 'loading'), bp(i)['state'])
 
     say('        during a take; the empty board')

@@ -252,8 +252,11 @@ public:
     Room room() const;
     bool overFull() const   { const auto r = room(); return r.used > r.limit; }
 
-    /** The band's limit: a starting value, set for good only by the measurement on the band's interface (5d 3.3, P7). */
-    static constexpr double bandRoom = 30.0;
+    /** The band's limit: a starting value, set for good only by the measurement on the band's interface (5d 3.3, P7).
+        22 until then (docs/nam-plan.md 5e section 18, 2026-12-13): eight tenths of the 28.04 that passed on this
+        Mac's own output at 64 samples. P7 may raise it, to 30 at most without a new decision; it was 30 as first
+        built. No check writes the number: each reads it from its copy (`/amps`, `room.limit`). */
+    static constexpr double bandRoom = 22.0;
     /** A sound whose cost has not been measured yet counts as this. */
     static constexpr double unmeasuredCost = 3.0;
     void setRoomLimitForTest (double limit)   { limit_ = limit; }

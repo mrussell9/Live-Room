@@ -456,7 +456,8 @@ def pedals(p):
     check('and its settings are written back byte for byte, its Drive of 7.5 kept', m['broughtWrittenBackTheSame'] and abs(m['broughtKnobKept'] - 7.5) < 1e-5, m['broughtKnobKept'])
     check('room appearing changes nothing by itself; asked again (tryBoardAgain) it plays, and the amp has nothing more to say', m['roomAloneChangesNothing'] == 'noRoom' and m['askedAgain'] == 'playing' and m['askedAgainPlays'] == 375 and m['askedAgainStatus'] == '', (m['roomAloneChangesNothing'], m['askedAgain'], m['askedAgainPlays']))
     check('an amp sound is never refused: with the limit far under what plays it is loaded and heard, the band is over (overFull), and pedals that had room keep it', m['overFull'] and m['ampSoundPlaysAnyway'] > 1e-4 and m['roomKept'] == 'playing playing', (m['overFull'], m['ampSoundPlaysAnyway'], m['roomKept']))
-    check('a sound whose cost was never measured counts as 3; the band\'s limit starts at 30', m['unmeasuredCountsAs'] == 3.0 and m['limitAtStart'] == 30.0, (m['unmeasuredCountsAs'], m['limitAtStart']))
+    # (the limit is not written here: amp::Library::bandRoom, as this copy was built. docs/nam-plan.md 5e section 18)
+    check('a sound whose cost was never measured counts as 3; the band\'s limit starts at the build\'s own, bandRoom (%g)' % m['bandRoom'], m['unmeasuredCountsAs'] == 3.0 and m['limitAtStart'] == m['bandRoom'] > 0, (m['unmeasuredCountsAs'], m['limitAtStart'], m['bandRoom']))
 
     say('    the settings')
     s = p['settings']

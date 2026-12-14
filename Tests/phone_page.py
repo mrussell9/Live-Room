@@ -164,6 +164,9 @@ if not os.path.exists(pg.WK) or os.path.getmtime(pg.WK) < os.path.getmtime(src):
     check('Tests/wk.swift builds', built.returncode == 0, built.stderr[-2000:])
 lr.start(wait_for_kit=False)
 try:
+    # The band's limit as this copy was built (amp::Library::bandRoom), read here and put back where the pedal at the
+    # computer's limit has moved it. No number is written: docs/nam-plan.md 5e section 18 (22 until P7, which may raise it).
+    LIMIT = lr.get('/amps?id=0')['room']['limit']
     lr.cmd(a='addMember', type='Guitar', wait=0.5); lr.cmd(a='addMember', type='Drums', wait=0.5); lr.cmd(a='addMember', type='Vocals', wait=0.5)
     for _ in range(40):
         if len(state()['members']) >= 3: break
@@ -328,7 +331,7 @@ r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'tou
     check('   its card dimmed, its controls still there, "Not playing: computer at its limit. Try again on the computer."',
           c.get('off') is True and c.get('shown') is True and c.get('controls') == 4 and c.get('why') == 'Not playing: computer at its limit. Try again on the computer.', c)
     check('   the reason under its name, above the dimmed knobs', c.get('whyUnderName') is True, c)
-    lr.cmd(a='bandRoom', limit=30, wait=0.2); lr.cmd(a='boardAgain', id=G, wait=0.3); settled()
+    lr.cmd(a='bandRoom', limit=LIMIT, wait=0.2); lr.cmd(a='boardAgain', id=G, wait=0.3); settled()
 
     # unreadable: junk over Red Fuzz's copy, then put on again (as Tests/amp_page.py)
     copy = lr.DATA + '/Pedals/' + RED + '.nam'

@@ -92,6 +92,9 @@ os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 made = amp_models.write_pedals(MADE)
 lr.start(wait_for_kit=False)
 try:
+    # The band's limit as this copy was built (amp::Library::bandRoom), read here and put back after section 6 has
+    # moved it. No number is written: docs/nam-plan.md 5e section 18 (22 until P7, which may raise it).
+    LIMIT = lr.get('/amps?id=0')['room']['limit']
     lr.cmd(a='addMember', type='Guitar', wait=0.5)
     G = next(iter(rigs()), None)
     lr.cmd(a='input', id=G, ch=-1, wait=0.2)
@@ -217,7 +220,7 @@ try:
     check('a scene brings Green Drive back with no room for it: on the board, not playing (noRoom), its card still there',
           gi is not None and v['states'][gi] == 'noRoom' and 'Green Drive' in A.cards() and 'on' in A.desc['board'][gi], (v.get('states'), A.cards()))
     shape_now = v['shape']; reads = A.reads
-    lr.cmd(a='bandRoom', limit=30, wait=0.2); lr.cmd(a='boardAgain', id=G, wait=0.3)
+    lr.cmd(a='bandRoom', limit=LIMIT, wait=0.2); lr.cmd(a='boardAgain', id=G, wait=0.3)
     t0 = time.time(); fits = True
     while time.time() - t0 < 3:
         fits = A.poll() and fits
