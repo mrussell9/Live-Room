@@ -15,6 +15,7 @@
 #     plays at its own pan and is not moved by its player's Main mix pan (docs/stage4-plan.md 1.1; the level and pan a
 #     wet track is made with: Tests/track_kept_level.py).
 #
+# A band of the check's own (lr.own_band, as Tests/phone_pan.py); nothing of the real band is read.
 # Silent test copy, its own data folder (Tests/lr.py); never the real app. Set and read through `do engine ...`
 # (Source/Studio/StudioTest.cpp) and heard through the Studio's test capture ({mix: a player's id} for their mix).
 #   python3 Tests/mixer_pan.py
@@ -118,17 +119,17 @@ check('and its older cases still read as expected (mix 1 0.25, mix 2 at the ceil
 
 # ---------------------------------------------------------------------------------------------------------------
 # 2. the engine in a silent copy
-lr.fresh_band()
-# The real band's file as an OLD one: whatever build wrote it, no pan and no mute in a mix is in it.
-root = ET.fromstring(lr.session_text())
+# A band of the check's own (lr.own_band): Tests/fixtures/stage_old_session.xml's first three players, a made-up band saved before
+# there was a pan (no plugins, no inputs, no Send, no pan and no mute in a mix in it). Nothing of the real band is read, not its
+# band, plugin list, audio settings or levels (owner, 2026-12-12: made-up only; as Tests/phone_pan.py).
+root = ET.parse(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'stage_old_session.xml')).getroot()
+for extra in [m for m in root.findall('Member') if m.get('owner') != '0'][:]: root.remove(extra)
+for extra in root.findall('Member')[3:]: root.remove(extra)
+for scene in root.findall('Scene'): root.remove(scene)   # (the fixture's own scenes: the check keeps its own)
 for m in root.iter('Member'):
     m.attrib.pop('pan', None)
-    for s in m.findall('Send'): s.attrib.pop('pan', None); s.attrib.pop('muted', None)
-lr.write_session(ET.tostring(root, encoding='unicode'))
-if os.path.exists(lr.DATA + '/levels.xml'):
-    levels = ET.parse(lr.DATA + '/levels.xml')
-    for l in levels.getroot().findall('Level'): l.attrib.pop('pan', None)
-    levels.write(lr.DATA + '/levels.xml', encoding='UTF-8', xml_declaration=True)
+    for s_ in m.findall('Send'): s_.attrib.pop('pan', None); s_.attrib.pop('muted', None)
+lr.own_band(session=ET.tostring(root, encoding='unicode'))
 old_sends = len(root.findall('Member/Send'))
 
 start_copy()
