@@ -9,6 +9,7 @@
 #include "StagePanel.h"
 #include "StageArt.h"
 #include "PluginEmbedTrial.h"   // EMBED TRIAL
+#include "AmpPage.h"
 
 namespace
 {
@@ -2059,6 +2060,26 @@ MainComponent::MainComponent()
     mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
+    // Neural Amp Modeler's page asks whether its player hears the Doubler as two sides (Design/07 A3b): the engine's
+    // hearsTwoSides, and when not, whether that is one output (said under the Doubler) or none (said elsewhere)
+    amp::pageHost().hearing = [this] (amp::Processor& p)
+    {
+        amp::PageHost::Hearing h;
+        h.mainOneOutput = engine.mainIsMono();
+
+        for (auto* m : engine.members)
+            if (m->processor() == &p)
+            {
+                const auto* person = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+                h.ownMix = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;
+                const auto one = h.ownMix ? engine.mixIsMono (*person) : engine.mainIsMono();
+                h.sides = engine.hearsTwoSides (*m) ? amp::PageHost::Hearing::Sides::twoSides
+                        : one ? amp::PageHost::Hearing::Sides::oneOutput : amp::PageHost::Hearing::Sides::noOutput;
+            }
+
+        return h;
+    };
+
     engine.studio().addChangeListener (this);
     recordBand = std::make_unique<RecordBandControl> (engine);
     recordBand->onStart = [this] { stage->refresh(); };   // (the Stage names, until Stop, any live instrument left out of the take)
@@ -2169,6 +2190,8 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    amp::pageHost().hearing = nullptr;   // (it asks this engine)
+
    #if JUCE_MAC
     MenuBarModel::setMacMainMenu (nullptr);
    #endif

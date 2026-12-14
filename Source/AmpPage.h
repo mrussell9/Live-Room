@@ -6,7 +6,7 @@
     where every plugin's window stands (PluginEditors, PluginScreen: beside the sidebar in Sound, or in a window of its
     own), so nothing about where it shows is new.
 
-    From the top: the strip (Input level meter and knob, Gate, Output level knob and meter), the page row (Pedals · Amp ·
+    From the top: the strip (Input level meter and knob, Transpose, Gate; Doubler, Output level knob and meter), the page row (Pedals · Amp ·
     Cab), each page's chooser, and the rendered gear of A16 with our own knobs drawn on it from the filmstrips at the
     parameters' values. The whole page is one warm surface in the plates' own colour (the owner, 2026-12-12).
 
@@ -26,6 +26,18 @@ struct PageHost
     std::function<String (Processor&)> inputName;        // "Input 1"
     std::function<bool()> recording;                     // a take is being recorded or counted in
     std::function<void (Processor&)> changed;            // a setting changed here: the band is saved with it
+
+    /** Whether the player can hear this amp's Doubler as two sides (Design/07 A3b; Engine::hearsTwoSides). `twoSides`
+        when their own mix plays from a pair of outputs (with no mix of their own: the Main mix does); `oneOutput` when
+        it plays from one; `noOutput` when from none (said elsewhere, never by the Doubler). `ownMix` says which mix it
+        is; `mainOneOutput` whether the Main mix plays from one output (the room hears the plain guitar). */
+    struct Hearing
+    {
+        enum class Sides { twoSides, oneOutput, noOutput } sides = Sides::twoSides;
+        bool ownMix = true;
+        bool mainOneOutput = false;
+    };
+    std::function<Hearing (Processor&)> hearing;
 };
 PageHost& pageHost();
 

@@ -161,6 +161,28 @@ String panOffHelp (const String& listener)
                               : mixOf (listener) + " plays from one output, so it is the same in both ears. Choose a pair in Hears through to use pan; {pan} is kept until then.";
 }
 String panOffBand (bool player)                { return String::fromUTF8 ("One output: pan is off \xc2\xb7 choose a pair in ") + (player ? "Hears through" : "Output"); }
+// a doubled channel (Design/07 A3b; Engine::isDoubled): its pan is not used, in any mix
+const String panDoubledName = "Pan (doubled)";
+String panDoubledHelp (const String& channel, const String& player)
+{
+    return channel + " is doubled: it plays on both sides, the played take left and the copy right, so it can't be panned. Its pan, {pan}, is kept. "
+           "To pan it again, turn off the Doubler on " + player + "'s amp page.";
+}
+// ...and a mix on one output with a doubled channel in it: its listener hears that guitar plain (07 A3b; the phone says
+// "Not heard in your headphones: one output" under the player's own Doubler row)
+String doublerPlainBand (const String& listener)
+{
+    return String::fromUTF8 ("One output: pan is off and ") + (listener.isEmpty() ? String ("the room") : listener)
+         + String::fromUTF8 (" can't hear the Doubler \xc2\xb7 choose a pair in ") + (listener.isEmpty() ? "Output" : "Hears through");
+}
+String doublerPlainHelp (const String& listener)
+{
+    return listener.isEmpty()
+        ? String (" The room can't hear the Doubler. The Main mix plays from one output, so a doubled guitar plays plain, as with the Doubler off. "
+                  "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output.")
+        : " " + listener + " can't hear the Doubler. " + mixOf (listener) + " plays from one output, so a doubled guitar is heard plain, as with the Doubler off. "
+          "To hear it, " + listener + "'s headphones must be plugged into two outputs, left and right: then choose that pair in Hears through.";
+}
 String firstMainPan (const String& channel)    { return "Pan in the Main mix also sets where " + channel + (channel.endsWithIgnoreCase ("s") ? "'" : "'s") + " takes play back."; }
 
 // M, mute in this mix, and the two mutes (Design/04 1.4.2)
@@ -1544,6 +1566,9 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         strip.panReadHelp = words::panReadHelp;
         strip.panOffHelpName = words::panOffName;
         strip.panOffHelp = words::panOffHelp (owner != nullptr ? owner->name : String());
+        strip.panDoubled = engine.isDoubled (*c);   // (one output wins: the strip says "off")
+        strip.panDoubledHelpName = words::panDoubledName;
+        strip.panDoubledHelp = words::panDoubledHelp (channel.name, channel.player);
 
         // --- the two mutes: this mix's own (M, a player's mix only) and the Stage's, for everyone
         const auto here = owner != nullptr && engine.sendMuted (*owner, channel.id);
@@ -1786,6 +1811,27 @@ bool MixerPanel::panIsOff() const
 {
     auto* owner = mixOwner();
     return owner != nullptr ? engine.mixIsMono (*owner) : engine.mainIsMono();
+}
+
+bool MixerPanel::hearsDoublerPlain() const
+{
+    if (! panIsOff())
+        return false;
+
+    for (const auto& channel : channels)
+        if (auto* c = channel.id != Engine::studioChannelId ? engine.find (channel.id) : nullptr; c != nullptr && engine.isDoubled (*c))
+            return true;
+
+    return false;
+}
+
+String MixerPanel::panOffLine() const
+{
+    if (! panIsOff() || channels.empty())
+        return {};
+
+    auto* owner = mixOwner();
+    return hearsDoublerPlain() ? words::doublerPlainBand (owner != nullptr ? owner->name : String()) : words::panOffBand (owner != nullptr);
 }
 
 void MixerPanel::panMoved (int channelId, float pan)
@@ -2080,7 +2126,7 @@ void MixerPanel::paint (Graphics& g)
 
         // the facts; then, when the mix plays from one output, why every pan reads "off" (once, here, not on every strip)
         const auto factsText = facts.joinIntoString (" · ");
-        const auto off = panIsOff() && ! channels.empty() ? words::panOffBand (owner != nullptr) : String();
+        const auto off = panOffLine();
         g.setFont (ui::small());
 
         if (off.isNotEmpty())
@@ -2475,7 +2521,8 @@ void MixerPanel::mouseMove (const MouseEvent& e)
     auto* owner = mixOwner();
     const auto overBand = bandArea.contains (e.getPosition());
     getProperties().set (ui::helpNameId, overBand ? mixName (selectedMix) : String());
-    getProperties().set (ui::helpTextId, ! overBand ? String() : (owner != nullptr ? words::bandHelp (owner->name) : words::mainMixHelp) + warningHelp (selectedMix));
+    getProperties().set (ui::helpTextId, ! overBand ? String() : (owner != nullptr ? words::bandHelp (owner->name) : words::mainMixHelp) + warningHelp (selectedMix)
+                                                                 + (hearsDoublerPlain() ? words::doublerPlainHelp (owner != nullptr ? owner->name : String()) : String()));
 }
 
 //==============================================================================
@@ -2620,6 +2667,8 @@ var describeStrip (const ChannelStrip& s, int id, const Component& window)
     o->setProperty ("pan", s.hasPan ? var (s.pan) : var());
     o->setProperty ("panShown", s.panShown());
     o->setProperty ("panOff", s.panOff);
+    o->setProperty ("panDoubled", s.panDoubled);
+    o->setProperty ("panDoubledHelp", s.panDoubled ? s.panDoubledHelpName + ": " + s.panDoubledHelp : String());
     o->setProperty ("panCut", s.panIsCut());
     o->setProperty ("panCaption", s.panCaption);
     o->setProperty ("panRect", s.hasPan ? rectIn (s, s.panBarBounds(), window) : var());
@@ -2758,7 +2807,10 @@ String MixerPanel::test (const StringArray& w)
         root->setProperty ("recordNarrow", rightNarrow);   // (Record take's "Into" gone and its song menu narrowed, for the mix buttons)
         root->setProperty ("outputMenu", outputMenu);
         root->setProperty ("outputHelp", outputBox->getProperties()[ui::helpTextId].toString());
-        root->setProperty ("panOffLine", panIsOff() && ! channels.empty() ? words::panOffBand (mixOwner() != nullptr) : String());
+        root->setProperty ("panOffLine", panOffLine());
+        root->setProperty ("doublerPlain", hearsDoublerPlain());
+        root->setProperty ("bandHelp", (mixOwner() != nullptr ? words::bandHelp (mixOwner()->name) : words::mainMixHelp) + warningHelp (selectedMix)
+                                       + (hearsDoublerPlain() ? words::doublerPlainHelp (mixOwner() != nullptr ? mixOwner()->name : String()) : String()));
         root->setProperty ("hint", hint);
         root->setProperty ("hintSeen", hintSeen ("mainMixPan"));
         root->setProperty ("muteMenuFor", muteMenuFor);

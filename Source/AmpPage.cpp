@@ -56,6 +56,16 @@ String whose (Processor& p)        { return pageHost().whose != nullptr ? pageHo
 String instrument (Processor& p)   { return pageHost().instrumentWord != nullptr ? pageHost().instrumentWord (p) : String ("guitar"); }
 String inputOf (Processor& p)      { return pageHost().inputName != nullptr ? pageHost().inputName (p) : String ("this input"); }
 bool recording()                   { return pageHost().recording != nullptr && pageHost().recording(); }
+PageHost::Hearing hearing (Processor& p)   { return pageHost().hearing != nullptr ? pageHost().hearing (p) : PageHost::Hearing(); }
+
+/** The Doubler's Spread read as a time and a word (07 A3b): "6 ms · tight"; whole milliseconds at rest, one decimal
+    while it is being turned. Tight 5 to 8 ms, medium 9 to 14, loose 15 to 20, by the whole milliseconds shown. */
+String spreadWords (float ms, bool turning)
+{
+    const auto whole = roundToInt (ms);
+    const auto word = whole <= 8 ? "tight" : whole <= 14 ? "medium" : "loose";
+    return (turning ? String (ms, 1) : String (whole)) + " ms" + String::fromUTF8 (" \xc2\xb7 ") + word;
+}
 
 String signedDb (float db, int places = 1)
 {
@@ -976,6 +986,9 @@ public:
     /** What the help line and the read-out say: "Treble 6.5 · +2.4 dB"; the strip's in dB. */
     String readOut() const
     {
+        if (spread)   // (the Doubler's Spread: a time and its word, 07 A3b)
+            return spreadWords (value(), turning());
+
         if (kind == Kind::strip)
             return signedDb (value());
 
@@ -984,6 +997,9 @@ public:
 
     String line() const
     {
+        if (spread)
+            return "Doubler spread " + readOut();
+
         if (kind == Kind::strip)
             return name.substring (0, 1) + name.substring (1).toLowerCase() + " " + signedDb (value())
                  + (isGate() && value() <= -69.95f ? dot + "lets almost everything through: turn it up until the hiss stops." : String());
@@ -1001,10 +1017,12 @@ public:
         const auto now = share();
         setHelpWords (line(), instead.isNotEmpty() ? instead : help);
 
-        if (std::abs (now - drawn) > 1.0e-5f || dimmed != lastDim)
+        if (std::abs (now - drawn) > 1.0e-5f || dimmed != lastDim || turning() != lastTurning)
         {
             drawn = now;
             lastDim = dimmed;
+            lastTurning = turning();
+            if (getParentComponent() != nullptr) getParentComponent()->repaint (getBounds().expanded (40, 24));   // (the read-out under it)
             setTitle (line().replace (dot, ", ") + (kind == Kind::film ? " of 10" : String()));
             repaint();
         }
@@ -1063,6 +1081,9 @@ public:
 
     bool isGate() const;
 
+    /** Being turned now (a drag, or a wheel or key within the last second): the Spread's read-out shows its tenth. */
+    bool turning() const   { return inGesture || Time::getMillisecondCounter() - turnedAt < 1000; }
+
     bool keyPressed (const KeyPress& k) override
     {
         if (param == nullptr || (k.getKeyCode() != KeyPress::upKey && k.getKeyCode() != KeyPress::downKey))
@@ -1093,10 +1114,12 @@ public:
     Colour ground = fallbackGround;
     String instead;   // (said in place of the help while it is not empty: the page sets it)
     std::function<String (float)> words;   // (a pedal's knob: what its help line says)
+    bool spread = false;   // (the Doubler's Spread: reads in ms, 07 A3b)
+    uint32 turnedAt = 0;
 
 private:
     float drawn = -1.0f, startValue = 0.0f, startY = 0.0f;
-    bool inGesture = false;
+    bool inGesture = false, lastTurning = false;
 };
 
 void Knob::paint (Graphics& g)
@@ -1393,6 +1416,27 @@ public:
         gateSwitch = press ([this] (Graphics& g, Press& b) { drawPill (g, b.getLocalBounds().toFloat().reduced (0.5f), isOn (amp, "gateOn"), true); },
                             [this] { toggle ("gateOn"); });
 
+        // The Doubler (07 A3b; docs/nam-plan.md 5e): one column like the Gate's, Spread the knob and the switch under
+        // its read-out. Drawn only when the engine has both (an amp from before it has neither).
+        if (parameter (amp, "doubler") != nullptr && parameter (amp, "doublerSpread") != nullptr)
+        {
+            doublerKnob = strip ("doublerSpread", "DOUBLER", {}, false);
+            doublerKnob->spread = true;
+            doublerSwitch = press ([this] (Graphics& g, Press& b)
+            {
+                const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+                drawPill (g, r, isOn (amp, "doubler"), true);
+
+                if (Time::getMillisecondCounter() < doublerNudgeUntil)   // (Spread turned while off: 1 s, 07 A3b)
+                {
+                    g.setColour (ui::lit);
+                    g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.5f);
+                }
+            }, [this] { toggle ("doubler"); });
+            doublerNote = press ([this] (Graphics& g, Press& b) { drawDoublerNote (g, b); }, [] {});
+            doublerNote->setMouseCursor (MouseCursor::NormalCursor);
+        }
+
         const StringArray ampNames { "Gain", "Bass", "Middle", "Treble", "Presence", "Volume" };
         const String in = instrument (amp);
         const StringArray ampHelp { "How hard your " + in + " hits the amp. Each amp sound has its own amount of grit: for a much cleaner or much dirtier sound, choose another amp sound.",
@@ -1517,7 +1561,9 @@ public:
         return String ((int) amp.view) + "|" + amp.ampSound().id + (ampMissing() ? "!" : "") + "|" + amp.cab().id + (cabMissing() ? "!" : "")
              + "|" + String (library.version()) + "|" + (isOn (amp, "boostOn") ? "b" : "") + (isOn (amp, "cabOn") ? "c" : "") + (isOn (amp, "gateOn") ? "g" : "")
              + "|" + (recording() ? "r" : "") + (amp.noteGone ? "n" : "") + "|" + said + "|" + found + "|" + String (getWidth()) + "x" + String (getHeight())
-             + "|" + (onPedals() ? boardWords() : String());
+             + "|" + (onPedals() ? boardWords() : String())
+             + "|" + (isOn (amp, "doubler") ? "d" : "") + String ((int) hearing (amp).sides) + (hearing (amp).ownMix ? "o" : "") + (hearing (amp).mainOneOutput ? "m" : "")
+             + "|" + whose (amp);
     }
 
     //==========================================================================
@@ -1629,8 +1675,9 @@ public:
     int transposeX() const      { return edgeColumn + columnStep; }
     int gateX() const           { return transposer != nullptr ? edgeColumn + 2 * columnStep : edgeColumn + columnStep; }
     int outputX() const         { return getWidth() - edgeColumn; }
+    int doublerX() const        { return outputX() - columnStep; }   // (07 A3: 100 points in from Output level, as the left group's columns)
     int leftGroupEnd() const    { return gateX() + 40; }      // (the Gate's read-out's right edge, with a little air)
-    int rightGroupStart() const { return outputX() - 45; }    // (Output level's label's left edge)
+    int rightGroupStart() const { return (doublerKnob != nullptr ? doublerX() : outputX()) - 45; }    // (the right group's first label's left edge: DOUBLER's, else OUTPUT LEVEL's)
 
     Range<int> chainSpan() const
     {
@@ -1655,6 +1702,79 @@ public:
         const auto right = rightGroupStart();
         const auto centre = getWidth() / 2;
         return centre - 138 >= left + 4 && centre + 138 <= right - 4;
+    }
+
+    //==========================================================================
+    // The Doubler's words (Design/07 A3b, in the beginner-advocate's words of 2026-12-12)
+
+    String player() const        { return whose (amp).upToFirstOccurrenceOf ("'s", false, false); }
+    String stays() const         { return " It stays with " + player() + ": presets do not change it."; }
+    String players() const       { return instrument (amp) == "bass" ? String ("bass players") : instrument (amp) + "ists"; }
+
+    String switchHelpName() const   { return isOn (amp, "doubler") ? "Doubler on" : "Doubler off"; }
+    String switchHelp() const
+    {
+        const auto in = instrument (amp);
+
+        if (! isOn (amp, "doubler"))
+            return "Makes your " + in + " sound like two " + players() + " playing the same part, one on each side, as if you recorded it twice. "
+                   "What you play stays on time on the left; the copy on the right is a moment behind. Click to turn it on." + stays();
+
+        return "What you play is on the left, on time; a copy a moment behind is on the right. Its pan is not used while it is doubled. "
+               "Click to turn it off. A doubled " + in + " can seem a little quieter because it is spread out. That is normal."
+             + (hearing (amp).mainOneOutput ? " The Main mix plays from one output, so the room hears the plain " + in + "." : String());
+    }
+
+    String spreadHelp() const
+    {
+        return String (isOn (amp, "doubler") ? "" : "The Doubler is off: turn it on with the switch under this knob. ")
+             + "How far behind the copy plays: 5 ms is tight, like two players locked together; 20 ms is loose, like two separate takes. "
+               "Set high, fast playing can sound like each note is played twice: turn it down if it does. The two " + instrument (amp)
+             + "s stay fully apart, one on each side. Double-click: 6 ms." + stays();
+    }
+
+    /** The line at the strip's bottom right while the Doubler is on and its player's mix plays from one output. */
+    bool doublerNoteShown() const
+    {
+        return doublerKnob != nullptr && isOn (amp, "doubler") && hearing (amp).sides == PageHost::Hearing::Sides::oneOutput;
+    }
+    String doublerNoteWords() const   { return player() + " can't hear the Doubler: one output"; }
+    static String doublerNoteShort()  { return "Doubler not heard: one output"; }
+    String doublerNoteHelp() const
+    {
+        const auto who = player(), in = instrument (amp);
+
+        if (hearing (amp).ownMix)
+            return who + " can't hear the Doubler. " + who + "'s mix plays from one output, so " + who + " hears the plain " + in + ", as with the Doubler off. "
+                   "Bandmates whose mix plays from a pair of outputs (left and right) hear both " + in + "s. To hear it yourself, your headphones must be "
+                   "plugged into two outputs, left and right: then choose that pair in Hears through on the Mixes tab.";
+
+        return who + " can't hear the Doubler. The Main mix plays from one output, so it plays the plain " + in + ", as with the Doubler off. "
+               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output on the Mixes tab.";
+    }
+
+    /** The note's room: right-aligned, ending at the output meter, starting no further left than the right group. */
+    Rectangle<int> doublerNoteArea() const
+    {
+        const auto right = stripArea().getRight() - 28;   // (6 points short of the output meter's bar: outMeter is placed later in layout)
+        const auto left = rightGroupStart();
+        return { left, stripArea().getY() + 92, jmax (0, right - left), 16 };
+    }
+
+    /** What the note draws: the whole sentence, up to 15 % narrower, else the short form (07 A3b). */
+    String doublerNoteFitted() const
+    {
+        const auto room = (float) doublerNoteArea().getWidth();
+        const auto whole = GlyphArrangement::getStringWidth (ui::small(), doublerNoteWords());
+        return whole * 0.85f <= room ? doublerNoteWords() : doublerNoteShort();
+    }
+
+    void drawDoublerNote (Graphics& g, Press& b)
+    {
+        const auto text = doublerNoteFitted();
+        g.setColour (readable (warm2, b.getBounds()));   // (the coaching line's grey: nothing is broken, 07 A3b)
+        g.setFont (ui::small());
+        g.drawFittedText (text, b.getLocalBounds(), Justification::centredRight, 1, 0.85f);
     }
 
     /** What the meter asks for, under the strip's left end, until loud playing has reached the green. */
@@ -1862,6 +1982,17 @@ public:
 
         if (transposer != nullptr)
             transposer->refresh();
+
+        if (doublerKnob != nullptr)
+        {
+            doublerKnob->help = spreadHelp();
+
+            if (doublerNudgeUntil != 0 && now >= doublerNudgeUntil)
+            {
+                doublerNudgeUntil = 0;
+                doublerSwitch->repaint();
+            }
+        }
 
         if (++ticks % 6 == 0)
             update (false);
@@ -2083,6 +2214,10 @@ public:
     Knob* inputKnob = nullptr;
     Knob* gateKnob = nullptr;
     Knob* outputKnob = nullptr;
+    Knob* doublerKnob = nullptr;     // Spread (`doublerSpread`), in the right group before Output level (07 A3b)
+    Press* doublerSwitch = nullptr;  // the Doubler (`doubler`), under Spread's read-out
+    Press* doublerNote = nullptr;    // "Yash can't hear the Doubler: one output", the strip's bottom right
+    uint32 doublerNudgeUntil = 0;
     OwnedArray<Stepper> steppers;
     Stepper* transposer = nullptr;
     Press* gateSwitch = nullptr;
@@ -2117,8 +2252,18 @@ bool Knob::isGate() const   { return param != nullptr && param->getParameterID()
 
 void Knob::touched()
 {
+    turnedAt = Time::getMillisecondCounter();
+
     if (this == page.inputKnob)
         page.inputTurnedAt = Time::getMillisecondCounter();
+
+    // Spread turned while the Doubler is off: the switch under it lights its outline for 1 s, so the reason nothing
+    // changes is in view (07 A3b, advocate N2)
+    if (this == page.doublerKnob && ! isOn (amp, "doubler"))
+    {
+        page.doublerNudgeUntil = Time::getMillisecondCounter() + 1000;
+        page.doublerSwitch->repaint();
+    }
 
     // the one-time line under the chooser goes as soon as a knob is touched, and does not come back for this player (A4)
     if (! amp.noteGone)
@@ -6012,6 +6157,23 @@ void Page::layout()
     column (gateKnob, gateX);
     column (outputKnob, outputX());
 
+    if (doublerKnob != nullptr)
+    {
+        // DOUBLER, then OUTPUT LEVEL and its meter: the order the sound goes (07 A3, Fit; A3b)
+        const auto x = doublerX();
+        column (doublerKnob, x);
+        doublerKnob->dimmed = isOn (amp, "doubler") ? 1.0f : 0.45f;
+        doublerKnob->help = spreadHelp();
+        doublerSwitch->setBounds (Rectangle<int> (26, 14).withCentre ({ x, strip.getY() + 83 }));
+        doublerSwitch->setHelpWords (switchHelpName(), switchHelp());
+        doublerSwitch->setTitle (isOn (amp, "doubler") ? "Doubler, on" : "Doubler, off");
+        doublerNote->setBounds (doublerNoteArea());
+        doublerNote->setVisible (doublerNoteShown());
+        doublerNote->setHelpWords (doublerNoteWords(), doublerNoteHelp());
+        doublerNote->setTitle (doublerNoteWords());
+        doublerNote->repaint();
+    }
+
     if (transposer != nullptr)
     {
         transposer->setBounds (Rectangle<int> (104, knobSize).withCentre ({ transposeX(), strip.getY() + 19 + knobSize / 2 }));
@@ -6363,6 +6525,7 @@ void Page::paintStrip (Graphics& g)
         g.setFont (n != 0 ? ui::font (11.0f, ui::Weight::medium) : ui::font (11.0f));
         g.drawText (transposeWords (n), Rectangle<int> (140, 16).withCentre ({ c, transposer->getBottom() + 8 }), Justification::centred);
     }
+    labelled (doublerKnob, "DOUBLER");
     labelled (outputKnob, "OUTPUT LEVEL");
 
     // The two meters (the owner, 2026-12-12): slim (5 points), a thin outline, off-white filling it, red only at the
@@ -6634,6 +6797,32 @@ var Page::describe() const
         o->setProperty ("transpose", var (t));
     }
 
+    if (doublerKnob != nullptr)   // (07 A3b)
+    {
+        auto* d = new DynamicObject();
+        const auto rect = [] (Rectangle<int> r) { Array<var> a { r.getX(), r.getY(), r.getWidth(), r.getHeight() }; return var (a); };
+        d->setProperty ("on", isOn (amp, "doubler"));
+        d->setProperty ("spread", doublerKnob->value());
+        d->setProperty ("readOut", doublerKnob->readOut());
+        d->setProperty ("knobHelpName", doublerKnob->line());
+        d->setProperty ("knobHelp", doublerKnob->help);
+        d->setProperty ("dim", doublerKnob->dimmed);
+        d->setProperty ("x", doublerKnob->getBounds().getCentreX());
+        d->setProperty ("switch", rect (doublerSwitch->getBounds()));
+        d->setProperty ("switchHelpName", switchHelpName());
+        d->setProperty ("switchHelp", switchHelp());
+        d->setProperty ("nudged", Time::getMillisecondCounter() < doublerNudgeUntil);
+        d->setProperty ("note", doublerNote->isVisible() ? doublerNoteFitted() : String());
+        d->setProperty ("noteWhole", doublerNoteWords());
+        d->setProperty ("noteHelp", doublerNote->isVisible() ? doublerNoteHelp() : String());
+        d->setProperty ("noteRect", rect (doublerNote->getBounds()));
+        const auto h = hearing (amp);
+        d->setProperty ("hears", h.sides == PageHost::Hearing::Sides::twoSides ? "two" : h.sides == PageHost::Hearing::Sides::oneOutput ? "one" : "none");
+        d->setProperty ("ownMix", h.ownMix);
+        d->setProperty ("outputX", outputKnob != nullptr ? outputKnob->getBounds().getCentreX() : 0);
+        o->setProperty ("doubler", var (d));
+    }
+
     if (list != nullptr)
     {
         Array<var> rows;
@@ -6783,6 +6972,7 @@ String Page::test (const StringArray& w)
     {
         Component* c = w[1] == "prev" ? (Component*) previous : w[1] == "next" ? (Component*) next : w[1] == "name" ? (Component*) nameButton
                      : w[1] == "gate" ? (Component*) gateSwitch : w[1] == "cab" ? (Component*) cabSwitch
+                     : w[1] == "doubler" ? (Component*) doublerSwitch
                      : w[1] == "footswitch" ? [this]() -> Component* { for (auto* b : boardPresses) if (b->words == "footswitch" && b->isVisible()) return b; return nullptr; }()
                      : w[1].startsWith ("tab") ? (Component*) tabs[w[1].getTrailingIntValue()]
                      : w[1] == "cardfirst" ? (Component*) &card->first : w[1] == "cardsecond" ? (Component*) &card->second : nullptr;

@@ -295,7 +295,7 @@ private:
     bool stillThere (const Part&) const;   // whether a part held from before still exists after contentChanged
     bool faderUsable() const              { return hasFader && size != Size::folder && (! standby || standbyKeepsFader); }
     bool panLocked() const                { return panOff || panDoubled; }   // the bar takes no change: off (one output) or doubled
-    String panLockedHelp() const          { return withPan (panDoubled ? panDoubledHelp : panOffHelp); }
+    String panLockedHelp() const          { return withPan (panOff ? panOffHelp : panDoubledHelp); }   // (one output wins, as the read-out)
     void saidPanLocked();                 // a change was tried on a locked pan: onMessage says why, and a doubled read-out flashes
     double panFlashUntil = 0.0;
     int sectionRowHeight() const          { return size == Size::panel ? 22 : ui::smallHeight; }
