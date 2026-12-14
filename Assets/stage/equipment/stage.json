@@ -1,6 +1,6 @@
 {
  "room": "equipment-room",
- "roomVersion": 2,
+ "roomVersion": 3,
  "blender": "3.6.0",
  "master": [
   2880,
@@ -13,7 +13,7 @@
   1500
  ],
  "scale": 1.0,
- "samples": 64,
+ "samples": 128,
  "plate": {
   "png": "plate.png",
   "jpeg": "plate.jpg",
@@ -597,19 +597,19 @@
      645
     ],
     "shadowBox": [
-     1047,
-     1172,
-     717,
-     325
+     1051,
+     1175,
+     714,
+     321
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.11,
-    "seconds": 83.0,
-    "bytes": 144216,
-    "memoryMB": 7959
+    "seconds": 38.9,
+    "bytes": 143588,
+    "memoryMB": 7974
    },
    "lespaul": {
     "box": [
@@ -619,19 +619,19 @@
      649
     ],
     "shadowBox": [
-     1054,
-     1170,
-     717,
-     330
+     1055,
+     1175,
+     716,
+     325
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.205,
-    "seconds": 31.2,
-    "bytes": 131338,
-    "memoryMB": 8059
+    "lostBrightening": 0.203,
+    "seconds": 30.7,
+    "bytes": 131493,
+    "memoryMB": 7974
    },
    "es335": {
     "box": [
@@ -642,18 +642,18 @@
     ],
     "shadowBox": [
      1030,
-     1139,
+     1171,
      742,
-     369
+     337
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.146,
-    "seconds": 45.5,
-    "bytes": 168789,
-    "memoryMB": 8977
+    "lostBrightening": 0.145,
+    "seconds": 40.0,
+    "bytes": 168598,
+    "memoryMB": 8572
    },
    "acoustic": {
     "box": [
@@ -664,18 +664,18 @@
     ],
     "shadowBox": [
      1021,
-     1150,
-     750,
-     355
+     1172,
+     749,
+     333
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.161,
-    "seconds": 38.1,
-    "bytes": 158318,
-    "memoryMB": 8977
+    "lostBrightening": 0.158,
+    "seconds": 36.4,
+    "bytes": 158333,
+    "memoryMB": 8572
    },
    "pjbass": {
     "box": [
@@ -686,18 +686,18 @@
     ],
     "shadowBox": [
      1033,
-     1096,
-     746,
-     411
+     1165,
+     748,
+     342
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.09,
-    "seconds": 50.2,
-    "bytes": 174522,
-    "memoryMB": 8977
+    "lostBrightening": 0.091,
+    "seconds": 45.6,
+    "bytes": 172703,
+    "memoryMB": 8572
    },
    "pbass": {
     "box": [
@@ -707,19 +707,19 @@
      739
     ],
     "shadowBox": [
-     1051,
-     1096,
-     749,
-     427
+     1042,
+     1166,
+     757,
+     357
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.126,
-    "seconds": 49.8,
-    "bytes": 165099,
-    "memoryMB": 8977
+    "lostBrightening": 0.13,
+    "seconds": 45.6,
+    "bytes": 163925,
+    "memoryMB": 8572
    }
   },
   "eq2.board": {
@@ -728,10 +728,10 @@
      1121,
      1326,
      482,
-     164
+     163
     ],
     "shadowBox": [
-     1090,
+     1091,
      1357,
      534,
      142
@@ -740,10 +740,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.049,
-    "seconds": 19.7,
-    "bytes": 74974,
-    "memoryMB": 8059
+    "lostBrightening": 0.048,
+    "seconds": 18.5,
+    "bytes": 74592,
+    "memoryMB": 7974
    },
    "board_nolly": {
     "box": [
@@ -753,19 +753,19 @@
      135
     ],
     "shadowBox": [
-     1124,
-     1370,
-     465,
-     114
+     1125,
+     1369,
+     463,
+     115
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.037,
-    "seconds": 16.3,
-    "bytes": 53914,
-    "memoryMB": 8059
+    "lostBrightening": 0.039,
+    "seconds": 16.1,
+    "bytes": 53598,
+    "memoryMB": 7974
    },
    "board_darkglass_b7k": {
     "box": [
@@ -775,19 +775,19 @@
      137
     ],
     "shadowBox": [
-     1083,
+     1086,
      1368,
-     538,
+     537,
      117
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.056,
-    "seconds": 19.8,
-    "bytes": 67173,
-    "memoryMB": 8977
+    "lostBrightening": 0.06,
+    "seconds": 17.4,
+    "bytes": 66980,
+    "memoryMB": 8572
    },
    "board_darkglass_vdu": {
     "box": [
@@ -797,19 +797,19 @@
      137
     ],
     "shadowBox": [
-     1083,
+     1086,
      1368,
-     538,
+     537,
      117
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.056,
-    "seconds": 18.0,
-    "bytes": 67860,
-    "memoryMB": 8977
+    "lostBrightening": 0.06,
+    "seconds": 17.8,
+    "bytes": 67778,
+    "memoryMB": 8572
    }
   },
   "eq2.amp": {
@@ -821,19 +821,19 @@
      274
     ],
     "shadowBox": [
-     1363,
-     1087,
-     581,
-     226
+     1362,
+     1155,
+     579,
+     160
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.725,
-    "seconds": 16.2,
-    "bytes": 165909,
-    "memoryMB": 8059
+    "lostBrightening": 0.707,
+    "seconds": 13.3,
+    "bytes": 158383,
+    "memoryMB": 7974
    },
    "nolly_crunch_crunch": {
     "box": [
@@ -844,18 +844,18 @@
     ],
     "shadowBox": [
      1178,
-     1055,
-     865,
-     347
+     1127,
+     867,
+     274
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.88,
-    "seconds": 29.2,
-    "bytes": 294107,
-    "memoryMB": 8059
+    "lostBrightening": 0.865,
+    "seconds": 27.1,
+    "bytes": 275288,
+    "memoryMB": 7974
    },
    "toneking_red": {
     "box": [
@@ -866,18 +866,18 @@
     ],
     "shadowBox": [
      1362,
-     1086,
-     602,
-     226
+     1155,
+     601,
+     158
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.696,
-    "seconds": 15.8,
-    "bytes": 180162,
-    "memoryMB": 8059
+    "lostBrightening": 0.627,
+    "seconds": 16.6,
+    "bytes": 170760,
+    "memoryMB": 7974
    },
    "toneking_turquoise": {
     "box": [
@@ -887,19 +887,19 @@
      274
     ],
     "shadowBox": [
-     1363,
-     1087,
+     1362,
+     1155,
      588,
-     224
+     158
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.699,
-    "seconds": 15.0,
-    "bytes": 182423,
-    "memoryMB": 8977
+    "lostBrightening": 0.625,
+    "seconds": 13.7,
+    "bytes": 173405,
+    "memoryMB": 8572
    },
    "toneking_brown": {
     "box": [
@@ -909,19 +909,19 @@
      274
     ],
     "shadowBox": [
-     1362,
-     1086,
+     1361,
+     1155,
      603,
-     227
+     159
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.683,
-    "seconds": 13.8,
-    "bytes": 166123,
-    "memoryMB": 8977
+    "lostBrightening": 0.611,
+    "seconds": 13.5,
+    "bytes": 156517,
+    "memoryMB": 8572
    },
    "nolly_clean_clean": {
     "box": [
@@ -932,18 +932,18 @@
     ],
     "shadowBox": [
      1178,
-     1055,
+     1127,
      873,
-     357
+     285
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.342,
-    "seconds": 28.8,
-    "bytes": 301749,
-    "memoryMB": 8977
+    "lostBrightening": 0.345,
+    "seconds": 26.2,
+    "bytes": 284098,
+    "memoryMB": 8572
    },
    "nolly_clean_crunch": {
     "box": [
@@ -954,18 +954,18 @@
     ],
     "shadowBox": [
      1180,
-     1055,
-     863,
-     352
+     1127,
+     864,
+     279
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.476,
-    "seconds": 29.6,
-    "bytes": 268573,
-    "memoryMB": 8977
+    "lostBrightening": 0.5,
+    "seconds": 26.9,
+    "bytes": 250946,
+    "memoryMB": 8572
    },
    "nolly_clean_rhythm": {
     "box": [
@@ -976,18 +976,18 @@
     ],
     "shadowBox": [
      1178,
-     1055,
-     873,
-     357
+     1127,
+     874,
+     285
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.311,
-    "seconds": 30.7,
-    "bytes": 257278,
-    "memoryMB": 8977
+    "lostBrightening": 0.314,
+    "seconds": 25.9,
+    "bytes": 239362,
+    "memoryMB": 8572
    },
    "nolly_clean_lead": {
     "box": [
@@ -998,18 +998,18 @@
     ],
     "shadowBox": [
      1178,
-     1055,
-     873,
-     357
+     1127,
+     874,
+     285
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.31,
-    "seconds": 28.0,
-    "bytes": 281924,
-    "memoryMB": 8977
+    "lostBrightening": 0.314,
+    "seconds": 26.6,
+    "bytes": 263755,
+    "memoryMB": 8572
    },
    "nolly_crunch_clean": {
     "box": [
@@ -1020,18 +1020,18 @@
     ],
     "shadowBox": [
      1177,
-     1055,
-     873,
-     353
+     1127,
+     874,
+     282
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.689,
-    "seconds": 29.0,
-    "bytes": 327295,
-    "memoryMB": 8977
+    "lostBrightening": 0.675,
+    "seconds": 27.1,
+    "bytes": 308304,
+    "memoryMB": 8572
    },
    "nolly_crunch_rhythm": {
     "box": [
@@ -1041,19 +1041,19 @@
      525
     ],
     "shadowBox": [
-     1176,
-     1055,
+     1177,
+     1127,
      875,
-     354
+     282
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.667,
-    "seconds": 29.3,
-    "bytes": 283873,
-    "memoryMB": 8977
+    "lostBrightening": 0.653,
+    "seconds": 27.2,
+    "bytes": 264881,
+    "memoryMB": 8572
    },
    "nolly_crunch_lead": {
     "box": [
@@ -1063,19 +1063,19 @@
      525
     ],
     "shadowBox": [
-     1176,
-     1055,
+     1177,
+     1127,
      875,
-     354
+     282
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.666,
-    "seconds": 29.0,
-    "bytes": 307869,
-    "memoryMB": 8977
+    "lostBrightening": 0.653,
+    "seconds": 40.2,
+    "bytes": 289077,
+    "memoryMB": 8572
    },
    "nolly_rhythm_clean": {
     "box": [
@@ -1085,19 +1085,19 @@
      525
     ],
     "shadowBox": [
-     1176,
-     1055,
-     875,
-     356
+     1177,
+     1127,
+     876,
+     285
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.601,
-    "seconds": 29.9,
-    "bytes": 303416,
-    "memoryMB": 8977
+    "lostBrightening": 0.579,
+    "seconds": 41.9,
+    "bytes": 284119,
+    "memoryMB": 8572
    },
    "nolly_rhythm_crunch": {
     "box": [
@@ -1107,19 +1107,19 @@
      525
     ],
     "shadowBox": [
-     1177,
-     1055,
-     867,
-     348
+     1178,
+     1127,
+     869,
+     275
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.737,
-    "seconds": 30.5,
-    "bytes": 268386,
-    "memoryMB": 8977
+    "lostBrightening": 0.713,
+    "seconds": 41.3,
+    "bytes": 249362,
+    "memoryMB": 8572
    },
    "nolly_rhythm_rhythm": {
     "box": [
@@ -1130,18 +1130,18 @@
     ],
     "shadowBox": [
      1176,
-     1055,
-     876,
-     357
+     1127,
+     877,
+     287
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.58,
-    "seconds": 28.9,
-    "bytes": 259342,
-    "memoryMB": 8977
+    "lostBrightening": 0.56,
+    "seconds": 35.0,
+    "bytes": 240037,
+    "memoryMB": 8572
    },
    "nolly_rhythm_lead": {
     "box": [
@@ -1152,18 +1152,18 @@
     ],
     "shadowBox": [
      1176,
-     1055,
-     876,
-     357
+     1127,
+     877,
+     286
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.58,
-    "seconds": 28.4,
-    "bytes": 283544,
-    "memoryMB": 8977
+    "lostBrightening": 0.56,
+    "seconds": 28.6,
+    "bytes": 264127,
+    "memoryMB": 8572
    },
    "nolly_lead_clean": {
     "box": [
@@ -1173,19 +1173,19 @@
      510
     ],
     "shadowBox": [
-     1184,
-     1055,
-     861,
-     349
+     1183,
+     1131,
+     863,
+     265
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.566,
-    "seconds": 26.1,
-    "bytes": 283523,
-    "memoryMB": 8977
+    "lostBrightening": 0.527,
+    "seconds": 25.6,
+    "bytes": 265133,
+    "memoryMB": 8572
    },
    "nolly_lead_crunch": {
     "box": [
@@ -1196,18 +1196,18 @@
     ],
     "shadowBox": [
      1185,
-     1055,
-     851,
-     337
+     1131,
+     852,
+     261
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.709,
-    "seconds": 26.7,
-    "bytes": 249202,
-    "memoryMB": 8977
+    "lostBrightening": 0.674,
+    "seconds": 26.6,
+    "bytes": 230916,
+    "memoryMB": 8572
    },
    "nolly_lead_rhythm": {
     "box": [
@@ -1217,19 +1217,19 @@
      510
     ],
     "shadowBox": [
-     1184,
-     1055,
-     862,
-     349
+     1183,
+     1131,
+     863,
+     266
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.545,
-    "seconds": 25.9,
-    "bytes": 239673,
-    "memoryMB": 8977
+    "lostBrightening": 0.514,
+    "seconds": 25.6,
+    "bytes": 220784,
+    "memoryMB": 8572
    },
    "nolly_lead_lead": {
     "box": [
@@ -1239,19 +1239,19 @@
      510
     ],
     "shadowBox": [
-     1184,
-     1055,
-     862,
-     351
+     1183,
+     1131,
+     863,
+     266
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.545,
-    "seconds": 37.4,
-    "bytes": 263717,
-    "memoryMB": 8977
+    "lostBrightening": 0.515,
+    "seconds": 26.6,
+    "bytes": 245052,
+    "memoryMB": 8572
    },
    "darkglass_2x10": {
     "box": [
@@ -1262,18 +1262,18 @@
     ],
     "shadowBox": [
      1226,
-     1063,
+     1139,
      755,
-     340
+     263
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.251,
-    "seconds": 23.2,
-    "bytes": 186845,
-    "memoryMB": 8977
+    "lostBrightening": 0.237,
+    "seconds": 21.5,
+    "bytes": 171685,
+    "memoryMB": 8572
    },
    "darkglass_8x10": {
     "box": [
@@ -1284,18 +1284,18 @@
     ],
     "shadowBox": [
      1132,
-     1043,
+     1115,
      932,
-     467
+     394
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.289,
-    "seconds": 33.8,
-    "bytes": 264391,
-    "memoryMB": 8977
+    "lostBrightening": 0.286,
+    "seconds": 35.6,
+    "bytes": 245034,
+    "memoryMB": 8572
    },
    "plain_combo": {
     "box": [
@@ -1305,19 +1305,19 @@
      238
     ],
     "shadowBox": [
-     1356,
-     1090,
-     532,
-     217
+     1357,
+     1159,
+     529,
+     147
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.262,
-    "seconds": 11.9,
-    "bytes": 82985,
-    "memoryMB": 8977
+    "lostBrightening": 0.235,
+    "seconds": 12.2,
+    "bytes": 75118,
+    "memoryMB": 8572
    },
    "plain_basscab": {
     "box": [
@@ -1328,18 +1328,18 @@
     ],
     "shadowBox": [
      1281,
-     1071,
+     1147,
      656,
-     273
+     198
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.274,
-    "seconds": 23.2,
-    "bytes": 139119,
-    "memoryMB": 8977
+    "lostBrightening": 0.278,
+    "seconds": 15.8,
+    "bytes": 126130,
+    "memoryMB": 8572
    }
   },
   "eq2.lead": {
@@ -1351,107 +1351,107 @@
      473
     ],
     "shadowBox": [
-     1036,
+     1037,
      1231,
-     622,
-     276
+     621,
+     277
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.165,
-    "seconds": 19.4,
-    "bytes": 120139,
-    "memoryMB": 8059
+    "lostBrightening": 0.154,
+    "seconds": 17.0,
+    "bytes": 119969,
+    "memoryMB": 7974
    },
    "lead_nolly_crunch": {
     "box": [
      1058,
      867,
      554,
-     618
+     617
     ],
     "shadowBox": [
-     1051,
-     1231,
-     570,
-     264
-    ],
-    "hitScale": 4,
-    "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.0,
-    "searchTries": 1,
-    "lostBrightening": 0.296,
-    "seconds": 18.5,
-    "bytes": 139794,
-    "memoryMB": 8059
-   },
-   "lead_nolly_clean": {
-    "box": [
-     1058,
-     867,
-     554,
-     618
-    ],
-    "shadowBox": [
-     1051,
-     1231,
-     569,
-     265
-    ],
-    "hitScale": 4,
-    "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.0,
-    "searchTries": 1,
-    "lostBrightening": 0.302,
-    "seconds": 19.1,
-    "bytes": 139646,
-    "memoryMB": 8977
-   },
-   "lead_nolly_rhythm": {
-    "box": [
-     1058,
-     867,
-     554,
-     618
-    ],
-    "shadowBox": [
-     1051,
-     1231,
-     569,
-     265
-    ],
-    "hitScale": 4,
-    "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.0,
-    "searchTries": 1,
-    "lostBrightening": 0.302,
-    "seconds": 20.7,
-    "bytes": 139674,
-    "memoryMB": 8977
-   },
-   "lead_nolly_lead": {
-    "box": [
-     1058,
-     875,
-     554,
-     610
-    ],
-    "shadowBox": [
-     1049,
-     1228,
-     572,
+     1050,
+     1229,
+     573,
      267
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.298,
-    "seconds": 19.8,
-    "bytes": 139636,
-    "memoryMB": 8977
+    "lostBrightening": 0.268,
+    "seconds": 18.1,
+    "bytes": 139456,
+    "memoryMB": 7974
+   },
+   "lead_nolly_clean": {
+    "box": [
+     1058,
+     867,
+     554,
+     617
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     574,
+     268
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.278,
+    "seconds": 17.3,
+    "bytes": 139741,
+    "memoryMB": 8572
+   },
+   "lead_nolly_rhythm": {
+    "box": [
+     1058,
+     867,
+     554,
+     617
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     574,
+     268
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.278,
+    "seconds": 17.2,
+    "bytes": 139815,
+    "memoryMB": 8572
+   },
+   "lead_nolly_lead": {
+    "box": [
+     1058,
+     875,
+     554,
+     609
+    ],
+    "shadowBox": [
+     1049,
+     1228,
+     574,
+     268
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.267,
+    "seconds": 17.1,
+    "bytes": 139376,
+    "memoryMB": 8572
    },
    "lead_darkglass_2x10": {
     "box": [
@@ -1470,10 +1470,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.054,
-    "seconds": 17.3,
-    "bytes": 98084,
-    "memoryMB": 8977
+    "lostBrightening": 0.038,
+    "seconds": 15.5,
+    "bytes": 98025,
+    "memoryMB": 8572
    },
    "lead_darkglass_8x10": {
     "box": [
@@ -1483,65 +1483,65 @@
      372
     ],
     "shadowBox": [
-     1033,
-     1220,
-     625,
-     277
+     1034,
+     1219,
+     624,
+     278
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.054,
-    "seconds": 18.1,
-    "bytes": 97464,
-    "memoryMB": 8977
+    "lostBrightening": 0.042,
+    "seconds": 15.0,
+    "bytes": 97453,
+    "memoryMB": 8572
    }
   },
   "eq.kit": {
    "drums_blue": {
     "box": [
-     1015,
-     496,
-     941,
-     568
+     979,
+     576,
+     986,
+     562
     ],
     "shadowBox": [
-     824,
+     828,
      628,
-     1277,
-     488
+     1271,
+     518
     ],
     "hitScale": 4,
     "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.019,
+    "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.232,
-    "seconds": 51.2,
-    "bytes": 738406,
-    "memoryMB": 8059
+    "lostBrightening": 0.215,
+    "seconds": 55.0,
+    "bytes": 766395,
+    "memoryMB": 7974
    },
    "drums_black": {
     "box": [
-     1015,
-     496,
-     941,
-     569
+     979,
+     576,
+     986,
+     562
     ],
     "shadowBox": [
-     824,
+     828,
      628,
-     1277,
-     488
+     1274,
+     518
     ],
     "hitScale": 4,
     "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.019,
+    "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.229,
-    "seconds": 53.8,
-    "bytes": 729405,
-    "memoryMB": 8137
+    "lostBrightening": 0.21,
+    "seconds": 56.3,
+    "bytes": 754179,
+    "memoryMB": 7974
    }
   },
   "eq3.stand": {
@@ -1553,19 +1553,19 @@
      662
     ],
     "shadowBox": [
-     1848,
-     1085,
-     627,
-     430
+     1862,
+     1160,
+     612,
+     355
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.533,
-    "seconds": 29.0,
-    "bytes": 171075,
-    "memoryMB": 8137
+    "lostBrightening": 0.58,
+    "seconds": 38.2,
+    "bytes": 167649,
+    "memoryMB": 7974
    },
    "es335": {
     "box": [
@@ -1575,19 +1575,19 @@
      672
     ],
     "shadowBox": [
-     1853,
-     1084,
-     615,
-     443
+     1863,
+     1159,
+     597,
+     369
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.202,
-    "seconds": 29.2,
-    "bytes": 182936,
-    "memoryMB": 8137
+    "lostBrightening": 0.203,
+    "seconds": 30.1,
+    "bytes": 179816,
+    "memoryMB": 8572
    },
    "strat": {
     "box": [
@@ -1597,19 +1597,19 @@
      642
     ],
     "shadowBox": [
-     1860,
-     1091,
-     564,
-     415
+     1870,
+     1163,
+     569,
+     343
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.141,
-    "seconds": 28.4,
-    "bytes": 153263,
-    "memoryMB": 8977
+    "lostBrightening": 0.137,
+    "seconds": 27.0,
+    "bytes": 150648,
+    "memoryMB": 8572
    },
    "lespaul": {
     "box": [
@@ -1619,19 +1619,19 @@
      647
     ],
     "shadowBox": [
-     1862,
-     1091,
-     593,
-     421
+     1871,
+     1163,
+     578,
+     350
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.145,
-    "seconds": 28.7,
-    "bytes": 139871,
-    "memoryMB": 8977
+    "lostBrightening": 0.143,
+    "seconds": 26.5,
+    "bytes": 136879,
+    "memoryMB": 8572
    },
    "pjbass": {
     "box": [
@@ -1641,19 +1641,19 @@
      737
     ],
     "shadowBox": [
-     1855,
-     1076,
-     618,
-     456
+     1854,
+     1151,
+     606,
+     381
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.193,
-    "seconds": 34.6,
-    "bytes": 186081,
-    "memoryMB": 8977
+    "lostBrightening": 0.2,
+    "seconds": 31.4,
+    "bytes": 182359,
+    "memoryMB": 8572
    },
    "pbass": {
     "box": [
@@ -1663,19 +1663,19 @@
      736
     ],
     "shadowBox": [
-     1845,
-     1075,
-     621,
-     462
+     1851,
+     1151,
+     599,
+     388
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.261,
-    "seconds": 33.3,
-    "bytes": 176015,
-    "memoryMB": 8977
+    "lostBrightening": 0.255,
+    "seconds": 31.7,
+    "bytes": 172393,
+    "memoryMB": 8572
    }
   },
   "eq3.board": {
@@ -1687,19 +1687,19 @@
      140
     ],
     "shadowBox": [
-     1949,
-     1366,
-     581,
-     131
+     1950,
+     1364,
+     579,
+     132
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.056,
-    "seconds": 18.9,
-    "bytes": 74188,
-    "memoryMB": 8137
+    "lostBrightening": 0.059,
+    "seconds": 30.7,
+    "bytes": 74062,
+    "memoryMB": 7974
    },
    "board_nolly": {
     "box": [
@@ -1710,18 +1710,18 @@
     ],
     "shadowBox": [
      1983,
-     1375,
-     495,
-     104
+     1378,
+     494,
+     101
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.063,
-    "seconds": 15.9,
-    "bytes": 53263,
-    "memoryMB": 8137
+    "lostBrightening": 0.064,
+    "seconds": 16.0,
+    "bytes": 53087,
+    "memoryMB": 8572
    },
    "board_darkglass_b7k": {
     "box": [
@@ -1731,19 +1731,19 @@
      124
     ],
     "shadowBox": [
-     1946,
-     1377,
-     571,
-     103
+     1948,
+     1378,
+     568,
+     102
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.057,
-    "seconds": 17.6,
-    "bytes": 66556,
-    "memoryMB": 8977
+    "lostBrightening": 0.059,
+    "seconds": 16.4,
+    "bytes": 66353,
+    "memoryMB": 8572
    },
    "board_darkglass_vdu": {
     "box": [
@@ -1753,19 +1753,19 @@
      124
     ],
     "shadowBox": [
-     1946,
-     1377,
-     571,
-     103
+     1948,
+     1378,
+     568,
+     102
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.057,
-    "seconds": 17.6,
-    "bytes": 67328,
-    "memoryMB": 8977
+    "lostBrightening": 0.059,
+    "seconds": 16.5,
+    "bytes": 67171,
+    "memoryMB": 8572
    }
   },
   "eq3.amp": {
@@ -1777,19 +1777,19 @@
      277
     ],
     "shadowBox": [
-     2103,
-     1158,
-     652,
-     173
+     2156,
+     1155,
+     599,
+     186
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.625,
-    "seconds": 15.7,
-    "bytes": 155862,
-    "memoryMB": 8137
+    "lostBrightening": 0.657,
+    "seconds": 19.0,
+    "bytes": 155303,
+    "memoryMB": 7974
    },
    "nolly_crunch_crunch": {
     "box": [
@@ -1799,19 +1799,19 @@
      529
     ],
     "shadowBox": [
-     2080,
-     1130,
-     755,
-     204
+     2069,
+     1127,
+     764,
+     208
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.568,
-    "seconds": 24.9,
-    "bytes": 290893,
-    "memoryMB": 8137
+    "lostBrightening": 0.525,
+    "seconds": 27.6,
+    "bytes": 290248,
+    "memoryMB": 8572
    },
    "toneking_turquoise": {
     "box": [
@@ -1821,19 +1821,19 @@
      277
     ],
     "shadowBox": [
-     2098,
-     1158,
-     660,
-     139
+     2144,
+     1155,
+     614,
+     146
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.616,
-    "seconds": 17.4,
-    "bytes": 176555,
-    "memoryMB": 8977
+    "lostBrightening": 0.65,
+    "seconds": 15.4,
+    "bytes": 175545,
+    "memoryMB": 8572
    },
    "toneking_red": {
     "box": [
@@ -1843,19 +1843,19 @@
      277
     ],
     "shadowBox": [
-     2071,
-     1158,
-     687,
-     140
+     2075,
+     1155,
+     683,
+     147
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.611,
-    "seconds": 16.6,
-    "bytes": 175758,
-    "memoryMB": 8977
+    "lostBrightening": 0.646,
+    "seconds": 15.9,
+    "bytes": 175520,
+    "memoryMB": 8572
    },
    "toneking_brown": {
     "box": [
@@ -1865,19 +1865,19 @@
      277
     ],
     "shadowBox": [
-     2070,
-     1158,
-     689,
-     170
+     2074,
+     1155,
+     685,
+     185
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.611,
-    "seconds": 16.1,
-    "bytes": 156293,
-    "memoryMB": 8977
+    "lostBrightening": 0.646,
+    "seconds": 15.8,
+    "bytes": 155902,
+    "memoryMB": 8572
    },
    "nolly_clean_clean": {
     "box": [
@@ -1887,19 +1887,19 @@
      524
     ],
     "shadowBox": [
-     2039,
-     1130,
-     824,
-     315
+     2004,
+     1127,
+     859,
+     305
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.292,
-    "seconds": 26.1,
-    "bytes": 284280,
-    "memoryMB": 8977
+    "lostBrightening": 0.295,
+    "seconds": 23.3,
+    "bytes": 283257,
+    "memoryMB": 8572
    },
    "nolly_clean_crunch": {
     "box": [
@@ -1909,19 +1909,19 @@
      525
     ],
     "shadowBox": [
-     2079,
-     1130,
-     757,
-     196
+     2074,
+     1127,
+     760,
+     193
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.407,
-    "seconds": 26.7,
-    "bytes": 259928,
-    "memoryMB": 8977
+    "lostBrightening": 0.388,
+    "seconds": 22.9,
+    "bytes": 259135,
+    "memoryMB": 8572
    },
    "nolly_clean_rhythm": {
     "box": [
@@ -1931,19 +1931,19 @@
      524
     ],
     "shadowBox": [
-     2018,
-     1130,
-     846,
-     314
+     2002,
+     1127,
+     861,
+     308
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.288,
-    "seconds": 24.7,
-    "bytes": 242494,
-    "memoryMB": 8977
+    "lostBrightening": 0.295,
+    "seconds": 22.6,
+    "bytes": 240977,
+    "memoryMB": 8572
    },
    "nolly_clean_lead": {
     "box": [
@@ -1953,19 +1953,19 @@
      524
     ],
     "shadowBox": [
-     2018,
-     1130,
-     845,
-     315
+     2002,
+     1127,
+     861,
+     313
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.288,
-    "seconds": 23.6,
-    "bytes": 265100,
-    "memoryMB": 8977
+    "lostBrightening": 0.295,
+    "seconds": 22.9,
+    "bytes": 263808,
+    "memoryMB": 8572
    },
    "nolly_crunch_clean": {
     "box": [
@@ -1975,19 +1975,19 @@
      528
     ],
     "shadowBox": [
-     2040,
-     1130,
-     811,
-     339
+     1995,
+     1127,
+     885,
+     364
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.457,
-    "seconds": 23.0,
-    "bytes": 315753,
-    "memoryMB": 8977
+    "lostBrightening": 0.437,
+    "seconds": 26.4,
+    "bytes": 315652,
+    "memoryMB": 8572
    },
    "nolly_crunch_rhythm": {
     "box": [
@@ -1997,19 +1997,19 @@
      528
     ],
     "shadowBox": [
-     2035,
-     1130,
-     816,
-     340
+     1994,
+     1127,
+     886,
+     364
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.445,
-    "seconds": 31.7,
-    "bytes": 273593,
-    "memoryMB": 8977
+    "lostBrightening": 0.424,
+    "seconds": 25.3,
+    "bytes": 272976,
+    "memoryMB": 8572
    },
    "nolly_crunch_lead": {
     "box": [
@@ -2019,19 +2019,19 @@
      528
     ],
     "shadowBox": [
-     2035,
-     1130,
-     816,
-     340
+     1994,
+     1127,
+     886,
+     364
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.445,
-    "seconds": 25.2,
-    "bytes": 296153,
-    "memoryMB": 8977
+    "lostBrightening": 0.423,
+    "seconds": 24.9,
+    "bytes": 295992,
+    "memoryMB": 8572
    },
    "nolly_rhythm_clean": {
     "box": [
@@ -2041,19 +2041,19 @@
      528
     ],
     "shadowBox": [
-     1987,
-     1130,
-     893,
-     371
+     1991,
+     1127,
+     889,
+     383
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.453,
-    "seconds": 24.8,
-    "bytes": 286164,
-    "memoryMB": 8977
+    "lostBrightening": 0.421,
+    "seconds": 26.1,
+    "bytes": 285683,
+    "memoryMB": 8572
    },
    "nolly_rhythm_crunch": {
     "box": [
@@ -2063,19 +2063,19 @@
      529
     ],
     "shadowBox": [
-     2072,
-     1130,
-     763,
-     206
+     2022,
+     1127,
+     812,
+     212
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.549,
-    "seconds": 24.2,
-    "bytes": 258952,
-    "memoryMB": 8977
+    "lostBrightening": 0.507,
+    "seconds": 26.3,
+    "bytes": 258096,
+    "memoryMB": 8572
    },
    "nolly_rhythm_rhythm": {
     "box": [
@@ -2085,19 +2085,19 @@
      528
     ],
     "shadowBox": [
-     1977,
-     1130,
-     903,
-     371
+     1990,
+     1127,
+     890,
+     383
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.447,
-    "seconds": 22.4,
-    "bytes": 244284,
-    "memoryMB": 8977
+    "lostBrightening": 0.415,
+    "seconds": 24.7,
+    "bytes": 243216,
+    "memoryMB": 8572
    },
    "nolly_rhythm_lead": {
     "box": [
@@ -2107,19 +2107,19 @@
      528
     ],
     "shadowBox": [
-     1977,
-     1130,
-     903,
-     371
+     1990,
+     1127,
+     890,
+     383
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.445,
-    "seconds": 24.3,
-    "bytes": 267536,
-    "memoryMB": 8977
+    "lostBrightening": 0.415,
+    "seconds": 24.9,
+    "bytes": 266435,
+    "memoryMB": 8572
    },
    "nolly_lead_clean": {
     "box": [
@@ -2129,19 +2129,19 @@
      513
     ],
     "shadowBox": [
-     2030,
-     1131,
-     849,
-     360
+     2000,
+     1127,
+     874,
+     382
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.388,
-    "seconds": 24.2,
-    "bytes": 268290,
-    "memoryMB": 8977
+    "lostBrightening": 0.364,
+    "seconds": 23.6,
+    "bytes": 268126,
+    "memoryMB": 8572
    },
    "nolly_lead_crunch": {
     "box": [
@@ -2151,19 +2151,19 @@
      514
     ],
     "shadowBox": [
-     2060,
-     1132,
-     776,
-     201
+     2030,
+     1127,
+     835,
+     209
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.484,
-    "seconds": 25.1,
-    "bytes": 243178,
-    "memoryMB": 8977
+    "lostBrightening": 0.451,
+    "seconds": 23.4,
+    "bytes": 242443,
+    "memoryMB": 8572
    },
    "nolly_lead_rhythm": {
     "box": [
@@ -2173,19 +2173,19 @@
      513
     ],
     "shadowBox": [
-     1983,
-     1131,
-     896,
-     360
+     1998,
+     1127,
+     876,
+     383
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.378,
-    "seconds": 24.1,
-    "bytes": 226361,
-    "memoryMB": 8977
+    "lostBrightening": 0.352,
+    "seconds": 21.8,
+    "bytes": 225043,
+    "memoryMB": 8572
    },
    "nolly_lead_lead": {
     "box": [
@@ -2195,19 +2195,19 @@
      513
     ],
     "shadowBox": [
-     1983,
-     1131,
-     896,
-     360
+     1998,
+     1127,
+     876,
+     383
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.378,
-    "seconds": 23.1,
-    "bytes": 248851,
-    "memoryMB": 8977
+    "lostBrightening": 0.352,
+    "seconds": 22.0,
+    "bytes": 247890,
+    "memoryMB": 8572
    },
    "darkglass_2x10": {
     "box": [
@@ -2217,19 +2217,19 @@
      464
     ],
     "shadowBox": [
-     2036,
-     1139,
-     799,
-     300
+     2014,
+     1135,
+     792,
+     293
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.468,
-    "seconds": 22.0,
-    "bytes": 185312,
-    "memoryMB": 8977
+    "lostBrightening": 0.504,
+    "seconds": 19.3,
+    "bytes": 184012,
+    "memoryMB": 8572
    },
    "darkglass_8x10": {
     "box": [
@@ -2239,19 +2239,19 @@
      604
     ],
     "shadowBox": [
-     1948,
-     1119,
-     932,
-     385
+     1974,
+     1115,
+     906,
+     338
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.188,
-    "seconds": 27.3,
-    "bytes": 258633,
-    "memoryMB": 8977
+    "lostBrightening": 0.193,
+    "seconds": 25.3,
+    "bytes": 257329,
+    "memoryMB": 8572
    },
    "plain_combo": {
     "box": [
@@ -2261,19 +2261,19 @@
      241
     ],
     "shadowBox": [
-     2071,
-     1160,
-     621,
-     162
+     2076,
+     1156,
+     616,
+     164
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.216,
-    "seconds": 13.8,
-    "bytes": 79719,
-    "memoryMB": 8977
+    "lostBrightening": 0.283,
+    "seconds": 13.2,
+    "bytes": 79372,
+    "memoryMB": 8572
    },
    "plain_basscab": {
     "box": [
@@ -2283,19 +2283,19 @@
      378
     ],
     "shadowBox": [
-     2030,
-     1149,
-     716,
-     221
+     2036,
+     1147,
+     709,
+     223
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.288,
-    "seconds": 18.2,
-    "bytes": 136044,
-    "memoryMB": 8977
+    "lostBrightening": 0.31,
+    "seconds": 17.9,
+    "bytes": 134542,
+    "memoryMB": 8572
    }
   },
   "eq3.lead": {
@@ -2316,10 +2316,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.177,
-    "seconds": 18.7,
-    "bytes": 137446,
-    "memoryMB": 8137
+    "lostBrightening": 0.178,
+    "seconds": 25.7,
+    "bytes": 137450,
+    "memoryMB": 7974
    },
    "lead_nolly_crunch": {
     "box": [
@@ -2332,16 +2332,16 @@
      1842,
      1219,
      678,
-     275
+     274
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.353,
-    "seconds": 21.4,
-    "bytes": 160185,
-    "memoryMB": 8137
+    "lostBrightening": 0.362,
+    "seconds": 20.9,
+    "bytes": 160060,
+    "memoryMB": 8572
    },
    "lead_nolly_clean": {
     "box": [
@@ -2354,16 +2354,16 @@
      1842,
      1219,
      677,
-     275
+     271
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.365,
-    "seconds": 21.1,
-    "bytes": 160054,
-    "memoryMB": 8977
+    "lostBrightening": 0.374,
+    "seconds": 26.0,
+    "bytes": 159955,
+    "memoryMB": 8572
    },
    "lead_nolly_rhythm": {
     "box": [
@@ -2376,16 +2376,16 @@
      1842,
      1219,
      677,
-     275
+     271
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.365,
-    "seconds": 22.0,
-    "bytes": 160142,
-    "memoryMB": 8977
+    "lostBrightening": 0.374,
+    "seconds": 20.9,
+    "bytes": 160166,
+    "memoryMB": 8572
    },
    "lead_nolly_lead": {
     "box": [
@@ -2398,16 +2398,16 @@
      1842,
      1223,
      678,
-     271
+     270
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.296,
-    "seconds": 20.3,
-    "bytes": 159206,
-    "memoryMB": 8977
+    "lostBrightening": 0.294,
+    "seconds": 20.1,
+    "bytes": 159233,
+    "memoryMB": 8572
    },
    "lead_darkglass_2x10": {
     "box": [
@@ -2420,16 +2420,16 @@
      1828,
      1211,
      731,
-     283
+     282
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.065,
-    "seconds": 18.9,
-    "bytes": 110599,
-    "memoryMB": 8977
+    "lostBrightening": 0.069,
+    "seconds": 18.3,
+    "bytes": 110616,
+    "memoryMB": 8572
    },
    "lead_darkglass_8x10": {
     "box": [
@@ -2442,16 +2442,16 @@
      1828,
      1211,
      731,
-     283
+     282
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.054,
-    "seconds": 17.7,
-    "bytes": 109878,
-    "memoryMB": 8977
+    "lostBrightening": 0.053,
+    "seconds": 18.1,
+    "bytes": 109945,
+    "memoryMB": 8572
    }
   },
   "eq1.mic": {
@@ -2464,18 +2464,18 @@
     ],
     "shadowBox": [
      0,
-     1169,
-     884,
-     587
+     1165,
+     885,
+     592
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.031,
-    "seconds": 33.7,
-    "bytes": 184766,
-    "memoryMB": 8137
+    "lostBrightening": 0.028,
+    "seconds": 38.3,
+    "bytes": 184670,
+    "memoryMB": 7974
    }
   },
   "eq2.mic": {
@@ -2487,19 +2487,19 @@
      975
     ],
     "shadowBox": [
-     1090,
+     1094,
      1304,
-     740,
-     227
+     737,
+     229
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.009,
-    "seconds": 55.4,
-    "bytes": 143191,
-    "memoryMB": 8137
+    "lostBrightening": 0.011,
+    "seconds": 65.2,
+    "bytes": 143169,
+    "memoryMB": 7974
    }
   },
   "eq1.stand": {
@@ -2511,19 +2511,19 @@
      646
     ],
     "shadowBox": [
-     373,
-     1139,
-     571,
-     370
+     368,
+     1163,
+     569,
+     346
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.075,
-    "seconds": 24.7,
-    "bytes": 153293,
-    "memoryMB": 8977
+    "lostBrightening": 0.074,
+    "seconds": 27.7,
+    "bytes": 152522,
+    "memoryMB": 7974
    },
    "lespaul": {
     "box": [
@@ -2533,19 +2533,19 @@
      650
     ],
     "shadowBox": [
-     371,
-     1091,
-     580,
-     421
+     369,
+     1163,
+     577,
+     349
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.087,
-    "seconds": 25.1,
-    "bytes": 140686,
-    "memoryMB": 8977
+    "lostBrightening": 0.088,
+    "seconds": 26.3,
+    "bytes": 139335,
+    "memoryMB": 7974
    },
    "es335": {
     "box": [
@@ -2555,19 +2555,19 @@
      675
     ],
     "shadowBox": [
-     324,
-     1102,
-     626,
-     416
+     332,
+     1159,
+     614,
+     360
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.071,
-    "seconds": 28.1,
-    "bytes": 179780,
-    "memoryMB": 8977
+    "seconds": 28.2,
+    "bytes": 178635,
+    "memoryMB": 8063
    },
    "acoustic": {
     "box": [
@@ -2577,19 +2577,19 @@
      665
     ],
     "shadowBox": [
-     330,
-     1111,
-     618,
-     383
+     334,
+     1163,
+     608,
+     332
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.073,
-    "seconds": 26.9,
-    "bytes": 168025,
-    "memoryMB": 8977
+    "lostBrightening": 0.071,
+    "seconds": 32.8,
+    "bytes": 166692,
+    "memoryMB": 8063
    },
    "pjbass": {
     "box": [
@@ -2599,19 +2599,19 @@
      740
     ],
     "shadowBox": [
-     316,
-     1104,
-     645,
-     380
+     320,
+     1151,
+     633,
+     334
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.077,
-    "seconds": 30.1,
-    "bytes": 184480,
-    "memoryMB": 8977
+    "lostBrightening": 0.078,
+    "seconds": 31.8,
+    "bytes": 183276,
+    "memoryMB": 8063
    },
    "pbass": {
     "box": [
@@ -2621,19 +2621,19 @@
      740
     ],
     "shadowBox": [
-     326,
-     1106,
-     625,
-     370
+     328,
+     1151,
+     627,
+     336
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.103,
-    "seconds": 30.8,
-    "bytes": 176030,
-    "memoryMB": 8977
+    "lostBrightening": 0.108,
+    "seconds": 32.2,
+    "bytes": 175009,
+    "memoryMB": 8063
    }
   },
   "eq1.amp": {
@@ -2645,19 +2645,19 @@
      275
     ],
     "shadowBox": [
-     187,
-     1158,
-     626,
-     118
+     189,
+     1155,
+     603,
+     122
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.43,
-    "seconds": 14.3,
-    "bytes": 165179,
-    "memoryMB": 8977
+    "lostBrightening": 0.443,
+    "seconds": 14.8,
+    "bytes": 164303,
+    "memoryMB": 8063
    },
    "toneking_red": {
     "box": [
@@ -2667,19 +2667,19 @@
      275
     ],
     "shadowBox": [
-     186,
-     1158,
-     642,
-     122
+     188,
+     1154,
+     643,
+     127
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.43,
-    "seconds": 15.1,
-    "bytes": 165622,
-    "memoryMB": 8977
+    "lostBrightening": 0.444,
+    "seconds": 15.7,
+    "bytes": 165048,
+    "memoryMB": 8063
    },
    "toneking_brown": {
     "box": [
@@ -2689,19 +2689,19 @@
      275
     ],
     "shadowBox": [
-     186,
-     1158,
+     187,
+     1154,
      647,
-     140
+     145
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.431,
-    "seconds": 14.8,
-    "bytes": 145812,
-    "memoryMB": 8977
+    "lostBrightening": 0.443,
+    "seconds": 14.0,
+    "bytes": 145156,
+    "memoryMB": 8063
    },
    "toneking_cream": {
     "box": [
@@ -2711,19 +2711,19 @@
      275
     ],
     "shadowBox": [
-     189,
-     1158,
-     608,
-     145
+     190,
+     1155,
+     580,
+     146
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.432,
-    "seconds": 14.9,
-    "bytes": 145843,
-    "memoryMB": 8977
+    "lostBrightening": 0.442,
+    "seconds": 14.6,
+    "bytes": 144803,
+    "memoryMB": 8063
    },
    "nolly_clean_clean": {
     "box": [
@@ -2733,19 +2733,19 @@
      524
     ],
     "shadowBox": [
-     4,
-     1130,
-     933,
-     253
+     53,
+     1126,
+     832,
+     251
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.141,
-    "seconds": 22.8,
-    "bytes": 275454,
-    "memoryMB": 8977
+    "seconds": 23.0,
+    "bytes": 272620,
+    "memoryMB": 8129
    },
    "nolly_clean_crunch": {
     "box": [
@@ -2756,18 +2756,18 @@
     ],
     "shadowBox": [
      58,
-     1130,
-     767,
-     199
+     1127,
+     771,
+     206
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.158,
-    "seconds": 24.7,
-    "bytes": 258586,
-    "memoryMB": 8977
+    "lostBrightening": 0.151,
+    "seconds": 22.8,
+    "bytes": 257344,
+    "memoryMB": 8129
    },
    "nolly_clean_rhythm": {
     "box": [
@@ -2777,19 +2777,19 @@
      524
     ],
     "shadowBox": [
-     4,
-     1130,
-     942,
-     255
+     53,
+     1126,
+     834,
+     252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.139,
-    "seconds": 23.0,
-    "bytes": 231330,
-    "memoryMB": 8977
+    "lostBrightening": 0.14,
+    "seconds": 22.5,
+    "bytes": 228599,
+    "memoryMB": 8129
    },
    "nolly_clean_lead": {
     "box": [
@@ -2799,19 +2799,19 @@
      524
     ],
     "shadowBox": [
-     1,
-     1130,
-     945,
-     256
+     53,
+     1126,
+     834,
+     252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.139,
-    "seconds": 22.6,
-    "bytes": 256463,
-    "memoryMB": 8977
+    "lostBrightening": 0.14,
+    "seconds": 22.5,
+    "bytes": 253397,
+    "memoryMB": 8129
    },
    "nolly_crunch_clean": {
     "box": [
@@ -2821,19 +2821,19 @@
      527
     ],
     "shadowBox": [
-     50,
-     1130,
-     894,
-     363
+     0,
+     1125,
+     865,
+     390
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.394,
-    "seconds": 24.3,
-    "bytes": 307363,
-    "memoryMB": 8977
+    "lostBrightening": 0.386,
+    "seconds": 24.1,
+    "bytes": 304532,
+    "memoryMB": 8129
    },
    "nolly_crunch_crunch": {
     "box": [
@@ -2843,19 +2843,19 @@
      527
     ],
     "shadowBox": [
-     55,
-     1130,
-     790,
-     206
+     54,
+     1126,
+     762,
+     208
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.411,
-    "seconds": 26.0,
-    "bytes": 288487,
-    "memoryMB": 8977
+    "lostBrightening": 0.389,
+    "seconds": 27.4,
+    "bytes": 286286,
+    "memoryMB": 8129
    },
    "nolly_crunch_rhythm": {
     "box": [
@@ -2865,19 +2865,19 @@
      527
     ],
     "shadowBox": [
-     49,
-     1130,
-     896,
-     364
+     0,
+     1125,
+     869,
+     390
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.394,
-    "seconds": 24.0,
-    "bytes": 262342,
-    "memoryMB": 8977
+    "lostBrightening": 0.385,
+    "seconds": 22.4,
+    "bytes": 259539,
+    "memoryMB": 8129
    },
    "nolly_crunch_lead": {
     "box": [
@@ -2887,19 +2887,19 @@
      527
     ],
     "shadowBox": [
-     49,
-     1130,
-     896,
-     364
+     0,
+     1125,
+     869,
+     390
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.393,
-    "seconds": 24.5,
-    "bytes": 288854,
-    "memoryMB": 8977
+    "lostBrightening": 0.385,
+    "seconds": 23.1,
+    "bytes": 285794,
+    "memoryMB": 8129
    },
    "nolly_rhythm_clean": {
     "box": [
@@ -2909,19 +2909,19 @@
      527
     ],
     "shadowBox": [
-     52,
-     1130,
-     893,
-     366
+     46,
+     1125,
+     822,
+     390
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.368,
-    "seconds": 27.6,
-    "bytes": 277732,
-    "memoryMB": 8977
+    "lostBrightening": 0.388,
+    "seconds": 23.1,
+    "bytes": 275326,
+    "memoryMB": 8129
    },
    "nolly_rhythm_crunch": {
     "box": [
@@ -2931,19 +2931,19 @@
      527
     ],
     "shadowBox": [
-     55,
-     1130,
-     791,
-     207
+     52,
+     1125,
+     771,
+     215
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.384,
-    "seconds": 28.0,
-    "bytes": 258333,
-    "memoryMB": 8977
+    "lostBrightening": 0.392,
+    "seconds": 24.5,
+    "bytes": 256499,
+    "memoryMB": 8129
    },
    "nolly_rhythm_rhythm": {
     "box": [
@@ -2953,19 +2953,19 @@
      527
     ],
     "shadowBox": [
-     52,
-     1130,
-     893,
-     367
+     46,
+     1125,
+     876,
+     390
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.365,
-    "seconds": 25.7,
-    "bytes": 233360,
-    "memoryMB": 8977
+    "lostBrightening": 0.386,
+    "seconds": 22.2,
+    "bytes": 230511,
+    "memoryMB": 8129
    },
    "nolly_rhythm_lead": {
     "box": [
@@ -2975,19 +2975,19 @@
      527
     ],
     "shadowBox": [
-     52,
-     1130,
-     893,
-     367
+     46,
+     1125,
+     876,
+     390
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.365,
-    "seconds": 25.6,
-    "bytes": 259585,
-    "memoryMB": 8977
+    "lostBrightening": 0.387,
+    "seconds": 23.4,
+    "bytes": 256792,
+    "memoryMB": 8129
    },
    "nolly_lead_clean": {
     "box": [
@@ -2997,19 +2997,19 @@
      513
     ],
     "shadowBox": [
-     52,
-     1131,
-     886,
-     365
+     50,
+     1127,
+     814,
+     342
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.392,
-    "seconds": 27.6,
-    "bytes": 261494,
-    "memoryMB": 8977
+    "lostBrightening": 0.39,
+    "seconds": 22.0,
+    "bytes": 258908,
+    "memoryMB": 8129
    },
    "nolly_lead_crunch": {
     "box": [
@@ -3019,19 +3019,19 @@
      513
     ],
     "shadowBox": [
-     57,
-     1131,
-     782,
-     208
+     54,
+     1127,
+     764,
+     212
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.409,
-    "seconds": 27.4,
-    "bytes": 242367,
-    "memoryMB": 8977
+    "lostBrightening": 0.391,
+    "seconds": 22.4,
+    "bytes": 240800,
+    "memoryMB": 8129
    },
    "nolly_lead_rhythm": {
     "box": [
@@ -3041,19 +3041,19 @@
      513
     ],
     "shadowBox": [
-     52,
-     1131,
-     887,
-     365
+     49,
+     1127,
+     876,
+     343
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.39,
-    "seconds": 23.4,
-    "bytes": 216542,
-    "memoryMB": 8977
+    "lostBrightening": 0.388,
+    "seconds": 20.9,
+    "bytes": 213828,
+    "memoryMB": 8129
    },
    "nolly_lead_lead": {
     "box": [
@@ -3063,19 +3063,19 @@
      513
     ],
     "shadowBox": [
-     52,
-     1131,
-     887,
-     365
+     49,
+     1127,
+     876,
+     343
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.39,
-    "seconds": 25.0,
-    "bytes": 242321,
-    "memoryMB": 8977
+    "lostBrightening": 0.388,
+    "seconds": 23.0,
+    "bytes": 239526,
+    "memoryMB": 8129
    },
    "darkglass_2x10": {
     "box": [
@@ -3086,18 +3086,18 @@
     ],
     "shadowBox": [
      69,
-     1139,
-     795,
+     1135,
+     801,
      243
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.105,
-    "seconds": 19.6,
-    "bytes": 177897,
-    "memoryMB": 8977
+    "lostBrightening": 0.106,
+    "seconds": 23.1,
+    "bytes": 175439,
+    "memoryMB": 8129
    },
    "darkglass_8x10": {
     "box": [
@@ -3108,18 +3108,18 @@
     ],
     "shadowBox": [
      0,
-     1119,
-     921,
-     328
+     1115,
+     908,
+     323
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.138,
-    "seconds": 28.2,
-    "bytes": 252556,
-    "memoryMB": 8977
+    "lostBrightening": 0.143,
+    "seconds": 29.5,
+    "bytes": 250060,
+    "memoryMB": 8129
    },
    "plain_combo": {
     "box": [
@@ -3130,18 +3130,18 @@
     ],
     "shadowBox": [
      166,
-     1164,
-     633,
-     157
+     1161,
+     618,
+     169
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.201,
+    "lostBrightening": 0.204,
     "seconds": 14.4,
-    "bytes": 75803,
-    "memoryMB": 8977
+    "bytes": 75088,
+    "memoryMB": 8129
    },
    "plain_basscab": {
     "box": [
@@ -3152,18 +3152,18 @@
     ],
     "shadowBox": [
      109,
-     1149,
-     733,
-     208
+     1147,
+     731,
+     216
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.177,
-    "seconds": 16.5,
-    "bytes": 129811,
-    "memoryMB": 8977
+    "lostBrightening": 0.163,
+    "seconds": 15.9,
+    "bytes": 128311,
+    "memoryMB": 8129
    }
   },
   "eq1.keys": {
@@ -3175,19 +3175,19 @@
      403
     ],
     "shadowBox": [
-     17,
+     39,
      1195,
-     1121,
-     288
+     1098,
+     284
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.585,
-    "seconds": 22.5,
-    "bytes": 224033,
-    "memoryMB": 8977
+    "lostBrightening": 0.569,
+    "seconds": 20.5,
+    "bytes": 223408,
+    "memoryMB": 8129
    }
   },
   "eq2.keys": {
@@ -3199,19 +3199,19 @@
      398
     ],
     "shadowBox": [
-     932,
+     937,
      1195,
-     1020,
+     1010,
      253
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.512,
-    "seconds": 24.1,
-    "bytes": 218994,
-    "memoryMB": 8977
+    "lostBrightening": 0.486,
+    "seconds": 20.5,
+    "bytes": 216437,
+    "memoryMB": 8572
    }
   },
   "eq3.keys": {
@@ -3225,17 +3225,17 @@
     "shadowBox": [
      1743,
      1195,
-     1103,
-     297
+     1137,
+     282
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.622,
-    "seconds": 22.0,
-    "bytes": 224307,
-    "memoryMB": 8977
+    "lostBrightening": 0.579,
+    "seconds": 22.7,
+    "bytes": 223310,
+    "memoryMB": 8572
    }
   },
   "eq3.mic": {
@@ -3247,19 +3247,19 @@
      973
     ],
     "shadowBox": [
-     1917,
-     1124,
-     962,
-     324
+     1920,
+     1160,
+     959,
+     280
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.11,
-    "seconds": 35.8,
-    "bytes": 152639,
-    "memoryMB": 8977
+    "lostBrightening": 0.108,
+    "seconds": 35.6,
+    "bytes": 151420,
+    "memoryMB": 8572
    }
   },
   "eq1.board": {
@@ -3271,19 +3271,19 @@
      178
     ],
     "shadowBox": [
-     236,
+     235,
      1355,
-     585,
-     163
+     587,
+     162
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.057,
-    "seconds": 20.9,
-    "bytes": 85697,
-    "memoryMB": 8977
+    "lostBrightening": 0.06,
+    "seconds": 18.5,
+    "bytes": 85652,
+    "memoryMB": 8572
    },
    "board_nolly": {
     "box": [
@@ -3293,7 +3293,7 @@
      147
     ],
     "shadowBox": [
-     279,
+     278,
      1368,
      507,
      134
@@ -3302,10 +3302,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.06,
-    "seconds": 18.4,
-    "bytes": 61105,
-    "memoryMB": 8977
+    "lostBrightening": 0.063,
+    "seconds": 16.0,
+    "bytes": 61165,
+    "memoryMB": 8572
    },
    "board_darkglass_b7k": {
     "box": [
@@ -3315,19 +3315,19 @@
      151
     ],
     "shadowBox": [
-     239,
-     1368,
-     584,
-     136
+     237,
+     1369,
+     586,
+     134
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.05,
-    "seconds": 19.3,
-    "bytes": 76322,
-    "memoryMB": 8977
+    "lostBrightening": 0.051,
+    "seconds": 16.4,
+    "bytes": 76394,
+    "memoryMB": 8572
    },
    "board_darkglass_vdu": {
     "box": [
@@ -3337,19 +3337,19 @@
      151
     ],
     "shadowBox": [
-     239,
-     1368,
-     584,
-     136
+     237,
+     1369,
+     586,
+     134
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.05,
-    "seconds": 19.6,
-    "bytes": 77129,
-    "memoryMB": 8977
+    "lostBrightening": 0.051,
+    "seconds": 16.3,
+    "bytes": 77218,
+    "memoryMB": 8572
    }
   },
   "eq1.lead": {
@@ -3362,18 +3362,18 @@
     ],
     "shadowBox": [
      185,
-     1252,
+     1251,
      697,
-     276
+     274
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.122,
-    "seconds": 21.6,
-    "bytes": 123990,
-    "memoryMB": 8977
+    "lostBrightening": 0.125,
+    "seconds": 17.3,
+    "bytes": 124015,
+    "memoryMB": 8572
    },
    "lead_nolly_clean": {
     "box": [
@@ -3384,18 +3384,18 @@
     ],
     "shadowBox": [
      235,
-     1260,
-     616,
-     254
+     1261,
+     617,
+     252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.196,
-    "seconds": 21.2,
-    "bytes": 140938,
-    "memoryMB": 8977
+    "seconds": 17.6,
+    "bytes": 141023,
+    "memoryMB": 8572
    },
    "lead_nolly_crunch": {
     "box": [
@@ -3406,18 +3406,18 @@
     ],
     "shadowBox": [
      235,
-     1260,
-     616,
-     254
+     1261,
+     617,
+     252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.2,
-    "seconds": 22.8,
-    "bytes": 141186,
-    "memoryMB": 8977
+    "lostBrightening": 0.213,
+    "seconds": 18.3,
+    "bytes": 141411,
+    "memoryMB": 8572
    },
    "lead_nolly_rhythm": {
     "box": [
@@ -3428,18 +3428,18 @@
     ],
     "shadowBox": [
      235,
-     1260,
-     616,
-     254
+     1261,
+     617,
+     252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.196,
-    "seconds": 21.3,
-    "bytes": 141064,
-    "memoryMB": 8977
+    "seconds": 18.3,
+    "bytes": 141146,
+    "memoryMB": 8572
    },
    "lead_nolly_lead": {
     "box": [
@@ -3450,18 +3450,18 @@
     ],
     "shadowBox": [
      235,
-     1259,
-     616,
-     255
+     1257,
+     617,
+     256
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.172,
-    "seconds": 18.6,
-    "bytes": 139987,
-    "memoryMB": 8977
+    "lostBrightening": 0.175,
+    "seconds": 20.2,
+    "bytes": 140026,
+    "memoryMB": 8572
    },
    "lead_darkglass_2x10": {
     "box": [
@@ -3471,19 +3471,19 @@
      379
     ],
     "shadowBox": [
-     191,
-     1236,
-     692,
-     281
+     194,
+     1238,
+     690,
+     279
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.069,
-    "seconds": 16.7,
-    "bytes": 102581,
-    "memoryMB": 8977
+    "seconds": 16.9,
+    "bytes": 102680,
+    "memoryMB": 8572
    },
    "lead_darkglass_8x10": {
     "box": [
@@ -3493,76 +3493,58 @@
      376
     ],
     "shadowBox": [
-     191,
-     1241,
-     692,
-     276
+     194,
+     1242,
+     689,
+     275
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.071,
-    "seconds": 21.6,
-    "bytes": 102064,
-    "memoryMB": 8977
+    "lostBrightening": 0.076,
+    "seconds": 16.1,
+    "bytes": 102127,
+    "memoryMB": 8572
    }
   }
  },
  "truth": {
-  "bassist": {
-   "mean": 1.24,
-   "p99": 6.0,
-   "max": 116,
-   "over8": 0.5
-  },
   "drummer": {
-   "mean": 1.48,
-   "p99": 7.0,
-   "max": 88,
-   "over8": 0.5
+   "mean": 1.27,
+   "p99": 6.0,
+   "max": 75,
+   "over8": 0.48
   },
   "drummer3": {
-   "mean": 1.75,
-   "p99": 9.0,
-   "max": 103,
-   "over8": 1.12
+   "mean": 1.25,
+   "p99": 6.0,
+   "max": 93,
+   "over8": 0.53
   },
   "full3": {
-   "mean": 2.11,
-   "p99": 11.0,
-   "max": 155,
-   "over8": 1.87
+   "mean": 1.84,
+   "p99": 12.0,
+   "max": 156,
+   "over8": 1.81
   },
   "guitarist": {
-   "mean": 1.49,
+   "mean": 1.44,
    "p99": 6.0,
-   "max": 69,
-   "over8": 0.45
-  },
-  "guitarist2": {
-   "mean": 1.51,
-   "p99": 6.0,
-   "max": 111,
-   "over8": 0.55
+   "max": 86,
+   "over8": 0.43
   },
   "guitarist3": {
-   "mean": 1.62,
+   "mean": 1.57,
    "p99": 8.0,
-   "max": 105,
-   "over8": 0.9
-  },
-  "keyboard": {
-   "mean": 1.37,
-   "p99": 6.0,
-   "max": 84,
-   "over8": 0.36
+   "max": 106,
+   "over8": 0.87
   },
   "singer": {
-   "mean": 1.09,
+   "mean": 1.07,
    "p99": 3.0,
-   "max": 101,
-   "over8": 0.09
+   "max": 56,
+   "over8": 0.07
   }
  },
  "pauses": [],
