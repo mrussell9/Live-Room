@@ -3,14 +3,16 @@
 # `mix.limiterDb`, `mix.limiting`, and in each of `mix.sends` `pan`, `mutedHere`, `stereo` and `level` (now the meter
 # before the Main mix volume). Everything is driven over /cmd and read from /state, as a phone would, except where the
 # Mac's side of a simultaneous change is needed (`do engine sendpan`, Source/Studio/StudioTest.cpp, used as it is).
-# And the two read-only fields for a doubled amp (docs/nam-plan.md 5e): `mix.hearsTwoSides` and `sends[].doubled`.
+# And the read-only fields for a doubled amp (docs/nam-plan.md 5e): `mix.hearsTwoSides`, `sends[].doubled`, and
+# (step D9) `mix.hears` and `mix.freePair`.
 #
 #  - each new command changes its own value and nothing else, in any mix;
 #  - the rules of `send` hold: `owner` must be a person, an unknown owner or instrument does nothing;
 #  - pan is clamped, a value that is not a number reads as the centre;
 #  - mutedHere is not the mute for everyone, and the other way round;
 #  - mono follows the mix's output; pans are kept while it is mono;
-#  - hearsTwoSides: a mix on a pair, on a single output, and no mix with the Main mix on each; doubled is true for a
+#  - hearsTwoSides and hears: a mix on a pair, on a single output, and no mix with the Main mix on each (and off);
+#    freePair: the first pair no other mix plays from, for the mix the player hears; doubled is true for a
 #    doubled channel in every mix and changes nothing a phone can set;
 #  - limiterDb and limiting follow the mix's own limiter, with the 3 dB rule and the 3 s hold: each is asked of /state
 #    every tenth of a second until it is so, and then how long it took is checked (docs/nam-plan.md 5e section 15,
@@ -250,6 +252,34 @@ try:
     run('do engine mainoutput %d' % single); st = fresh()
     check('   and with the Main mix on a single output, one (mono stays false: hearsTwoSides is not its opposite)', mix(st, B)['hearsTwoSides'] is False and mix(st, B)['mono'] is False, mix(st, B))
     check('   the players whose own mix is on a pair are not changed by where the Main mix plays', mix(st, C)['hearsTwoSides'] is True and mix(st, S)['hearsTwoSides'] is True)
+    run('do engine mainoutput %d' % main_was); lr.cmd(a='mixOutput', owner=B, code=stereo, wait=0.5)
+
+    print('--- mix.hears and mix.freePair (docs/nam-plan.md 5e step D9; the Mac\'s MixerPanel::freePair)')
+    pairs = [o for o in st['outputs'] if o['code'] >= 1000]
+    short = lambda o: o['name'].split(' (')[0]
+    spare = short(pairs[1]) if len(pairs) > 1 else ''   # S, C (and B) and the Main mix are on the first pair
+    run('do engine mainoutput %d' % stereo); st = fresh()
+    check('every mix has hears ("two", "one" or "none") and freePair (a string)',
+          all(p['mix'].get('hears') in ('two', 'one', 'none') and isinstance(p['mix'].get('freePair'), str) for p in st['members']))
+    check('on a pair, everyone hears "two", the same answer as hearsTwoSides',
+          all(mix(st, o)['hears'] == 'two' and mix(st, o)['hearsTwoSides'] is True for o in new), [(o, mix(st, o)['hears']) for o in new])
+    lr.cmd(a='mixOutput', owner=B, code=single, wait=0.5); st = fresh()
+    check('B\'s mix on a single output: B "one", the others "two"', mix(st, B)['hears'] == 'one' and mix(st, C)['hears'] == 'two' and mix(st, S)['hears'] == 'two')
+    check('   B\'s free pair is the first pair no other mix (nor the Main mix) plays from: %r' % mix(st, B)['freePair'], mix(st, B)['freePair'] == spare, spare)
+    check('   C\'s own pair is shared with S and the Main mix, so C is offered the same spare one', mix(st, C)['freePair'] == spare, mix(st, C)['freePair'])
+    lr.cmd(a='mixOutput', owner=B, code=-1, wait=0.5)
+    run('do engine mainoutput %d' % single); st = fresh()
+    check('B with no mix of their own, the Main mix on a single output: "one" (and mono false)', mix(st, B)['hears'] == 'one' and mix(st, B)['mono'] is False, mix(st, B))
+    check('   their free pair is for the Main mix: the Main mix\'s own output does not take one (%r)' % mix(st, B)['freePair'], mix(st, B)['freePair'] == spare)
+    run('do engine mainoutput off'); st = fresh()
+    check('   and with the Main mix off too: "none"', mix(st, B)['hears'] == 'none' and mix(st, B)['hearsTwoSides'] is False, mix(st, B))
+    print('   (%d pairs of outputs on this device)' % len(pairs))
+    lr.cmd(a='mixOutput', owner=B, code=single); lr.cmd(a='mixOutput', owner=S, code=-1); lr.cmd(a='mixOutput', owner=C, code=-1, wait=0.5); st = fresh()
+    check('nobody else on the first pair, the Main mix off: B (on its first single output, inside that pair) is offered it: %r' % mix(st, B)['freePair'],
+          mix(st, B)['freePair'] == short(pairs[0]))
+    lr.cmd(a='mixOutput', owner=S, code=single, wait=0.5); st = fresh()
+    check('   S\'s mix on that single output too: the pair overlaps it, so it is not free for B: %r' % mix(st, B)['freePair'], mix(st, B)['freePair'] == spare)
+    for o in (S, C): lr.cmd(a='mixOutput', owner=o, code=stereo)
     run('do engine mainoutput %d' % main_was); lr.cmd(a='mixOutput', owner=B, code=stereo, wait=0.5)
     # (the amp's own switch is tried in Tests/mix_doubler.py; here a channel is told to count as doubled: `do engine doubled`)
     lr.cmd(a='sendPan', owner=B, id=S, pan=-0.6); before = snapshot(fresh())

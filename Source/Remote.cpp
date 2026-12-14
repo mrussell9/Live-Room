@@ -1490,6 +1490,42 @@ static bool givesTwoSides (const Engine& engine, const Member& m)
     return p != nullptr && p->getTotalNumOutputChannels() >= 2;
 }
 
+/*  The first pair of outputs the device offers that no other mix plays from, by its short name ("Outputs 1-2"), or
+    "": what the phone names in "Choose Outputs 1-2 in Hears through". The Mixes tab's rule (MixerPanel::freePair and
+    playingAt, 19b1a29): any overlap counts, a pair holding two single outputs, and the Main mix is another mix. */
+static String freePairFor (const Engine& engine, const Member& owner)
+{
+    // the mix the player hears: their own, or with none of their own the Main mix (whose own output is then not "another")
+    const auto ownMix = owner.mixIndex >= 0 && owner.mixOutput >= 0;
+    const auto except = ownMix ? owner.id : 0;
+
+    const auto overlaps = [] (int code, int other)
+    {
+        if (code < 0 || other < 0)
+            return false;
+
+        const auto a = Engine::firstChannelOf (code), b = Engine::firstChannelOf (other);
+        const auto aEnd = a + (Engine::isStereoOutput (code) ? 1 : 0), bEnd = b + (Engine::isStereoOutput (other) ? 1 : 0);
+        return a <= bEnd && b <= aEnd;
+    };
+
+    for (const auto code : engine.outputChoices())
+    {
+        if (! Engine::isStereoOutput (code) || (except != 0 && overlaps (code, engine.mainOutput)))
+            continue;
+
+        auto taken = false;
+
+        for (auto* m : engine.members)
+            taken = taken || (m->ownerId == 0 && m->mixIndex >= 0 && m->id != except && overlaps (code, m->mixOutput));
+
+        if (! taken)
+            return Engine::outputName (code).upToFirstOccurrenceOf (" (", false, false);
+    }
+
+    return {};
+}
+
 String Remote::describeBand() const
 {
     auto root = object();
@@ -1618,6 +1654,11 @@ String Remote::describeBand() const
         set (mix, "available", owner->mixIndex >= 0);
         set (mix, "mono", engine.mixIsMono (*owner));          // plays from a single output: its pans are kept but not used
         set (mix, "hearsTwoSides", engine.hearsTwoSides (*owner));   // their own mix plays from a pair; with no mix of their own, the Main mix does (read only)
+        {
+            const auto heard = engine.hears (*owner);              // (D9: the engine's one rule, as the Mac's amp page asks it)
+            set (mix, "hears", heard == Engine::Hears::two ? "two" : heard == Engine::Hears::one ? "one" : "none");
+        }
+        set (mix, "freePair", freePairFor (engine, *owner));     // for the mix they hear: a pair no other mix plays from ("Outputs 1-2"), or "" (read only)
         set (mix, "limiterDb", owner->mixLimiterDb);           // how hard its own limiter works now, dB of reduction (0 = idle)
         set (mix, "limiting", owner->mixTooLoud);              // "Too loud: lower Mix level" shows (the Mixes tab's rule)
 

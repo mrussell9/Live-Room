@@ -970,6 +970,13 @@ public:
         that cannot be heard by (Design/07 A3b; /state mix.hearsTwoSides). */
     bool hearsTwoSides (const Member& player) const;
 
+    /** What a player hears (docs/nam-plan.md 5e step D9): the one rule behind hearsTwoSides, the amp's page
+        (MainComponent's PageHost::hearing) and the phones (/state mix.hears). Their own mix if they have one (a mix
+        and an output chosen), else the Main mix: two sides from a pair, one output, or none. For an instrument, its
+        player's answer; `ownMix` says which mix it was. Message thread. */
+    enum class Hears { two, one, none };
+    Hears hears (const Member& player, bool* ownMix = nullptr) const;
+
     /*  (a test copy's only: a channel taken as doubled, or as not, whatever its plugin says. Set by StudioTest's
         `do engine doubled`; empty in the installed app.) */
     std::map<int, bool> doubledForTest;

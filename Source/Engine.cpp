@@ -2625,12 +2625,19 @@ bool Engine::isDoubled (const Member& m) const
 
 bool Engine::hearsTwoSides (const Member& player) const
 {
+    return hears (player) == Hears::two;
+}
+
+Engine::Hears Engine::hears (const Member& player, bool* ownMix) const
+{
     const auto* person = player.ownerId != 0 ? find (player.ownerId) : &player;
+    const auto own = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;   // a mix of their own
+    const auto output = own ? person->mixOutput : mainOutput;                               // else the Main mix
 
-    if (person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0)   // a mix of their own
-        return isStereoOutput (person->mixOutput);
+    if (ownMix != nullptr)
+        *ownMix = own;
 
-    return isStereoOutput (mainOutput);   // (off, -1, is not a pair)
+    return output < 0 ? Hears::none : isStereoOutput (output) ? Hears::two : Hears::one;
 }
 
 void Engine::pushMainGain (Member& m)

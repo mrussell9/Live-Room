@@ -2070,11 +2070,9 @@ MainComponent::MainComponent()
         for (auto* m : engine.members)
             if (m->processor() == &p)
             {
-                const auto* person = m->ownerId != 0 ? engine.find (m->ownerId) : m;
-                h.ownMix = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;
-                const auto one = h.ownMix ? engine.mixIsMono (*person) : engine.mainIsMono();
-                h.sides = engine.hearsTwoSides (*m) ? amp::PageHost::Hearing::Sides::twoSides
-                        : one ? amp::PageHost::Hearing::Sides::oneOutput : amp::PageHost::Hearing::Sides::noOutput;
+                const auto heard = engine.hears (*m, &h.ownMix);   // (the engine's one rule, D9)
+                h.sides = heard == Engine::Hears::two ? amp::PageHost::Hearing::Sides::twoSides
+                        : heard == Engine::Hears::one ? amp::PageHost::Hearing::Sides::oneOutput : amp::PageHost::Hearing::Sides::noOutput;
             }
 
         return h;

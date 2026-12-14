@@ -16,7 +16,9 @@
 #  6. a pedal's state changes with no change of `shape` (no room, then room given): `states` says so at once, and
 #     a phone that reads only /values sees it;
 #  7. a pedal the band does not have (deleted, then brought back by a scene that held it): no card, its entry in
-#     `board` with no switch and no knobs, state missing.
+#     `board` with no switch and no knobs, state missing;
+#  8. two pedals with the same name and one called "Boost": each entry names its own switch and knobs, none shared,
+#     so the page's cards (filed by entry, not by name) stay apart, and a knob turned on one moves that one alone.
 #
 # A band of the check's own (lr.own_band): one guitarist made here. The pedals are made-up files
 # (Tests/amp_models.py: random numbers, nothing downloaded). Silent test copy; never the real app.
@@ -74,6 +76,10 @@ class Phone:
         else: self.drawn = {'v': d['v'], 'states': d.get('states')}
         return fits
     def card(self, name): return {q['name']: q['i'] for q in self.desc['params'] if q['group'] == 'Pedals / ' + name}
+    def entry_card(self, n):
+        """the page's card for entry n of `board` (its switch and knobs by `i`, not filed by group name), by name"""
+        e = self.desc['board'][n]; want = [e['on']] + [k['i'] for k in e.get('knobs', [])] if 'on' in e else []
+        return {q['name'] + '#%d' % q['i']: q['i'] for q in self.desc['params'] if q['i'] in want}
     def cards(self): return [q['group'][len('Pedals / '):] for q in self.desc['params'] if q['group'].startswith('Pedals / ') and q['name'] in ('On', 'Boost')]
     def turn(self, i, v, with_shape=True):
         c = dict(a='param', id=G, i=i, v=v)
@@ -227,6 +233,27 @@ try:
     check('deleted from the saved pedals, then brought back by the scene that held it: in `board`, missing, with no switch and no knobs',
           gi is not None and p['board'][gi]['state'] == 'missing' and 'on' not in p['board'][gi] and 'knobs' not in p['board'][gi], p['board'])
     check('   and no card for it in /params; `states` says missing too', 'Green Drive' not in A.cards() and v['states'][gi] == 'missing', (A.cards(), v.get('states')))
+
+    say('--- 8. cards by board entry, not by name: two pedals called the same, and one called "Boost"')
+    twin = add_pedal(made['late'], name='Red Fuzz', knobs='drive,tone', paint='signal-red', knobStyle='cream', light='green')
+    called = add_pedal(made['a1_1'], name='Boost', knobs='drive', paint='racing-green', knobStyle='black', light='green')
+    say('   added: %s, %s' % ((twin.get('name'), twin.get('id')), (called.get('name'), called.get('id'))))
+    put = board('boost', RED, twin['id'], called['id']); v = settled(); A.read_list(); A.poll(); p = A.desc
+    check('the board takes them (%s)' % put, put.get('ok') is True, put)
+    say('   the board as said: %s' % [(x['name'], x.get('on'), [k['i'] for k in x.get('knobs', [])]) for x in p['board']])
+    entries = [A.entry_card(n) for n in range(len(p['board']))]
+    ids = [set(c.values()) for c in entries]
+    check('four entries, each playing with a switch: Boost, Red Fuzz, %s, %s' % (p['board'][2]['name'], p['board'][3]['name']),
+          len(p['board']) == 4 and all('on' in x for x in p['board']) and v['states'] == ['playing'] * 4, (p['board'], v.get('states')))
+    check('   every entry\'s switch and knobs are its own: no parameter is in two entries',
+          all(not (ids[a] & ids[b]) for a in range(4) for b in range(a + 1, 4)), ids)
+    check('   every one of them is listed in /params (the page finds each by its `i`)',
+          all(i in {q['i'] for q in p['params']} for c in ids for i in c), ids)
+    check('   the two Red Fuzz entries have a switch and three knobs each (Drive, Tone and the Level every pedal has), the pedal called Boost a switch and two',
+          [len(c) for c in ids[1:]] == [4, 4, 3], [len(c) for c in ids])
+    A.turn(p['board'][2]['knobs'][0]['i'], 0.2); time.sleep(0.4); A.poll()
+    check('   a knob turned on the second Red Fuzz moves that one alone',
+          abs(value_at(A.drawn, p, p['board'][2]['knobs'][0]['i']) - 0.2) < 0.01 and abs(value_at(A.drawn, p, p['board'][1]['knobs'][0]['i']) - 0.2) > 0.01)
 finally:
     lr.stop()
 

@@ -58,7 +58,7 @@
   .meter { height:4px; border-radius:2px; background:#0f1014; overflow:hidden; margin-top:-4px; }
   .meter i { display:block; height:100%; width:0; background:var(--green); transition:width .12s linear; }
   .field { display:flex; align-items:center; gap:10px; margin-top:10px; }
-  .field label { width:64px; color:var(--dim); font-size:13px; flex:none; }
+  .field label { min-width:64px; white-space:nowrap; color:var(--dim); font-size:13px; flex:none; }
   select { flex:1; min-width:0; font:inherit; color:var(--text); background:#262a33; border:1px solid var(--line); border-radius:10px; min-height:42px; padding:0 10px; }
   .note { font-size:13px; color:var(--dim); margin-top:8px; }
   .note.bad { color:var(--red); }
@@ -66,6 +66,7 @@
   .fader .labels .t.opens { cursor:pointer; }
   .fader .labels .t.opens::after { content:'›'; color:var(--dim); display:inline-block; margin-left:7px; transition:transform .15s; }
   .fader .labels .t.opens.open::after { transform:rotate(90deg); }
+  .fader .labels .t .pv { color:var(--dim); margin-left:10px; font-variant-numeric:tabular-nums; }
   .sendnote { font-size:12px; color:var(--dim); margin-top:2px; }
   .sendnote.mine { color:#6aa5ff; }
   .panrow { display:flex; align-items:center; gap:8px; min-height:44px; margin:2px 0 8px; }
@@ -1472,6 +1473,11 @@ function rigCard(p, r) {
 let openSend = null;
 const anyRig = id => { for (const m of (band ? band.members : [])) { const r = m.rig.find(x => x.id === id); if (r) return r; } return null; };
 const panText = v => { const n = Math.round(Math.abs(v) * 100); return n === 0 ? 'Centre' : (v < 0 ? 'L' : 'R') + n; };
+// the next step for a mix on one output: the first pair no other mix plays from, by name, as the Mac's Mixes tab says
+// it (mix.freePair, docs/protocol.md 5); "a pair" when none is free or Live Room does not say
+const choosePair = m => 'Choose ' + ((m && m.freePair) || 'a pair');
+// a channel's pan as the closed row shows it beside its name: off (my mix on one output), doubled, or where it sits
+const panShown = (now, mono) => mono ? 'off' : now.doubled ? 'doubled' : panText(now.pan || 0);
 
 function sendNote(s) {
   const id = s.id, line = el('div', 'sendnote');
@@ -1491,6 +1497,7 @@ function panRow(s) {
   const m = toggle('sendMute' + me + '_' + id, 'mm', 'M', () => (sendOf(id) || {}).mutedHere, on => ({ a: 'sendMute', owner: me, id, on }));
   row.append(el('span', 'cap', 'Pan'), range, ro, m);
   const why = el('div', 'note');
+  why.style.marginBottom = '12px';
   range.addEventListener('input', () => { ro.textContent = panText(+range.value); postSoon(key, { a: 'sendPan', owner: me, id, pan: +range.value }); });
   const down = () => { dragging++; hold(key); }, up = () => { dragging = Math.max(0, dragging - 1); hold(key); };
   range.addEventListener('pointerdown', down);
@@ -1544,7 +1551,7 @@ function showPerson(p) {
     top.append(toggle('click' + p.id, '', 'Click', () => (person() || { mix: {} }).mix.click, on => ({ a: 'mixClick', owner: me, on })));
     mix.append(top);
 
-    mix.append(chooser('out' + p.id, 'Plays from', [[-1, 'Off']].concat(band.outputs.map(o => [o.code, o.name])),
+    mix.append(chooser('out' + p.id, 'Hears through', [[-1, 'Off']].concat(band.outputs.map(o => [o.code, o.name])),
                        () => (person() || { mix: {} }).mix.output, v => ({ a: 'mixOutput', owner: me, code: +v }), () => (person() || { mix: {} }).mix.outputName + ' (not connected)'));
 
     const warn = el('div', 'note');
@@ -1572,14 +1579,23 @@ function showPerson(p) {
       const name = row.querySelector('.t');
       name.classList.add('opens');
       name.classList.toggle('open', openSend === id);
+      if (openSend !== id) {   // closed: its pan beside the name ("Centre ›", "doubled ›", "off ›"), so a tap finds it
+        const pv = el('span', 'pv');
+        name.append(pv);
+        updaters.push(() => { pv.textContent = panShown(sendOf(id) || {}, !!(person() || { mix: {} }).mix.mono); });
+      }
       name.addEventListener('click', () => { openSend = openSend === id ? null : id; shape = ''; render(); });
       sends.append(row, sendNote(s));
       if (openSend === id) sends.append(...panRow(s));
     }
 
     // a mix on one output: every pan reads off, said once (Design/04 2.2; the Mac says it in the header band)
-    const oneOutput = el('div', 'note', 'One output: pan is off.');
-    updaters.push(() => { oneOutput.style.display = (person() || { mix: {} }).mix.mono ? '' : 'none'; });
+    const oneOutput = el('div', 'note');
+    updaters.push(() => {
+      const m = (person() || { mix: {} }).mix;
+      oneOutput.textContent = 'One output: pan is off. ' + choosePair(m) + ' in Hears through.';
+      oneOutput.style.display = m.mono ? '' : 'none';
+    });
     sends.append(oneOutput);
 
     if (ordered.length) { app.append(sends); return; }
@@ -1798,18 +1814,23 @@ function arrange() {
     rest.forEach((p, n) => { const from = n - n % 20; cardIn((from + 1) + '–' + Math.min(from + 20, rest.length), '').items.push(p); });
   }
 
-  // The built-in amp's pedals: one card for each pedal in the board's order (the list comes in the order of the
-  // places), each knowing its entry of `board`; a pedal whose controls are hidden (not on this computer) still has a
-  // card, with its name and why it is not playing (docs/protocol.md 7; Design/07 A17.10).
+  // The built-in amp's pedals: one card for each entry of `board`, in the board's order, holding the controls that
+  // entry names (`on` and `knobs[].i`), never filed by name: two pedals called the same, or one called "Boost", keep
+  // a card each. A pedal whose controls are hidden (not on this computer) still has a card, with its name and why it
+  // is not playing (docs/protocol.md 7; Design/07 A17.10).
   if (Array.isArray(desc.board) && (desc.board.length || sections.has('Pedals'))) {
-    const was = sections.get('Pedals') || new Map(), cards = new Map();
-    const byOn = new Map([...was.values()].map(c => [c.items.length ? c.items[0].i : null, c]));
+    const was = sections.get('Pedals') || new Map(), cards = new Map(), taken = new Set();
+    const byI = new Map(all.map(p => [p.i, p]));
     desc.board.forEach((e, n) => {
-      const card = (typeof e.on === 'number' && byOn.get(e.on)) || { title: e.name, items: [] };
-      card.entry = e; card.at = n;
-      cards.set('board' + n, card);
+      const ids = typeof e.on === 'number' ? [e.on].concat((e.knobs || []).map(k => k.i)) : [];
+      const items = ids.map(i => byI.get(i)).filter(p => p && !taken.has(p.i));
+      items.forEach(p => taken.add(p.i));
+      cards.set('board' + n, { title: e.name, items, entry: e, at: n });
     });
-    for (const [k, c] of was) if (!c.entry) cards.set(k, c);   // (a card the board does not name: kept, after it)
+    for (const [k, c] of was) {   // (controls the board does not name: kept, after its cards)
+      const left = c.items.filter(p => !taken.has(p.i));
+      if (left.length) cards.set(k, Object.assign({}, c, { items: left }));
+    }
     const ordered = new Map();
     for (const [k, v] of sections) { ordered.set(k, k === 'Pedals' ? cards : v); if (k === 'Levels' && !sections.has('Pedals')) ordered.set('Pedals', cards); }
     if (!ordered.has('Pedals')) ordered.set('Pedals', cards);
@@ -1834,7 +1855,15 @@ function arrange() {
 }
 
 const valueOf = p => (vals && vals.v[p.k]) || 0;
-const textOf = p => (vals && vals.t[p.k]) || '';
+const textOf = p => {
+  const t = (vals && vals.t[p.k]) || '';
+  // the built-in amp's Doubler spread reads as on the Mac (07 A3b): "6 ms · tight", one decimal while being turned
+  if (desc && desc.board && p.name === 'Doubler spread') {
+    const ms = parseFloat(t);
+    if (isFinite(ms)) { const whole = Math.round(ms); return (free('p' + view.id + '_' + p.i) ? whole : ms.toFixed(1)) + ' ms · ' + (whole <= 8 ? 'tight' : whole <= 14 ? 'medium' : 'loose'); }
+  }
+  return t;
+};
 // (the built-in amp: with the `shape` the list was read under, so a knob turned on a list a moment old does nothing
 //  rather than land on whichever pedal now stands in that place; docs/protocol.md 7)
 const setParam = (p, v) => postSoon('p' + view.id + '_' + p.i, Object.assign({ a: 'param', id: view.id, i: p.i, v }, desc && desc.board ? { shape: desc.shape || 0 } : {}));
@@ -5425,7 +5454,7 @@ function showPlugin() {
   // the built-in amp: what is on a board is the computer's to change (Design/07 A17.10)
   if (desc.board && section === 'Pedals') {
     const owner = ownerOf(view.id);
-    app.append(el('p', 'hint', 'Adding and moving pedals is on the computer: ' + (owner ? owner.name + '\'s gear' : 'the player\'s gear') + ', ' + desc.plugin + ', Pedals, Edit pedals.'));
+    app.append(el('p', 'hint', 'Adding and moving pedals is on the computer: ' + pedalRoute(owner) + ' › Edit pedals.'));
   }
 }
 
@@ -5434,9 +5463,11 @@ function showPlugin() {
 // (only its name and the reason: the Mac draws no knobs for it either), or the computer is at its limit (its
 // footswitch and knobs still work and are kept, dimmed). `states` in /values says it as it changes.
 const ownerOf = id => band && band.members.find(m => m.rig.some(r => r.id === id));
-const pedalWhy = state => state === 'missing' ? 'Not playing: not on this computer'
-                        : state === 'unreadable' ? 'Not playing: its file could not be read'
-                        : state === 'noRoom' ? 'Not playing: computer at its limit' : '';
+// where the board is on the computer, as a route: "Yash's gear › Neural Amp Modeler › Pedals"
+const pedalRoute = owner => (owner ? owner.name + '\'s gear' : 'the player\'s gear') + ' › ' + desc.plugin + ' › Pedals';
+const pedalWhy = state => state === 'missing' ? 'Not playing: not on this computer. Fix it on the computer: ' + pedalRoute(ownerOf(view.id)) + '.'
+                        : state === 'unreadable' ? 'Not playing: its file could not be read. Fix it on the computer: ' + pedalRoute(ownerOf(view.id)) + '.'
+                        : state === 'noRoom' ? 'Not playing: computer at its limit. Try again on the computer.' : '';
 
 function pedalState(card, box, controls) {
   const why = el('div', 'why'), at = card.at;
@@ -5450,13 +5481,27 @@ function pedalState(card, box, controls) {
   });
 }
 
-// Under the Doubler's row: a player whose own mix plays from one output hears the plain guitar. Only then (mix.mono),
-// as the Mac's amp page and Mixes tab say it: hearsTwoSides is false with no output chosen too, and nothing is said then.
+// Under the Doubler's row (Design/07 A3b). On: a player who hears one output hears the plain guitar, said with the
+// next step. Their own mix on one output: "Not heard in your headphones" (another player's amp: "in Yash's"), choose a
+// pair in Hears through; no mix of their own and the Main mix on one output: the room's speakers, and the Main mix's
+// Output is the computer's. By mix.hears, the engine's one rule (D9); a Live Room that does not say it: mix.mono.
+// No output at all says nothing here, as on the Mac. Off: one grey line saying what it does.
+const doublerWord = () => { const r = anyRig(view.id) || {}; return r.type === 'Bass' ? 'bass players' : 'guitarists'; };
+
 function doublerNote(item) {
-  const line = el('div', 'note', 'Not heard in your headphones: one output');
+  const line = el('div', 'note');
   updaters.push(() => {
-    const owner = ownerOf(view.id);
-    line.style.display = valueOf(item) > 0.5 && owner && owner.mix && owner.mix.mono === true ? '' : 'none';
+    const owner = ownerOf(view.id), m = (owner && owner.mix) || {}, mine = owner && owner.id === me;
+    const one = m.hears !== undefined ? m.hears === 'one' : m.mono === true;
+    const ownMix = m.available !== false && m.output >= 0;
+    if (valueOf(item) <= 0.5) {
+      line.textContent = 'Sounds like two ' + doublerWord() + ' playing ' + (mine || !owner ? 'your' : owner.name + '\'s') + ' part, one left, one right.';
+    } else if (one) {
+      line.textContent = ownMix
+        ? 'Not heard in ' + (mine || !owner ? 'your' : owner.name + '\'s') + ' headphones: one output. ' + choosePair(m) + ' in Hears through.'
+        : 'Not heard on the room\'s speakers: one output. ' + choosePair(m) + ' in the Main mix\'s Output, on the computer.';
+    } else line.textContent = '';
+    line.style.display = line.textContent ? '' : 'none';
   });
   return line;
 }
