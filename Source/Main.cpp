@@ -589,7 +589,12 @@ public:
     static bool testBuildWithoutItsOwnData()
     {
         const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
+       #if JUCE_WINDOWS   // (a path is written with backslashes here, and without regard to capitals: the Mac's text below would never be
+                          //  found, and this guard would do nothing. docs/windows-port-plan.md 2.2; compiled in step W1, first run in W2)
+        return exe.replaceCharacter ('\\', '/').containsIgnoreCase ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
+       #else
         return exe.contains ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
+       #endif
     }
 
     void initialise (const String&) override
