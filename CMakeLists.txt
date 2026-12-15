@@ -138,35 +138,7 @@ add_custom_command(TARGET LiveRoom POST_BUILD
     COMMENT "The Stage's pictures in the bundle made the same as Assets/stage")
 
 juce_add_binary_data(LiveRoomAssets SOURCES
-    Assets/room.jpg
     Assets/appicon.png
-    Assets/drums_blue.png
-    Assets/drums_black.png
-    Assets/toneking_turquoise.png
-    Assets/toneking_red.png
-    Assets/toneking_brown.png
-    Assets/toneking_cream.png
-    Assets/nolly_head_clean.png
-    Assets/nolly_cab_clean.png
-    Assets/nolly_head_crunch.png
-    Assets/nolly_cab_crunch.png
-    Assets/nolly_head_rhythm.png
-    Assets/nolly_cab_rhythm.png
-    Assets/nolly_head_lead.png
-    Assets/nolly_cab_lead.png
-    Assets/darkglass_cab_2x10.png
-    Assets/darkglass_cab_8x10.png
-    Assets/darkglass_pedal_b7k.png
-    Assets/darkglass_pedal_vdu.png
-    Assets/guitar_strat.png
-    Assets/guitar_lespaul.png
-    Assets/guitar_es335.png
-    Assets/guitar_acoustic.png
-    Assets/bass_pbass.png
-    Assets/bass_pjbass.png
-    Assets/bass_ric4001.png
-    Assets/keys.png
-    Assets/vocals.png
     Assets/remote.html
     Assets/stage/credits.json
     Assets/software_credits.json)

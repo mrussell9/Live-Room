@@ -7,7 +7,6 @@
 #include "Studio/Project.h"
 #include "PluginParameters.h"
 #include "Presets.h"
-#include "Art.h"
 #include "StageLiveView.h"
 
 /*  THE STAGE TAB. See StagePanel.h for how it is driven, and docs/stage3-plan.md for what is built in this stage
@@ -1320,15 +1319,10 @@ public:
             g.fillRoundedRectangle (area.toFloat(), ui::corner);
             g.setColour (on ? ui::sel : ui::line);
             g.drawRoundedRectangle (area.toFloat().reduced (0.5f), ui::corner, on ? 1.5f : 1.0f);
-            const auto& t = tiles[(size_t) i];
-            const auto& picture = art::sprite (t.type, t.acoustic ? acousticModel : 0).image;
-
-            if (picture.isValid())
-                g.drawImage (picture, area.reduced (10, 6).withTrimmedBottom (18).toFloat(), RectanglePlacement::centred);
-
+            const auto& t = tiles[(size_t) i];   // (label only: the first room's pictures are gone; this sheet goes in step 6)
             g.setColour (on ? ui::text1 : ui::text2);
             g.setFont (ui::small());
-            g.drawText (t.label, area.withTrimmedTop (area.getHeight() - 20), Justification::centred);
+            g.drawText (t.label, area, Justification::centred);
         }
 
         // the captions over the fields

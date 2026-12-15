@@ -1,5 +1,4 @@
 #include "PlayerScreen.h"
-#include "Art.h"
 #include "PluginParameters.h"
 #include "Presets.h"
 #include "Studio/Studio.h"

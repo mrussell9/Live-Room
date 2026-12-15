@@ -13,7 +13,8 @@
 #  5. after a quit and a launch with two made-up plugins that cannot be found: a look-alike by its plugin's name (Tone
 #     King: followed, its own board, the colour row; the colour kept while hidden and back when shown again) and any
 #     other plugin (a picture-only board, three pedals, each size, none);
-#  6. GET /art/look/: a stack's cut-out; every other name refused; /art/ as before;
+#  6. GET /art/look/: a stack's cut-out; the items the amp pages ask (Tone King, Nolly: a cut-out or the middle place's
+#     layer); every other name refused; /art/ has the icon and no longer the first room's pictures;
 #  7. the page, in WebKit at 390 and 320 wide: the card's row, the sheet, a tap on a head, a cab, Matches, pedals,
 #     Tone King's colour, Hide amp and back (its colour kept), grey during a take with taps doing nothing, a lost
 #     command, a change made elsewhere, and a phone that slept across a change. Pictures in <work>/shots/looks-*.png.
@@ -141,10 +142,16 @@ try:
     say('== 6. /art/look/')
     code, kind, data = art('/art/look/nam_dark_4x12.png')
     check('a stack\'s cut-out: a PNG', code == 200 and kind == 'image/png' and data[:8] == b'\x89PNG\r\n\x1a\n', (code, kind, len(data)))
-    for bad in ('/art/look/toneking_cream.png', '/art/look/nam_../../stage.json.png', '/art/look/nam_dark_4x12x.png', '/art/look/..%2Fstage.png',
-                '/art/look/nam_DARK_4x12.png', '/art/look/.png', '/art/look/nam_dark_4x12.json'):
+    # the phone's amp pages ask for the rooms' own pictures (docs/cleanup-old-stage.md 5.1 A): a cut-out, else the middle place's layer
+    for item in ('toneking_cream', 'nolly_crunch_crunch', 'nolly_lead_rhythm', 'darkglass_8x10'):
+        code, kind, data = art('/art/look/%s.png' % item)
+        check('an item the rooms ask for: %s, a PNG' % item, code == 200 and kind == 'image/png' and data[:8] == b'\x89PNG\r\n\x1a\n', (code, kind, len(data)))
+    for bad in ('/art/look/toneking_mauve.png', '/art/look/nolly_lead_lead.hit.png', '/art/look/nam_../../stage.json.png', '/art/look/nam_dark_4x12x.png',
+                '/art/look/..%2Fstage.png', '/art/look/nam_DARK_4x12.png', '/art/look/.png', '/art/look/nam_dark_4x12.json', '/art/look/board_nolly.png'):
         code, _, _ = art(bad); check('refused: %s (%s)' % (bad, code), code == 404, code)
-    code, kind, data = art('/art/toneking_cream.png'); check('/art/ as before (a picture built into the app)', code == 200 and data[:4] == b'\x89PNG', code)
+    code, kind, data = art('/art/appicon.png'); check('/art/: the icon built into the app', code == 200 and data[:4] == b'\x89PNG', code)
+    for gone in ('/art/toneking_cream.png', '/art/nolly_head_lead.png', '/art/room.jpg'):
+        code, _, _ = art(gone); check('/art/: the first room\'s picture is gone: %s (%s)' % (gone, code), code == 404, code)
 
     say('== 5. after a quit and a launch: a look-alike and any other plugin')
     T = add('Guitar'); O = add('Guitar'); settle()

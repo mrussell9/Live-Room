@@ -238,7 +238,7 @@ String itemFor (const Member& m)
     {
         case InstrumentType::drums:   return pick ({ "drums_blue", "drums_black" });
         case InstrumentType::guitar:  return pick ({ "strat", "lespaul", "es335", "acoustic" });
-        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (art::models' third bass, the 4001, is not in the room's catalogue)
+        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (a third bass, the 4001, is not in the room's catalogue)
         case InstrumentType::keys:    return "keys";
         case InstrumentType::vocals:  return "mic";
     }

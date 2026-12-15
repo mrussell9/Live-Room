@@ -453,7 +453,7 @@ struct Member
     String name;
     String uid;                          // stays the same for as long as this member exists, in the room or saved away
     String label;                        // what its player calls this instrument ("Tele", "Drop D"); empty for the usual name
-    int model = 0;                       // which picture stands for it in the room (index into art::models for the type): only a picture
+    int model = 0;                       // which picture stands for it in the room (stage::itemFor reads it for the type): only a picture
     int inputRight = -1;                 // taking a stereo pair: the input for its right side (inputChannel is the left)
     bool takesPair() const   { return source || type == InstrumentType::drums; }   // an audio source, or drums heard as a module's own sound
     bool source = false;                 // an audio source (a tablet, a phone, a player) on a line input: kept like a microphone (always on, beside its
@@ -747,7 +747,7 @@ public:
     bool canUndoMove() const;
     String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"; for an amp picture "Undo amp picture of Electric"
     bool undoMove();
-    /** How an instrument looks in the rooms (Member::model, an index into art::models for its type). Only a picture:
+    /** How an instrument looks in the rooms (Member::model, read for its type by stage::itemFor). Only a picture:
         no sound, mix, phone or take reads it. Refuses a picture its type does not have (an electric guitar is not
         given the acoustic's, nor the other way: that is another instrument), and any change while the
         band is recorded or counted in (the sidebar has one rule for all it offers). Returns whether it changed.

@@ -1,5 +1,5 @@
 #include "Remote.h"
-#include "Art.h"
+#include "BinaryData.h"
 #include "Presets.h"
 #include "PluginParameters.h"
 #include "SuperiorState.h"
@@ -1231,12 +1231,22 @@ void Remote::answer (StreamingSocket& socket)
     }
     else if (method == "GET" && path.startsWith ("/art/look/") && path.endsWith (".png"))
     {
-        // a cut-out of one of Live Room's own amp stacks (nam_<head>_<cab>), for the phone's How it looks: the one the
-        // Gear sidebar shows, from the equipment room's pictures in the app. Only "nam_" names, letters, digits and _,
-        // so no path can be made from it. Read here, on the server's own thread; nothing of the engine is asked.
+        // an amp as the rooms draw it, for the phone: one of Live Room's own stacks (nam_<head>_<cab>, How it looks) or
+        // any item the rooms can ask for (stage::everyItemAsked: toneking_<colour> for the Tone King page,
+        // nolly_<head>_<cab> for the Nolly page). Its cut-out, as the Gear sidebar shows it, else its picture on the
+        // equipment room's middle place (layers/eq2.amp: every head and cabinet has one, not every one a cut-out).
+        // Only those names, letters, digits and _, so no path can be made from it. Read here, on the server's own
+        // thread; nothing of the engine is asked.
+        static const auto asked = stage::everyItemAsked();
         const auto name = path.substring (10).dropLastCharacters (4);
-        const auto file = name.isNotEmpty() && name.startsWith ("nam_") && name.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789_")
-                              ? stage::artFolder (stage::Room::equipment).getChildFile ("cutouts").getChildFile (name + ".png") : File();
+        File file;
+
+        if (name.isNotEmpty() && name.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789_") && (name.startsWith ("nam_") || asked.contains (name)))
+            if (const auto folder = stage::artFolder (stage::Room::equipment); folder != File())
+                for (auto where : { "cutouts", "layers/eq2.amp" })
+                    if (const auto f = folder.getChildFile (where).getChildFile (name + ".png"); file == File() && f.existsAsFile())
+                        file = f;
+
         MemoryBlock data;
 
         if (file != File() && file.existsAsFile() && file.getSize() < 4 * 1024 * 1024 && file.loadFileAsData (data) && data.getSize() > 0)
@@ -1254,7 +1264,7 @@ void Remote::answer (StreamingSocket& socket)
     }
     else if (method == "GET" && path.startsWith ("/art/") && path.endsWith (".png"))
     {
-        // the app's own pictures (amps, instruments), e.g. /art/toneking_cream.png
+        // the app's own pictures built into it: since the first room went (docs/cleanup-old-stage.md step 2), only the icon, /art/appicon.png
         const auto name = path.substring (5).replaceCharacter ('.', '_').retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789_");
         int size = 0;
 
