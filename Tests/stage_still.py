@@ -2,7 +2,7 @@
 # whether building its pictures disturbs the audio thread. A full band in the room at one window size, in a test copy:
 #   1. memory: the copy's footprint (vmmap -summary: now, the highest it reached, and by kind) once the band is in the
 #      room, after use (the band composited again and again, Player settings opened and closed, the window made larger
-#      and smaller) and after a rest; the same band and the same steps without the art; the difference, the middle of
+#      and smaller) and after a rest; the same band and the same steps without the art (the plain room); the difference, the middle of
 #      --runs runs. The footprint differs between runs: one run is not a figure.
 #   2. --sound: the band's amp plugins are loaded either way; with this the same number of seconds at rest and in use
 #      are compared for late blocks, the device's own count and the slowest block (nothing is heard: no inputs, and
@@ -150,7 +150,7 @@ def one(art, n):
             # (the app's places are the eight of woodroom-b: a catalogue of another room's places is refused)
             print('skipped: this copy has no catalogue that fits its places (%s)' % ART); lr.stop(); sys.exit(0)
         if n == 0:
-            check('%s: the Stage is %s' % ('art' if art else 'plain', 'the photoreal room' if art else 'the older room'), bool(d.get('photoreal')) == art)
+            check('%s: the Stage is %s' % ('art' if art else 'plain', 'the photoreal room' if art else 'the plain room (no pictures)'), bool(d.get('photoreal')) == art)
             if art:
                 f = d['roomView']['frame']
                 print('        composite %dx%d in %.0f ms (plate %.0f ms); held: picture %.1f, plate at this size %.1f, decoded layers %.1f, layers at this size %.1f, outlines and patches %.1f, masks %.2f MB'

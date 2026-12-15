@@ -196,7 +196,7 @@ void GearRoom::paintPicture (Graphics& g)
 StringArray GearRoom::chosenSpots() const
 {
     // the chosen instrument: outlined, where it is seen (the owner's word of 2026-12-11), when the player has more than one;
-    // in the three places and in the older room alike (the coordinator's word of 2026-12-11)
+    // in the three places and in a catalogue of the one place "eq" alike (the coordinator's word of 2026-12-11)
     StringArray out;
 
     if (art == nullptr)

@@ -8,7 +8,7 @@
 
     The pictures are the stage-artist's second catalogue (stage::artFolder (Room::equipment), art/stage/equipment.json), put
     together by a stage::Art of its own; what stands where is stage::layoutEquipment's. Without a catalogue the front is
-    drawn as plain blocks with names on them, on a dark ground: never the older room.
+    drawn as plain blocks with names on them, on a dark ground.
 
     It owns no settings and keeps ids, never a Member*. Message thread only. */
 class GearRoom final : public Component,

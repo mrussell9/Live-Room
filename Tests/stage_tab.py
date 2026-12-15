@@ -1,5 +1,5 @@
 # The Stage tab (redesign stages 3 and 3b, one home per setting), behaviour: what Tests/stage_shots.py (pictures, the marker
-# lane sweep) does not cover. One Stage with no modes: gear drags always (not under 4 px), M, the one-way live light and
+# lane sweep) does not cover. One Stage with no modes (moving a player between places: Tests/stage_places.py), M, the one-way live light and
 # Standby, the Add player sheet reaching the engine, a click on a player opens their screen (revision S), Escape or
 # a click on empty floor closes it, their gear opens from its header (its sections; no Sound, Level or Output to mixes), a warning line opening its menu there, the right-click menu (commands only), the
 # Stage's "No headphones chosen" opening that player's mix with Hears through's menu open, the "Mix" link, names, source and
@@ -119,19 +119,6 @@ try:
     check('Escape while adding a player: the live room', sidebar.closed(dump()))
     run('do stagetab select %d' % Y, 'wait 200')
     check('P and I are not the Stage\'s keys any more', not run('do stagetab key P') and not run('do stagetab key I'))
-
-    # --- dragging gear: always, but not under 4 px
-    p0 = marker(dump(), Y); x0, y0 = p0['posX'], p0['posY']
-    run('do stagetab drag %d 3 0' % Y, 'wait 200')
-    p1 = marker(dump(), Y)
-    check('a 3 px drag does not move the gear (%.4f -> %.4f)' % (x0, p1['posX']), near(p1['posX'], x0, 1e-5) and near(p1['posY'], y0, 1e-5))
-    run('do stagetab drag %d 70 -30' % Y, 'wait 200')
-    p2 = marker(dump(), Y)
-    if dump().get('photoreal'):   # (the photoreal room moves a player between places, not to a free position: Tests/stage_photo.py checks it)
-        print('      (photoreal room, from %s: no free position to drag to; place moves are stage_photo\'s)' % dump().get('artFolder'))
-    else:
-        check('a longer drag moves it, with no mode to switch (%.3f,%.3f -> %.3f,%.3f)' % (x0, y0, p2['posX'], p2['posY']), abs(p2['posX'] - x0) > 0.005 or abs(p2['posY'] - y0) > 0.005)
-    run('do stagetab drag %d -70 30' % Y, 'wait 200')
 
     # --- markers are status only: no fader, a line only for a problem
     d = dump()

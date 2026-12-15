@@ -160,8 +160,8 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room
     }
 
     // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused (ids and
-    // names in order, and the orders of preference). The pictures made for the older room of 14 places are, since
-    // 2026-12-10: the Stage then keeps its older room picture (RoomComponent without art)
+    // names in order, and the orders of preference). The pictures made for the earlier room of 14 places are, since
+    // 2026-12-10: the Stage then draws the plain room (RoomComponent without art)
     const auto& table = plan();
     auto same = table.stations.size() == c->places.size();
 
@@ -753,7 +753,7 @@ File artFolder (Room room)
     // folder of their own.
     const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty();
 
-    if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for the older room)
+    if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for no pictures: the plain room)
         return {};
 
     // LIVEROOM_STAGE_ART, LIVEROOM_EQUIPMENT_ART: another catalogue folder (the stage-artist's builds)

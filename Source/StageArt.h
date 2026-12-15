@@ -13,7 +13,8 @@
     filtered while painting.
 
     The catalogue is the one built into the app (Resources/stage); a test copy may name another with
-    LIVEROOM_STAGE_ART=<catalogue folder>. With none that fits the app's places the Stage draws the older room picture.
+    LIVEROOM_STAGE_ART=<catalogue folder>. With none that fits the app's places the Stage draws the plain room (a dark
+    room with a title and one line: RoomComponent::paint), never an older picture.
 
     TWO ROOMS (Design/03-stage.md revision T). The live room, with the band on its eight places, and the equipment
     room, with one player's own gear at the front of a room that is otherwise scenery. Each is a catalogue of the same
@@ -139,8 +140,8 @@ Rectangle<double> cropFor (const Catalogue&, double w, double h);
 
 /** The catalogue folder: the one built into the app (Resources/stage; the equipment room's is Resources/stage-equipment);
     in a test copy (LIVEROOM_DATA_DIR set) LIVEROOM_STAGE_ART names another (LIVEROOM_EQUIPMENT_ART for the equipment
-    room), and LIVEROOM_NO_STAGE_ART asks for none of either. None: the Stage draws the older room picture, and the
-    equipment room its plain ground. */
+    room), and LIVEROOM_NO_STAGE_ART asks for none of either. None: the Stage draws the plain room (RoomComponent::paint),
+    and the equipment room its plain ground. */
 File artFolder (Room = Room::live);
 
 /** This process's physical footprint, in bytes (what Activity Monitor calls Memory). */

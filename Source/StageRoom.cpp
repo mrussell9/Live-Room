@@ -1107,8 +1107,12 @@ Point<float> RoomComponent::standPoint (int ownerId) const
         return { 1.0e6f, 0.0f };
     }
 
-    const auto mat = matOf (ownerId);
-    return mat.isEmpty() ? Point<float> ((float) getWidth() * 0.5f, 0.0f) : Point<float> (mat.getCentreX(), mat.getBottom());
+    // the plain room: the order the players were added
+    for (int i = 0; i < engine.members.size(); ++i)
+        if (engine.members[i]->id == ownerId)
+            return { (float) i, 0.0f };
+
+    return { 1.0e6f, 0.0f };
 }
 
 Point<int> RoomComponent::bareFloor() const

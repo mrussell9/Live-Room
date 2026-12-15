@@ -2,7 +2,6 @@
 #include "DrumNotesPanel.h"
 #include "PluginParameters.h"
 #include "PluginScreen.h"
-#include "Art.h"
 #include "Studio/StudioView.h"
 #include "Studio/StudioSheets.h"
 #include "MixerPanel.h"
@@ -25,91 +24,6 @@ void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justific
     g.setFont (ui::caption());
     g.drawText (text, area, justification);
 }
-
-/*  The room as rendered (Design/03-stage.md P1 and P12): no dimming of the room, no tone on the gear, and standby
-    changes nothing in the room (P8): the strip says it. (The older room picture, drawn when there is no catalogue.) */
-const Image& gearOrStandby (const Image& source, bool)   { return source; }
-}
-
-//==============================================================================
-MemberComponent::MemberComponent (RoomComponent& r, int id)  : memberId (id), room (r) {}
-
-bool MemberComponent::hitTest (int x, int y)
-{
-    const Point<float> p ((float) x, (float) y);
-    auto* m = room.engine.find (memberId);
-
-    if (m == nullptr)
-        return false;
-
-    // Only the instrument itself (and its shadow) is clickable, not the empty corners of its picture.
-    auto hits = [p] (const Image& image, Rectangle<float> area)
-    {
-        if (area.isEmpty() || ! area.contains (p))
-            return false;
-
-        const auto ix = roundToInt ((p.x - area.getX()) / area.getWidth() * (float) image.getWidth());
-        const auto iy = roundToInt ((p.y - area.getY()) / area.getHeight() * (float) image.getHeight());
-        return image.getBounds().contains (ix, iy) && image.getPixelAt (ix, iy).getAlpha() > 40;
-    };
-
-    return hits (art::sprite (m->type, m->model).image, spriteArea);
-}
-
-void MemberComponent::paint (Graphics& g)
-{
-    auto* m = room.engine.find (memberId);
-
-    if (m == nullptr)
-        return;
-
-    // Only the instrument is drawn here; the player's marker (StagePanel) floats over the room.
-    const auto& picture = art::sprite (m->type, m->model).image;
-    g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (gearOrStandby (picture, m->standby), spriteArea);
-}
-
-void MemberComponent::mouseDown (const MouseEvent& e)
-{
-    // Everything a member carries acts as one unit: clicking any of it selects them, dragging moves them.
-    auto* m = room.engine.find (memberId);
-    stationId = m != nullptr && m->ownerId != 0 ? m->ownerId : memberId;
-    room.pick (memberId);
-    dragged = false;
-
-    if (auto* owner = room.engine.find (stationId))
-        posAtDragStart = owner->pos;
-
-    if (e.mods.isPopupMenu() && room.onContextMenu)
-        room.onContextMenu (memberId, this);
-}
-
-void MemberComponent::mouseDrag (const MouseEvent& e)
-{
-    auto* owner = room.engine.find (stationId);
-
-    // (a move starts only after 4 px, so a click is never a move)
-    if (owner == nullptr || e.mods.isPopupMenu() || (! dragged && e.getDistanceFromDragStart() < 4))
-        return;
-
-    const auto area = room.imageArea();
-    const auto delta = (e.getScreenPosition() - e.getMouseDownScreenPosition()).toFloat();
-    owner->pos = room.constrain ({ posAtDragStart.x + delta.x / area.getWidth(), posAtDragStart.y + delta.y / area.getHeight() });
-    dragged = true;
-    room.layoutMembers();
-}
-
-void MemberComponent::mouseUp (const MouseEvent&)
-{
-    // (a click only selects: which instrument is live is the marker's live light, so a stray click never changes the sound)
-    if (std::exchange (dragged, false))
-        room.engine.touch();
-}
-
-void MemberComponent::mouseDoubleClick (const MouseEvent& e)
-{
-    if (! e.mods.isPopupMenu() && room.onActivate)
-        room.onActivate (memberId, this);
 }
 
 //==============================================================================
@@ -150,7 +64,7 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
         }
         else
         {
-            Logger::writeToLog ("stage art: " + error);   // (the room keeps its older picture)
+            Logger::writeToLog ("stage art: " + error);   // (the room is the plain one: paint)
         }
     }
 }
@@ -186,39 +100,22 @@ void RoomComponent::mouseExit (const MouseEvent&)
     repaint();
 }
 
-Rectangle<float> RoomComponent::imageArea() const
+String RoomComponent::plainTitle()
 {
-    // The room picture always covers the whole component, anchored to the bottom: the floor is always seen,
-    // the ceiling crops first, the sides crop evenly.
-    const auto w = (float) getWidth(), h = (float) getHeight();
-    const auto height = jmax (h, w / art::roomAspect);
-    auto area = Rectangle<float> (height * art::roomAspect, height).withCentre ({ w * 0.5f, h - height * 0.5f });
-
-    // With many players the Stage's marker lanes can rise so high that too little floor is left above them for
-    // the gear (three lanes in a small window). Then the picture moves up, so at least about half the floor's
-    // depth stands above the lanes; the ceiling crops more, and below the picture its floor carries on (paint).
-    if (floorLimit >= 0.0f)
-    {
-        const auto floorTopY = area.getY() + art::floorTop * area.getHeight();
-        const auto available = floorLimit - 12.0f - floorTopY;
-        const auto wanted = 0.55f * (1.0f - art::floorTop) * area.getHeight();
-
-        if (available < wanted)
-            area = area.translated (0.0f, -jmin (wanted - available, jmax (0.0f, floorTopY - 24.0f)));
-    }
-
-    return area;
+   #if JUCE_WINDOWS
+    return "The room's picture is not in the Windows version yet";   // (until the port's step W6 builds the pictures there)
+   #else
+    return "The room's picture can't be shown";
+   #endif
 }
 
-Point<float> RoomComponent::constrain (Point<float> pos) const
+String RoomComponent::plainText()
 {
-    // Keep members on the floor and inside the part of the room that's on screen.
-    const auto area = imageArea();
-    const auto left = (60.0f - area.getX()) / area.getWidth(), right = ((float) getWidth() - 60.0f - area.getX()) / area.getWidth();
-    const auto front = floorLimit >= 0.0f ? floorLimit - 12.0f : (float) getHeight() - 60.0f;   // (above the Stage's marker lane)
-    const auto bottom = (front - area.getY()) / area.getHeight();
-    return { jlimit (jmax (0.04f, left), jmin (0.96f, right), pos.x),
-             jlimit (art::floorTop + 0.04f, jmax (art::floorTop + 0.05f, jmin (0.97f, bottom)), pos.y) };
+   #if JUCE_WINDOWS
+    return "The band still plays, hears and records as normal.";
+   #else
+    return "The band still plays, hears and records as normal. Install Live Room again to get the picture back.";
+   #endif
 }
 
 void RoomComponent::paint (Graphics& g)
@@ -226,54 +123,16 @@ void RoomComponent::paint (Graphics& g)
     if (art != nullptr)
         return artPaint (g);
 
-    g.fillAll (Colours::black);
-    g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    const auto& picture = art::room();
-    const auto area = imageArea();
-    g.drawImage (picture, area);
-
-    if (area.getBottom() < (float) getHeight() - 0.5f)   // (the picture moved up for the marker lanes: its front row of floor carries on below)
-        g.drawImage (picture, (int) area.getX(), (int) area.getBottom() - 1, (int) std::ceil (area.getWidth()), getHeight() - (int) area.getBottom() + 1,
-                     0, picture.getHeight() - 2, picture.getWidth(), 2);
-
-    // Amps that live against the back wall go in first, so the whole band is drawn in front of them.
-    for (auto& amp : backAmps)
-    {
-        g.drawImage (gearOrStandby (amp.image, amp.standby), amp.area);
-
-        if (amp.head.isValid())   // a separate head standing on the cabinet
-            g.drawImage (gearOrStandby (amp.head, amp.standby), amp.headArea);
-    }
-
-    // Each member's gear stands together on a patch of floor: a faint oval shadow under it normally, and a thin
-    // light-blue ring on the floor when they are selected. The ring has a dark edge under it, to hold up on the wood.
-    for (auto& mat : mats)
-    {
-        const auto selected = mat.ownerId == selectedId;
-        const auto h = jmin (mat.area.getWidth() * 0.26f, 64.0f);
-        const auto floor = Rectangle<float> (mat.area.getX(), mat.area.getBottom() - h * 0.75f, mat.area.getWidth(), h);
-
-        if (mat.visible)
-        {
-            g.setColour (Colours::black.withAlpha (0.16f));
-            g.fillEllipse (floor);
-        }
-
-        if (selected)
-        {
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.drawEllipse (floor, 3.5f);
-            g.setColour (ui::sel);
-            g.drawEllipse (floor, 1.5f);
-        }
-        else if (mat.ownerId == hoverId)   // (their marker is pointed at)
-        {
-            g.setColour (Colours::black.withAlpha (0.25f));
-            g.drawEllipse (floor, 3.0f);
-            g.setColour (ui::sel.withAlpha (0.55f));
-            g.drawEllipse (floor, 1.0f);
-        }
-    }
+    // the plain room: a title and one line in the middle of a dark room, nothing else (docs/cleanup-old-stage.md 2)
+    g.fillAll (ui::bg0);
+    const auto area = getLocalBounds().reduced (24, 0);
+    const auto middle = getHeight() / 2;
+    g.setColour (ui::text1);
+    g.setFont (ui::title());
+    g.drawFittedText (plainTitle(), area.withY (middle - 26).withHeight (22), Justification::centred, 1);
+    g.setColour (ui::text3);
+    g.setFont (ui::body());
+    g.drawFittedText (plainText(), area.withY (middle + 2).withHeight (40), Justification::centredTop, 2);
 }
 
 void RoomComponent::mouseDown (const MouseEvent& e)
@@ -281,28 +140,7 @@ void RoomComponent::mouseDown (const MouseEvent& e)
     if (art != nullptr)
         return artMouseDown (e);
 
-    draggedAmp = 0;
-    ampMoved = false;
-
-    for (auto& amp : backAmps)   // an amp selects whoever plays through it, and can be dragged along the wall
-    {
-        if (amp.area.reduced (amp.area.getWidth() * 0.12f, amp.area.getHeight() * 0.12f).contains (e.position))
-        {
-            if (auto* m = engine.find (amp.memberId); m != nullptr)
-            {
-                draggedAmp = amp.memberId;
-                ampStartX = m->ampX >= 0.0f ? m->ampX : 0.5f;
-            }
-
-            return pick (amp.memberId);
-        }
-    }
-
-    for (auto& mat : mats)   // clicking a member's mat selects them; clicking bare floor selects nobody
-        if (mat.area.contains (e.position))
-            return pick (mat.ownerId);
-
-    pick (0);
+    pick (0);   // (the plain room: a click selects nobody, as one on empty floor does)
 }
 
 void RoomComponent::pick (int memberId)
@@ -314,48 +152,16 @@ void RoomComponent::pick (int memberId)
     select (m != nullptr && m->ownerId != 0 ? m->ownerId : memberId);
 }
 
-bool RoomComponent::setFloorLimit (float y)
-{
-    if (std::abs (y - floorLimit) < 0.5f)
-        return false;
-
-    floorLimit = y;
-    layoutMembers();
-    repaint();   // (the picture may move with the lanes: imageArea)
-    return true;
-}
-
-Rectangle<float> RoomComponent::matOf (int ownerId) const
-{
-    for (auto& mat : mats)
-        if (mat.ownerId == ownerId)
-            return mat.area;
-
-    return {};
-}
-
 void RoomComponent::mouseDrag (const MouseEvent& e)
 {
     if (art != nullptr)
         return artMouseDrag (e);
-
-    if (auto* m = engine.find (draggedAmp); m != nullptr && (ampMoved || e.getDistanceFromDragStart() >= 4))   // (after 4 px: a click is never a move)
-    {
-        m->ampX = jlimit (0.04f, 0.96f, ampStartX + (float) e.getDistanceFromDragStartX() / imageArea().getWidth());
-        ampMoved = true;
-        layoutMembers();
-    }
 }
 
 void RoomComponent::mouseUp (const MouseEvent& e)
 {
     if (art != nullptr)
         return artMouseUp (e);
-
-    if (std::exchange (ampMoved, false))
-        engine.touch();
-
-    draggedAmp = 0;
 }
 
 void RoomComponent::select (int memberId)
@@ -374,8 +180,6 @@ void RoomComponent::sync()
 {
     if (art != nullptr)   // (the photoreal room draws the band from the catalogue: no member components)
     {
-        components.clear();
-
         if (selectedId != 0 && engine.find (selectedId) == nullptr)
             select (0);
 
@@ -383,26 +187,10 @@ void RoomComponent::sync()
         return;
     }
 
-    for (int i = components.size(); --i >= 0;)
-        if (engine.find (components[i]->memberId) == nullptr)
-            components.remove (i);
-
-    for (auto* m : engine.members)
-    {
-        auto exists = false;
-
-        for (auto* c : components)
-            exists = exists || c->memberId == m->id;
-
-        if (! exists)
-            addAndMakeVisible (components.add (new MemberComponent (*this, m->id)));
-    }
-
     if (selectedId != 0 && engine.find (selectedId) == nullptr)
         select (0);
 
     layoutMembers();
-    repaint();
 }
 
 void RoomComponent::layoutMembers()
@@ -410,208 +198,7 @@ void RoomComponent::layoutMembers()
     if (art != nullptr)
         return artLayout();
 
-    /*  Each member gets a compact "station": their instruments side by side, each one's amp directly
-        behind it, their microphone at the front corner, all on one mat with one name plate.
-        Distances here are in metres; `across` runs along the stage and `towardsAudience` out of it.
-    */
-    struct Item { Member* member; float across, towardsAudience; };
-
-    auto widthOf = [] (const Member& m)
-    {
-        switch (m.type)
-        {
-            case InstrumentType::drums:   return 2.5f;
-            case InstrumentType::keys:    return 1.5f;
-            case InstrumentType::vocals:  return 0.4f;
-            case InstrumentType::guitar:
-            case InstrumentType::bass:    break;
-        }
-        return 0.46f;   // guitars stand close together, like a rack
-    };
-
-    auto componentFor = [this] (int id) -> MemberComponent*
-    {
-        for (auto* c : components)
-            if (c->memberId == id)
-                return c;
-
-        return nullptr;
-    };
-
-    const auto area = imageArea();
-    mats.clear();
-    backAmps.clear();
-
-    // Where each drum kit stands, as a stretch of the screen's width. Nothing at the back wall may sit behind one.
-    Array<Range<float>> kits;
-
-    for (auto* owner : engine.members)
-    {
-        if (owner->ownerId != 0 || owner->type != InstrumentType::drums)
-            continue;
-
-        const auto y = jmax (owner->pos.y, art::floorTop + 0.02f);
-        const auto zoom = jmap (jlimit (art::floorTop, 1.0f, y), art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-        const auto scale = art::pixelsPerMetre (y, area.getHeight()) * zoom;
-        auto rowWidth = 0.0f;
-
-        for (auto* m : engine.instrumentsOf (*owner))
-            rowWidth += widthOf (*m);
-
-        const auto kitCentre = area.getX() + owner->pos.x * area.getWidth() + (widthOf (*owner) - rowWidth) * 0.5f * scale;
-        kits.add ({ kitCentre - 1.3f * scale, kitCentre + 1.3f * scale });
-    }
-
-    for (auto* owner : engine.members)
-    {
-        if (owner->ownerId != 0)
-            continue;
-
-        const auto instruments = engine.instrumentsOf (*owner);
-        auto* mic = owner->type == InstrumentType::vocals ? owner : engine.micOf (owner->id);
-        Array<Item> items;
-
-        auto rowWidth = 0.0f;
-
-        for (auto* m : instruments)
-            rowWidth += widthOf (*m);
-
-        auto left = -rowWidth * 0.5f, right = rowWidth * 0.5f, behind = 0.25f, inFront = 0.36f;
-        auto x = left;
-
-        for (auto* m : instruments)
-        {
-            const auto w = widthOf (*m);
-            items.add ({ m, x + w * 0.5f, 0.0f });
-
-            if (m->type == InstrumentType::drums)   { behind = jmax (behind, 1.15f); inFront = jmax (inFront, 0.8f); }
-            if (m->type == InstrumentType::keys)    { behind = jmax (behind, 0.35f); inFront = jmax (inFront, 0.45f); }
-
-            x += w;
-        }
-
-        if (mic != nullptr)
-        {
-            if (instruments.isEmpty())
-            {
-                items.add ({ mic, 0.0f, 0.0f });
-                left = -0.32f;
-                right = 0.32f;
-            }
-            else
-            {
-                // at the front corner nearer the middle of the stage
-                const auto side = owner->pos.x < 0.5f ? 1.0f : -1.0f;
-                const auto micX = side > 0 ? right + 0.12f : left - 0.12f;
-                items.add ({ mic, micX, 0.22f });
-                left = jmin (left, micX - 0.22f);
-                right = jmax (right, micX + 0.22f);
-                inFront = jmax (inFront, 0.5f);
-            }
-        }
-
-        // Size follows the room's perspective, though things at the back are enlarged a little to stay readable.
-        // The front of the gear stays 12 px above the Stage's marker lane: where it is drawn moves back, the
-        // stored position does not.
-        auto y = jmax (owner->pos.y, art::floorTop + 0.02f);
-        float pixelsPerMetre = 0.0f, depthPixels = 0.0f;
-        const auto scaleAt = [&] (float at)
-        {
-            const auto zoom = jmap (jlimit (art::floorTop, 1.0f, at), art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-            pixelsPerMetre = art::pixelsPerMetre (at, area.getHeight()) * zoom;
-            depthPixels = art::depthToScreen * pixelsPerMetre;
-        };
-        scaleAt (y);
-
-        for (int i = 0; i < 8 && floorLimit >= 0.0f; ++i)
-        {
-            const auto excess = area.getY() + y * area.getHeight() + inFront * depthPixels - (floorLimit - 12.0f);
-
-            if (excess <= 0.5f || y <= art::floorTop + 0.021f)
-                break;
-
-            y = jmax (art::floorTop + 0.02f, y - excess / area.getHeight());
-            scaleAt (y);
-        }
-
-        const Point<float> centre (area.getX() + owner->pos.x * area.getWidth(), area.getY() + y * area.getHeight());
-        const auto margin = 0.1f;
-        const Rectangle<float> mat (centre.x + (left - margin) * pixelsPerMetre, centre.y - behind * depthPixels,
-                                    (right - left + margin * 2.0f) * pixelsPerMetre, (behind + inFront) * depthPixels);
-        // A lone drum kit already sits on its own rug, so it needs no mat.
-        mats.add ({ owner->id, mat, ! (items.size() == 1 && owner->type == InstrumentType::drums) });
-
-        for (auto& item : items)
-        {
-            auto* c = componentFor (item.member->id);
-
-            if (c == nullptr)
-                continue;
-
-            const auto& sprite = art::sprite (item.member->type, item.member->model);
-            const auto w = sprite.metresWide * pixelsPerMetre;
-            const auto h = w * (float) sprite.image.getHeight() / (float) sprite.image.getWidth();
-            const Point<float> feet (centre.x + item.across * pixelsPerMetre, centre.y + item.towardsAudience * depthPixels);
-            const Rectangle<float> spriteArea (feet.x - w * 0.5f, feet.y - h * sprite.anchorY, w, h);
-            auto bounds = spriteArea;
-
-            const auto origin = bounds.getSmallestIntegerContainer().getPosition().toFloat();
-            c->spriteArea = spriteArea - origin;
-            c->floorY = feet.y;
-            c->setBounds (bounds.getSmallestIntegerContainer());
-            c->repaint();
-
-            if (item.member != owner)   // keep its saved position in step with where it now stands
-                item.member->pos = { (feet.x - area.getX()) / area.getWidth(), (feet.y - area.getY()) / area.getHeight() };
-        }
-    }
-
-    // The backline: every electric guitar and bass has its own amp in a row behind the band, a little way
-    // off the back wall, on its owner's side of the room. Drag an amp to move it along the row.
-    const auto backY = art::floorTop + 0.085f;
-    const auto ampScale = art::pixelsPerMetre (backY, area.getHeight())
-                            * jmap (backY, art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-
-    for (auto* m : engine.members)
-    {
-        if (auto* amp = art::ampSprite (*m))
-        {
-            auto ampX = area.getX() + (m->ampX >= 0.0f ? m->ampX : 0.5f) * area.getWidth();
-
-            // Never behind (or in front of) a drum kit: there it snaps to the nearer side of the kit.
-            const auto half = (amp->footprint * 0.5f + 0.1f) * ampScale;
-
-            for (auto& kit : kits)
-                if (ampX + half > kit.getStart() && ampX - half < kit.getEnd())
-                    ampX = ampX < (kit.getStart() + kit.getEnd()) * 0.5f ? kit.getStart() - half : kit.getEnd() + half;
-
-            const auto aw = amp->metresWide * ampScale;
-            const auto ah = aw * (float) amp->image.getHeight() / (float) amp->image.getWidth();
-            const auto floorY = area.getY() + backY * area.getHeight();
-            BackAmp entry { m->id, m->ownerId != 0 ? m->ownerId : m->id, amp->image,
-                            { ampX - aw * 0.5f, floorY - ah * amp->anchorY, aw, ah }, m->standby, {}, {} };
-
-            if (auto* head = art::ampHead (*m))
-            {
-                const auto hw = head->metresWide * ampScale;
-                const auto hh = hw * (float) head->image.getHeight() / (float) head->image.getWidth();
-                entry.head = head->image;
-                entry.headArea = { ampX - hw * 0.5f, floorY - art::cabTop (*m) * ampScale - hh * head->anchorY, hw, hh };
-            }
-
-            backAmps.add (entry);
-        }
-    }
-
-    // Whatever stands closest to the front is drawn on top.
-    Array<MemberComponent*> order;
-    order.addArray (components);
-    std::stable_sort (order.begin(), order.end(), [] (auto* a, auto* b) { return a->floorY < b->floorY; });
-
-    for (auto* c : order)
-        c->toFront (false);
-
-    repaint();
+    repaint();   // (the plain room: nothing to lay out; the Stage places its band strip)
 
     if (onLayout != nullptr)
         onLayout();

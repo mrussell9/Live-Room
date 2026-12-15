@@ -113,6 +113,7 @@ String backHelp (const String& back, bool toGear, bool toStudio)
 }
 const String recordsHere = "Superior Drummer's own record button does not record the band. To record the band: Record take, top right";
 const String openHelp = "Click a player: their gear. Double-click: their sound. Drag a player to move them.";
+const String openHelpPlain = "Click a player: their gear. Double-click: their sound.";   // (the plain room: no places to drag to)
 const String thenRight = "Click: their sound, where it can be loaded again";
 const String loadingHelp = "The plugin is being loaded; it sounds as soon as it is ready.";
 String failedHelp (const String& why)        { return why + dot + fixIt; }
@@ -2719,7 +2720,7 @@ String StagePanel::idleHelp() const
         return m->processor() != nullptr && isSuperior (*m) && screen->soundShows() ? words::recordsHere   // (Superior Drummer keeps Escape: its own line)
              : words::backHelp (screen->backText(), screen->soundShows(), fromStudio);
 
-    return words::openHelp;
+    return roomShowsPlaces() ? words::openHelp : words::openHelpPlain;
 }
 
 bool StagePanel::pluginMayShow() const   { return screens && isVisible() && screen->isVisible(); }
@@ -4824,25 +4825,14 @@ String StagePanel::test (const StringArray& w)
     }
     else if (verb == "floor")
     {
-        // floor: a click on empty floor, as the mouse would (on the room itself, clear of gear, amps and markers)
+        // floor: a click on empty floor, as the mouse would (on the room itself, clear of gear, tags and free places;
+        // the plain room is all empty floor: a point below its words)
         auto at = Point<int> (-1, -1);
-        const auto top = room.getHeight() / 3;
 
         if (room.photoreal())
             at = room.bareFloor();
-
-        for (int y = room.getHeight() - 4; y > top && at.x < 0 && ! room.photoreal(); y -= 7)
-            for (int x = 20; x < room.getWidth() - 20 && at.x < 0; x += 9)
-                if (room.getComponentAt (x, y) == &room)
-                {
-                    auto clear = true;
-
-                    for (auto* m : engine.members)
-                        clear = clear && ! room.matOf (m->id).expanded (6.0f).contains ((float) x, (float) y);
-
-                    if (clear)
-                        at = { x, y };
-                }
+        else if (! room.getLocalBounds().isEmpty())
+            at = { room.getWidth() / 2, room.getHeight() - jmax (4, room.getHeight() / 6) };
 
         if (at.x < 0)
             return "no empty floor found\n";
@@ -5221,26 +5211,6 @@ String StagePanel::test (const StringArray& w)
         // state <id> live|standby: Player settings' State, as its menu would
         setState (w[1].getIntValue(), w[2] == "live");
     }
-    else if (verb == "drag")
-    {
-        // drag <player id> <dx> <dy>: the player's gear dragged by that many pixels, as by hand
-        for (auto* c : room.getChildren())
-            if (auto* mc = dynamic_cast<MemberComponent*> (c); mc != nullptr && mc->memberId == w[1].getIntValue())
-            {
-                const auto p = mc->spriteArea.getCentre();
-                const auto to = p + Point<float> (w[2].getFloatValue(), w[3].getFloatValue());
-                mc->mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                           mc, mc, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
-                // (the drag reads screen positions: move the event's source as far)
-                mc->mouseDrag (MouseEvent (Desktop::getInstance().getMainMouseSource(), to, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                           mc, mc, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, true));
-                mc->mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), to, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                         mc, mc, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, true));
-                return {};
-            }
-
-        return "no such player in the room: " + w[1] + "\n";
-    }
     else if (verb == "key")
     {
         const auto key = KeyPress::createFromDescription (w.joinIntoString (" ", 1));
@@ -5467,12 +5437,6 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("hearsHelp", mk->hearsNothing ? mk->hearsHelp : String());
             o->setProperty ("nameWidth", GlyphArrangement::getStringWidthInt (ui::heading(), mk->name));
 
-            if (auto* owner = engine.find (mk->ownerId))
-            {
-                o->setProperty ("posX", owner->pos.x);
-                o->setProperty ("posY", owner->pos.y);
-            }
-
             o->setProperty ("rect", rectIn (*mk, mk->getLocalBounds(), *window));
             o->setProperty ("outside", mk->outside ? words::notInRoom : String());
             o->setProperty ("outsideRect", rectIn (*mk, mk->outsideArea, *window));
@@ -5481,15 +5445,6 @@ String StagePanel::test (const StringArray& w)
 
             if (auto* owner = engine.find (mk->ownerId))
                 o->setProperty ("station", owner->station);
-            o->setProperty ("mat", rectIn (room, room.matOf (mk->ownerId).getSmallestIntegerContainer(), *window));
-            Array<var> gear;   // (every piece of the player's gear drawn in the room)
-
-            for (auto* c : room.getChildren())
-                if (auto* mc = dynamic_cast<MemberComponent*> (c))
-                    if (auto* gm = engine.find (mc->memberId); gm != nullptr && (gm->id == mk->ownerId || gm->ownerId == mk->ownerId))
-                        gear.add (rectIn (*mc, mc->spriteArea.getSmallestIntegerContainer(), *window));
-
-            o->setProperty ("gear", gear);
             Array<var> rows;
 
             for (auto& r : mk->rows)
@@ -5556,6 +5511,15 @@ String StagePanel::test (const StringArray& w)
             root->setProperty ("strip", var (so));
         }
         root->setProperty ("photoreal", room.photoreal());
+
+        if (! room.photoreal())   // the plain room's words (docs/cleanup-old-stage.md 2)
+        {
+            auto* plain = new DynamicObject();
+            plain->setProperty ("title", RoomComponent::plainTitle());
+            plain->setProperty ("text", RoomComponent::plainText());
+            root->setProperty ("roomPlain", var (plain));
+        }
+
         root->setProperty ("artFolder", stage::artFolder().getFullPathName());
         root->setProperty ("roomView", room.describe());
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
