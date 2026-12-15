@@ -800,21 +800,25 @@ Words no longer used: Pedals (the tag), Show pedals, Yash's place (as a view), H
 | **0001** | The eight places in `StagePlaces`, `Engine`, Stands at, the Add player sheet, the words and refusals; the copy of the band made before it is re-seated; `placeTags` and its rule, moved to `StagePlaces`; `Tests/stage_places.py`, the docs' words | `StageCamera`, `StageScene`, `StageLabels`, `StageSceneTest` in the build; `--test-stage-scene`; its changes to revision R's text |
 | **0002** | As behaviour: offer pills on every free place, a drop that does not select, a right-click that does not select, help lines, Tab and Return, VoiceOver's words; `callOut` (its condition becomes "a plugin is showing"); the checks of `Tests/stage_room.py` | `FloatOver` and everything that kept our interface above the engine's view; pointing by rays; every line that speaks to `StageLiveView` |
 
+(2026-12-15: the files in the "Goes" column are out of the repository, `85c396e`: `StageCamera`, `StageScene`, `StageLabels`, `StageSceneTest`, `StageLiveView`. See S12.)
+
 **Recommended for the build:** put 0002's behaviour into `StageRoom`, which already draws a still picture with tags, outlines, dragging and swaps and is tested, rather than finish `StageRoomView`, which exists to lie over a moving engine. `StageArt` (gear layers on one picture, hit masks) is then the room's painter again, with a new set of pictures. The architect decides.
 
 ### S12. Dropped, by name
 
 So that the code can be cleaned up. **Nothing is to be deleted before the owner of each file agrees;** git keeps it all.
 
-| What | Files |
-|---|---|
-| The live 3D room | `Source/StageLive.h`, `.mm`, `StageLivePath.h`, `StageLiveView.h`, `.cpp`; `LIVEROOM_STAGE_LIVE` and Filament in `CMakeLists.txt`; `third_party/filament` (not in git); `Tests/stage_live*` |
-| Camera, pointing by rays, pedal labels | `Source/StageCamera.*`, `StageScene.*`, `StageLabels.*`, `StageSceneTest.cpp`; `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json` |
-| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage, the app's lamp timer and the tests call them today. The architect's plan (`docs/stage-photoreal-plan.md` section 10) keeps them for the phones, which do not use them yet: **keep until plugin-host and companion-sync have said** |
-| The drawn pedals and turning knobs | `art/rig_pictures.py`, `room_file.py`, `live_export.py`, `export_probe.py`; `build-art/live`, `rig-mockup`. **Not** `art/pedals.py`, `pedal_shapes.py`, `amps.py`, `amp_shapes.py`: the gear in the room picture is made with them (`lookdev.py` imports them) |
-| Players' views | The per-place cameras in `art/stage_views.py` and `art/stage/study.json`, all but the home view |
-| The trial | `Source/PluginEmbedTrial.*`, every line marked EMBED TRIAL, once the real thing replaces it. `Tests/plugin_embed.py` becomes its test |
-| Mockups | `Design/mockups/stage-views.html` and its builder stay as history; the drawn pedals of `rig-screen.html` are in git at e34f51c |
+**Where it stands, 2026-12-15** (the architect; the owner asked for all of the old Stage to go, `docs/cleanup-old-stage.md`). Everything removed is in git under the tag `live-room-prototype`. The third column says what has gone; a row without a commit is not yet done.
+
+| What | Files | State, 2026-12-15 |
+|---|---|---|
+| The live 3D room | `Source/StageLive.h`, `.mm`, `StageLivePath.h`, `StageLiveView.h`, `.cpp`; `LIVEROOM_STAGE_LIVE` and Filament in `CMakeLists.txt`; `third_party/filament` (not in git); `Tests/stage_live*` | **Removed, `85c396e`.** `Tests/stage_live_instruments.py` stays: it tests the still live room. `third_party/filament` is no longer on the Mac's disk |
+| Camera, pointing by rays, pedal labels | `Source/StageCamera.*`, `StageScene.*`, `StageLabels.*`, `StageSceneTest.cpp`; `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json` | **Removed, `85c396e`** |
+| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage, the app's lamp timer and the tests call them today. The architect's plan (`docs/stage-photoreal-plan.md` section 10) keeps them for the phones, which do not use them yet: **keep until plugin-host and companion-sync have said** | **Removed, `762ffcf`.** Plugin-host confirmed first that nothing built since 2026-12-10 calls them; the phone's pages set a plugin with `param` and never used them (checked on the three plugins' pages before and after). Edit > Undo on the Stage now takes back a move to another place or a change of an instrument's picture or amp picture, and its help line no longer names a pedal's knob. `docs/plugin-pedals.md` stays |
+| The drawn pedals and turning knobs | `art/rig_pictures.py`, `room_file.py`, `live_export.py`, `export_probe.py`; `build-art/live`, `rig-mockup`. **Not** `art/pedals.py`, `pedal_shapes.py`, `amps.py`, `amp_shapes.py`: the gear in the room picture is made with them (`lookdev.py` imports them) | **Not yet done** (stage-artist's, file by file). `build-art/live` and `rig-mockup` are no longer on the Mac's disk |
+| Players' views | The per-place cameras in `art/stage_views.py` and `art/stage/study.json`, all but the home view | **Not yet done** (stage-artist's) |
+| The trial | `Source/PluginEmbedTrial.*`, every line marked EMBED TRIAL, once the real thing replaces it. `Tests/plugin_embed.py` becomes its test | **Not yet done.** The real thing (`Source/PluginScreen.*`) has replaced it; the trial, its test and the Stage from before revision S that only the trial keeps reachable (the old Add player sheet, the always-open Player settings) go in `docs/cleanup-old-stage.md` step 6 |
+| Mockups | `Design/mockups/stage-views.html` and its builder stay as history; the drawn pedals of `rig-screen.html` are in git at e34f51c | Kept as history |
 
 `docs/plugin-pedals.md` stays: it is what is known of these plugins, and the phone uses it.
 

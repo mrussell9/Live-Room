@@ -6,6 +6,27 @@ The owner, on seeing a Windows build show the first room (the white-walled room 
 
 On record already: the live 3D room was dropped on 2026-12-10; the Stage is a still room put together from pictures (`Assets/stage/catalogue`, `Assets/stage/equipment`, `Source/StageArt.cpp`) with the real plugin window inside it; the built-in amp's pictures are `Assets/amp`. `docs/stage-photoreal-plan.md` 10.7 already lists what the 3D room leaves behind and says how to take it out; this plan follows it and adds the first room.
 
+## 0. Where it stands (2026-12-15, the evening)
+
+The sections below are the inventory as written that morning, before anything was removed; their line numbers are of `5d69478`. This table is kept current.
+
+| Step | What | State | Commit |
+|---|---|---|---|
+| 0 | The tag `live-room-prototype` | **Done.** An annotated tag on `5d69478`. Local | |
+| 1 | The plain room replaces the first room | **Done.** The words as built are "The room's picture can't be shown" / "The band still plays, hears and records as normal. Install Live Room again to get the picture back." (Windows: "The room's picture is not in the Windows version yet"), not section 2's proposal; they are in `docs/glossary.md`. `Tests/stage_plain.py` 14 of 14 | `666f758` |
+| 2 | The first room's pictures and `Art.h` | **Done**, with 5.1 answered **A** by the owner ("Room pictures"): `/art/look/` serves any item the rooms can ask for, and the phone's Tone King and Nolly pages ask it. `juce_add_binary_data` holds four files. 14.3 MB out of the program | `29d940f` |
+| 2b | The two non-commercial models and the four unused texture folders out of `Assets/`; `Assets/models/CREDITS.md`, `art/fetch_room_assets.py`, `art/models.py` trimmed | **Not yet done** (stage-artist) | |
+| 3 | The live 3D room: engine, view, camera and scene code, CMake option, tests | **Done.** `build-drums` configured OFF and built first. The six-plugin late-block count moved into `Tests/stage_still.py` (`--amps`, counted with `--sound`) | `85c396e` |
+| 3, the art scripts | `art/live_export.py`, `room_file.py`, `export_probe.py`, `eevee.py`, `stage_views.py`, `rig_pictures.py`, the hooks in `stage_study.py`; 3.5's list | **Not yet done** (stage-artist, own commit, one catalogue item rendered before and after). All six files are still in `art/` | |
+| 3, not in git | `third_party/filament`, `build-art/live`, `live-test`, `rig-mockup`, `./--astc` | No longer on this Mac's disk (looked for on 2026-12-15 with `ls`; who removed them and when is not recorded here) | |
+| 4 | `Tests/stage_photo.py` | **Done**, in step 3's commit | `85c396e` |
+| 5 | The pedals in the room | **Done.** Plugin-host confirmed first that nothing built since 2026-12-10 calls them. Architect's review of the `clearPlugin` change: safe, nothing to change (`docs/realtime-rules.md` 3.3) | `762ffcf` |
+| 6 | The embed trial and the Stage it keeps alive | **Not yet done.** Waits for `windows` to be merged into `devel` next (section 6: it edits the same `CMakeLists.txt` lines) | |
+| 7 | Where a player stood in the first room (`pos`, `ampX`, `ampSide`, `x`, `y`) | **Not yet done.** After `windows` is merged; ships in the release after `v0.1.0` | |
+| 8 | The docs | **Done for steps 1 to 5** (the commit that adds this table); section 8 has a State column. One item held: `.claude/agents/stage-artist.md` is an agent's definition, and the architect does not change those on another agent's word; the two lines to change are written in section 8 for the owner or the coordinator. Steps 2b, 6 and 7 each bring their own doc lines, named there | |
+
+Still true of section 1: finding 1 (a Windows build shows the plain room, with its own words, once the Windows session has merged `origin/devel`; `Source/win/StageArtWin.cpp`'s header is theirs to correct); finding 2 (the two renders are out of `devel`'s app since `29d940f`, and are still in `v0.1.0`: the owner's to judge); finding 4. Finding 3 is settled: the option is out of `CMakeLists.txt`, so no build compiles the 3D room.
+
 ## 1. Four things found that change the job
 
 1. **The Windows build will still show the old room after `5d69478`.** That commit changed `Source/StageArt.cpp`, which only the Mac builds. Windows builds `Source/win/StageArtWin.cpp` (on `origin/windows`), whose `stage::artFolder` returns no folder **by design** until the port's step W6 ("the Stage its older room", its own header says). So on Windows the old room is not a path bug: it is what the stand-in asks for. Only step 1 below stops it. After step 1 a Windows build shows the plain room of section 2 until W6 builds the pictures.
@@ -158,9 +179,9 @@ Recommended: take it out as step 6, after `windows` has been merged (section 6).
 
 Every step is one commit on `devel`, built in `build-drums`, with only the tests named run once (the builder's rule). No step touches the audio thread; none needs `./deploy.sh`. After any run: only `dist/Live Room.app` running.
 
-**Step 0. The tag** (coordinator; plan 10.7, already agreed). `git tag -a live-room-prototype` on `devel`'s head before the first removal. Local unless the owner asks for it pushed. It keeps the 3D room, the first room and the trial findable; it does not keep `third_party/filament` or `build-art/live`.
+**Step 0. The tag. DONE (on `5d69478`).** (coordinator; plan 10.7, already agreed). `git tag -a live-room-prototype` on `devel`'s head before the first removal. Local unless the owner asks for it pushed. It keeps the 3D room, the first room and the trial findable; it does not keep `third_party/filament` or `build-art/live`.
 
-**Step 1. The plain room replaces the first room** (ux-designer builds, the Stage's code; beginner-advocate reads the two messages; architect reviews).
+**Step 1. The plain room replaces the first room. DONE, `666f758`.** (ux-designer builds, the Stage's code; beginner-advocate reads the two messages; architect reviews).
 - Files: `Source/MainComponent.cpp`, `MainComponent.h`, `StageRoom.cpp`, `StagePanel.cpp`, `StageArt.h` and `StageArt.cpp` (comments at 16, 142, 163, 756), `GearRoom.h` 11, `Tests/stage_tab.py`, `Tests/stage_still.py`, `Tests/stage_rooms.py`, new `Tests/stage_plain.py`.
 - Goes: everything in 3.1 except `Art.h` and `SpriteMetrics.h` (step 2); the `#include "Art.h"` in `MainComponent.cpp`.
 - Arrives: section 2's plain room in `RoomComponent::paint`; a click selects nobody; `standPoint` by `members` order; in the Stage's dump `roomPlain: { title, text }` beside `photoreal`; `do stagetab floor` answers a point in the plain room too.
@@ -168,7 +189,7 @@ Every step is one commit on `devel`, built in `build-drums`, with only the tests
 - Checked by: `Tests/stage_plain.py` (with `LIVEROOM_NO_STAGE_ART=1`: `photoreal` false, the message's words, a player's card opens their screen, Add player adds, a click on the room closes the screen, and one picture **looked at**; with `LIVEROOM_STAGE_ART` at a set for other places: the plain room and the reason in the log); `Tests/stage_tab.py`; `Tests/stage_still.py` (one run, no `--sound`).
 - For the Windows session after it merges: `StageArtWin.cpp`'s header, and the Windows wording of the message.
 
-**Step 2. The first room's pictures and `Art.h`** (ux-designer; mobile-app and companion-sync for 5.1).
+**Step 2. The first room's pictures and `Art.h`. DONE, `29d940f` (2b: NOT YET DONE).** (ux-designer; mobile-app and companion-sync for 5.1).
 - Needs: the owner's answer to 5.1.
 - Files: `Source/Art.h` and `Source/SpriteMetrics.h` deleted; `StagePanel.cpp` 10 and 1323 to 1326 (the old sheet's tiles: label only, until step 6); `PlayerScreen.cpp` 2 (the include goes); `Remote.cpp` 2 (`#include "BinaryData.h"` instead); `Engine.h` 456 and 750, `StageArt.cpp` 241 (comments that name `art::models`); `CMakeLists.txt` 140 to 172; `Assets/room.jpg`, `Assets/sprites.json`, the 27 pictures of 3.2 (19 if 5.1 is answered C); `art/make_header.py`. With 5.1 A: `Remote.cpp` 1232 to 1252, `Assets/remote.html` 2660 to 2668 and 2887 to 2912, `docs/protocol.md` 31 to 32.
 - `juce_add_binary_data` afterwards: `Assets/appicon.png`, `Assets/remote.html`, `Assets/stage/credits.json`, `Assets/software_credits.json`.
@@ -176,7 +197,7 @@ Every step is one commit on `devel`, built in `build-drums`, with only the tests
 - Checked by: a build from a fresh `cmake -S . -B build-drums` (a missing picture stops it at once); `git grep -n "art::\|SpriteMetrics\|room_jpg"` in `Source` finds nothing; `Tests/phone_looks.py` and, with 5.1 A, `Tests/phone_page.py` with the two pages' pictures looked at; `Tests/stage_gear_pictures.py`.
 - **2b** (stage-artist, own commit): the two non-commercial models and the four unused texture folders out of `Assets/` (123 MB of the working tree), `Assets/models/CREDITS.md` and `art/fetch_room_assets.py` trimmed to what is left, `art/models.py`'s `ric4001` and old `drums_black` entries, the README's last paragraph. Checked by: one instrument of the equipment set rendered and compared with the file in git.
 
-**Step 3. The live 3D room** (architect for the engine and its tests, ux-designer for the scene code; plan 10.7's table).
+**Step 3. The live 3D room. DONE, `85c396e` (the art scripts: NOT YET DONE).** (architect for the engine and its tests, ux-designer for the scene code; plan 10.7's table).
 - First: `cmake -S . -B build-drums -DLIVEROOM_STAGE_LIVE=OFF` and a build, to see what else leans on it. Then the files of 3.3's first four rows and its tests, `StagePlaces.h` 43, the lines in `StagePanel.cpp/.h`.
 - Before `Tests/stage_live.py` goes: qa-tester says whether its six-plugin late-block count is wanted in `Tests/stage_still.py --sound` (plan 10.7 asked for it); if yes it moves first.
 - Keeps working: everything; the installed app never held this code.
@@ -184,34 +205,38 @@ Every step is one commit on `devel`, built in `build-drums`, with only the tests
 - The art scripts of 3.3 and 3.5: stage-artist, own commit, after rendering one catalogue item before and after.
 - The 750 MB not in git: listed for the owner; deleted only on the owner's yes, item by item.
 
-**Step 4. `Tests/stage_photo.py`** goes (it only prints "skipped"); its one surviving check is in `stage_plain.py` since step 1. qa-tester.
+**Step 4. DONE, `85c396e`. `Tests/stage_photo.py`** goes (it only prints "skipped"); its one surviving check is in `stage_plain.py` since step 1. qa-tester.
 
-**Step 5. The pedals in the room** (plugin-host; architect reviews). 5.3. Checked by: the phone's `param` on one plugin page before and after (needs real plugins: `python3 Tests/lr.py scan-plugins` first, else skipped), `Tests/plugin_screen.py`, Edit > Undo of a move on the Stage.
+**Step 5. The pedals in the room. DONE, `762ffcf`; reviewed, safe.** (plugin-host; architect reviews). 5.3. Checked by: the phone's `param` on one plugin page before and after (needs real plugins: `python3 Tests/lr.py scan-plugins` first, else skipped), `Tests/plugin_screen.py`, Edit > Undo of a move on the Stage.
 
-**Step 6. The embed trial and the Stage it kept alive** (plugin-host for the trial, ux-designer for `StagePanel`; after `windows` is merged). 5.2. Goes: `PluginEmbedTrial.*`, `Tests/plugin_embed.py`, every line marked `EMBED TRIAL`, `StagePanel::screens` and each branch for it being false, `AddSheet`, the always-open form of the Player settings panel if nothing else shows it (ux-designer reads `Inspector` and `InspectorList` first: I did not), `Source/win/PluginEmbedTrialWin.cpp`. Checked by: `Tests/stage_tab.py`, `stage_screen.py`, `stage_gear.py`, `one_home.py`, `plugin_screen.py`, `strip.py`.
+**Step 6. The embed trial and the Stage it kept alive. NOT YET DONE.** (plugin-host for the trial, ux-designer for `StagePanel`; after `windows` is merged). 5.2. Goes: `PluginEmbedTrial.*`, `Tests/plugin_embed.py`, every line marked `EMBED TRIAL`, `StagePanel::screens` and each branch for it being false, `AddSheet`, the always-open form of the Player settings panel if nothing else shows it (ux-designer reads `Inspector` and `InspectorList` first: I did not), `Source/win/PluginEmbedTrialWin.cpp`. Checked by: `Tests/stage_tab.py`, `stage_screen.py`, `stage_gear.py`, `one_home.py`, `plugin_screen.py`, `strip.py`.
 
-**Step 7. Where a player stood in the first room** (audio-engine builds, architect reviews; after `windows` is merged; ships in the release after `v0.1.0`). 5.4. Checked by: `Tests/stage_places.py` (its lines 209 to 212 rewritten to say the four attributes are no longer written; an old fixture still loads), `Tests/scenes.py` if it exists under that name, a saved player brought back.
+**Step 7. Where a player stood in the first room. NOT YET DONE.** (audio-engine builds, architect reviews; after `windows` is merged; ships in the release after `v0.1.0`). 5.4. Checked by: `Tests/stage_places.py` (its lines 209 to 212 rewritten to say the four attributes are no longer written; an old fixture still loads), `Tests/scenes.py` if it exists under that name, a saved player brought back.
 
-**Step 8. The docs** (architect, with each step, finished here).
+**Step 8. The docs. DONE for steps 1 to 5** (architect, with each step, finished here); section 8's State column.
 
 ## 8. Docs that describe the old rooms as current
 
-| Doc | What is wrong |
-|---|---|
-| `docs/architecture.md` 4.1 (line 168) | "the Stage draws its older free-standing picture from `Member::pos`, and `stage_photo.py` and `stage_still.py` have nothing to run on": false since the still room shipped |
-| `docs/architecture.md` 4.1 (170) | The paragraph on `StageCamera`, `StageScene`, `StageLabels`: goes with step 3 |
-| `docs/architecture.md` 4.1 (178, 180) | `updateBackline` and "the old room still draws from them": rewritten with step 7 |
-| `docs/architecture.md` 4.2 | No word on what the Stage does without pictures (section 2 goes here); "exactly one place, `eq`" |
-| `docs/architecture.md` 9 | Describes the Stage before the redesign's later revisions: marker lanes along the front of the room, leaders, Player settings always open at the right. Today: the band strip under the room, players' screens, the equipment room. Rewritten whole |
-| `docs/architecture.md` 10 | "assets ... as `BinaryData`": only four files after step 2 |
-| `docs/realtime-rules.md` 3.3 | Already marked superseded; after step 3 its "until the engine's code is removed" becomes "removed in <commit>", and the rules stay as the record |
-| `docs/protocol.md` 31 to 32 | `/art/<name>.png` "built-in artwork by `BinaryData` name": after step 2 only the icon; `/art/look` widened with 5.1 A |
-| `docs/stage-photoreal-plan.md` 10.7 | Gets a line per step done. Its "Stays" row names `stage_photo.py`, which goes |
-| `docs/windows-port-plan.md` 2.1 (33), 2.3 (65 to 68) | Name the 3D option and "plain rooms"; say what plain now is. Edited on `devel`, the Windows session told |
-| `docs/redesign-status.md` | One line under what is built: the first room, the 3D room and (when done) the trial are gone, with the commits |
-| `README.md` 70 | "the models of an earlier version of the room, kept in the repository": rewritten with step 2b |
-| `.claude/agents/stage-artist.md` 3, 22 | Names `art/render.py` as the room's script; it is `art/stage_catalogue.py` and `build_room.py` |
-| `Source/StageArt.h` 16 and 142, `StageArt.cpp` 163 and 756, `MainComponent.h` 323 and 332 to 335, `StagePanel.h` 151, `GearRoom.h` 11, `GearRoom.cpp` 199 | Comments that say "the older room": step 1 |
+| Doc | What is wrong | State, 2026-12-15 |
+|---|---|---|
+| `docs/architecture.md` 4.1 (line 168) | "the Stage draws its older free-standing picture from `Member::pos`, and `stage_photo.py` and `stage_still.py` have nothing to run on": false since the still room shipped | **Done.** The section's opening and its "To change" block (plans that are built or dropped) are now a short record |
+| `docs/architecture.md` 4.1 (170) | The paragraph on `StageCamera`, `StageScene`, `StageLabels`: goes with step 3 | **Done** |
+| `docs/architecture.md` 4.1 (178, 180) | `updateBackline` and "the old room still draws from them": rewritten with step 7 | **Corrected now** (nothing draws from them; they are written for older builds only). **The removal's own words wait for step 7** |
+| `docs/architecture.md` 4.2 | No word on what the Stage does without pictures (section 2 goes here); "exactly one place, `eq`" | **Done**: "With no pictures: the plain room"; the equipment room's three places |
+| `docs/architecture.md` 9 | Describes the Stage before the redesign's later revisions: marker lanes along the front of the room, leaders, Player settings always open at the right. Today: the band strip under the room, players' screens, the equipment room. Rewritten whole | **Done.** It names what step 6 will remove as still in the code: **to be cut again with step 6** |
+| `docs/architecture.md` 10 | "assets ... as `BinaryData`": only four files after step 2 | **Done** |
+| `docs/realtime-rules.md` 3.3 | Already marked superseded; after step 3 its "until the engine's code is removed" becomes "removed in <commit>", and the rules stay as the record | **Done**, with the review of `762ffcf`'s `clearPlugin` change and the one rule that still binds (no parameter listener) |
+| `docs/protocol.md` 31 to 32 | `/art/<name>.png` "built-in artwork by `BinaryData` name": after step 2 only the icon; `/art/look` widened with 5.1 A | **Done in step 2** (`29d940f`), read again and left. Also done now: the "Planned: the Stage's pedal close-up" paragraph, which is not to be built |
+| `docs/stage-photoreal-plan.md` 10.7 | Gets a line per step done. Its "Stays" row names `stage_photo.py`, which goes | **Done**: a table of where each row stands; 10.6's step 5 no longer points at the removed test |
+| `docs/windows-port-plan.md` 2.1 (33), 2.3 (65 to 68) | Name the 3D option and "plain rooms"; say what plain now is. Edited on `devel`, the Windows session told | **Done**, with a note at the top for the Windows session, and 1, 2.4 and 6.2 (`stage_pedals.py`, `stage_live*`). **The Windows session still has to be told** (the coordinator) |
+| `docs/redesign-status.md` | One line under what is built: the first room, the 3D room and (when done) the trial are gone, with the commits | **Done**: an entry of done and not yet done; the 2026-12-10 entry's last sentences; a note that the Branches table is out of date |
+| `docs/amp-looks-plan.md` (added to this list) | 11.8 and step 2f wait for a tag and a yes that have been given; rows that give Phase 2 the older room's amps | **Done**: a note at the top (926 look-alike files, not 942; the phone's pictures now come through `/art/look/`, which Phase 2 must follow), 11.8, 2f, the rows marked |
+| `Design/03-stage.md` S12 (added) | "Dropped, by name" has no word on what has gone | **Done**: a State column. Rows not yet done say so |
+| `docs/plugin-pedals.md` | Section 9 describes calls as built | **Done in step 5** (`762ffcf`, plugin-host) |
+| `README.md` 70 | "the models of an earlier version of the room, kept in the repository": rewritten with step 2b | **Corrected now** for what is true today (nine of the eleven models are still the sources of today's gear; no picture from the two non-commercial ones is in the app). **To be cut again with step 2b**, when the two models leave |
+| `.claude/agents/stage-artist.md` 3, 22 | Names `art/render.py` as the room's script; it is `art/stage_catalogue.py` and `build_room.py` | **Held, not changed** (an agent's definition: for the owner, or the coordinator at the owner's word). Line 3, the description: `art/render.py` -> `art/stage_catalogue.py, art/build_room.py`. Line 22: "`art/render.py` is written for 3.x" -> "the scripts in `art/` are written for 3.x". Its "Read first" could gain `docs/cleanup-old-stage.md` 3.5 while steps 2b and the art scripts are open |
+| `docs/competitive-research.md` A.0 | (added) "Where today's Stage stands" describes the first room (`Assets/room.jpg`, one cut-out per item) under the date 2026-12-08 | **Left as it is**: it is the product-researcher's dated record of what the photoreal work started from, and it does not call the 3D room current. A one-line "this room is gone since 2026-12-15" would be theirs to add |
+| `Source/StageArt.h` 16 and 142, `StageArt.cpp` 163 and 756, `MainComponent.h` 323 and 332 to 335, `StagePanel.h` 151, `GearRoom.h` 11, `GearRoom.cpp` 199 | Comments that say "the older room": step 1 | **Done in step 1** (`666f758`). Seen since and not changed (no code in this step): `StagePanel.h`'s opening comment still names Perform / Edit, the modes the owner dropped on 2026-12-07 (stage 3b); `Engine.cpp` 1719 still says "the older room's row of amps reads it, updateBackline" (step 7's); `Engine.h` 773 calls `standAtIfFree` the Add player sheet's (it is the Gear sidebar's adding too) |
 
 `docs/glossary.md` and `docs/product-direction.md` do not describe the old room.
 
