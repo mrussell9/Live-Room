@@ -178,7 +178,7 @@ def band_checks(d, n, size, settings):
 def sweep(size):
     print('-- %dx%d' % size)
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     start_copy(size)
     timings = []
     try:
@@ -222,7 +222,7 @@ def sweep(size):
 def without_art(size):
     """the same twelve players with the older room picture: the footprint the art is compared with"""
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     start_copy(size, art=False)
     try:
         for i in range(12):
@@ -457,7 +457,7 @@ def repeated(size=(1440, 900), times=60):
     """the same twelve players composited again and again: the footprint must level off, not keep climbing"""
     print('-- repeated composites at %dx%d, twelve players' % size)
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     start_copy(size)
     pid = int(open(lr.WORK + '/pid').read())
     try:

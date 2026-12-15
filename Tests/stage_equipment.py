@@ -52,7 +52,7 @@ if __name__ == '__main__':
         if not lr.running_test_copies(): break
         time.sleep(5)
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     shutil.rmtree(L.DRIVE, ignore_errors=True); os.makedirs(L.DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = L.DRIVE
     lr.start(wait_for_kit=False)

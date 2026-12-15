@@ -142,7 +142,7 @@ def same(what, shown=False):
 
 say('%d files watched: %s' % (len(FILES), ', '.join(short(f) for f in FILES)))
 f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-lr.fixture_band(f)
+lr.fixture_band(f, real_plugins=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 pid = start()
 try:

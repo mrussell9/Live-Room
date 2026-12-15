@@ -98,7 +98,7 @@ shared_before = {f: open(f, 'rb').read() for f in SHARED}
 try:
     shutil.rmtree(lr.WORK + '/kept', ignore_errors=True); os.makedirs(lr.WORK + '/kept')
     f = lr.WORK + '/empty_session.xml'; open(f, 'w', encoding='utf-8').write(EMPTY)
-    lr.fixture_band(f)
+    lr.fixture_band(f, real_plugins=True)
     pid = start_when_free(); time.sleep(2); ids = {}
     for kind, plugin in (('Guitar', TK), ('Drums', SD)):
         had = set(rigs())

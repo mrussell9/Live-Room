@@ -101,7 +101,7 @@ def rigs(): return [r for m in get('/state')['members'] for r in m['rig']]
 def make_band():
     """three players, each with their plugin loaded and no input; returns {plugin name: instrument id}"""
     f = lr.WORK + '/empty_session.xml'; open(f, 'w', encoding='utf-8').write(EMPTY)
-    fixture_band(f)
+    fixture_band(f, real_plugins=True)
     start(wait_for_kit=False)
     ids = {}
     for kind, plugin in BAND:

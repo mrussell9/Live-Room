@@ -113,7 +113,7 @@ def last(s): return ', '.join('%s %d ms' % (k[:-2], round(v)) for k, v in s['las
 
 def make_band(band):
     f = lr.WORK + '/empty_session.xml'; open(f, 'w', encoding='utf-8').write(EMPTY)
-    lr.fixture_band(f)
+    lr.fixture_band(f, real_plugins=True)
     os.makedirs(DRIVE, exist_ok=True)
     for old in os.listdir(DRIVE): os.remove(DRIVE + '/' + old)
     os.environ.update(LIVEROOM_STUDIO_TEST=DRIVE, LIVEROOM_EMBED_TRIAL='1')

@@ -85,7 +85,7 @@ os.makedirs(OUT, exist_ok=True)
 files_before = watched()
 box_before = open(HOME + '/Library/Application Support/Toontrack/Superior3/BoxState', 'rb').read() if os.path.exists(HOME + '/Library/Application Support/Toontrack/Superior3/BoxState') else None
 f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-lr.fixture_band(f)
+lr.fixture_band(f, real_plugins=True)
 import shutil
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE

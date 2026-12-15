@@ -1,53 +1,95 @@
 # Helpers for the checks in this folder. They start a TEST COPY of Live Room (its own data folder, silent, on
 # 127.0.0.1 from port 8751) and drive it over HTTP. They never touch the real app (port 8750) or its data
-# folder, which is only read to make the test band. A copy is stopped by its own process id, never by name.
+# folder, which is not read at all (a guard below refuses it). A copy is stopped by its own process id, never by name.
 import json, os, re, shutil, signal, struct, subprocess, sys, time, array, math, urllib.request, xml.etree.ElementTree as ET
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.app/Contents/MacOS/Live Room')
 WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests'))
 DATA = WORK + '/data'
-REAL = os.path.expanduser('~/Library/Application Support/LiveRoom')   # read only
+# The band's own data folder is never read (owner, 2026-12-14). Only this guard names it: anything that opens or copies a
+# path under it is refused.
+import builtins
+_BAND_FOLDER = os.path.realpath(os.path.expanduser('~/Library/Application Support/LiveRoom'))
+def _guard(path):
+    try: p = os.path.realpath(os.fspath(path))
+    except (TypeError, ValueError): return
+    if p == _BAND_FOLDER or p.startswith(_BAND_FOLDER + os.sep):
+        raise PermissionError('Tests may not read the band\'s data folder (%s): make a band with lr.own_band() or lr.fixture_band()' % path)
+_open = builtins.open
+def _guarded_open(file, *a, **k):
+    if not isinstance(file, int): _guard(file)
+    return _open(file, *a, **k)
+builtins.open = _guarded_open
+for _name in ('copy', 'copy2', 'copyfile', 'copytree', 'move'):
+    def _wrap(f):
+        def g(src, dst, *a, **k): _guard(src); _guard(dst); return f(src, dst, *a, **k)
+        return g
+    setattr(shutil, _name, _wrap(getattr(shutil, _name)))
 SR = 48000
 BASE = None
 DRUMS = None
 
 def fresh_band():
-    """a new data folder holding a copy of the real band (without the vocal plugin, click off, no scenes, the hi-hat pedal as it comes)"""
-    shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
-    for name in ('plugins.xml', 'audio.xml', 'levels.xml'):
-        if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
-    tree = ET.parse(REAL + '/session.xml'); root = tree.getroot()
-    root.set('click', '0')
-    for scene in root.findall('Scene'): root.remove(scene)
-    root.attrib.pop('secondInput', None)                                # (no second audio device, and no audio sources: a check adds its own)
-    for member in root.findall('Member'):
-        if member.get('source') == '1': root.remove(member)
-    for member in root.findall('Member'):
-        plugin = member.find('PLUGIN')
-        if plugin is not None and 'Mantra' in plugin.get('name', ''):
-            member.remove(plugin); member.attrib.pop('state', None)
-        for pedal in member.findall('HatPedal'): member.remove(pedal)   # (the drummer's hi-hat pedal settings: each check sets its own)
-        for tag in ('KitPad', 'DrumAt'):
-            for own in member.findall(tag): member.remove(own)            # (the drummer's own kit setup: each check makes its own)
-        member.attrib.pop('midiInput', None)                            # (and which MIDI device plays them)
-        if member.find('PLUGIN') is None: member.set('input', '-1'); member.attrib.pop('inputRight', None) # (nothing on the real interface's inputs is heard straight through)
-        if int(member.get('input', '-1')) >= 1000: member.set('input', '-1'); member.attrib.pop('inputRight', None) # (nor on the second device it was taken away from: the real drums' stereo pair from the kit module is on it)
-    # (the real band's drummer may be without Superior Drummer at the moment: the checks borrow it from a kept copy)
-    drummer = next((m for m in root.findall('Member') if m.get('type') == '0'), None)
-    kept = REAL + '/session.xml.before-velocity3'
-    if drummer is not None and drummer.find('PLUGIN') is None and os.path.exists(kept):
-        old = next((m for m in ET.parse(kept).getroot().findall('Member') if m.get('type') == '0' and m.find('PLUGIN') is not None), None)
-        if old is not None:
-            drummer.append(old.find('PLUGIN')); drummer.set('state', old.get('state', '')); drummer.attrib.pop('inputRight', None); drummer.set('input', '-1')
-    tree.write(DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)
+    """REFUSED (owner, 2026-12-14: no test reads anything from the band's own data folder). It used to copy the real band's
+    session, plugin list, audio settings and levels. Prints why and stops the check with exit code 77 (skipped), before
+    a test copy is started. A check that wants a band makes its own: lr.own_band() or lr.fixture_band(<file in Tests/fixtures>)."""
+    print('SKIPPED: this check begins with lr.fresh_band(), which copied the real band (its session, plugins, audio settings and\n'
+          'levels) and no longer does: no test may read the band\'s data folder. It needs a band of its own, built with\n'
+          'lr.own_band() (EMPTY: no players, which it adds with the phone\'s commands) or lr.fixture_band(<fixture>), and,\n'
+          'for a drummer, real Superior Drummer (lr.need_real_plugins()). Not run.')
+    sys.exit(SKIPPED)
 
-def fixture_band(session_file):
-    """a new data folder holding the given session.xml (a fixture in Tests/fixtures), with the plugin list and audio device
-    of the real band copied as fresh_band does (read only), so nothing is scanned"""
+SKIPPED = 77
+
+def _plugin_cache(): return WORK + '/plugin-cache'
+
+def real_plugins_cached(): return os.path.exists(_plugin_cache() + '/plugins.xml')
+
+def need_real_plugins():
+    """for a check that loads the third-party plugins on this Mac (Neural DSP, Superior Drummer...): stops it, exit code 77,
+    with a clear line, unless the Mac's plugins have been scanned into the tests' own cache (python3 Tests/lr.py scan-plugins).
+    Nothing is ever taken from the band's folder."""
+    if not real_plugins_cached():
+        print('needs real plugins: skipped. Scan them once into the tests\' own folder (%s) with: python3 Tests/lr.py scan-plugins' % _plugin_cache())
+        sys.exit(SKIPPED)
+
+def plugins_into(path, real=False):
+    """puts a plugin list in the data folder `path`, so the copy scans nothing when it starts: NO_PLUGINS, or with real=True
+    the Mac's plugins from the tests' own cache (skips the check, as need_real_plugins does, if there is none)"""
+    if real:
+        need_real_plugins()
+        for name in ('plugins.xml', 'audio-units-scanned'):
+            if os.path.exists(_plugin_cache() + '/' + name): shutil.copy(_plugin_cache() + '/' + name, path + '/' + name)
+    else:
+        open(path + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
+        open(path + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
+
+def scan_plugins(timeout=1800):
+    """looks for this Mac's plugins once, with a test copy of its own data folder (WORK/plugin-scan), and keeps the list
+    in the tests' cache. Slow (it opens every plugin); run by hand, never by a check."""
+    assert os.path.exists(APP), 'build it first: cmake --build build-drums'
+    d = WORK + '/plugin-scan'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=d)
+    refuse_if_another_copy()
+    p = subprocess.Popen([APP], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(timeout):
+            time.sleep(1)
+            if p.poll() is not None: raise RuntimeError('the copy quit while scanning')
+            if os.path.exists(d + '/plugins.xml') and os.path.exists(d + '/audio-units-scanned'): break
+        else: raise RuntimeError('the scan did not finish')
+    finally: _halt(p.pid)
+    os.makedirs(_plugin_cache(), exist_ok=True)
+    for name in ('plugins.xml', 'audio-units-scanned'): shutil.copy(d + '/' + name, _plugin_cache() + '/' + name)
+    print('scanned: %s' % _plugin_cache())
+
+def fixture_band(session_file, real_plugins=False):
+    """a new data folder holding the given session.xml (a fixture in Tests/fixtures) and the made-up plugin list NO_PLUGINS
+    (nothing is scanned), no audio.xml (the copy opens whatever the Mac offers, muted). Nothing of the real band's is read.
+    real_plugins=True: the check needs the Mac's third-party plugins, from the tests' own scan (need_real_plugins)."""
     shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
-    for name in ('plugins.xml', 'audio.xml'):
-        if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
+    plugins_into(DATA, real=real_plugins)
     shutil.copy(session_file, DATA + '/session.xml')
 
 # A band of the check's own, nothing of the real band's (owner, 2026-12-12: "made-up only"). EMPTY is a band with no
@@ -178,7 +220,7 @@ def once(args, timeout=120):
     and returns what it printed. Its own data folder with no band in it (only the plugin list, so nothing is scanned)."""
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     data = WORK + '/once-data'; shutil.rmtree(data, ignore_errors=True); os.makedirs(data)
-    if os.path.exists(REAL + '/plugins.xml'): shutil.copy(REAL + '/plugins.xml', data + '/plugins.xml')
+    plugins_into(data)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
     env.pop('LIVEROOM_STUDIO_TEST', None)
     refuse_if_another_copy()
@@ -307,3 +349,5 @@ def js_curve(points, velocity):
     return max(1, min(127, w + 1 if v - w >= 0.5 else w))   # Math.round
 
 os.makedirs(WORK, exist_ok=True)
+
+if __name__ == '__main__' and sys.argv[1:] == ['scan-plugins']: scan_plugins()

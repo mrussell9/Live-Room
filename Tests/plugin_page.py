@@ -223,7 +223,7 @@ if not any(a in sys.argv for a in ('--observe', '--nolly', '--states', '--fresh'
     os.makedirs(OUT, exist_ok=True); before = shared(); pid = None
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-        lr.fixture_band(f)
+        lr.fixture_band(f, real_plugins=True)
         pid = start_when_free(); time.sleep(2); ids = {}
         for kind, plugin in BAND:
             had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -367,7 +367,7 @@ if '--observe' in sys.argv:
     os.makedirs(OUT, exist_ok=True); before = shared(); pid = None
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-        lr.fixture_band(f)
+        lr.fixture_band(f, real_plugins=True)
         pid = start_when_free(); time.sleep(2); ids = {}
         for kind, plugin in BAND:
             had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -456,7 +456,7 @@ if '--states' in sys.argv:
         return {int(m.get('id')): m.get('state') for m in root.findall('Member')}[i]
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-        lr.fixture_band(f)
+        lr.fixture_band(f, real_plugins=True)
         pid = start_when_free(); time.sleep(2); ids = {}
         for kind, plugin in BAND:
             had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -504,7 +504,7 @@ if '--sound' in sys.argv:
     before = shared(); pid = None
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-        lr.fixture_band(f)
+        lr.fixture_band(f, real_plugins=True)
         pid = start_when_free(); time.sleep(2); made = []
         for kind, plugin in BAND + BAND:
             had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -577,7 +577,7 @@ if '--star' in sys.argv:
     os.makedirs(OUT, exist_ok=True)
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-        lr.fixture_band(f)
+        lr.fixture_band(f, real_plugins=True)
         pid = start_when_free(); time.sleep(2); ids = {}
         for kind, plugin in BAND:
             had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)
@@ -649,7 +649,7 @@ if '--fresh' in sys.argv:
     # with no page turned at all: does the first preset a phone loads over a newly chosen plugin keep "edited settings"?
     try:
         f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-        lr.fixture_band(f)
+        lr.fixture_band(f, real_plugins=True)
         pid = start_when_free(); time.sleep(2); ids = {}
         for kind, plugin in BAND:
             had = set(rigs()); lr.cmd(a='addMember', type=kind, wait=0.3)

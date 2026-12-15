@@ -122,7 +122,7 @@ def use(art, d):
 
 def one(art, n):
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
     if art and ART != BUNDLED: os.environ['LIVEROOM_STAGE_ART'] = ART

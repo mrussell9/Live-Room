@@ -9,8 +9,8 @@ import lr
 name = sys.argv[1]; block = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2].isdigit() else '256'
 rest = [a for a in sys.argv[3:]] if len(sys.argv) > 2 and sys.argv[2].isdigit() else sys.argv[2:]
 original = lr.fixture_band
-def fixture_band(session_file):
-    original(session_file)
+def fixture_band(session_file, real_plugins=False):
+    original(session_file, real_plugins)
     open(lr.DATA + '/audio.xml', 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n\n<DEVICESETUP deviceType="CoreAudio" audioOutputDeviceName="%s"\n'
         '             audioInputDeviceName="" audioDeviceRate="48000.0" audioDeviceBufferSize="%s"/>\n' % (name, block))
 lr.fixture_band = fixture_band
