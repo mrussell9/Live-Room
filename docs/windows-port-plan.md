@@ -362,6 +362,8 @@ Other sessions edit `Engine.cpp`, `Remote.cpp`, `CMakeLists.txt`, `StageArt.cpp`
 - **How `windows` reaches `devel` (point 5):** through the Mac (recommended way). The Windows session has a standing yes to push the `windows` branch only.
 - **The friends (point 2):** mostly have audio interfaces: ASIO first.
 - `.claude/CLAUDE.md` now has the section "On the Windows desktop" (section 5 of this plan).
+- **The font (point 10, 2026-12-15):** Segoe UI on Windows; the Mac keeps its own system font.
+- **Smart App Control (found in W0, 2026-12-15):** it was on in enforce mode on the desktop and refused every program built there, starting with JUCE's `juceaide`. The owner turned it off on that PC. A friend's PC with it on will refuse an unsigned Live Room outright ("Run anyway" is SmartScreen's, not this), which weighs on signing at milestone 2 (7.3). The Microsoft Store, which signs for free, is ruled out by the owner: a public listing would expose the rendered gear to brand and licence claims.
 
 ## 12. The checkpoint before starting
 
