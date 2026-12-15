@@ -930,6 +930,41 @@ File pageArtFolder()
     return bundled.getChildFile ("page.json").existsAsFile() ? bundled : File();
 }
 
+const Array<Paint>& paints()
+{
+    static const auto all = []
+    {
+        Array<Paint> made;
+        const auto rows = board::table()["paints"];   // (the page's own table: one reading of page.json for both)
+
+        for (int i = 0; i < rows.size(); ++i)
+        {
+            Paint p;
+            p.id = rows[i]["id"].toString();
+            p.name = rows[i]["name"].toString();
+            p.colour = board::hexColour (rows[i]["hex"].toString());
+            p.ink = board::hexColour (rows[i]["ink"].toString());
+            p.sheen = (float) (double) rows[i]["sheen"];   // (read as the page reads it)
+
+            if (p.id.isNotEmpty())
+                made.add (p);
+        }
+
+        return made;
+    }();
+
+    return all;
+}
+
+const Paint* findPaint (const String& id)
+{
+    for (const auto& p : paints())
+        if (p.id == id)
+            return &p;
+
+    return nullptr;
+}
+
 //==============================================================================
 class Page;
 static Array<Page*>& pages()   { static Array<Page*> all; return all; }

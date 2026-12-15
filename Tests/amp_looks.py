@@ -5,8 +5,14 @@
 #  1. The rule by table, with no window and no band (`--test-looks`, Source/Looks.h, looks::rigFor): every row of the
 #     plan's order (section 5) and of its table of boards (section 6), which words can be stored (looks::known), and
 #     that the sixteen stacks the rule can name are the sixteen cut-outs in Assets/stage/equipment/cutouts.
+#     The pedals on the floor (docs/room-pedals-plan.md sections 3, 8 and 12, and the owner's answers in its section 15):
+#     the built-in amp's own pedals in order, each with its body and paint (looks::floorPedal: the Boost, the knobs, a
+#     paint that is not known, a pedal with no look), six at most; any other plugin's picture-only pedals, each in a paint
+#     of its own drawn by the instrument's uid (looks::pictureOnlyPedals, held against the same sums written here);
+#     the paints (amp::paints()) against Assets/amp/page.json.
 #  2. The engine, in a silent test copy with a made-up band: the default for the built-in amp, Direct and keys; what
 #     Engine::setAmpLook and setAmpShown refuse; each part alone; the board's word kept but unused on the built-in amp;
+#     three made-up pedals (Tests/amp_models.py) on its board: their bodies and paints in order, moved, repainted, taken off;
 #     No amp; undo, in the order done and together with a picture step and a move ("Undo amp picture of Electric");
 #     refused, and not undone, during a take; in the band's file only when chosen; not in a scene, and a scene recall
 #     leaves it; with a saved player and back.
@@ -26,7 +32,7 @@
 import json, os, shutil, subprocess, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, amp_models
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OLD_SESSION = HERE + '/fixtures/stage_old_session.xml'
@@ -34,6 +40,10 @@ OLD_MEMBERS = HERE + '/fixtures/stage_old_members.xml'
 DRIVE = lr.WORK + '/drive-amplooks'
 NAME = 'Neural Amp Modeler'
 ATTRS = ('ampHead', 'ampCab', 'ampBoard')
+PAGE = json.load(open(lr.REPO + '/Assets/amp/page.json'))['board']
+PAINTS = [p['id'] for p in PAGE['paints']]          # the twelve
+BODIES = ['nam_pedal_%d' % k for k in range(1, 5)]
+SEED = 'made-up-uid'                                # what the table's picture-only pedals are drawn by, unless a case says
 HEADS = ['plain', 'bright', 'dark', 'bass']
 CABS = ['1x12', '2x12', '4x12', '4x10']
 failures = []
@@ -47,14 +57,54 @@ def say(text=''): print(text); sys.stdout.flush()
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # 1. the rule by table
+def pedal(knobs, paint='slate'):
+    """a pedal on the floor (looks::FloorPedal)"""
+    return dict(body='nam_pedal_%d' % knobs, paint=paint)
+# a made-up board of the built-in amp, as the floor shows it: the Boost, then pedals of every number of knobs in paints of
+# their own (nine: more than the floor has spots for). A(pedals=n) is told its first n; R expects them
+FLOOR = [pedal(2), pedal(3, 'olive'), pedal(1, 'pink'), pedal(4, 'black'), pedal(2, 'teal'), pedal(3, 'cream'), pedal(1, 'orange'), pedal(4, 'purple'), pedal(2, 'mustard')]
+
+# The lot the picture-only pedals' paints are drawn by, as Source/Looks.cpp has it (Lot, pictureOnlyPedals): FNV-1a over
+# the seed's UTF-8 bytes, then one step of SplitMix64 a draw. Written twice on purpose: a band's colours must stay.
+M64 = (1 << 64) - 1
+def lot(seed):
+    h = 14695981039346656037
+    for b in seed.encode('utf-8'): h = ((h ^ b) * 1099511628211) & M64
+    return [h]
+def below(state, n):
+    state[0] = (state[0] + 0x9e3779b97f4a7c15) & M64; z = state[0]
+    z = ((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9) & M64; z = ((z ^ (z >> 27)) * 0x94d049bb133111eb) & M64
+    return (z ^ (z >> 31)) % n
+def picture(n, seed, paints=None):
+    """the first n of the four picture-only pedals (two, three, four, one knob), each in its own paint"""
+    every = []
+    for p in (PAINTS if paints is None else paints):
+        if p and p not in every: every.append(p)
+    state, left, last, out = lot(seed), [], '', []
+    for k in range(4):
+        choices = [p for p in left if p != last]
+        if not choices:
+            left = list(every); choices = [p for p in left if p != last] or list(left)
+        paint = choices[below(state, len(choices))] if choices else 'slate'
+        if paint in left: left.remove(paint)
+        last = paint
+        if k < min(4, max(1, n)): out.append(pedal((2, 3, 4, 1)[k], paint))
+    return out
+
 def A(**k):
-    """an instrument as the rule is told of it (looks::Asked): a guitar with a plugin that is none of ours, nothing chosen"""
-    a = dict(stringed=True, bass=False, hasPlugin=True, noAmp=False, head='', cab='', board='', own='', ownBoard='', builtIn=False, soundHead='', soundCab='', pedals=0)
+    """an instrument as the rule is told of it (looks::Asked): a guitar with a plugin that is none of ours, nothing chosen.
+    pedals=n: the first n of FLOOR on its board"""
+    a = dict(stringed=True, bass=False, hasPlugin=True, noAmp=False, head='', cab='', board='', own='', ownBoard='', builtIn=False, soundHead='', soundCab='', floor=[], seed=SEED)
+    if 'pedals' in k: a['floor'] = FLOOR[:k.pop('pedals')]
     a.update(k); return a
-def R(amp=(), board='', kind='', follows='', generic=None):
-    """what the rooms draw (looks::Rig). generic: the first item is one of ours, unless said"""
+def R(amp=(), board='', kind='', follows='', generic=None, pedals=None, seed=SEED):
+    """what the rooms draw (looks::Rig). generic: the first item is one of ours, unless said. pedals, unless said: for a
+    board "nam_board_<n>" the first n of FLOOR on the built-in amp, the picture-only n drawn by `seed` on any other plugin"""
     amp = list(amp)
-    return dict(amp=amp, board=board, boardIsPicture=kind == 'picture', generic=(bool(amp) and amp[0].startswith('nam_')) if generic is None else generic, follows=follows, boardKind=kind)
+    if pedals is None:
+        n = int(board[len('nam_board_'):]) if board.startswith('nam_board_') else 0
+        pedals = FLOOR[:n] if kind == 'real' else picture(n, seed) if kind == 'picture' and n else []
+    return dict(amp=amp, board=board, boardIsPicture=kind == 'picture', generic=(bool(amp) and amp[0].startswith('nam_')) if generic is None else generic, follows=follows, boardKind=kind, pedals=list(pedals))
 NOTHING = R()
 BUILT = dict(builtIn=True, pedals=1)
 TK = dict(own='toneking_cream', ownBoard='board_toneking')
@@ -94,7 +144,19 @@ RIGS = [
     ('...the head alone known', A(builtIn=True, soundHead='bass', pedals=2), R(['nam_bass_2x12'], 'nam_board_2', 'real', 'sound')),
     ('...the cab alone known', A(builtIn=True, soundCab='4x10', pedals=4), R(['nam_plain_4x10'], 'nam_board_4', 'real', 'sound')),
     ('...an empty board: no board, the real kind', A(builtIn=True, pedals=0), R(['nam_plain_2x12'], '', 'real', 'sound')),
-    ('...never more than four', A(builtIn=True, pedals=9), R(['nam_plain_2x12'], 'nam_board_4', 'real', 'sound')),
+    ('...six pedals (when the amp holds reverb and delay too): all six, and the leads for six', A(builtIn=True, pedals=6), R(['nam_plain_2x12'], 'nam_board_6', 'real', 'sound')),
+    ('...never more than six: the first six in order, and the leads for six', A(builtIn=True, pedals=9), R(['nam_plain_2x12'], 'nam_board_6', 'real', 'sound', pedals=FLOOR[:6])),
+    ('...its pedals are its own, in its order, each with its body and paint', A(builtIn=True, floor=[pedal(3, 'olive'), pedal(2), pedal(1, 'pink'), pedal(4, 'black')]),
+        R(['nam_plain_2x12'], 'nam_board_4', 'real', 'sound', pedals=[pedal(3, 'olive'), pedal(2), pedal(1, 'pink'), pedal(4, 'black')])),
+    ('...moved about: the pedals in the new order, the leads the same (they go by the number)', A(builtIn=True, floor=[pedal(4, 'black'), pedal(1, 'pink'), pedal(2), pedal(3, 'olive')]),
+        R(['nam_plain_2x12'], 'nam_board_4', 'real', 'sound', pedals=[pedal(4, 'black'), pedal(1, 'pink'), pedal(2), pedal(3, 'olive')])),
+    ('...one repainted: that pedal alone changes', A(builtIn=True, floor=[pedal(3, 'teal'), pedal(2), pedal(1, 'pink'), pedal(4, 'black')]),
+        R(['nam_plain_2x12'], 'nam_board_4', 'real', 'sound', pedals=[pedal(3, 'teal'), pedal(2), pedal(1, 'pink'), pedal(4, 'black')])),
+    ('...the Boost taken off, others on: they start at spot 1', A(builtIn=True, floor=[pedal(3, 'olive'), pedal(1, 'pink')]), R(['nam_plain_2x12'], 'nam_board_2', 'real', 'sound', pedals=[pedal(3, 'olive'), pedal(1, 'pink')])),
+    ('...two pedals alike lie side by side as they are (the player\'s own)', A(builtIn=True, floor=[pedal(2, 'pink'), pedal(2, 'pink')]), R(['nam_plain_2x12'], 'nam_board_2', 'real', 'sound', pedals=[pedal(2, 'pink'), pedal(2, 'pink')])),
+    ('...its pedals are not drawn by lot: another uid, the same floor', A(builtIn=True, pedals=4, seed='another'), R(['nam_plain_2x12'], 'nam_board_4', 'real', 'sound')),
+    ('...turned off with pedals on it: none on the floor', A(builtIn=True, pedals=4, board='none'), R(['nam_plain_2x12'], '', 'real', 'sound')),
+    ('...hidden with pedals on it: none on the floor', A(builtIn=True, pedals=4, noAmp=True), R(follows='sound')),
     ('...a size chosen for another plugin is kept unused: the board shows what is on it', A(builtIn=True, pedals=3, board='1'), R(['nam_plain_2x12'], 'nam_board_3', 'real', 'sound')),
     ('...turned off', A(builtIn=True, pedals=3, board='none'), R(['nam_plain_2x12'], '', 'real', 'sound')),
     ('...a head chosen over the sound\'s: the cab still the sound\'s, the board still real', A(builtIn=True, soundHead='dark', soundCab='4x12', pedals=2, head='bright'), R(['nam_bright_4x12'], 'nam_board_2', 'real', 'sound')),
@@ -109,6 +171,13 @@ RIGS = [
     ('...a cab chosen over one, on a bass', A(cab='4x12', **DG), R(['nam_bass_4x12'], 'nam_board_3', 'picture', 'plugin')),
     ('...with a size', A(head='dark', cab='4x12', board='1', **TK), R(['nam_dark_4x12'], 'nam_board_1', 'picture', 'plugin')),
     ('...with no pedals', A(head='dark', board='none', **TK), R(['nam_dark_2x12'], '', 'picture', 'plugin')),
+    # the picture-only pedals: each instrument its own colours
+    ('any other plugin, another instrument (its uid): its own paints', A(seed='another'), R(['nam_plain_2x12'], 'nam_board_3', 'picture', seed='another')),
+    ('...four of them', A(seed='another', board='4'), R(['nam_plain_2x12'], 'nam_board_4', 'picture', seed='another')),
+    ('...a board of the built-in amp that it is told of is not its own: still the picture-only set', A(pedals=4, board='2'), R(['nam_plain_2x12'], 'nam_board_2', 'picture')),
+    ('...with two paints only: the two in turn', A(paints=['olive', 'pink'], board='4'), R(['nam_plain_2x12'], 'nam_board_4', 'picture', pedals=picture(4, SEED, ['olive', 'pink']))),
+    ('...with no paints (no pictures of the Amp page in the app): Slate', A(paints=[], board='2'), R(['nam_plain_2x12'], 'nam_board_2', 'picture', pedals=[pedal(2), pedal(3)])),
+    ('a look-alike has its own board picture: no pedals said', A(pedals=4, **TK), R(['toneking_cream', 'nam_plain_2x12'], 'board_toneking', 'own', 'plugin')),
 ]
 # every head on every cab, chosen, on each of the three kinds of plugin
 for h in HEADS:
@@ -116,6 +185,35 @@ for h in HEADS:
         RIGS.append(('chosen: %s on %s' % (h, c), A(head=h, cab=c), R(['nam_%s_%s' % (h, c)], 'nam_board_3', 'picture')))
         RIGS.append(('...on the built-in amp', A(head=h, cab=c, builtIn=True, soundHead='plain', soundCab='2x12', pedals=1), R(['nam_%s_%s' % (h, c)], 'nam_board_1', 'real', 'sound')))
         RIGS.append(('...over a look-alike', A(head=h, cab=c, **TK), R(['nam_%s_%s' % (h, c)], 'nam_board_3', 'picture', 'plugin')))
+
+FLOORS = [   # one pedal of the built-in amp's board (looks::floorPedal), and what the floor shows for it
+    ('the Boost: two knobs in Slate', dict(boost=True), pedal(2)),
+    ('...whatever look it is given', dict(boost=True, look=dict(drive=True, tone=True, blend=True, paint='pink')), pedal(2)),
+    ('Level alone: one knob', dict(look=dict(paint='olive')), pedal(1, 'olive')),
+    ('Drive: two', dict(look=dict(drive=True, paint='olive')), pedal(2, 'olive')),
+    ('Tone: two', dict(look=dict(tone=True, paint='olive')), pedal(2, 'olive')),
+    ('Blend: two', dict(look=dict(blend=True, paint='olive')), pedal(2, 'olive')),
+    ('Drive and Tone: three', dict(look=dict(drive=True, tone=True, paint='olive')), pedal(3, 'olive')),
+    ('Drive and Blend: three', dict(look=dict(drive=True, blend=True, paint='olive')), pedal(3, 'olive')),
+    ('Tone and Blend: three', dict(look=dict(tone=True, blend=True, paint='olive')), pedal(3, 'olive')),
+    ('all of them: four', dict(look=dict(drive=True, tone=True, blend=True, paint='olive')), pedal(4, 'olive')),
+    ('a paint the app does not know: Slate', dict(look=dict(drive=True, paint='chartreuse')), pedal(2)),
+    ('...no paint at all: Slate', dict(look=dict(drive=True, paint='')), pedal(2)),
+    ('...a paint by its name and not its id: Slate', dict(look=dict(drive=True, paint='Olive')), pedal(2)),
+    ('...any paint, with no table of paints: Slate', dict(look=dict(drive=True, paint='olive'), paints=[]), pedal(2)),
+    ('a pedal with no look (its file is not on this Mac): one knob in Slate', dict(), pedal(1)),
+] + [('the paint %s is kept' % p, dict(look=dict(drive=True, tone=True, paint=p)), pedal(3, p)) for p in PAINTS]
+
+SEEDS = [SEED, 'another', '', 'Zo\u00eb\'s bass', 'fixture-yash'] + ['%08x-%04x-4%03x-a%03x-%012x' % (i * 2654435761 % 2**32, i * 40503 % 2**16, i * 977 % 2**12, i * 613 % 2**12, i * 0x9e3779b97f4a % 2**48) for i in range(1, 200)]
+PICTURES = [dict(n=n, seed=s) for s in SEEDS for n in (1, 2, 3, 4)]
+PICTURES_ODD = [   # (what, the case, the paints it draws from)
+    ('no pedals asked for: one', dict(n=0, seed=SEED), None), ('fewer than none: one', dict(n=-3, seed=SEED), None), ('seven asked for: four', dict(n=7, seed=SEED), None),
+    ('two paints: never two neighbours alike', dict(n=4, seed=SEED, paints=['olive', 'pink']), ['olive', 'pink']),
+    ('three paints: each once, then one that is not the neighbour\'s', dict(n=4, seed='another', paints=['olive', 'pink', 'teal']), ['olive', 'pink', 'teal']),
+    ('one paint: it is what there is', dict(n=4, seed=SEED, paints=['olive']), ['olive']),
+    ('no paints: Slate', dict(n=4, seed=SEED, paints=[]), []),
+    ('a paint named twice and one with no name count once and not at all', dict(n=4, seed=SEED, paints=['olive', 'olive', '', 'pink', 'teal', 'black']), ['olive', 'olive', '', 'pink', 'teal', 'black']),
+]
 
 WORDS = [   # (head, cab, board), whether it can be stored
     (('', '', ''), True), (('dark', '', ''), True), (('', '4x12', ''), True), (('', '', 'none'), True), (('bass', '4x10', '4'), True),
@@ -142,24 +240,54 @@ def tables():
     os.makedirs(lr.WORK, exist_ok=True)
     cases, answers = lr.WORK + '/looks-cases.json', lr.WORK + '/looks-answers.json'
     if os.path.exists(answers): os.remove(answers)
-    json.dump(dict(rigs=[a for _, a, _ in RIGS], words=[list(w) for w, _ in WORDS]), open(cases, 'w'))
+    json.dump(dict(rigs=[a for _, a, _ in RIGS], words=[list(w) for w, _ in WORDS], floor=[c for _, c, _ in FLOORS],
+                   picture=PICTURES + PICTURES + [c for _, c, _ in PICTURES_ODD]), open(cases, 'w'))
     out = once(['--test-looks', cases, answers])
     if 'LOOKS done' not in out or not os.path.exists(answers):
         check('--test-looks ran', False, out[-400:]); return
     got = json.load(open(answers))
-    check('one answer for each case', len(got['rigs']) == len(RIGS) and len(got['known']) == len(WORDS), (len(got['rigs']), len(RIGS)))
+    check('one answer for each case', len(got['rigs']) == len(RIGS) and len(got['known']) == len(WORDS) and len(got.get('floor', [])) == len(FLOORS)
+          and len(got.get('picture', [])) == 2 * len(PICTURES) + len(PICTURES_ODD), (len(got['rigs']), len(RIGS), len(got.get('floor', [])), len(got.get('picture', []))))
+    if failures: return
     for (name, _, want), have in zip(RIGS, got['rigs']):
         check(name, have == want, 'wanted %s, got %s' % (want, have))
     for (words, want), have in zip(WORDS, got['known']):
         check('%s be stored: head %r, cab %r, board %r' % ('can' if want else 'cannot', words[0], words[1], words[2]), have == want, have)
     check('the heads and cabs are the Amp page\'s looks, the boards none and one to four', got['heads'] == HEADS and got['cabs'] == CABS and got['boards'] == ['none', '1', '2', '3', '4'], (got['heads'], got['cabs'], got['boards']))
     stacks = ['nam_%s_%s' % (h, c) for h in HEADS for c in CABS]
-    check('every item the rule can name: the sixteen stacks and the four boards', got['items'] == stacks + ['nam_board_%d' % n for n in range(1, 5)], got['items'])
-    named = set(i for r in got['rigs'] for i in r['amp'] + [r['board']] if i.startswith('nam_'))
+    check('every item the rule can name: the sixteen stacks, the leads for one to six pedals and the four pedal bodies',
+          got['items'] == stacks + ['nam_board_%d' % n for n in range(1, 7)] + BODIES and got['bodies'] == BODIES, got['items'])
+    named = set(i for r in got['rigs'] for i in r['amp'] + [r['board']] + [p['body'] for p in r['pedals']] if i.startswith('nam_'))
     check('...and no case was given a generic item outside them', named <= set(got['items']), sorted(named - set(got['items'])))
     cut = lr.REPO + '/Assets/stage/equipment/cutouts/'
     missing = [s for s in stacks if not os.path.exists(cut + s + '.png')]
     check('each of the sixteen stacks has its cut-out in Assets/stage/equipment/cutouts (the names agree with the pictures)', not missing, missing)
+
+    say('        the pedals on the floor')
+    check('whenever pedals are said, the board is the leads for that many, and never more than six',
+          all(not r['pedals'] or r['board'] == 'nam_board_%d' % len(r['pedals']) for r in got['rigs']) and max(len(r['pedals']) for r in got['rigs']) == 6)
+    check('six spots, and no fewer than the built-in amp\'s board can hold', got['floorSpots'] == 6 and 1 <= got['ampHolds'] <= got['floorSpots'], (got['floorSpots'], got['ampHolds']))
+    want = [dict(id=p['id'], name=p['name'], hex=p['hex'].upper(), ink=p['ink'].upper(), sheen=p['sheen']) for p in PAGE['paints']]
+    have = [dict(p, hex=p['hex'].upper(), ink=p['ink'].upper(), sheen=round(p['sheen'], 4)) for p in got['paints']]
+    check('amp::paints() is the Pedals page\'s table (Assets/amp/page.json): the twelve, with name, colour, ink and sheen', len(want) == 12 and have == want, have)
+    check('the Boost on the floor is as the Pedals page has it: layout %s in %s' % (PAGE['boost']['layout'], PAGE['boost']['paint']), pedal(PAGE['boost']['layout'], PAGE['boost']['paint']) == got['floor'][0] and PAGE['boost']['paint'] in PAINTS, got['floor'][0])
+    for (name, _, want), have in zip(FLOORS, got['floor']):
+        check(name, have == want, 'wanted %s, got %s' % (want, have))
+
+    first, again, odd = got['picture'][:len(PICTURES)], got['picture'][len(PICTURES):2 * len(PICTURES)], got['picture'][2 * len(PICTURES):]
+    wrong = [(c, have) for c, have in zip(PICTURES, first) if have != picture(c['n'], c['seed'])]
+    check('picture-only pedals, %d made-up uids, one to four pedals: each is what the sums written here give' % len(SEEDS), not wrong, wrong[:2])
+    check('...asked again: the same (a redraw changes nothing)', again == first)
+    fours = {c['seed']: have for c, have in zip(PICTURES, first) if c['n'] == 4}
+    check('...the bodies are the set: two, three, four and one knob', all([p['body'] for p in f] == ['nam_pedal_2', 'nam_pedal_3', 'nam_pedal_4', 'nam_pedal_1'] for f in fours.values()))
+    check('...every paint is one of the twelve, and the four of one instrument all differ', all(len(set(p['paint'] for p in f)) == 4 and set(p['paint'] for p in f) <= set(PAINTS) for f in fours.values()))
+    check('...one pedal more or fewer changes no other: fewer are the first of the four', all(have == fours[c['seed']][:c['n']] and len(have) == c['n'] for c, have in zip(PICTURES, first)))
+    sets = set(tuple(p['paint'] for p in f) for f in fours.values())
+    used = [set(f[k]['paint'] for f in fours.values()) for k in range(4)]
+    check('...instruments differ: %d different sets among %d, and every paint turns up at every place' % (len(sets), len(fours)), len(sets) > len(fours) * 0.9 and all(u == set(PAINTS) for u in used), [sorted(set(PAINTS) - u) for u in used])
+    for (name, c, paints), have in zip(PICTURES_ODD, odd):
+        want = picture(c['n'], c['seed'], paints); colours = [p['paint'] for p in have]
+        check(name, have == want and (paints is None or len(set(paints) - {''}) < 2 or all(a != b for a, b in zip(colours, colours[1:]))), 'wanted %s, got %s' % (want, have))
 
 # ---------------------------------------------------------------------------------------------------------------------------
 # 2 to 4. the engine, in a test copy
@@ -214,6 +342,17 @@ def choose(i, name):
         time.sleep(0.25)
     return rigs()[i]
 def session(): return ET.fromstring(open(lr.DATA + '/session.xml', encoding='utf-8').read())
+def add_pedal(path, **look):
+    """a saved pedal made of a made-up file (as Tests/phone_pedals.py does); what was said about it"""
+    before = lr.get('/amps?id=0')['pedalAdds']; lr.cmd(a='pedalAdd', file=path, wait=0.1, **look)
+    for _ in range(400):
+        a = lr.get('/amps?id=0')
+        if a['pedalAdds'] > before: return a['lastPedal']
+        time.sleep(0.05)
+    raise Exception('nothing was said about ' + path)
+def board(i, *ids):
+    """the built-in amp's board, left to right; what was answered, and the instrument's amp picture after it"""
+    lr.cmd(a='board', id=i, ids=','.join(ids), wait=0.4); return lr.get('/amps?id=%d' % i)['lastBoard'], amp_of(i)
 def saved():
     """the band's file as it is after a save made now"""
     t0 = time.time(); i = next(iter(rigs())); lr.cmd(a='volume', id=i, db=-3.0); lr.cmd(a='volume', id=i, db=0.0)
@@ -306,6 +445,31 @@ def engine():
     p, g = look(G, 'bright', '1x12', 'none'); lr.cmd(a='scene', n=0, wait=1.0); settle(); g = amp_of(G)
     check('the scene recalled: the amp picture chosen since is left as it is', chosen(g) == ('bright', '1x12', 'none') and g['rig']['amp'] == ['nam_bright_1x12'], g)
 
+    say('        the pedals on the floor: three made-up pedals on the built-in amp\'s board')
+    made = amp_models.write_pedals(lr.WORK + '/looks-pedals-made')
+    p, g = look(G, 'bright', '1x12')            # (the board shown again)
+    check('the board shown again: the Boost alone, two knobs in Slate', g['rig']['board'] == 'nam_board_1' and g['rig']['pedals'] == [pedal(2)], g['rig'])
+    three = add_pedal(made['drive_a'], name='Made up three', knobs='drive,tone', paint='olive', knobStyle='black', light='green')
+    one = add_pedal(made['drive_b'], name='Made up one', paint='pink', knobStyle='cream', light='blue')
+    four = add_pedal(made['late'], name='Made up four', knobs='drive,tone,blend', paint='chartreuse', knobStyle='metal', light='green')
+    check('three pedals made of made-up files', all(x.get('ok') and x.get('id') for x in (three, one, four)), (three, one, four))
+    T, O, F = three.get('id', ''), one.get('id', ''), four.get('id', '')
+    said, g = board(G, 'boost', T, O, F)
+    check('on the board after the Boost: four pedals in order, each with its knobs and paint, a paint that is not known in Slate',
+          said.get('ok') and g['rig']['board'] == 'nam_board_4' and g['rig']['pedals'] == [pedal(2), pedal(3, 'olive'), pedal(1, 'pink'), pedal(4)] and g['rig']['boardKind'] == 'real', (said, g['rig']))
+    said, g = board(G, F, 'boost', O, T)
+    check('moved about: the pedals in the new order, the leads the same', said.get('ok') and g['rig']['board'] == 'nam_board_4' and g['rig']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(3, 'olive')], (said, g['rig']))
+    lr.cmd(a='pedalLook', pedal=T, paint='teal', knobs='drive,tone,blend', wait=0.4); g = amp_of(G)
+    check('one repainted and given a knob on its Pedals page: the floor has it at the next asking', g['rig']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')] and g['rig']['board'] == 'nam_board_4', g['rig'])
+    p, g = look(G, 'bright', '1x12', 'none'); check('no pedals chosen: none on the floor', g['rig']['board'] == '' and g['rig']['pedals'] == [] and g['rig']['boardKind'] == 'real', g['rig'])
+    p, g = look(G, 'bright', '1x12'); check('...and back', g['rig']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')], g['rig'])
+    p, g = shown(G, False); check('hidden: none, and what would come back is said', g['rig']['pedals'] == [] and g['rigIfShown']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')], g)
+    p, g = shown(G, True)
+    said, g = board(G)
+    check('everything taken off, the Boost too: no pedals and no leads', said.get('ok') and g['rig']['board'] == '' and g['rig']['pedals'] == [] and g['rig']['boardKind'] == 'real', (said, g['rig']))
+    said, g = board(G, T, 'boost')
+    check('two put back, the Boost last (left so for the quit)', said.get('ok') and g['rig']['board'] == 'nam_board_2' and g['rig']['pedals'] == [pedal(4, 'teal'), pedal(2)], (said, g['rig']))
+
     say('        a saved player')
     P = add('Guitar'); known = [x['uid'] for x in lr.get('/state')['saved']]
     p, g = look(G, 'bass', '4x10', '2'); had = set(rigs())
@@ -333,23 +497,27 @@ def engine():
     r = rigs(); p = places(); g = amp_of(G, p)
     check('the band is back, the two made-up plugins named and failed', (r[P].get('plugin'), r[B].get('plugin')) == ('Some Other Amp', 'Darkglass Ultimate (made up)') and bool(r[P].get('error')) and bool(r[B].get('error')), (r[P].get('plugin'), r[P].get('error'), r[B].get('plugin'), r[B].get('error')))
     check('the guitar\'s amp picture came through the quit and the launch', chosen(g) == ('bass', '4x10', '2') and g['rig']['amp'] == ['nam_bass_4x10'] and g['rig']['boardKind'] == 'real', g)
+    check('...and its two pedals lie as they did, through the player\'s leaving and return, the quit and the launch', g['rig']['board'] == 'nam_board_2' and g['rig']['pedals'] == [pedal(4, 'teal'), pedal(2)], g['rig'])
+    UP, UB = member(session(), P).get('uid') or '', member(session(), B).get('uid') or ''   # (what their picture-only pedals are drawn by)
+    check('the two instruments with made-up plugins have their uids in the band\'s file', len(UP) > 8 and len(UB) > 8 and UP != UB, (UP, UB))
     check('nothing to undo after a launch', not p['canUndo'], p['undoName'])
     o = amp_of(P, p)
     check('a word this build does not know is read as not chosen, each part by itself (the cab kept)', chosen(o) == ('', '4x12', ''), o)
     check('...and on keys all of them', chosen(amp_of(K, p)) == ('', '', '') and amp_of(K, p)['rig'] == NOTHING, amp_of(K, p))
-    check('any other plugin, failed to load: the amp stands, three pedals as a picture only', o['showsAmp'] and o['rig'] == R(['nam_plain_4x12'], 'nam_board_3', 'picture'), o)
-    p, o = look(P); check('nothing chosen: plain 2 x 12', o['rig'] == R(['nam_plain_2x12'], 'nam_board_3', 'picture'), o)
+    check('any other plugin, failed to load: the amp stands, three pedals as a picture only, each in a paint of its own drawn by the instrument\'s uid',
+          o['showsAmp'] and o['rig'] == R(['nam_plain_4x12'], 'nam_board_3', 'picture', seed=UP) and len(set(x['paint'] for x in o['rig']['pedals'])) == 3, o)
+    p, o = look(P); check('nothing chosen: plain 2 x 12', o['rig'] == R(['nam_plain_2x12'], 'nam_board_3', 'picture', seed=UP), o)
     for n in ('1', '2', '3', '4'):
-        p, o = look(P, '-', '-', n); check('%s pedal%s' % (n, '' if n == '1' else 's'), o['rig'] == R(['nam_plain_2x12'], 'nam_board_' + n, 'picture'), o)
+        p, o = look(P, '-', '-', n); check('%s pedal%s' % (n, '' if n == '1' else 's'), o['rig'] == R(['nam_plain_2x12'], 'nam_board_' + n, 'picture', seed=UP), o)
     p, o = look(P, '-', '-', 'none'); check('no pedals', o['rig'] == R(['nam_plain_2x12'], '', 'picture'), o)
     p = places('undomove'); o = amp_of(P, p); check('Undo: four again', chosen(o) == ('', '', '4') and o['rig']['board'] == 'nam_board_4', o)
-    p, o = shown(P, False); check('No amp hides the board with it', o['rig'] == NOTHING and o['rigIfShown'] == R(['nam_plain_2x12'], 'nam_board_4', 'picture'), o)
-    p, o = shown(P, True); check('...and both are back', o['rig'] == R(['nam_plain_2x12'], 'nam_board_4', 'picture'), o)
+    p, o = shown(P, False); check('No amp hides the board with it', o['rig'] == NOTHING and o['rigIfShown'] == R(['nam_plain_2x12'], 'nam_board_4', 'picture', seed=UP), o)
+    p, o = shown(P, True); check('...and both are back', o['rig'] == R(['nam_plain_2x12'], 'nam_board_4', 'picture', seed=UP), o)
 
     b = amp_of(B)
     check('a plugin named as one of the three, nothing chosen: its look-alike, the generic amp behind it, its own board',
           b['showsAmp'] and chosen(b) == ('', '', '') and b['rig'] == R(['darkglass_2x10', 'nam_bass_4x10'], 'board_darkglass_b7k', 'own', 'plugin'), b)
-    p, b = look(B, 'dark'); check('a head chosen wins over the look-alike: a generic amp and the picture-only board', b['rig'] == R(['nam_dark_4x10'], 'nam_board_3', 'picture', 'plugin'), b)
+    p, b = look(B, 'dark'); check('a head chosen wins over the look-alike: a generic amp and the picture-only board, in the bass\'s own paints', b['rig'] == R(['nam_dark_4x10'], 'nam_board_3', 'picture', 'plugin', seed=UB), b)
     p, b = look(B); check('following again: the look-alike and its board', b['rig'] == R(['darkglass_2x10', 'nam_bass_4x10'], 'board_darkglass_b7k', 'own', 'plugin'), b)
     p, b = look(B, '-', '-', 'none'); check('its board turned off', b['rig'] == R(['darkglass_2x10', 'nam_bass_4x10'], '', 'own', 'plugin'), b)
     p, b = shown(B, False)
@@ -369,7 +537,9 @@ def engine():
     root = saved()
     check('...and is written back with none of the three attributes, its scene included', len(list(root.iter('Member'))) >= 8 and with_looks(root) == [], with_looks(root))
     had = set(rigs()); lr.cmd(a='addSaved', uid='fixture-rae', wait=1.0); settle(); new = [i for i in rigs() if i not in had]
-    check('a player saved before amp looks comes back with nothing chosen, their made-up plugin\'s amp plain', len(new) == 1 and chosen(amp_of(new[0])) == ('', '', '') and amp_of(new[0])['rig'] == R(['nam_plain_2x12'], 'nam_board_3', 'picture'), [amp_of(i) for i in new])
+    back = amp_of(new[0]) if new else {}
+    UR = (member(saved(), new[0]).get('uid') or '') if new else ''
+    check('a player saved before amp looks comes back with nothing chosen, their made-up plugin\'s amp plain', len(new) == 1 and chosen(back) == ('', '', '') and back['rig'] == R(['nam_plain_2x12'], 'nam_board_3', 'picture', seed=UR), (UR, back))
     if new:
         lr.cmd(a='saveMember', owner=new[0], wait=1.0)
         kept = ET.fromstring(open(lr.DATA + '/members.xml', encoding='utf-8').read())
