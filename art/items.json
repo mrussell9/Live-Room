@@ -468,6 +468,78 @@
    "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bass head on the 4x10 cab (art/amp_page.py, art/nam_amp.py)"
   },
   {
+   "id": "nam_board_1",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: the built-in amp's board, and the picture-only board for any other amp plugin: 1 of our own unbranded pedals between two jack boxes (art/nam_board.py)"
+  },
+  {
+   "id": "nam_board_2",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: the built-in amp's board, and the picture-only board for any other amp plugin: 2 of our own unbranded pedals between two jack boxes (art/nam_board.py)"
+  },
+  {
+   "id": "nam_board_3",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: the built-in amp's board, and the picture-only board for any other amp plugin: 3 of our own unbranded pedals between two jack boxes (art/nam_board.py)"
+  },
+  {
+   "id": "nam_board_4",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedalboard: the built-in amp's board, and the picture-only board for any other amp plugin: 4 of our own unbranded pedals between two jack boxes (art/nam_board.py)"
+  },
+  {
+   "id": "lead_nam_1x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 1x12 cab"
+  },
+  {
+   "id": "lead_nam_2x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 2x12 cab"
+  },
+  {
+   "id": "lead_nam_4x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 4x12 cab"
+  },
+  {
+   "id": "lead_nam_4x10",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 4x10 cab"
+  },
+  {
+   "id": "lead_nam_bass_1x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 1x12 cab (its input stands further forward)"
+  },
+  {
+   "id": "lead_nam_bass_2x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 2x12 cab (its input stands further forward)"
+  },
+  {
+   "id": "lead_nam_bass_4x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 4x12 cab (its input stands further forward)"
+  },
+  {
+   "id": "lead_nam_bass_4x10",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 4x10 cab (its input stands further forward)"
+  },
+  {
    "id": "board_toneking",
    "kind": "board",
    "source": "own",

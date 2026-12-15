@@ -2,7 +2,7 @@
 front of its player, and every lead in the room laid as one checked chain.
 
     import pedals; pedals.install(RS)      # after amps.install(RS, tex)
-    RS["pedalboard"](plugin)               # the board for "toneking", "nolly" or "darkglass:<b7k|vdu>" at the origin
+    RS["pedalboard"](plugin)               # the board for "toneking", "nolly", "darkglass:<b7k|vdu>" or "nam:<1-4>" at the origin
     pos, yaw = pedals.board_pose(stand_spot, opts)                       # where a place's board lies
     pedals.place_board(RS, plugin, pos, yaw, amp=amp_obj, guitar=jack, stand=stand_spot)   # board and its chain
     pedals.lead(RS, name, jack_a, jack_b, via)                            # any other lead, jack to jack
@@ -39,6 +39,9 @@ def install(RS):
     def board(plugin):
         """The board for a plugin at the origin, footswitches toward -Y. Returns the jack markers in signal order:
         [(in, out) for each pedal], the wah first, the after-amp pedals last."""
+        if plugin.startswith("nam:"):                       # the built-in amp's board, 1 to 4 pedals (art/nam_board.py)
+            import nam_board
+            return nam_board.board(RS, int(plugin.split(":")[1]))
         kind = plugin.split(":")[1] if ":" in plugin else None
         spec = BOARDS[plugin.split(":")[0]]
         S = made.setdefault("shapes", None) or Shapes(RS)
@@ -90,6 +93,9 @@ def deck_top(y):
 
 def board_size(plugin):
     """(deck width, deck depth, width of the pedals) for a plugin's board."""
+    if plugin.startswith("nam:"):
+        import nam_board
+        return nam_board.size()
     spec = BOARDS[plugin.split(":")[0]]
     gap = spec["gap"]
     widths = [(0.1 + gap if spec.get("wah") else 0) + sum(sp["size"][0] for sp in spec["pre"]) + gap * (len(spec["pre"]) - 1)]
@@ -251,7 +257,13 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
     leads = []
     flat = plugin.startswith("nolly")                            # its jacks are in the sides, with flat angle plugs of their own
     plug, end = ("none", "none") if flat else ("right", "straight")
+    loose = plugin.startswith("nam:")                            # the built-in amp's pedals lie loose on the floor (art/nam_board.py)
+    if loose:
+        import nam_board
     for i, ((_, out), (nxt, _)) in enumerate(zip(chain, chain[1:])):
+        if loose:                                                 # down behind the one, along the floor, up to the next
+            leads.append(lead(RS, "patch", out, nxt, [W(*p) for p in nam_board.patch_via(i)], r=0.0026, kind_a=plug, kind_b=plug, step=0.004))
+            continue
         A, B = jack_of(out)[0], jack_of(nxt)[0]
         span = (B - A).length
         lift = 0.012 + 0.25 * span
@@ -278,7 +290,14 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         ob = Mi @ out_x
         # the same first steps at a place whatever the amp, easing toward the side the lead then takes
         sx = -1 if amp_via and (Mi @ Vector((*amp_via[0], 0))).x < ob.x else 1
-        via = [over_edge(ob.x + sx * 0.008), W(ob.x + sx * 0.015, back), W(ob.x + sx * 0.034, back + 0.026), W(ob.x + sx * 0.072, back + 0.034)]
+        cut = None
+        if loose:                                                 # from pedal n to the same two floor points for every n
+            toward = (Mi @ Vector((*amp_via[0], 0))).to_2d() if amp_via else None
+            route = nam_board.amp_route(len(chain), toward)
+            via = [W(*p) for p in route]
+            cut = via[-1]
+        else:
+            via = [over_edge(ob.x + sx * 0.008), W(ob.x + sx * 0.015, back), W(ob.x + sx * 0.034, back + 0.026), W(ob.x + sx * 0.072, back + 0.034)]
         if amp_via:
             via += [tuple(p) for p in amp_via]
         elif Fb.y < back - 0.05:                                    # the amp is behind the board: round its right end
@@ -294,6 +313,8 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
             via.append(W(*(mid + side).to_2d()))
         via += [F.to_2d()] + hang
         leads.append(lead(RS, "lead_amp", last, target, via, kind_a=end))
+        if cut is not None:
+            leads[-1]["cut"] = tuple(cut)                         # where split_lead parts the board's stretch from the amp's
     if guitar is not None:
         G, gn = jack_of(guitar)
         tip = G + gn * 0.034
@@ -306,7 +327,10 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
         lb = Mi @ Vector((land.x, land.y, 0))
         if lb.y < back - 0.05:                                    # round the board's left end to its back
             via += [W(min(-bw / 2 - 0.1, lb.x - 0.05), min(lb.y + 0.04, -bd / 2 - 0.06)), W(-bw / 2 - 0.1, 0.0), W(-bw / 2 - 0.07, back - 0.02)]
-        via += [W(ib.x - 0.072, back + 0.030), W(ib.x - 0.034, back + 0.024), W(ib.x - 0.015, back), over_edge(ib.x - 0.008)]
+        if loose:
+            via += [W(*p) for p in nam_board.in_approach()]
+        else:
+            via += [W(ib.x - 0.072, back + 0.030), W(ib.x - 0.034, back + 0.024), W(ib.x - 0.015, back), over_edge(ib.x - 0.008)]
         leads.append(lead(RS, "lead_in", guitar, first, via, kind_b=end))
     return chain, leads
 
@@ -314,13 +338,18 @@ def place_board(RS, plugin, pos, yaw_deg, amp=None, guitar=None, stand=None, see
 def split_lead(o, at_board, keep):
     """For the still room's layers: a lead's last stretch at its board (from 9 cm off the deck's edge to the pedal's
     jack) belongs to the board's picture, the rest to the place's lead picture. Keeps one of the two ("board" or
-    "lead"); they overlap by 2 cm. at_board: the pedal's jack (world). Returns the curve, trimmed, or None."""
+    "lead"); they overlap by 2 cm. at_board: the pedal's jack (world). A lead with a "cut" (a floor point, world) is
+    parted where it passes that point instead (the built-in amp's loose pedals: the same point for every count). Returns
+    the curve, trimmed, or None."""
     P = [p.co[:3] for p in o.data.splines[0].points]
     if (Vector(P[0]) - at_board).length > (Vector(P[-1]) - at_board).length:
         P.reverse()
     run, cut_at = 0.0, None
     floor = min(p[2] for p in P[:60])
-    for i in range(1, len(P)):                                   # from the jack: down to the floor, then 2 cm along it
+    if o.get("cut") is not None:                                 # a lead that says where (the built-in amp's loose pedals)
+        c = Vector((*o["cut"][:2], 0.0))
+        cut_at = min(range(len(P)), key=lambda i: (Vector((P[i][0], P[i][1], 0.0)) - c).length)
+    for i in range(1, len(P) if cut_at is None else 0):                                   # from the jack: down to the floor, then 2 cm along it
         if P[i][2] < floor + 0.004:
             run += (Vector(P[i]) - Vector(P[i - 1])).length
             if run > 0.02:
