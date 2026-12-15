@@ -1,19 +1,27 @@
 # Helpers for the checks in this folder. They start a TEST COPY of Live Room (its own data folder, silent, on
 # 127.0.0.1 from port 8751) and drive it over HTTP. They never touch the real app (port 8750) or its data
 # folder, which is only read to make the test band. A copy is stopped by its own process id, never by name.
-import json, os, re, shutil, signal, struct, subprocess, sys, time, array, math, urllib.request, xml.etree.ElementTree as ET
+import json, os, re, shutil, signal, struct, subprocess, sys, tempfile, time, array, math, urllib.request, xml.etree.ElementTree as ET
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.app/Contents/MacOS/Live Room')
-WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests'))
+WIN = sys.platform == 'win32'   # (Windows: docs/windows-port-plan.md 6.1; every Windows form below is behind this, the Mac's lines are as they were)
+if WIN:
+    APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.exe')
+    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(tempfile.gettempdir(), 'liveroom-tests'))
+    REAL = None   # (there is no band of the owner's on this PC to copy, and none is wanted: made-up bands only)
+else:
+    APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.app/Contents/MacOS/Live Room')
+    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests'))
+    REAL = os.path.expanduser('~/Library/Application Support/LiveRoom')   # read only
 DATA = WORK + '/data'
-REAL = os.path.expanduser('~/Library/Application Support/LiveRoom')   # read only
+_procs = {}   # (Windows) the Popen objects of the copies started here, by process id: a copy is closed and waited for through them
 SR = 48000
 BASE = None
 DRUMS = None
 
 def fresh_band():
     """a new data folder holding a copy of the real band (without the vocal plugin, click off, no scenes, the hi-hat pedal as it comes)"""
+    if REAL is None: raise RuntimeError('this check copies the band\'s own session, which is on the Mac only: it does not run on Windows (use own_band for a band of its own)')
     shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
     for name in ('plugins.xml', 'audio.xml', 'levels.xml'):
         if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
@@ -46,8 +54,12 @@ def fixture_band(session_file):
     """a new data folder holding the given session.xml (a fixture in Tests/fixtures), with the plugin list and audio device
     of the real band copied as fresh_band does (read only), so nothing is scanned"""
     shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
-    for name in ('plugins.xml', 'audio.xml'):
-        if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
+    if REAL is None:   # (Windows: nothing to copy; the plugin list says nothing needs scanning, as own_band does)
+        open(DATA + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
+        open(DATA + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
+    else:
+        for name in ('plugins.xml', 'audio.xml'):
+            if os.path.exists(REAL + '/' + name): shutil.copy(REAL + '/' + name, DATA + '/' + name)
     shutil.copy(session_file, DATA + '/session.xml')
 
 # A band of the check's own, nothing of the real band's (owner, 2026-12-12: "made-up only"). EMPTY is a band with no
@@ -83,6 +95,7 @@ def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').writ
 
 def _halt(pid):
     """stops one copy by its process id (and only it), waiting until it has gone"""
+    if WIN: return _halt_windows(pid)
     try: os.kill(pid, signal.SIGTERM)
     except ProcessLookupError: return
     for _ in range(40):
@@ -95,8 +108,49 @@ def _halt(pid):
     try: os.kill(pid, signal.SIGKILL)
     except ProcessLookupError: pass
 
+def _halt_windows(pid):
+    """Windows: asks the copy to close (taskkill without /F posts its window a close, as the close button does, so it saves),
+    waits for it through its Popen object, then ends it by its id. Never by name."""
+    p = _procs.get(pid)
+    def gone():
+        if p is not None: return p.poll() is not None
+        return (',"%d",' % pid) not in subprocess.run(['tasklist', '/FI', 'PID eq %d' % pid, '/NH', '/FO', 'CSV'], capture_output=True, text=True).stdout
+    if gone(): return
+    subprocess.run(['taskkill', '/PID', str(pid)], capture_output=True)
+    for _ in range(40):
+        time.sleep(0.25)
+        if gone(): return
+    if p is not None: p.kill(); p.wait()
+    else: subprocess.run(['taskkill', '/F', '/PID', str(pid)], capture_output=True)
+
+def _listening_port(pid):
+    """the 127.0.0.1 port this process listens on, or None"""
+    if WIN:
+        out = subprocess.run(['netstat', '-ano', '-p', 'TCP'], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            m = re.match(r'\s*TCP\s+127\.0\.0\.1:(\d+)\s+\S+\s+LISTENING\s+(\d+)\s*$', line)
+            if m and int(m.group(2)) == pid: return int(m.group(1))
+        return None
+    out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(pid)], capture_output=True, text=True).stdout
+    m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
+    return int(m.group(1)) if m else None
+
 def running_test_copies(mine=()):
     """process ids of test copies (Live Room from a build-drums folder) running now, leaving out `mine`"""
+    if WIN:   # (Windows' process list with each program's path: the same two-part test, with backslashes)
+        script = "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { '{0}|{1}' -f $_.ProcessId, $_.ExecutablePath }"
+        out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True).stdout
+        found = []
+        for line in out.splitlines():
+            pid, _, path = line.strip().partition('|')
+            if '~' in path:   # (a program started by its short name, "BUILD-~1", is listed by it: its long name is what is looked for)
+                import ctypes
+                long_name = ctypes.create_unicode_buffer(1000)
+                if ctypes.windll.kernel32.GetLongPathNameW(path, long_name, 1000): path = long_name.value
+            low = path.lower().replace('/', '\\')
+            if pid.isdigit() and '\\build-drums\\' in low and low.endswith('live room.exe') and int(pid) not in mine:
+                found.append(int(pid))
+        return found
     out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
@@ -133,15 +187,15 @@ def start(wait_for_kit=True, args=()):
             refuse_if_another_copy(mine=started)
             log = open(WORK + '/app.log', 'w')
             p = subprocess.Popen([APP] + list(args), env=env, stdout=log, stderr=log)
+            _procs[p.pid] = p
             started.append(p.pid)
             open(WORK + '/pid', 'w').write(str(p.pid))
             port = None
             for _ in range(60):
                 time.sleep(0.5)
                 if p.poll() is not None: break
-                out = subprocess.run(['lsof', '-nP', '-iTCP', '-sTCP:LISTEN', '-a', '-p', str(p.pid)], capture_output=True, text=True).stdout
-                m = re.search(r'127\.0\.0\.1:(\d+) \(LISTEN\)', out)
-                if m: port = int(m.group(1)); break
+                port = _listening_port(p.pid)
+                if port: break
             if port is None or port == 8750:
                 _halt(p.pid); continue
             BASE = 'http://127.0.0.1:%d' % port
@@ -178,11 +232,15 @@ def once(args, timeout=120):
     and returns what it printed. Its own data folder with no band in it (only the plugin list, so nothing is scanned)."""
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     data = WORK + '/once-data'; shutil.rmtree(data, ignore_errors=True); os.makedirs(data)
-    if os.path.exists(REAL + '/plugins.xml'): shutil.copy(REAL + '/plugins.xml', data + '/plugins.xml')
+    if REAL is None:   # (Windows: no plugin list to copy; this one says nothing needs scanning, as own_band does)
+        open(data + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
+        open(data + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
+    elif os.path.exists(REAL + '/plugins.xml'): shutil.copy(REAL + '/plugins.xml', data + '/plugins.xml')
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
     env.pop('LIVEROOM_STUDIO_TEST', None)
     refuse_if_another_copy()
     p = subprocess.Popen([APP] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    _procs[p.pid] = p
     try: return p.communicate(timeout=timeout)[0]
     except subprocess.TimeoutExpired:
         _halt(p.pid); raise
@@ -194,6 +252,7 @@ def stop():
     """stops my copy (and only it), giving it time to save"""
     try: pid = int(open(WORK + '/pid').read())
     except Exception: return
+    if WIN: return _halt_windows(pid)
     try: os.kill(pid, signal.SIGTERM)
     except ProcessLookupError: return
     for _ in range(40):
