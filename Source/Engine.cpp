@@ -868,9 +868,11 @@ Engine::Engine()
     auto format = std::make_unique<VST3PluginFormat>();
     vst3 = format.get();
     formatManager.addFormat (std::move (format));
+   #if JUCE_PLUGINHOST_AU   // (the Mac's: CMakeLists.txt. Elsewhere the Studio's track effects are VST3 only)
     auto unitFormat = std::make_unique<AudioUnitPluginFormat>();
     audioUnits = unitFormat.get();
     formatManager.addFormat (std::move (unitFormat));
+   #endif
 
     using IO = AudioProcessorGraph::AudioGraphIOProcessor;
     audioIn  = graph.addNode (std::make_unique<IO> (IO::audioInputNode));

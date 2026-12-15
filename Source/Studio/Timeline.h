@@ -1,6 +1,9 @@
 #pragma once
 
 #include <JuceHeader.h>
+#if JUCE_WINDOWS
+ #include <bitset>   // (std::bitset, MidiNotes below: the Mac's standard library brings it in with JuceHeader.h, Microsoft's does not)
+#endif
 
 class Transport;        // Engine.h: the band's clock, which the timeline drives
 class GainProcessor;

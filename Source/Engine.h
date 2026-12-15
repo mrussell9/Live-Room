@@ -1246,7 +1246,11 @@ private:
         that come with macOS, and any others installed). The band's own plugins stay VST3. Only effect units are
         looked at, one for each tick of the scan, and not one that is already known as a VST3 by the same name.
     */
+   #if JUCE_PLUGINHOST_AU
     AudioUnitPluginFormat* audioUnits = nullptr;
+   #else
+    AudioPluginFormat* audioUnits = nullptr;   // (off Apple there are no Audio Units: never set, so queueAudioUnits finds none)
+   #endif
     StringArray unitsToScan;
     void queueAudioUnits();
     File unitsScannedFile() const        { return dataDir.getChildFile ("audio-units-scanned"); }

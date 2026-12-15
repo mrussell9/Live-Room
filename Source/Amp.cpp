@@ -2,9 +2,13 @@
 #include "AmpTranspose.h"
 #include "AmpDoubler.h"
 
+#if JUCE_WINDOWS
+ #include "Platform.h"   // (what the Mac's three headers below are for is asked of platform:: there: Source/win/PlatformWin.cpp)
+#else
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
 #include <sys/sysctl.h>
+#endif
 #include <deque>
 #include <filesystem>
 #include <mutex>
@@ -76,9 +80,13 @@ bool sameRate (double a, double b)   { return std::abs (a - b) < 0.5; }
 
 String fingerprintOf (const MemoryBlock& data)
 {
+   #if JUCE_WINDOWS
+    return platform::sha256Hex (data.getData(), data.getSize());
+   #else
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256 (data.getData(), (CC_LONG) data.getSize(), digest);
     return String::toHexString (digest, CC_SHA256_DIGEST_LENGTH, 0);
+   #endif
 }
 
 //==============================================================================
@@ -408,8 +416,12 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
 {
     // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
     //  priority thread, which macOS keeps on the slow cores, where the same sound costs twice as much)
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority raised;
+   #else
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+   #endif
     auto& reference = referenceHere();
     const auto withReference = reference.there();
     finite = true;
@@ -484,8 +496,12 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
     counts them rightly from the first launch in which it is not. 0 if there is no reference. */
 double referencePercentAlone()
 {
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority raised;
+   #else
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+   #endif
     auto& reference = referenceHere();
 
     if (! reference.there())
@@ -3068,6 +3084,9 @@ Library::~Library() = default;
 
 String Library::macModel()
 {
+   #if JUCE_WINDOWS
+    return platform::computerModel();
+   #else
     char name[128] = {};
     size_t size = sizeof (name) - 1;
 
@@ -3075,6 +3094,7 @@ String Library::macModel()
         return "unknown";
 
     return String (CharPointer_UTF8 (name)).trim();
+   #endif
 }
 
 /*  What every sound and pedal counts, from its two figures and the reference as it now stands. Nothing is

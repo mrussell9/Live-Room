@@ -1,7 +1,11 @@
 #include "Amp.h"
 
+#if JUCE_WINDOWS
+ #include "Platform.h"
+#else
 #include <pthread.h>
 #include <pthread/qos.h>
+#endif
 
 /*  `--test-amp <folder> <report.json>` (test copies only; Tests/amp_engine.py makes the folder and reads the report).
     The amp run by hand, block after block, on this thread: no audio device, no window, no band, no sound. What it
@@ -10,13 +14,36 @@
     Heap calls: every malloc, realloc and free in the process passes `malloc_logger` when it is set (the hook the
     system's own allocation logging uses). They are counted only while this thread is inside processBlock, so a count
     of 0 is "the audio thread would not have touched the heap here". */
+#if ! JUCE_WINDOWS
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;
+#endif
 
 namespace amp
 {
 namespace
 {
+#if JUCE_WINDOWS
+/*  WINDOWS: HEAP CALLS ARE NOT COUNTED YET. The hook above is macOS's alone; which Windows way takes its place is
+    qa-tester's choice in step W5 (docs/windows-port-plan.md 6.3). Until then every "heapCalls" this file reports on
+    Windows is -1, "not counted", and never 0: a 0 would read as "the audio thread would not have touched the heap",
+    which nothing here has measured. Whatever is set, added or subtracted, the count stays -1. */
+struct NotCounted
+{
+    struct Value
+    {
+        operator int() const             { return -1; }
+        Value operator- (Value) const    { return {}; }
+    };
+
+    void operator= (long)                {}
+    Value load() const                   { return {}; }
+};
+
+NotCounted heapCalls;
+std::atomic<void*> countingThread { nullptr };   // (kept so that the lines which mark the processing thread are the same on every system)
+void* pthread_self()                     { return nullptr; }
+#else
 std::atomic<pthread_t> countingThread { nullptr };
 std::atomic<long> heapCalls { 0 };
 
@@ -25,6 +52,7 @@ void countHeap (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t)
     if (countingThread.load (std::memory_order_relaxed) == pthread_self())
         heapCalls.fetch_add (1, std::memory_order_relaxed);
 }
+#endif
 
 constexpr double rate = 48000.0;
 constexpr int tonePeriod = 200;   // 240 Hz at 48 kHz: a whole number of samples, so a steady tone repeats exactly
@@ -377,10 +405,14 @@ String runOfflineTests (const File& folder, const File& report)
         return measureFiles (folder, report, StringArray::fromTokens (list, "|", ""));
 
     // (as the audio thread would run it: on the fast cores)
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority asTheAudioThread;   // (does nothing until step W3 writes it; no heap hook: see NotCounted above)
+   #else
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);
     const auto previousLogger = malloc_logger;
     malloc_logger = countHeap;
     const ScopeGuard restore { [previousLogger] { malloc_logger = previousLogger; } };
+   #endif
 
     auto root = new DynamicObject();
     const var keep (root);
