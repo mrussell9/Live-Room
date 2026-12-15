@@ -9,6 +9,7 @@
 #undef Component
 
 #include "StageArt.h"
+#include "Platform.h"
 #include "Amp.h"
 #include "Looks.h"
 
@@ -761,8 +762,8 @@ File artFolder (Room room)
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
 
-    const auto bundled = File::getSpecialLocation (File::currentApplicationFile)
-                             .getChildFile (room == Room::live ? "Contents/Resources/stage" : "Contents/Resources/stage-equipment");
+    // (platform::resourcesFolder: the Mac's bundle, Windows' Resources beside Live Room.exe; step S4, the owner, 2026-12-15)
+    const auto bundled = platform::resourcesFolder().getChildFile (room == Room::live ? "stage" : "stage-equipment");
     return bundled.getChildFile ("stage.json").existsAsFile() ? bundled : File();
 }
 

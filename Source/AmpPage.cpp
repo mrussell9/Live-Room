@@ -1,4 +1,5 @@
 #include "AmpPage.h"
+#include "Platform.h"
 #include "MainComponent.h"   // (ui:: tokens)
 
 /*  Neural Amp Modeler's page: Design/07-built-in-amp.md A2 to A9, with the owner's two changes of 2026-12-12 to A3
@@ -925,7 +926,7 @@ File pageArtFolder()
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("page.json").existsAsFile() ? File (path) : File();
 
-    const auto bundled = File::getSpecialLocation (File::currentApplicationFile).getChildFile ("Contents/Resources/amp");
+    const auto bundled = platform::resourcesFolder().getChildFile ("amp");   // (the Mac's bundle or Windows' Resources folder: step S4)
     return bundled.getChildFile ("page.json").existsAsFile() ? bundled : File();
 }
 
