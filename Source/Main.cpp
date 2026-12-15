@@ -509,6 +509,42 @@ struct BandLook final : public LookAndFeel_V4
         }
     }
 
+   #if JUCE_WINDOWS
+    //==============================================================================
+    /** Windows: the menu bar inside the window (the Mac's is the system's). A flat dark bar a shade under the tabs,
+        a 1 px dark line under it; the open menu's name sits on the selected-row colour the menus' rows use.
+    */
+    void drawMenuBarBackground (Graphics& g, int width, int height, bool, MenuBarComponent&) override
+    {
+        g.fillAll (ui::bg2);
+        g.setColour (ui::lineDark);
+        g.fillRect (0, height - 1, width, 1);
+    }
+
+    Font getMenuBarFont (MenuBarComponent&, int, const String&) override   { return ui::body(); }
+
+    int getMenuBarItemWidth (MenuBarComponent& bar, int index, const String& text) override
+    {
+        return GlyphArrangement::getStringWidthInt (getMenuBarFont (bar, index, text), text) + 20;
+    }
+
+    void drawMenuBarItem (Graphics& g, int width, int height, int index, const String& text, bool over, bool open,
+                          bool, MenuBarComponent& bar) override
+    {
+        const auto lit = open || (over && bar.isEnabled());
+
+        if (lit)
+        {
+            g.setColour (ui::selRow);
+            g.fillRect (0, 0, width, height - 1);
+        }
+
+        g.setColour (! bar.isEnabled() ? ui::textOff : lit ? ui::text1 : ui::text2);
+        g.setFont (getMenuBarFont (bar, index, text));
+        g.drawText (text, 0, 0, width, height - 1, Justification::centred, false);
+    }
+   #endif
+
     //==============================================================================
     /** The panels that drop down from the bars (click and tempo, MIDI, Room and phones): a flat panel with a
         thin dark edge. Only things that float over the window have a shadow.
@@ -1876,6 +1912,11 @@ private:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent(), true);
+           #if JUCE_WINDOWS
+            // Windows has no menu bar at the top of the screen: it goes inside the window, above the tabs
+            // (the Mac's goes in the system bar, MainComponent.cpp setMacMainMenu).
+            setMenuBar (dynamic_cast<MenuBarModel*> (getContentComponent()), ui::controlHeight + 2);
+           #endif
             setResizable (true, false);
             setResizeLimits (1240, 660, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
@@ -1883,6 +1924,10 @@ private:
         }
 
         void closeButtonPressed() override           { JUCEApplication::getInstance()->systemRequestedQuit(); }
+
+       #if JUCE_WINDOWS
+        ~MainWindow() override                       { setMenuBar (nullptr); }   // (the bar goes before its model, the content)
+       #endif
     };
 
     BandLook look;
