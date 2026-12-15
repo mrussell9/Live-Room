@@ -174,7 +174,7 @@ void GearRoom::paintPicture (Graphics& g)
     for (auto& spot : chosenSpots())
         ring (spot, true, ui::text1.withAlpha (0.85f));
 
-    if (const auto spot = ringed(); spot.isNotEmpty())
+    for (auto& spot : ringed())   // (a rig's pedals lit together: each its own outline)
         ring (spot, false, ui::text2);
 
     if (const auto note = notDrawn(); note.isNotEmpty())
@@ -260,8 +260,8 @@ std::vector<GearRoom::Piece> GearRoom::pieces() const
             if (p.memberId != 0)   // (the leads are nothing to point at)
             {
                 auto* c = engine.find (p.memberId);
-                const auto picture = c != nullptr && p.spot.endsWith (".board") && looks::rigOf (*c).boardIsPicture;
-                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && ! p.spot.endsWith (".stand"), picture });
+                const auto picture = c != nullptr && p.group.isNotEmpty() && looks::rigOf (*c).boardIsPicture;   // (the board, or its pedals)
+                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && ! p.spot.endsWith (".stand"), picture, p.group });
             }
 
         return out;
@@ -416,23 +416,34 @@ int GearRoom::at (Point<float> p) const
     return found;
 }
 
-String GearRoom::ringed() const
+StringArray GearRoom::ringed() const
 {
     if (! isPositiveAndBelow (pointed, (int) front.size()))
         return {};
 
     const auto& p = front[(size_t) pointed];
+    StringArray out;
 
     if (p.picture)   // (a picture-only board takes no outline of its own: its amp does, because a click here is a click on it)
     {
         for (auto& other : front)
             if (other.memberId == p.memberId && other.spot.endsWith (".amp"))
-                return other.spot;
+                out.add (other.spot);
 
-        return {};
+        return out;
     }
 
-    return p.spot;
+    if (p.group.isNotEmpty())   // (a rig's pedals are one thing: pointing at any of them outlines them all; the chain has none)
+    {
+        for (auto& other : front)
+            if (other.group == p.group && other.memberId == p.memberId)
+                out.add (other.spot);
+
+        return out;
+    }
+
+    out.add (p.spot);
+    return out;
 }
 
 void GearRoom::pointAt (int piece)
@@ -443,7 +454,7 @@ void GearRoom::pointAt (int piece)
         return;
 
     pointed = piece;
-    lastRing = ringed();
+    lastRing = ringed().joinIntoString (", ");
     auto* o = m->ownerId != 0 ? engine.find (m->ownerId) : m;
     const auto presses = piece >= 0 && (front[(size_t) piece].opens || front[(size_t) piece].memberId != shownId);
     setMouseCursor (presses ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
@@ -457,7 +468,7 @@ void GearRoom::pointAt (int piece)
         const auto& p = front[(size_t) piece];
         auto* c = engine.find (p.memberId);
         const auto name = c != nullptr ? needs::possessive (engine, *c) : String();
-        const auto amp = p.spot.endsWith (".amp"), board = p.spot.endsWith (".board");
+        const auto amp = p.spot.endsWith (".amp"), board = p.group.isNotEmpty();   // (board: the board, or any of its loose pedals)
         const auto plugin = c != nullptr && c->plugin ? c->plugin->name : String();
         const auto real = board && ! p.picture && c != nullptr && looks::rigOf (*c).boardKind == "real";   // (the built-in amp's own pedals)
 
@@ -492,7 +503,7 @@ void GearRoom::click (int piece)
         // the pedals open the plugin on its pedals page, the amp on its amp page, where the plugin has them (plugin-host's
         // Engine::showPluginPage, the owner's word of 2026-12-11); otherwise, and during a take, on whatever page it shows
         // (a picture-only board does what a click on the amp does, and never asks for a pedals page: V11)
-        if (p.spot.endsWith (".board") && ! p.picture)   engine.showPluginPage (*c, PluginPage::pedals);
+        if (p.group.isNotEmpty() && ! p.picture)         engine.showPluginPage (*c, PluginPage::pedals);   // (the board, or any of its pedals)
         else if (p.spot.endsWith (".amp"))               engine.showPluginPage (*c, PluginPage::amp);
 
         if (onOpenPlugin != nullptr) onOpenPlugin (p.memberId);
@@ -568,6 +579,7 @@ var GearRoom::describe() const
         e->setProperty ("member", p.memberId);
         e->setProperty ("opens", p.opens);
         e->setProperty ("picture", p.picture);
+        e->setProperty ("group", p.group);
         e->setProperty ("lit", lit.count (p.spot) > 0);
         list.add (var (e));
     }

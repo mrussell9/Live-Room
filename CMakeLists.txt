@@ -75,6 +75,7 @@ target_sources(LiveRoom PRIVATE
     ${LIVEROOM_PLUGIN_SCREEN}
     Source/StagePlaces.cpp
     ${LIVEROOM_STAGE_ART}
+    Source/StageTint.cpp          # (a pedal's paint, docs/room-pedals-plan.md section 6: shared, plain C++)
     Source/StageRoom.cpp
     Source/Credits.cpp
     Source/InspectorList.cpp

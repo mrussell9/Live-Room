@@ -835,6 +835,14 @@ private:
                     o->setProperty ("owner", p.ownerId);
                     o->setProperty ("member", p.memberId);
                     o->setProperty ("house", p.house);
+                    o->setProperty ("faded", p.faded);
+                    o->setProperty ("group", p.group);   // (a board and its loose pedals; a pedal's paint: docs/room-pedals-plan.md section 8)
+
+                    if (! p.paint.isTransparent())
+                    {
+                        o->setProperty ("paint", "#" + p.paint.toDisplayString (false));
+                        o->setProperty ("sheen", p.sheen);
+                    }
 
                     if (auto* spot = catalogue->spot (p.spot))
                         o->setProperty ("kind", spot->kind);

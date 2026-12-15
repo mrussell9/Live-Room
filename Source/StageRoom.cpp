@@ -385,7 +385,7 @@ void RoomComponent::pointAt (Point<float> p)
             name = o->name + "'s amp.";   // (the help line sets name and words apart: the name is a sentence of its own)
             text = "For their " + engine.instrumentName (*m).toLowerCase() + (m->standby ? ", on standby." : ", the live one.") + dot + clickHint + dot + dragHint;
         }
-        else if (spot != nullptr && spot->kind == "board" && m != nullptr && looks::rigOf (*m).boardIsPicture)
+        else if (piece != nullptr && piece->group.isNotEmpty() && m != nullptr && looks::rigOf (*m).boardIsPicture)   // (the board, or any of its loose pedals)
         {
             name = o->name + "'s pedals (just a picture).";   // (Design/03-stage.md V11: part of the player, as any of their gear)
             text = "Stands at " + place + "." + dot + clickHint + dot + dragHint;
@@ -949,6 +949,13 @@ var RoomComponent::describe() const
         x->setProperty ("owner", p.ownerId);
         x->setProperty ("member", p.memberId);
         x->setProperty ("house", p.house);
+
+        if (p.group.isNotEmpty())   // (a board and its loose pedals, and a pedal's paint: docs/room-pedals-plan.md section 8)
+            x->setProperty ("group", p.group);
+
+        if (! p.paint.isTransparent())
+            x->setProperty ("paint", "#" + p.paint.toDisplayString (false));
+
         x->setProperty ("news", newsStarted > 0.0 && std::find (news.begin(), news.end(), p) != news.end());
 
         if (p.wanted.isNotEmpty())

@@ -30,7 +30,8 @@ public:
         bool opens = false;              // a click opens the plugin (the amp, kit, keyboard, singer's microphone)
         bool picture = false;            // a pedalboard that is a picture only (looks::Rig::boardIsPicture): no outline or
                                          //   click of its own; pointing at it outlines its amp, a click does the amp's (V11)
-        bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && memberId == o.memberId && picture == o.picture; }
+        String group;                    // a board and its loose pedals (stage::Piece::group): one thing to point at and click
+        bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && memberId == o.memberId && picture == o.picture && group == o.group; }
     };
     std::vector<Piece> pieces() const;
     StringArray chosenSpots() const;   // the chosen instrument's pieces, outlined
@@ -59,12 +60,13 @@ private:
     Rectangle<float> areaOf (const String& spot) const;
     int at (Point<float>) const;                 // which piece, the nearest first; -1: the scenery
     void pointAt (int piece);
-    String ringed() const;                       // the spot outlined for the piece pointed at: its own, or for a picture-only board its amp's
+    StringArray ringed() const;                  // the spots outlined for the piece pointed at: its own; every pedal of a rig's board
+                                                 //   for any one of them; for a picture-only board (or its pedals) its amp's
     void click (int piece);
 
     Engine& engine;
     int shownId = 0, pointed = -2;
-    String lastRing;                             // (a test copy) what the last pointing outlined, kept after the pointer has left
+    String lastRing;                             // (a test copy) what the last pointing outlined (spots, ", "), kept after the pointer has left
     std::vector<Piece> front;
     std::map<String, double> lit;                // a spot whose piece is new, and since when (0: its picture is still being made)
     std::unique_ptr<stage::Art> art;             // none: the plain blocks

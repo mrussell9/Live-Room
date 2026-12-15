@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include "Engine.h"
 #include "StagePlaces.h"
 
@@ -55,11 +56,38 @@ struct Catalogue
 
     struct Spot
     {
-        String id, station, kind, house; // kind: kit, keys, stand, amp, board, lead, mic (and cue, in the older room). house: the room's own item there, if any
+        String id, station, kind, house; // kind: kit, keys, stand, amp, board, lead, pedal, mic (and cue, in the older room). house: the room's own item there, if any
         int order = 0;                    // far (low) to near (high)
     };
 
-    struct Layer   { Rectangle<int> box, shadowBox; int hitScale = 4; };
+    struct Layer
+    {
+        Rectangle<int> box, shadowBox;
+        Rectangle<int> hitBox;            // what the hit mask covers: "hitBox", else box (a spot's one mask for its four pedal bodies covers all four)
+        int hitScale = 4;
+        // docs/room-pedals-plan.md sections 4, 6 and 7 (all optional in stage.json; a layer without them is as before):
+        bool paint = false;               // "paint": a pedal's body, drawn only tinted, from <item>.png over <item>.paint.png
+        String shadowFile, hitFile;       // "shadow", "hit": the file in place of <item>.shadow.png, <item>.hit.png (one for a spot's four bodies)
+        std::array<float, 3> lightColour { 1.0f, 1.0f, 1.0f }, sheenColour { 1.0f, 1.0f, 1.0f };   // the paint layer's light and sheen as colours (luminance 1)
+    };
+
+    /*  The pedals block (docs/room-pedals-plan.md sections 6 and 7): how a paint layer is tinted, the numbers all the
+        art's. For each pixel and channel, in linear light: light = decode (R) x headroom, sheen = decode (G) x headroom,
+        paint = min (1, lift x decode (the paint's colour)); value = paint x light x lightColour + paintSheen x sheen x
+        sheenColour; shown = curve (value), then the grade (art/stage_grade.py on display values) when there is one; the
+        paint layer's A is where the paint is. The body's other parts (<item>.png) go over it. */
+    struct Tint
+    {
+        // (no number of the room's light is written here, plan section 6: headroom and curve.max are the catalogue's, and
+        //  a block without them is not ok(), so no rig's pedals are drawn)
+        float headroom = 0.0f, lift = 2.0f;
+        float curveMax = 0.0f;            // curve[i] is the display value (0 to 1) for linear light curveMax x (i / (n - 1))^2
+        std::vector<float> curve;
+        bool graded = false;              // "grade": { gain, fade, high } on the curve's display values
+        std::array<float, 3> gain { 1.0f, 1.0f, 1.0f };
+        float fadeFrom = 0.3f, fadeTo = 0.7f, high = 1.0f;
+        bool ok() const   { return curve.size() >= 2 && curveMax > 0.0f && headroom > 0.0f; }
+    };
 
     File dir;
     Room room = Room::live;
@@ -76,6 +104,12 @@ struct Catalogue
     std::vector<Spot> spots;              // the cue mixers' spots too
     std::map<String, std::map<String, Layer>> layers;
 
+    // The pedals block: with it, a rig's pedals lie loose on the "pedal" spots (<place>.pedal1 to .pedal6), each a body
+    // tinted in its paint, and nam_board_<n> is only their leads (the chain). Without it (an older catalogue, a test's):
+    // nam_board_<n> is the whole picture, as before, and no pedal spot is used.
+    bool pedals = false;
+    Tint tint;
+
     /*  Room::live: the places must be the app's table, ids and names in order and the orders of preference, or the
         catalogue is refused. Room::equipment: exactly one place, "eq" (its spots: eq.stand, eq.stand2, eq.stand3, eq.amp,
         eq.board, eq.lead, eq.kit, eq.keys, eq.mic, eq.mic2; one that is missing is simply not drawn); a live room's
@@ -84,8 +118,18 @@ struct Catalogue
     const Place* place (const String& id) const;
     const Spot* spot (const String& id) const;
     const Layer* layer (const String& spot, const String& item) const;
-    File file (const String& spot, const String& item, const String& suffix) const;   // suffix: ".png", ".shadow.png", ".hit.png"
+    File file (const String& spot, const String& item, const String& suffix) const;   // suffix: ".png", ".paint.png", ".shadow.png", ".hit.png"
+                                                                                      //   (the last two follow the layer's "shadow" and "hit")
 };
+
+/** One pedal body made into an ordinary beauty (docs/room-pedals-plan.md section 6; Catalogue::Tint says the sum):
+    `paintLayer` is the paint layer as the file holds it (R, G, B, A, not premultiplied), `parts` the body's other parts
+    and `out` the result, both premultiplied B, G, R, A (JUCE's ARGB in memory, as Art decodes it); `pixels` of each, in
+    the same order. `paint` is the paint's colour (sRGB, as amp::Paint), `paintSheen` its sheen.
+    Plain C++ over pixel rows, nothing of macOS: the Windows port (Source/win, its step W6) uses the same lines. Any
+    thread; it reads nothing else. */
+void tintPedal (const Catalogue::Tint&, const Catalogue::Layer&, Colour paint, float paintSheen,
+                const uint8* paintLayer, const uint8* parts, uint8* out, int pixels);
 
 /** What stands in one spot (P4, P7). */
 struct Piece
@@ -97,8 +141,13 @@ struct Piece
     bool house = false;       // the room's own gear
     String wanted;            // the player's own item when the catalogue has no picture of it: the house item, or nothing, stands in
     bool faded = false;       // drawn darker: an instrument on standby, in the equipment room (the owner's word of 2026-12-11)
+    String group;             // a rig's board and its pedals: the board's spot ("g1.board"), the same for all of them, so the rooms
+                              //   point at and click them as one (docs/room-pedals-plan.md section 8). Empty for anything else
+    Colour paint;             // a pedal body's paint and its sheen (amp::Paint, set on the message thread when laid out; the art's
+    float sheen = 1.0f;       //   thread is handed these plain values and asks nothing else). Transparent: not a pedal
 
-    bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && ownerId == o.ownerId && memberId == o.memberId && faded == o.faded; }
+    bool operator== (const Piece& o) const   { return spot == o.spot && item == o.item && ownerId == o.ownerId && memberId == o.memberId && faded == o.faded
+                                                      && group == o.group && paint == o.paint && exactlyEqual (sheen, o.sheen); }
     bool operator!= (const Piece& o) const   { return ! operator== (o); }
 };
 
@@ -108,13 +157,18 @@ struct Piece
     nothing live, the player's first instrument that is one of them). Where a place has one stand it holds the live
     guitar or bass, else the one the amp belongs to, else the first.
 
-    The rig is the amp, the pedalboard and the leads between them and the instrument; which amp and which board is
+    The rig is the amp, the pedalboard (or its pedals lying loose) and the leads between them and the instrument; which amp and which board is
     looks::rigOf's (Source/Looks.h, docs/amp-looks-plan.md sections 5 and 6): a spot draws the first of the rig's amps it
     has a picture of, else the catalogue's plain amp. The board and the leads are all or nothing, and never without their
     amp: a board is shown only when the rig's first amp is drawn there (not one behind it, not a plain one, not the room's
     own), an instrument is drawn on the stand, the board's picture is there and the catalogue names a picture of the
     leads for that amp (Catalogue::leads) which is there too. So no lead ever runs to something
-    that is not drawn, and no board lies there without its leads (Tests/stage_leads.py). */
+    that is not drawn, and no board lies there without its leads (Tests/stage_leads.py).
+    With the catalogue's pedals block (docs/room-pedals-plan.md sections 3 to 8): the rig's pedals (looks::Rig::pedals,
+    spot 1 first) lie on <place>.pedal1 to .pedal<n> beside the board's spot, each its body in its paint, and the board's
+    picture is their leads (the chain: no instrument of its own, so nothing to point at). One more condition for all or
+    nothing: every one of those pedal pictures is there, or none of the pedals, the chain and the leads is drawn.
+    The board, the chain and every pedal carry the board's spot as their group. */
 std::vector<Piece> layout (const Catalogue&, const Engine&);
 
 /** The equipment room (revision T3): one player's own gear on the front spots of an equipment catalogue, far to near.
@@ -131,8 +185,8 @@ std::vector<Piece> layoutEquipment (const Catalogue&, const Engine&, int playerI
 String itemFor (const Member&);
 String ampItemFor (const Member&);   // (the look-alikes; the rooms ask looks::rigOf, which asks these two)
 String boardItemFor (const Member&);
-StringArray everyItemAsked();   // every item id the three above can ask for (a test holds it against art/items.json; looks::everyItem
-                                // joins it once step 1d's generic pictures are in the room)
+StringArray everyItemAsked();   // every item id the rooms can ask for: the three above's and looks::everyItem's (the generic stacks,
+                                // the boards and the pedal bodies). A test holds it against art/items.json
 
 /** P1: the part of the master shown in a room area w x h (any unit): the safe frame whole and as large as it can be,
     centred across; spare height shared as the master's margins above and below it are. May reach past the master. */
@@ -225,7 +279,7 @@ private:
     void run() override;
     void handleAsyncUpdate() override;
     std::shared_ptr<Frame> build (const Request&);
-    Decoded* decodedLayer (const String& spot, const String& item, Frame&);
+    Decoded* decodedLayer (const Piece&, Frame&);   // (a pedal's body tinted in the piece's paint: cached by paint too)
     void trimCache (int64 limit);
 
     std::unique_ptr<Catalogue> cat;
