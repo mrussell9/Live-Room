@@ -1,10 +1,25 @@
 cmake_minimum_required(VERSION 3.22)
 
-set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")
-project(LiveRoom VERSION 0.1.0 LANGUAGES C CXX OBJCXX)
+# By platform (docs/windows-port-plan.md 2.4). The Mac is the platform that is built and tested; the Windows halves
+# below are written from the plan and are NOT YET TRIED on Windows (step W1 there). Each list keeps the Mac's files,
+# definitions and libraries in the order they had before it was split, so the Mac's build is the same build.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")   # (the Mac's; means nothing elsewhere)
+project(LiveRoom VERSION 0.1.0 LANGUAGES C CXX)
+
+if(APPLE)
+    enable_language(OBJCXX)   # (the .mm files, and JUCE's own)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(MSVC)   # (Microsoft's compiler, and Clang with Microsoft's libraries: clang-cl)
+    # Source files are read as UTF-8: about twenty hold letters beyond ASCII inside quoted text, which Microsoft's
+    # compiler would otherwise read in the PC's own code page.
+    add_compile_options(/utf-8)
+    # The C++ runtime is linked in, so a friend needs no Microsoft runtime installer. Before JUCE's targets are made.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 add_subdirectory(third_party/JUCE)
 
@@ -19,12 +34,34 @@ juce_add_gui_app(LiveRoom
 
 juce_generate_juce_header(LiveRoom)
 
+# The sources only one platform builds, each named where it stands in the list below.
+# Mac: a player's plugin window standing in the Stage (PluginScreen), the trial that came before it (PluginEmbedTrial),
+# the room pictures composed with CoreGraphics (StageArt.cpp) and the Objective-C++ files.
+# Windows: Source/win/, which step W1 writes (the plan's 2.1 and 2.3): PlatformWin.cpp answers what the .mm files
+# answer on a Mac, StageArtWin.cpp is the room with no pictures. Until they are there, cmake stops here on Windows.
+if(APPLE)
+    set(LIVEROOM_EMBED_TRIAL   Source/PluginEmbedTrial.cpp)
+    set(LIVEROOM_PLUGIN_SCREEN Source/PluginScreen.cpp)
+    set(LIVEROOM_STAGE_ART     Source/StageArt.cpp)
+    set(LIVEROOM_NATIVE
+        Source/PluginEmbedTrial.mm
+        Source/PluginScreen.mm
+        Source/Snapshot.mm)
+elseif(WIN32)
+    set(LIVEROOM_EMBED_TRIAL)
+    set(LIVEROOM_PLUGIN_SCREEN)
+    set(LIVEROOM_STAGE_ART     Source/win/StageArtWin.cpp)
+    set(LIVEROOM_NATIVE        Source/win/PlatformWin.cpp)
+else()
+    message(FATAL_ERROR "Live Room is built for macOS and (docs/windows-port-plan.md) for Windows only")
+endif()
+
 target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
     Source/PluginPedals.cpp
     Source/PluginEditors.cpp
-    Source/PluginEmbedTrial.cpp   # EMBED TRIAL (with the .mm below)
+    ${LIVEROOM_EMBED_TRIAL}       # EMBED TRIAL (with the .mm below)
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
@@ -34,9 +71,9 @@ target_sources(LiveRoom PRIVATE
     Source/GearRoom.cpp
     Source/GearSidebar.cpp
     Source/PluginPlace.cpp
-    Source/PluginScreen.cpp
+    ${LIVEROOM_PLUGIN_SCREEN}
     Source/StagePlaces.cpp
-    Source/StageArt.cpp
+    ${LIVEROOM_STAGE_ART}
     Source/StageRoom.cpp
     Source/Credits.cpp
     Source/InspectorList.cpp
@@ -68,9 +105,7 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/StudioView.cpp
     Source/Studio/TrackHeader.cpp
     Source/Studio/TransportBar.cpp
-    Source/PluginEmbedTrial.mm
-    Source/PluginScreen.mm
-    Source/Snapshot.mm)
+    ${LIVEROOM_NATIVE})
 
 # Artwork rendered by art/render.py
 # The Stage's two picture sets (the stage-artist's) go into the bundle: Assets/stage/catalogue as Resources/stage (the
@@ -80,15 +115,21 @@ target_sources(LiveRoom PRIVATE
 # page pictures (the stage-artist's, art/amp_page.py; Design/07 A16) go the same way: Assets/amp as Resources/amp, where
 # amp::pageArtFolder looks. The folders are looked
 # for when the app is linked, not when cmake is run; a set that is not there leaves its room plain.
+# On Windows there is no bundle: the same three folders go into a Resources folder beside Live Room.exe (the plan's 7.3).
+if(APPLE)
+    set(LIVEROOM_RESOURCES "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources")
+else()
+    set(LIVEROOM_RESOURCES "$<TARGET_FILE_DIR:LiveRoom>/Resources")
+endif()
 add_custom_command(TARGET LiveRoom POST_BUILD
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/catalogue"
-            -D "TO=$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage"
+            -D "TO=${LIVEROOM_RESOURCES}/stage"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/equipment"
-            -D "TO=$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/stage-equipment"
+            -D "TO=${LIVEROOM_RESOURCES}/stage-equipment"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/amp"
-            -D "TO=$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources/amp"
+            -D "TO=${LIVEROOM_RESOURCES}/amp"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
     COMMENT "The Stage's pictures in the bundle made the same as Assets/stage")
 
@@ -157,15 +198,28 @@ add_library(LiveRoomNam OBJECT
     "${LIVEROOM_NAM}/NAM/wavenet/slimmable.cpp")
 target_include_directories(LiveRoomNam SYSTEM PRIVATE "${LIVEROOM_NAM}" "${LIVEROOM_NAM}/NAM" "${LIVEROOM_NAM}/Dependencies/nlohmann" "${LIVEROOM_EIGEN}")
 target_compile_definitions(LiveRoomNam PRIVATE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
-target_compile_options(LiveRoomNam PRIVATE -w)
+# "No warnings" and "found as system headers" in each compiler's own spelling. Nothing here asks for AVX2 or the
+# like: if Windows ever does, on LiveRoomNam and Amp.cpp together or on neither (the plan's 2.5).
+if(MSVC)
+    set(LIVEROOM_NO_WARNINGS /w)
+    target_compile_definitions(LiveRoomNam PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)   # (as Core's own CMakeLists.txt does on Windows)
+    set(LIVEROOM_AMP_SEES "/external:W0;/external:I${LIVEROOM_NAM};/external:I${LIVEROOM_NAM}/NAM;/external:I${LIVEROOM_NAM}/Dependencies/nlohmann;/external:I${LIVEROOM_EIGEN}")
+else()
+    set(LIVEROOM_NO_WARNINGS -w)
+    set(LIVEROOM_AMP_SEES "-isystem${LIVEROOM_NAM};-isystem${LIVEROOM_NAM}/NAM;-isystem${LIVEROOM_NAM}/Dependencies/nlohmann;-isystem${LIVEROOM_EIGEN}")
+endif()
+target_compile_options(LiveRoomNam PRIVATE ${LIVEROOM_NO_WARNINGS})
 set_source_files_properties(Source/Amp.cpp PROPERTIES
     COMPILE_DEFINITIONS "NAM_SAMPLE_FLOAT;NAM_ENABLE_A2_FAST"
-    COMPILE_OPTIONS "-isystem${LIVEROOM_NAM};-isystem${LIVEROOM_NAM}/NAM;-isystem${LIVEROOM_NAM}/Dependencies/nlohmann;-isystem${LIVEROOM_EIGEN}")
+    COMPILE_OPTIONS "${LIVEROOM_AMP_SEES}")
 
 # The live 3D room (docs/stage-photoreal-plan.md section 9; phase L0, a prototype). OFF unless asked for: the installed
 # app is built without it. ON needs Filament unpacked in third_party/filament (not in git), and even then the room
 # shows only in a test copy started with LIVEROOM_STAGE_LIVE=<folder>. Only Source/StageLive.mm sees the engine.
 option(LIVEROOM_STAGE_LIVE "Build the prototype of the live 3D room (needs third_party/filament)" OFF)
+if(LIVEROOM_STAGE_LIVE AND NOT APPLE)
+    message(FATAL_ERROR "LIVEROOM_STAGE_LIVE is the Mac's only: the live 3D room is written for Metal and was dropped (docs/windows-port-plan.md 2.1)")
+endif()
 if(LIVEROOM_STAGE_LIVE)
     set(LIVEROOM_FILAMENT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/filament/v1.81.1/filament")
     if(NOT EXISTS "${LIVEROOM_FILAMENT}/lib/arm64/libfilament.a")
@@ -186,9 +240,20 @@ if(LIVEROOM_STAGE_LIVE)
         "-framework UniformTypeIdentifiers" "-framework OpenGL" "-framework IOSurface")
 endif()
 
+# Mac: Audio Units for the Studio's track effects. Windows: VST3 only there; ASIO beside Windows Audio, and no
+# DirectSound (the plan's section 3.1). ASIO's headers are inside JUCE 9.0.5; a build with ASIO is not given to anyone
+# until the owner has settled its licence (the plan's section 4 and the owner's answers in section 11).
+if(APPLE)
+    set(LIVEROOM_PLATFORM_DEFINITIONS JUCE_PLUGINHOST_AU=1)
+    set(LIVEROOM_PLATFORM_LIBRARIES "-framework CoreImage" "-framework ImageIO" sqlite3)
+else()
+    set(LIVEROOM_PLATFORM_DEFINITIONS JUCE_ASIO=1 JUCE_DIRECTSOUND=0 NOMINMAX=)   # (NOMINMAX with no value, as JUCE's own headers define it)
+    set(LIVEROOM_PLATFORM_LIBRARIES)   # (W1: SQLite for SuperiorState.cpp, the plan's 2.2)
+endif()
+
 target_compile_definitions(LiveRoom PRIVATE
     JUCE_PLUGINHOST_VST3=1
-    JUCE_PLUGINHOST_AU=1
+    ${LIVEROOM_PLATFORM_DEFINITIONS}
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:LiveRoom,JUCE_PRODUCT_NAME>"
@@ -199,8 +264,6 @@ target_link_libraries(LiveRoom PRIVATE
     LiveRoomNam
     juce::juce_audio_utils
     juce::juce_dsp   # (the built-in amp's cab: juce::dsp::Convolution)
-    "-framework CoreImage"
-    "-framework ImageIO"
-    sqlite3
+    ${LIVEROOM_PLATFORM_LIBRARIES}
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)

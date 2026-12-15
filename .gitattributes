@@ -1,0 +1,15 @@
+# Line ends (docs/windows-port-plan.md 2.6). Every text file is kept with LF line ends in git and is checked out with
+# LF on every computer, a Windows one included, whatever that clone's core.autocrlf says: CRLF would change
+# Assets/remote.html as it is built into the app, and the tests' fixtures. Git decides what is text by looking; the
+# kinds below are never text, whatever it finds in them.
+* text=auto eol=lf
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.glb  binary
+*.ttf  binary
+*.wav  binary
+*.icns binary
+*.ico  binary
+*.mp4  binary
