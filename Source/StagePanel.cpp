@@ -7,7 +7,6 @@
 #include "Studio/Project.h"
 #include "PluginParameters.h"
 #include "Presets.h"
-#include "StageLiveView.h"
 
 /*  THE STAGE TAB. See StagePanel.h for how it is driven, and docs/stage3-plan.md for what is built in this stage
     and what is left out because the engine cannot back it yet.
@@ -2198,13 +2197,6 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
 {
     setWantsKeyboardFocus (true);
     addAndMakeVisible (room);
-   #if LIVEROOM_STAGE_LIVE
-    if (const auto folder = StageLiveView::folderFromEnvironment(); folder != File())   // (a test copy that asked for it; plan 9, L0)
-    {
-        liveView = std::make_unique<StageLiveView> (engine, folder);
-        room.addAndMakeVisible (*liveView);
-    }
-   #endif
     screens = ! PluginEmbedTrial::wanted();
     inspector = std::make_unique<Inspector> (*this);
     addChildComponent (*inspector);
@@ -4077,10 +4069,6 @@ String StagePanel::notShownReason (const Member& m) const
 
 bool StagePanel::roomShowsPlaces() const
 {
-   #if LIVEROOM_STAGE_LIVE
-    if (liveView != nullptr)
-        return true;
-   #endif
     return room.photoreal();
 }
 
@@ -4517,9 +4505,6 @@ void StagePanel::resized()
 
     strip->setBounds (area.removeFromBottom (jmin (stripHeight, (int) (area.getHeight() * 0.4f))));
     room.setBounds (area);
-   #if LIVEROOM_STAGE_LIVE
-    if (liveView != nullptr) liveView->setBounds (room.getLocalBounds());
-   #endif
     emptyCard->setVisible (engine.members.isEmpty());
     emptyCard->setBounds (strip->getLocalBounds());
 
@@ -4805,13 +4790,6 @@ String StagePanel::test (const StringArray& w)
     {
         select (w[1] == "none" ? 0 : w[1].getIntValue());
     }
-   #if LIVEROOM_STAGE_LIVE
-    else if (verb == "liveroom")   // the live 3D room's own (StageLiveView::test)
-    {
-        if (const auto said = liveView != nullptr ? liveView->test (w) : String ("no live room: set LIVEROOM_STAGE_LIVE in a test copy"); said.isNotEmpty())
-            return said;
-    }
-   #endif
     else if (verb == "room")   // room point x y | cache MB | again: the photoreal room's own (RoomComponent::artTest)
     {
         if (const auto said = room.artTest (w); said.isNotEmpty())

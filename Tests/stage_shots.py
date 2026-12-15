@@ -2,7 +2,7 @@
 # the band strip (Design/03-stage.md P3; Tests/strip.py): for 1 to 8 players at 1440 and 1 to 12 at 1240, one row under
 # the room, 168 to 240 wide, none overlapping, scrolling with counted edge buttons when they do not fit, with Player
 # settings open, a player's screen and the live room (revision S).
-# The photoreal room's own pictures and checks are Tests/stage_photo.py. At 1240 x 760 after the type
+# The still rooms' own checks are Tests/stage_still.py and Tests/stage_rooms.py. At 1240 x 760 after the type
 # step (one point larger everywhere) nothing in the toolbar is cut or overlapping, and Record take's "Song" caption gives
 # way in its turn. Silent test copy with its own data folder (Tests/lr.py); never
 # the real app.

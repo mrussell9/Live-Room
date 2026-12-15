@@ -1,1 +1,0 @@
--lgltfio_core -luberarchive -lfilament-iblprefilter -lfilamat -lfilament -lbackend -lbluegl -lbluevk -lfilabridge -lfilaflat -lgeometry -lktxreader -lbasis_transcoder -limage -ldracodec -lmeshoptimizer -lmikktspace -lstb -lzstd -luberzlib -lsmol-v -libl-lite -lshaders -labseil -lperfetto -lutils

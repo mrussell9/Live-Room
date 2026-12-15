@@ -21,7 +21,7 @@
 # Silent test copy, its own data folder (Tests/lr.py); never the real app, never port 8750.
 #   python3 Tests/stage_places.py              (everything)
 #   python3 Tests/stage_places.py tables       (part 1 only: no window, no band)
-import json, os, shutil, subprocess, sys, time
+import json, os, shutil, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, sidebar
@@ -126,8 +126,6 @@ def against(cases, answers):
         check(name, ok, json.dumps(got))
 
 def run_tables(src, out):
-    runner = os.environ.get('LIVEROOM_SCENE_RUNNER')      # (a small program with the same arguments instead of the app; Tests/stage_scene.py)
-    if runner: return subprocess.run([runner, '--test-places', src, out], capture_output=True, text=True).stdout
     return lr.once(['--test-places', src, out], timeout=60)
 
 # ---------------------------------------------------------------------------------------------------------------------------

@@ -9,7 +9,9 @@
 #      the helpers mute a test copy).
 #   3. --picture <file.png>: the composite in view written out, to hold one build's picture against another's.
 #   python3 Tests/stage_still.py [catalogue folder] [--runs N] [--size W H] [--players N] [--sound] [--amps] [--only art|plain] [--picture file]
-#   --amps: five amp plugins in the band instead of three (the memory figures are then of another band: compare like with like)
+#   --amps: six amp plugins in the band instead of three, two each of Tone King, Nolly and Darkglass: the six-plugin late-block
+#           count that Tests/stage_live.py made for the dropped 3D room, kept here (plan 10.7). The memory figures are then of
+#           another band: compare like with like
 # The figures in the plan (10.3) under "the earlier room" are of woodroom-a (fourteen places, twelve players), measured
 # before the app's places became the eight of woodroom-b. Give the folder of a catalogue that fits the app's eight places
 # (the stage-artist's build-art/still-catalogue until it is in Assets/stage); with one that does not fit, the app refuses
@@ -48,8 +50,9 @@ BAND = [('Guitar', 'Tone King', False), ('Bass', 'Darkglass', False), ('Drums', 
         ('Vocals', None, False), ('Guitar', 'Nolly', False), ('Vocals', None, False), ('Guitar', None, True),
         ('Bass', 'Darkglass', False), ('Keys', None, False), ('Vocals', None, False), ('Drums', None, False)]
 
-# --amps: five of the eight play through an amp plugin, for the audio count
+# --amps: six of the eight play through an amp plugin, for the audio count (with --sound: late blocks in use and at rest)
 if AMPS:
+    BAND[4] = ('Guitar', 'Nolly', False)
     BAND[6] = ('Guitar', 'Tone King', False)
     BAND[7] = ('Bass', 'Darkglass', False)
 

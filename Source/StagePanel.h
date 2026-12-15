@@ -164,9 +164,6 @@ private:
 
     Engine& engine;
     std::unique_ptr<Inspector> inspector;
-   #if LIVEROOM_STAGE_LIVE
-    std::unique_ptr<class StageLiveView> liveView;      // the live 3D room over the room (a prototype; StageLiveView.h)
-   #endif
     std::unique_ptr<PlayerScreen> screen;               // over the room while somebody is selected
     std::unique_ptr<ThinStrip> thin;                    // under it: the band in one row
     int shownOwner = 0;                                 // whose screen it is, kept for when their instrument or they go

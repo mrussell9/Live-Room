@@ -40,7 +40,6 @@ struct Plan
 
 /** The room in use: the drum riser and seven floor places. */
 const Plan& plan();
-inline const Plan& eightPlaces()   { return plan(); }   // (the name the live room's code knew it by, Source/StageScene*: goes with that code, plan 10.7)
 
 /** Whether a player of that kind may stand there. */
 bool accepts (const Station&, Kind);
