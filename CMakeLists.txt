@@ -252,7 +252,7 @@ if(APPLE)
     set(LIVEROOM_PLATFORM_LIBRARIES "-framework CoreImage" "-framework ImageIO" sqlite3)
 else()
     set(LIVEROOM_PLATFORM_DEFINITIONS JUCE_ASIO=1 JUCE_DIRECTSOUND=0 NOMINMAX=)   # (NOMINMAX with no value, as JUCE's own headers define it)
-    set(LIVEROOM_PLATFORM_LIBRARIES)   # (W1: SQLite for SuperiorState.cpp, the plan's 2.2)
+    set(LIVEROOM_PLATFORM_LIBRARIES bcrypt)   # (Windows' own SHA-256, Source/win/PlatformWin.cpp. W1: SQLite for SuperiorState.cpp, the plan's 2.2)
 endif()
 
 target_compile_definitions(LiveRoom PRIVATE
