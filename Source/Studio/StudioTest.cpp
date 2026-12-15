@@ -1,6 +1,7 @@
 #include "StudioView.h"
 #include "../StageArt.h"
 #include "../Presets.h"
+#include "../Looks.h"
 
 /*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
 
@@ -49,7 +50,10 @@
                                     a stand-in for a doubled amp (docs/nam-plan.md 5e section 5): doubled <id> <on|off|amp>,
                                     leftonly <id> (the channel's right side silent until it is next wired);
                                     places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
-                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice);
+                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice;
+                                    every instrument's amp picture as chosen and as the rooms draw it, looks::rigOf);
+                                    amp pictures (Looks.h): look <instrument> <head|-> <cab|-> <board|-> (Engine::setAmpLook,
+                                    - for not chosen), ampshown <instrument> <on|off> (Engine::setAmpShown);
                                     pieces <catalogue folder> <file.json> (the band laid out on that catalogue's spots by
                                     stage::layout, StageArt.h: no picture is read or made, and no path may hold a space);
                                     pieces <catalogue folder> <file.json> equipment <player> <instrument> (that player's gear
@@ -645,6 +649,19 @@ private:
 
             lastMove = engine.setPicture (*m, w[2].getIntValue()) ? "changed" : "refused";
         }
+        else if (verb == "look" || verb == "ampshown")
+        {
+            // look <instrument id> <head|-> <cab|-> <board|->: how its amp looks (Engine::setAmpLook; "-": not chosen);
+            // ampshown <instrument id> <on|off>: No amp, or an amp again (Engine::setAmpShown). The answer goes in the
+            // places dump as lastMove
+            auto* m = engine.find (w[1].getIntValue());
+
+            if (m == nullptr)
+                return "no such instrument: " + w[1] + "\n";
+
+            const auto word = [&w] (int i)   { return w[i] == "-" ? String() : w[i]; };
+            lastMove = (verb == "look" ? engine.setAmpLook (*m, word (2), word (3), word (4)) : engine.setAmpShown (*m, w[2] == "on")) ? "changed" : "refused";
+        }
         else if (verb == "putback")
         {
             // putback <instrument id> [which]: Put it back, as the sidebar does it: Engine::choosePlugin with the
@@ -760,6 +777,25 @@ private:
                     pictures->setProperty (String (m->id), m->model);
 
                 root->setProperty ("pictures", var (pictures));
+            }
+
+            {
+                auto* amps = new DynamicObject();   // every instrument's amp picture, by id: as chosen, and as the rooms draw it
+
+                for (auto* m : engine.members)
+                {
+                    auto* o = new DynamicObject();
+                    o->setProperty ("head", m->ampHead);
+                    o->setProperty ("cab", m->ampCab);
+                    o->setProperty ("board", m->ampBoard);
+                    o->setProperty ("shown", m->amp != noAmp);
+                    o->setProperty ("showsAmp", m->showsAmp());
+                    o->setProperty ("rig", looks::describe (looks::rigOf (*m)));
+                    o->setProperty ("rigIfShown", looks::describe (looks::rigIfShown (*m)));
+                    amps->setProperty (String (m->id), var (o));
+                }
+
+                root->setProperty ("amps", var (amps));
             }
 
             root->setProperty ("canUndo", engine.canUndoMove());

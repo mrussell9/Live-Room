@@ -87,6 +87,7 @@ target_sources(LiveRoom PRIVATE
     Source/Amp.cpp
     Source/AmpPage.cpp
     Source/AmpTest.cpp
+    Source/Looks.cpp
     Source/Studio/Project.cpp
     Source/Studio/Studio.cpp
     Source/Studio/Timeline.cpp

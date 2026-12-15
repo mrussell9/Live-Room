@@ -464,6 +464,17 @@ struct Member
     float ampX = -1.0f;                  // where this instrument's amp stands across the room (fraction of its width), or -1
     int ampSide = 0;                     // which side of the room it was placed on (-1 left, 1 right), to notice its owner changing sides
     int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
+
+    /*  How its amp looks in the rooms, as its player chose (docs/amp-looks-plan.md section 4; looks::rigFor in Looks.h
+        is the one rule that reads them). On a guitar or bass; empty and unused on anything else. Words, the ids the
+        pictures are named by; empty: not chosen, and then the look follows what the instrument plays through. Each
+        part stands alone. They belong to the instrument, not to the plugin on it: changing the plugin keeps them.
+        Only a picture: no sound, mix, node or take reads them, and the audio thread never does. Written only by
+        Engine::setAmpLook (and readMember, undoMove). Saved with a whole band and a saved player, not with a scene. */
+    String ampHead;                      // one of amp::headLooks() ("plain", "bright", "dark", "bass")
+    String ampCab;                       // one of amp::cabLooks() ("1x12", "2x12", "4x12", "4x10")
+    String ampBoard;                     // the pedalboard's picture: "none", or "1" to "4" pedals (the number is used only
+                                         //   where the board is a picture only, and kept, unused, otherwise)
     Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room (the old free-standing room: still drawn from, and carried in the files)
 
     /*  On a player (ownerId == 0): the place in the room they stand at (a station id from StagePlaces.h: "l2", "d1"),
@@ -586,6 +597,11 @@ struct Member
         or Tone King): the amp is the picture of that plugin. Anything else has no amp.
     */
     bool usesAmp() const                 { return (type == InstrumentType::guitar || type == InstrumentType::bass) && amp != noAmp && followsPlugin(); }
+
+    /** An amp stands in the rooms for a guitar or a bass (an acoustic too) that has a plugin, any plugin, loading or
+        failed included, and is not set to No amp (docs/amp-looks-plan.md section 3). Which amp: looks::rigFor.
+        usesAmp() above stays for the three plugins' own code until Phase 2. */
+    bool showsAmp() const                { return (type == InstrumentType::guitar || type == InstrumentType::bass) && plugin.has_value() && amp != noAmp; }
     AudioProcessor* processor() const    { return pluginNode != nullptr ? pluginNode->getProcessor() : nullptr; }
 
     /** Velocity curves: how hard a hit is taken to be, for how hard it arrived. A curve makes up for a pad of
@@ -729,7 +745,7 @@ public:
         a take is recorded: only the picture changes. Returns why not, or ok (same: nothing to do). */
     stage::Move setStation (Member& player, const String& station);
     bool canUndoMove() const;
-    String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"
+    String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"; for an amp picture "Undo amp picture of Electric"
     bool undoMove();
     /** How an instrument looks in the rooms (Member::model, an index into art::models for its type). Only a picture:
         no sound, mix, phone or take reads it. Refuses a picture its type does not have (an electric guitar is not
@@ -739,6 +755,19 @@ public:
         takes back whichever was done last. A picture step can be taken back while the instrument is still in the
         band and still has the picture the step gave it. */
     bool setPicture (Member& instrument, int model);
+    /** How an instrument's amp looks in the rooms (Member::ampHead, ampCab, ampBoard; docs/amp-looks-plan.md section 4):
+        the three words in one call, each empty for "not chosen", so a caller that changes one part hands the other two
+        back as they are. Only a picture. Refuses an instrument that is not a guitar or a bass, a word that is not one
+        of the choices (looks::known), no change, and any change while the band is recorded or counted in. Returns
+        whether it changed. Undoable in the same list as Stands at's moves and setPicture's steps ("Undo amp picture
+        of Electric"), while the instrument is still in the band and still has the amp picture the step gave it. No
+        touch(): no gain, send, slot or node depends on it. The Mac's picker and the phones both call this and nothing
+        else writes the three. Message thread. */
+    bool setAmpLook (Member& instrument, const String& head, const String& cab, const String& board);
+    /** No amp, or an amp again (Member::amp), for a guitar or a bass. Refuses anything else, no change, and any change
+        while the band is recorded or counted in. Returns whether it changed. A step in the same undo list as
+        setAmpLook's, under the same name. Does what a direct write of Member::amp did (touch()). Message thread. */
+    bool setAmpShown (Member& instrument, bool shown);
     /** Where a new player who plays that would stand, wanting that place if it is free (the Add player sheet's line).
         Empty: they would not be in the room. */
     String wouldStandAt (InstrumentType, const String& wish = {}) const;
@@ -1152,8 +1181,23 @@ private:
     void applyBandXml (const XmlElement&, bool withVelocityCurves = true, bool keepPlaces = false);   // keepPlaces: a scene recall (players already here keep their places)
     void seatEveryone();                 // StagePlaces' seat over the band as it is now (from touch); says who was seated without being moved
     void rememberSeats();
-    struct StationMove { String uid, otherUid, from, to; uint64 serial = 0; int pictureFrom = -1, pictureTo = -1; };   // pictureTo >= 0: a picture step (uid: the instrument's)
-    std::vector<StationMove> moveUndo;   // Stands at's moves and setPicture's steps, the last at the back
+    struct AmpPicture   // an instrument's amp picture as setAmpLook and setAmpShown leave it
+    {
+        String head, cab, board;
+        int amp = 0;
+        static AmpPicture of (const Member& m)          { return { m.ampHead, m.ampCab, m.ampBoard, m.amp }; }
+        bool operator== (const AmpPicture& o) const     { return head == o.head && cab == o.cab && board == o.board && amp == o.amp; }
+    };
+    struct StationMove   // pictureTo >= 0: a picture step; ampStep: an amp picture step (uid: the instrument's, in both)
+    {
+        String uid, otherUid, from, to;
+        uint64 serial = 0;
+        int pictureFrom = -1, pictureTo = -1;
+        bool ampStep = false;
+        AmpPicture ampFrom {}, ampTo {};
+    };
+    std::vector<StationMove> moveUndo;   // Stands at's moves, setPicture's steps and the amp picture's, the last at the back
+    void addAmpStep (const Member& instrument, const AmpPicture& from);
     uint64 stageUndoSerial = 0;          // counts moves and pedal gestures together: the later of the two lists' last is the one Undo offers
     struct PedalBook;                    // (PluginPedals.cpp) each plugin's parameters by name, the gesture in hand, the gestures to undo
     mutable std::shared_ptr<PedalBook> pedalBook;

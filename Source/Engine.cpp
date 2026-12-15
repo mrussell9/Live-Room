@@ -6,6 +6,7 @@
 #include "Amp.h"
 #include "AmpPage.h"
 #include "PlayerNeeds.h"
+#include "Looks.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -1529,14 +1530,14 @@ bool Engine::canUndoMove() const
 
     const auto& last = moveUndo.back();
 
-    if (last.pictureTo >= 0)   // a picture: while the instrument is here and still looks as that step left it
+    if (last.pictureTo >= 0 || last.ampStep)   // a picture, or an amp picture: while the instrument is here and still looks as that step left it
     {
         if (! pluginChangesAllowed())
-            return false;   // (not during a take, as setPicture itself: the sidebar's one rule has no back door)
+            return false;   // (not during a take, as setPicture and setAmpLook themselves: the sidebar's one rule has no back door)
 
         for (auto* m : members)
             if (m->uid == last.uid)
-                return m->model == last.pictureTo;
+                return last.ampStep ? AmpPicture::of (*m) == last.ampTo : m->model == last.pictureTo;
 
         return false;
     }
@@ -1569,8 +1570,9 @@ String Engine::undoMoveName() const
     const auto& last = moveUndo.back();
 
     for (auto* m : members)
-        if (last.pictureTo >= 0 ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
-            return last.pictureTo >= 0 ? "Undo picture of " + (m->label.isNotEmpty() ? m->label : m->name) : "Undo move " + m->name;
+        if ((last.pictureTo >= 0 || last.ampStep) ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
+            return last.ampStep ? "Undo amp picture of " + instrumentName (*m)   // (Design/03-stage.md V2: the row's own words)
+                 : last.pictureTo >= 0 ? "Undo picture of " + (m->label.isNotEmpty() ? m->label : m->name) : "Undo move " + m->name;
 
     return {};
 }
@@ -1587,6 +1589,29 @@ bool Engine::undoMove()
 
     const auto last = moveUndo.back();
     moveUndo.pop_back();
+
+    if (last.ampStep)
+    {
+        for (auto* m : members)
+            if (m->uid == last.uid)
+            {
+                const auto shownChanges = m->amp != last.ampFrom.amp;
+                m->ampHead = last.ampFrom.head;
+                m->ampCab = last.ampFrom.cab;
+                m->ampBoard = last.ampFrom.board;
+                m->amp = last.ampFrom.amp;
+
+                if (shownChanges)
+                {
+                    touch();   // (as setAmpShown)
+                    return true;
+                }
+            }
+
+        dirty = true;
+        sendChangeMessage();
+        return true;
+    }
 
     if (last.pictureTo >= 0)
     {
@@ -1639,6 +1664,53 @@ bool Engine::setPicture (Member& instrument, int model)
     instrument.model = model;
     dirty = true;      // (no touch: only a picture, as setStation)
     sendChangeMessage();
+    return true;
+}
+
+void Engine::addAmpStep (const Member& instrument, const AmpPicture& from)
+{
+    StationMove step;
+    step.uid = instrument.uid;
+    step.serial = ++stageUndoSerial;
+    step.ampStep = true;
+    step.ampFrom = from;
+    step.ampTo = AmpPicture::of (instrument);
+    moveUndo.push_back (step);
+
+    if (moveUndo.size() > 50)
+        moveUndo.erase (moveUndo.begin());
+}
+
+bool Engine::setAmpLook (Member& instrument, const String& head, const String& cab, const String& board)
+{
+    if ((instrument.type != InstrumentType::guitar && instrument.type != InstrumentType::bass) || ! looks::known (head, cab, board))
+        return false;
+
+    if ((head == instrument.ampHead && cab == instrument.ampCab && board == instrument.ampBoard) || ! pluginChangesAllowed())
+        return false;
+
+    const auto from = AmpPicture::of (instrument);
+    instrument.ampHead = head;
+    instrument.ampCab = cab;
+    instrument.ampBoard = board;
+    addAmpStep (instrument, from);
+    dirty = true;      // (no touch: only a picture, as setStation and setPicture. No gain, send, slot or node depends on it)
+    sendChangeMessage();
+    return true;
+}
+
+bool Engine::setAmpShown (Member& instrument, bool shown)
+{
+    if (instrument.type != InstrumentType::guitar && instrument.type != InstrumentType::bass)
+        return false;
+
+    if (shown == (instrument.amp != noAmp) || ! pluginChangesAllowed())
+        return false;
+
+    const auto from = AmpPicture::of (instrument);
+    instrument.amp = shown ? 0 : noAmp;
+    addAmpStep (instrument, from);
+    touch();           // (what a direct write of Member::amp was followed by: the older room's row of amps reads it, updateBackline)
     return true;
 }
 
@@ -3706,6 +3778,16 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         }
     }
 
+    // How its amp looks in the rooms (Member::ampHead; docs/amp-looks-plan.md section 4): the player's, so with a whole
+    // band and a saved player and not with a scene. Each written only when chosen: a band from before loads unchanged,
+    // and one in which nobody has chosen is written as it always was.
+    if (withVelocityCurves)
+    {
+        if (m.ampHead.isNotEmpty())    e->setAttribute ("ampHead", m.ampHead);
+        if (m.ampCab.isNotEmpty())     e->setAttribute ("ampCab", m.ampCab);
+        if (m.ampBoard.isNotEmpty())   e->setAttribute ("ampBoard", m.ampBoard);
+    }
+
     // Their velocity curves: one element for each different curve, with the notes that have it.
     //   <Velocity notes="38 40 37" points="0,0 0.5,0.25 1,1"/>
     if (withVelocityCurves)
@@ -3891,6 +3973,22 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         m.sends[to] = { (float) send->getDoubleAttribute ("db", 0.0),
                         to == studioChannelId ? 0.0f : clampedPan ((float) send->getDoubleAttribute ("pan", 0.0)),
                         send->getBoolAttribute ("muted") };
+    }
+
+    // How its amp looks: not from a scene (recalling one leaves every instrument's amp picture as it is). Absent, or a
+    // word this build does not know (each part by itself), or on anything but a guitar or bass: not chosen.
+    if (withVelocityCurves)
+    {
+        const auto stringed = m.type == InstrumentType::guitar || m.type == InstrumentType::bass;
+        const auto word = [&e, stringed] (const char* name, const StringArray& choices)
+        {
+            const auto saved = e.getStringAttribute (name);
+            return stringed && choices.contains (saved) ? saved : String();
+        };
+
+        m.ampHead = word ("ampHead", amp::headLooks());
+        m.ampCab = word ("ampCab", amp::cabLooks());
+        m.ampBoard = word ("ampBoard", looks::boardChoices());
     }
 
     if (withVelocityCurves)   // (not from a scene: recalling one leaves the member's curves as they are)
