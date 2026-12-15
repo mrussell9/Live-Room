@@ -8,6 +8,7 @@
 #include "StagePlaces.h"
 #include "PluginPedals.h"
 #include "PluginEditors.h"
+#include "Platform.h"   // (what only the system can say or do: captureNativeView, systemReducesMotion, clickNativeView...)
 
 namespace studio { class Studio; }
 namespace amp { class Library; }
@@ -27,13 +28,6 @@ inline const Array<InstrumentType>& allInstrumentTypes()
 
 String instrumentLabel (InstrumentType);   // "Drums", "Guitar", ...
 String defaultMemberName (InstrumentType); // "Drummer", "Guitarist", ...
-
-/** Captures the pixels of a native view (used to grab a plugin's own UI as a member's picture). */
-Image captureNativeView (void* nsView);
-bool systemReducesMotion();                // Accessibility > Display > Reduce motion (Snapshot.mm)
-
-/** Clicks inside a native view at a fraction of its size from the top left (a developer aid). */
-void clickNativeView (void* nsView, float xFraction, float yFraction);
 
 //==============================================================================
 /** Records whatever passes one point in the signal chain to a WAV file. The audio thread only hands

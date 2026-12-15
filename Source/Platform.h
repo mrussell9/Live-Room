@@ -1,0 +1,116 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+/*  WHAT ONLY THE COMPUTER'S OWN SYSTEM CAN SAY OR DO: every such function Live Room has, declared in this one place
+    (docs/windows-port-plan.md, step S2). Shared code asks through these and should hold no system call of its own;
+    each function has one body for each system Live Room is built for:
+
+      Mac      Source/Snapshot.mm, Source/PluginScreen.mm and PluginScreen.cpp, Source/mac/PlatformMac.cpp
+      Windows  Source/win/PlatformWin.cpp (the plan's step W1; not written yet)
+
+    Three parts: (1) what the shared code calls, so every system answers it; (2) platform::, the same, gathered here
+    from lines that today still stand in Amp.cpp, Remote.cpp, StageArt.cpp and AmpPage.cpp (the plan's step S4 puts
+    those lines behind these); (3) what only the Mac's own files call.
+
+    Written with juce:: in full and with nothing but JuceHeader.h, so that an Objective-C++ file, where JUCE's
+    namespace stays closed, can include it too. Message thread unless a function says otherwise; none of these is for
+    the audio thread (docs/realtime-rules.md): they call into the system, and some wait on it.
+*/
+
+//==============================================================================
+// (1) Asked by the shared code
+
+/** Captures the pixels of a native view (used to grab a plugin's own UI as a member's picture). An empty or a blank
+    picture where it cannot be done (a plugin that draws with the graphics card): the callers check. */
+juce::Image captureNativeView (void* nsView);
+
+/** Clicks inside a native view at a fraction of its size from the top left (a developer aid). */
+void clickNativeView (void* nsView, float xFraction, float yFraction);
+
+/** Draws text (here, the remote's web address) as a QR code, one pixel per square. An empty picture where there is
+    no way to make one: the phone panel then shows the address alone. */
+juce::Image makeQrCode (const juce::String& text);
+
+/** The system's "reduce motion" (the Mac's Accessibility > Display > Reduce motion): no crossfades, no moving marks. */
+bool systemReducesMotion();
+
+/** True only inside the call that hands a plain key from a plugin on to the main window (PluginScreen::keyFromPlugin).
+    The main window's keyPressed takes nothing while a plugin's view has the keyboard, except then.
+    False where no plugin stands inside Live Room's window. */
+bool pluginScreenHandingOn();
+
+/** Whether a plugin's view in any PluginScreen (the Stage's, the Studio's) has the keyboard. For the main window's
+    keyPressed, which then takes nothing but the key handed on (pluginScreenHandingOn).
+    False where no plugin stands inside Live Room's window. */
+bool pluginScreenAnyHasKeyboard();
+
+//==============================================================================
+// (2) Asked by the shared code, once the lines that do the same by themselves are put behind them (step S4)
+
+namespace platform
+{
+/** Where the app's pictures are: the folder that holds "stage", "stage-equipment" and "amp" as the build put them
+    there (CMakeLists.txt, cmake/mirror_folder.cmake). Mac: Contents/Resources in the app's bundle. Windows: a
+    Resources folder beside Live Room.exe. Whether a set is in it is for the caller to see (stage::artFolder,
+    amp::pageArtFolder: a set that is not there leaves its room plain). */
+juce::File resourcesFolder();
+
+/** SHA-256 of those bytes, as 64 small hex letters. The room's password is kept as this (Remote.cpp), and every amp
+    sound, cab and pedal file is named by it (Amp.cpp), so every system must give the standard's own answer: a
+    library copied from a Mac to a PC stays valid. Any thread. Tests/platform_seam.py holds the known answers. */
+juce::String sha256Hex (const void* data, size_t bytes);
+
+/** While one of these lives, the thread that made it is run as the audio thread is run, so that what a sound costs
+    is measured as the audio thread would pay for it whatever thread asks (the amp's loader is a low priority thread,
+    which a Mac keeps on its slow cores, where the same sound costs twice as much). Ended, on the same thread, when
+    it goes. For measuring only (amp::costPercentOf): never made on the audio thread, which is already so and must
+    not call the system for it. */
+class MeasuringPriority final
+{
+public:
+    MeasuringPriority();
+    ~MeasuringPriority();
+
+private:
+    void* token = nullptr;   // (what the system gave to end it with, or what the thread was before)
+
+    JUCE_DECLARE_NON_COPYABLE (MeasuringPriority)
+};
+
+/** Which computer this is, as its maker names the model ("Mac14,9"; on Windows the processor's name): the costs kept
+    in an amp library's index were measured on it, and are measured again on another. "unknown" if it cannot be
+    said. Any thread. */
+juce::String computerModel();
+
+/** The memory this process holds, in bytes, as the system's own monitor counts it (the Mac's Activity Monitor:
+    Memory). 0 if it cannot be said. For the tests' figures (the rooms' memory budget); any thread. */
+juce::int64 memoryFootprint();
+
+/** For a test copy (`--test-platform <file> <report.json>`, Tests/platform_seam.py): asks each function of this part
+    once and writes what it answered, with no window, no band and no audio device. Returns what went wrong, or
+    nothing. */
+juce::String runTests (const juce::File& bytes, const juce::File& report);
+} // namespace platform
+
+//==============================================================================
+// (3) Asked only by the Mac's own PluginScreen.cpp: a player's real plugin window standing inside Live Room's
+//     window, which only Cocoa can do. Elsewhere a plugin opens in its own window (PluginPlace::canShowPlugins
+//     answers no) and none of this is built.
+#if JUCE_MAC
+
+bool pluginScreenHasKeyboard (void* hostView);      // the window's first responder is that view or inside it
+void pluginScreenKeyboardTo (void* windowView);     // that view becomes the window's first responder; the window's place among windows is left alone
+
+juce::String pluginScreenTestViews (void* hostView);
+bool pluginScreenDisplayAsleep();
+juce::Image pluginScreenPicture (void* nsView, int x, int y, int w, int h);   // that part of the view as it is drawn now (points from its top left), at the screen's pixels
+
+// (for a test copy: what a person does with the keyboard, through the app's own event queue)
+void pluginScreenTestActivate (void* windowView);
+bool pluginScreenTestKeyboardInto (void* hostView, float xFraction, float yFraction);
+void pluginScreenTestKey (void* windowView, int keyCode, const juce::String& characters, bool command);
+juce::String pluginScreenTestResponder (void* windowView, void* hostView);
+juce::String pluginScreenTestChildViews (void* windowView);   // "2 views, 1 not hidden": the main view's own children, as the system has them
+
+#endif

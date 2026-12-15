@@ -654,6 +654,19 @@ public:
         lf.setColour (AlertWindow::textColourId, ui::text1);
         lf.setColour (AlertWindow::outlineColourId, ui::lineDark);
 
+        // `--test-platform <file> <report.json>`: what the system's own functions answer on this computer (Platform.h's
+        // platform::, Source/PlatformTest.cpp), with no window, no band and no audio device (Tests/platform_seam.py).
+        // Only in a test copy.
+        if (const auto platformTest = getCommandLineParameterArray().indexOf ("--test-platform");
+            platformTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        {
+            const auto words = getCommandLineParameterArray();
+            const auto problem = platform::runTests (File (words[platformTest + 1]), File (words[platformTest + 2]));
+            std::cout << (problem.isEmpty() ? String ("PLATFORM done") : "PLATFORM " + problem) << std::endl;
+            quit();
+            return;
+        }
+
         // `--test-places <cases.json> <answers.json>`: the seating rules for places in the room, by table (StagePlaces.h), with no
         // window and no band (Tests/stage_places.py). Only in a test copy.
         if (const auto places = getCommandLineParameterArray().indexOf ("--test-places");

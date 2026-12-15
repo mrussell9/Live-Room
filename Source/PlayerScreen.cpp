@@ -6,8 +6,6 @@
 #include "SuperiorState.h"
 #include "Amp.h"
 
-bool systemReducesMotion();   // Snapshot.mm
-
 namespace
 {
 const String dot = String::fromUTF8 (" \xc2\xb7 ");

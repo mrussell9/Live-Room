@@ -2,9 +2,6 @@
 
 #include "Engine.h"
 
-/** Draws text (here, the remote's web address) as a QR code, one pixel per square. */
-Image makeQrCode (const String& text);
-
 //==============================================================================
 /** The phone remote. A small web server inside Live Room: any phone on the same network opens its
     address, picks who they are, and controls that person's instruments and monitor mix.

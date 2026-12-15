@@ -34,11 +34,12 @@ juce_add_gui_app(LiveRoom
 
 juce_generate_juce_header(LiveRoom)
 
-# The sources only one platform builds, each named where it stands in the list below.
+# The sources only one platform builds, each named where it stands in the list below. Source/Platform.h declares
+# every function that has a body for each platform, and says which the shared code calls.
 # Mac: a player's plugin window standing in the Stage (PluginScreen), the trial that came before it (PluginEmbedTrial),
-# the room pictures composed with CoreGraphics (StageArt.cpp) and the Objective-C++ files.
-# Windows: Source/win/, which step W1 writes (the plan's 2.1 and 2.3): PlatformWin.cpp answers what the .mm files
-# answer on a Mac, StageArtWin.cpp is the room with no pictures. Until they are there, cmake stops here on Windows.
+# the room pictures composed with CoreGraphics (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
+# Windows: Source/win/, which step W1 writes (the plan's 2.1 and 2.3): PlatformWin.cpp answers what Platform.h asks
+# of every platform, StageArtWin.cpp is the room with no pictures. Until they are there, cmake stops here on Windows.
 if(APPLE)
     set(LIVEROOM_EMBED_TRIAL   Source/PluginEmbedTrial.cpp)
     set(LIVEROOM_PLUGIN_SCREEN Source/PluginScreen.cpp)
@@ -46,7 +47,8 @@ if(APPLE)
     set(LIVEROOM_NATIVE
         Source/PluginEmbedTrial.mm
         Source/PluginScreen.mm
-        Source/Snapshot.mm)
+        Source/Snapshot.mm
+        Source/mac/PlatformMac.cpp)
 elseif(WIN32)
     set(LIVEROOM_EMBED_TRIAL)
     set(LIVEROOM_PLUGIN_SCREEN)
@@ -105,6 +107,7 @@ target_sources(LiveRoom PRIVATE
     Source/Studio/StudioView.cpp
     Source/Studio/TrackHeader.cpp
     Source/Studio/TransportBar.cpp
+    Source/PlatformTest.cpp
     ${LIVEROOM_NATIVE})
 
 # Artwork rendered by art/render.py
