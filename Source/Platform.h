@@ -7,7 +7,7 @@
     each function has one body for each system Live Room is built for:
 
       Mac      Source/Snapshot.mm, Source/PluginScreen.mm and PluginScreen.cpp, Source/mac/PlatformMac.cpp
-      Windows  Source/win/PlatformWin.cpp (the plan's step W1; not written yet)
+      Windows  Source/win/PlatformWin.cpp (the plan's step W1: some are stubs yet, and each says which step writes it)
 
     Three parts: (1) what the shared code calls, so every system answers it; (2) platform::, the same, gathered here
     from lines that today still stand in Amp.cpp, Remote.cpp, StageArt.cpp and AmpPage.cpp (the plan's step S4 puts

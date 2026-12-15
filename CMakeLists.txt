@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 
-# By platform (docs/windows-port-plan.md 2.4). The Mac is the platform that is built and tested; the Windows halves
-# below are written from the plan and are NOT YET TRIED on Windows (step W1 there). Each list keeps the Mac's files,
-# definitions and libraries in the order they had before it was split, so the Mac's build is the same build.
+# By platform (docs/windows-port-plan.md 2.4). The Mac is the platform that is built and tested. The Windows halves
+# below were configured, built and linked on Windows in step W1 (Visual Studio 17 2022, -T ClangCL, 2026-12-15); the
+# program they make HAS NOT BEEN RUN there yet (step W2). Each list keeps the Mac's files, definitions and libraries in
+# the order they had before it was split, so the Mac's build is the same build.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")   # (the Mac's; means nothing elsewhere)
 project(LiveRoom VERSION 0.1.0 LANGUAGES C CXX)
 
@@ -38,8 +39,9 @@ juce_generate_juce_header(LiveRoom)
 # every function that has a body for each platform, and says which the shared code calls.
 # Mac: a player's plugin window standing in the Stage (PluginScreen), the trial that came before it (PluginEmbedTrial),
 # the room pictures composed with CoreGraphics (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
-# Windows: Source/win/, which step W1 writes (the plan's 2.1 and 2.3): PlatformWin.cpp answers what Platform.h asks
-# of every platform, StageArtWin.cpp is the room with no pictures. Until they are there, cmake stops here on Windows.
+# Windows: Source/win/ (the plan's 2.1 and 2.3, step W1): PlatformWin.cpp answers what Platform.h asks of every
+# platform, StageArtWin.cpp is the room with no pictures, PluginScreenWin.cpp and PluginEmbedTrialWin.cpp say "not
+# here" so that the shared lines which ask for a plugin's place and for the trial link as they are.
 if(APPLE)
     set(LIVEROOM_EMBED_TRIAL   Source/PluginEmbedTrial.cpp)
     set(LIVEROOM_PLUGIN_SCREEN Source/PluginScreen.cpp)
@@ -50,8 +52,8 @@ if(APPLE)
         Source/Snapshot.mm
         Source/mac/PlatformMac.cpp)
 elseif(WIN32)
-    set(LIVEROOM_EMBED_TRIAL)
-    set(LIVEROOM_PLUGIN_SCREEN)
+    set(LIVEROOM_EMBED_TRIAL   Source/win/PluginEmbedTrialWin.cpp)   # (the trial is not here: wanted() answers no)
+    set(LIVEROOM_PLUGIN_SCREEN Source/win/PluginScreenWin.cpp)       # (a place that answers no: a plugin opens in its own window)
     set(LIVEROOM_STAGE_ART     Source/win/StageArtWin.cpp)
     set(LIVEROOM_NATIVE        Source/win/PlatformWin.cpp)
 else()

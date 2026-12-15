@@ -7,7 +7,7 @@
 # TO is only ever touched when it is a folder directly inside the Resources of an app bundle under one of this
 # project's build folders (build-drums/ or build/): anything else is refused, the installed app in dist/ above all.
 # On Windows, where there is no bundle, the shape is the Resources folder beside Live Room.exe under the same two
-# build folders (docs/windows-port-plan.md 2.4; not yet tried on Windows). A Mac accepts only the Mac's shape.
+# build folders (docs/windows-port-plan.md 2.4; step W1's build mirrored the three sets there). A Mac accepts only the Mac's shape.
 if(NOT DEFINED FROM OR NOT DEFINED TO)
     message(FATAL_ERROR "mirror_folder.cmake: give -D FROM=<folder> -D TO=<folder>")
 endif()
