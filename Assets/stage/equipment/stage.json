@@ -357,6 +357,278 @@
    "nolly_rhythm_clean",
    "nolly_rhythm_crunch",
    "nolly_rhythm_rhythm"
+  ],
+  "nam_plain_1x12": [
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_bright_1x12",
+   "nam_dark_1x12",
+   "nam_bass_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10",
+   "nam_bass_2x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10"
+  ],
+  "nam_plain_2x12": [
+   "nam_plain_1x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_bright_2x12",
+   "nam_dark_2x12",
+   "nam_bass_2x12",
+   "nam_bright_1x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_dark_1x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10",
+   "nam_bass_1x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10"
+  ],
+  "nam_plain_4x12": [
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x10",
+   "nam_bright_4x12",
+   "nam_dark_4x12",
+   "nam_bass_4x12",
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x10",
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x10",
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x10"
+  ],
+  "nam_plain_4x10": [
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_bright_4x10",
+   "nam_dark_4x10",
+   "nam_bass_4x10",
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x12"
+  ],
+  "nam_bright_1x12": [
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_plain_1x12",
+   "nam_dark_1x12",
+   "nam_bass_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10",
+   "nam_bass_2x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10"
+  ],
+  "nam_bright_2x12": [
+   "nam_bright_1x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_plain_2x12",
+   "nam_dark_2x12",
+   "nam_bass_2x12",
+   "nam_plain_1x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_dark_1x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10",
+   "nam_bass_1x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10"
+  ],
+  "nam_bright_4x12": [
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x10",
+   "nam_plain_4x12",
+   "nam_dark_4x12",
+   "nam_bass_4x12",
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x10",
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x10",
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x10"
+  ],
+  "nam_bright_4x10": [
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_plain_4x10",
+   "nam_dark_4x10",
+   "nam_bass_4x10",
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x12"
+  ],
+  "nam_dark_1x12": [
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10",
+   "nam_plain_1x12",
+   "nam_bright_1x12",
+   "nam_bass_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_bass_2x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10"
+  ],
+  "nam_dark_2x12": [
+   "nam_dark_1x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10",
+   "nam_plain_2x12",
+   "nam_bright_2x12",
+   "nam_bass_2x12",
+   "nam_plain_1x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_bright_1x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_bass_1x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10"
+  ],
+  "nam_dark_4x12": [
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x10",
+   "nam_plain_4x12",
+   "nam_bright_4x12",
+   "nam_bass_4x12",
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x10",
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x10",
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x10"
+  ],
+  "nam_dark_4x10": [
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_plain_4x10",
+   "nam_bright_4x10",
+   "nam_bass_4x10",
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x12"
+  ],
+  "nam_bass_1x12": [
+   "nam_bass_2x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10",
+   "nam_plain_1x12",
+   "nam_bright_1x12",
+   "nam_dark_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_dark_2x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10"
+  ],
+  "nam_bass_2x12": [
+   "nam_bass_1x12",
+   "nam_bass_4x12",
+   "nam_bass_4x10",
+   "nam_plain_2x12",
+   "nam_bright_2x12",
+   "nam_dark_2x12",
+   "nam_plain_1x12",
+   "nam_plain_4x12",
+   "nam_plain_4x10",
+   "nam_bright_1x12",
+   "nam_bright_4x12",
+   "nam_bright_4x10",
+   "nam_dark_1x12",
+   "nam_dark_4x12",
+   "nam_dark_4x10"
+  ],
+  "nam_bass_4x12": [
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x10",
+   "nam_plain_4x12",
+   "nam_bright_4x12",
+   "nam_dark_4x12",
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x10",
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x10",
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x10"
+  ],
+  "nam_bass_4x10": [
+   "nam_bass_1x12",
+   "nam_bass_2x12",
+   "nam_bass_4x12",
+   "nam_plain_4x10",
+   "nam_bright_4x10",
+   "nam_dark_4x10",
+   "nam_plain_1x12",
+   "nam_plain_2x12",
+   "nam_plain_4x12",
+   "nam_bright_1x12",
+   "nam_bright_2x12",
+   "nam_bright_4x12",
+   "nam_dark_1x12",
+   "nam_dark_2x12",
+   "nam_dark_4x12"
   ]
  },
  "plain": {
@@ -763,9 +1035,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.039,
-    "seconds": 16.1,
+    "seconds": 17.4,
     "bytes": 53598,
-    "memoryMB": 7974
+    "memoryMB": 8071
    },
    "board_darkglass_b7k": {
     "box": [
@@ -838,24 +1110,24 @@
    "nolly_crunch_crunch": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1178,
-     1127,
-     867,
-     274
+     1185,
+     1131,
+     849,
+     260
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.865,
-    "seconds": 27.1,
-    "bytes": 275288,
-    "memoryMB": 7974
+    "lostBrightening": 0.846,
+    "seconds": 24.9,
+    "bytes": 257226,
+    "memoryMB": 8071
    },
    "toneking_red": {
     "box": [
@@ -926,244 +1198,244 @@
    "nolly_clean_clean": {
     "box": [
      1459,
-     745,
+     759,
      371,
-     521
+     507
     ],
     "shadowBox": [
-     1178,
-     1127,
-     873,
-     285
+     1186,
+     1131,
+     858,
+     270
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.345,
-    "seconds": 26.2,
-    "bytes": 284098,
-    "memoryMB": 8572
+    "lostBrightening": 0.422,
+    "seconds": 22.7,
+    "bytes": 272198,
+    "memoryMB": 8039
    },
    "nolly_clean_crunch": {
     "box": [
      1459,
-     745,
+     759,
      371,
-     521
+     507
     ],
     "shadowBox": [
-     1180,
-     1127,
-     864,
-     279
+     1187,
+     1131,
+     848,
+     264
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.5,
-    "seconds": 26.9,
-    "bytes": 250946,
-    "memoryMB": 8572
+    "lostBrightening": 0.584,
+    "seconds": 23.4,
+    "bytes": 239230,
+    "memoryMB": 8039
    },
    "nolly_clean_rhythm": {
     "box": [
      1459,
-     745,
+     759,
      371,
-     521
+     507
     ],
     "shadowBox": [
-     1178,
-     1127,
-     874,
-     285
+     1186,
+     1131,
+     859,
+     270
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.314,
-    "seconds": 25.9,
-    "bytes": 239362,
-    "memoryMB": 8572
+    "lostBrightening": 0.383,
+    "seconds": 22.6,
+    "bytes": 227595,
+    "memoryMB": 8039
    },
    "nolly_clean_lead": {
     "box": [
      1459,
-     745,
+     759,
      371,
-     521
+     507
     ],
     "shadowBox": [
-     1178,
-     1127,
-     874,
-     285
+     1186,
+     1131,
+     859,
+     270
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.314,
-    "seconds": 26.6,
-    "bytes": 263755,
-    "memoryMB": 8572
+    "lostBrightening": 0.384,
+    "seconds": 22.7,
+    "bytes": 252409,
+    "memoryMB": 8039
    },
    "nolly_crunch_clean": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1177,
-     1127,
-     874,
-     282
+     1184,
+     1131,
+     861,
+     264
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.675,
-    "seconds": 27.1,
-    "bytes": 308304,
-    "memoryMB": 8572
+    "lostBrightening": 0.67,
+    "seconds": 23.5,
+    "bytes": 290400,
+    "memoryMB": 8071
    },
    "nolly_crunch_rhythm": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1177,
-     1127,
-     875,
-     282
+     1183,
+     1131,
+     863,
+     264
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.653,
-    "seconds": 27.2,
-    "bytes": 264881,
-    "memoryMB": 8572
+    "lostBrightening": 0.638,
+    "seconds": 26.9,
+    "bytes": 246475,
+    "memoryMB": 8071
    },
    "nolly_crunch_lead": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1177,
-     1127,
-     875,
-     282
+     1183,
+     1131,
+     863,
+     264
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.653,
-    "seconds": 40.2,
-    "bytes": 289077,
-    "memoryMB": 8572
+    "lostBrightening": 0.638,
+    "seconds": 24.7,
+    "bytes": 270621,
+    "memoryMB": 8071
    },
    "nolly_rhythm_clean": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1177,
-     1127,
-     876,
-     285
+     1183,
+     1131,
+     863,
+     265
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.579,
-    "seconds": 41.9,
-    "bytes": 284119,
-    "memoryMB": 8572
+    "lostBrightening": 0.536,
+    "seconds": 25.5,
+    "bytes": 270537,
+    "memoryMB": 8071
    },
    "nolly_rhythm_crunch": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1178,
-     1127,
-     869,
-     275
+     1184,
+     1131,
+     852,
+     260
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.713,
-    "seconds": 41.3,
-    "bytes": 249362,
-    "memoryMB": 8572
+    "lostBrightening": 0.674,
+    "seconds": 26.0,
+    "bytes": 236026,
+    "memoryMB": 8071
    },
    "nolly_rhythm_rhythm": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1176,
-     1127,
-     877,
-     287
+     1183,
+     1131,
+     864,
+     265
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.56,
-    "seconds": 35.0,
-    "bytes": 240037,
-    "memoryMB": 8572
+    "lostBrightening": 0.515,
+    "seconds": 23.5,
+    "bytes": 226646,
+    "memoryMB": 8071
    },
    "nolly_rhythm_lead": {
     "box": [
      1459,
-     741,
+     755,
      371,
-     525
+     511
     ],
     "shadowBox": [
-     1176,
-     1127,
-     877,
-     286
+     1183,
+     1131,
+     864,
+     265
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.56,
-    "seconds": 28.6,
-    "bytes": 264127,
-    "memoryMB": 8572
+    "lostBrightening": 0.515,
+    "seconds": 24.8,
+    "bytes": 250785,
+    "memoryMB": 8071
    },
    "nolly_lead_clean": {
     "box": [
@@ -1340,6 +1612,358 @@
     "seconds": 15.8,
     "bytes": 126130,
     "memoryMB": 8572
+   },
+   "nam_bright_4x12": {
+    "box": [
+     1437,
+     766,
+     381,
+     501
+    ],
+    "shadowBox": [
+     1170,
+     1131,
+     862,
+     274
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.315,
+    "seconds": 35.7,
+    "bytes": 245978,
+    "memoryMB": 8165
+   },
+   "nam_plain_1x12": {
+    "box": [
+     1463,
+     906,
+     326,
+     354
+    ],
+    "shadowBox": [
+     1269,
+     1151,
+     674,
+     192
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.328,
+    "seconds": 17.2,
+    "bytes": 144506,
+    "memoryMB": 8165
+   },
+   "nam_plain_2x12": {
+    "box": [
+     1453,
+     888,
+     346,
+     374
+    ],
+    "shadowBox": [
+     1253,
+     1151,
+     705,
+     200
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.253,
+    "seconds": 18.0,
+    "bytes": 161640,
+    "memoryMB": 8165
+   },
+   "nam_plain_4x12": {
+    "box": [
+     1437,
+     766,
+     381,
+     501
+    ],
+    "shadowBox": [
+     1170,
+     1131,
+     863,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.248,
+    "seconds": 27.1,
+    "bytes": 242786,
+    "memoryMB": 8165
+   },
+   "nam_plain_4x10": {
+    "box": [
+     1460,
+     823,
+     332,
+     445
+    ],
+    "shadowBox": [
+     1221,
+     1135,
+     762,
+     244
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.392,
+    "seconds": 21.2,
+    "bytes": 191650,
+    "memoryMB": 8165
+   },
+   "nam_bright_1x12": {
+    "box": [
+     1463,
+     906,
+     326,
+     354
+    ],
+    "shadowBox": [
+     1270,
+     1151,
+     670,
+     191
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.359,
+    "seconds": 23.0,
+    "bytes": 148899,
+    "memoryMB": 8165
+   },
+   "nam_bright_2x12": {
+    "box": [
+     1453,
+     888,
+     346,
+     374
+    ],
+    "shadowBox": [
+     1253,
+     1151,
+     703,
+     199
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.294,
+    "seconds": 23.9,
+    "bytes": 165846,
+    "memoryMB": 8165
+   },
+   "nam_bright_4x10": {
+    "box": [
+     1460,
+     823,
+     332,
+     445
+    ],
+    "shadowBox": [
+     1221,
+     1135,
+     761,
+     243
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.475,
+    "seconds": 28.3,
+    "bytes": 195800,
+    "memoryMB": 8165
+   },
+   "nam_dark_1x12": {
+    "box": [
+     1463,
+     906,
+     326,
+     354
+    ],
+    "shadowBox": [
+     1269,
+     1151,
+     674,
+     192
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.329,
+    "seconds": 22.2,
+    "bytes": 140077,
+    "memoryMB": 8165
+   },
+   "nam_dark_2x12": {
+    "box": [
+     1453,
+     888,
+     346,
+     374
+    ],
+    "shadowBox": [
+     1253,
+     1151,
+     705,
+     200
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.254,
+    "seconds": 20.8,
+    "bytes": 156301,
+    "memoryMB": 8165
+   },
+   "nam_dark_4x12": {
+    "box": [
+     1437,
+     766,
+     381,
+     501
+    ],
+    "shadowBox": [
+     1170,
+     1131,
+     863,
+     275
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.245,
+    "seconds": 28.3,
+    "bytes": 237593,
+    "memoryMB": 8165
+   },
+   "nam_dark_4x10": {
+    "box": [
+     1460,
+     823,
+     332,
+     445
+    ],
+    "shadowBox": [
+     1221,
+     1135,
+     762,
+     244
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.389,
+    "seconds": 25.4,
+    "bytes": 186272,
+    "memoryMB": 8165
+   },
+   "nam_bass_1x12": {
+    "box": [
+     1463,
+     890,
+     326,
+     370
+    ],
+    "shadowBox": [
+     1264,
+     1151,
+     684,
+     205
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.218,
+    "seconds": 17.4,
+    "bytes": 145984,
+    "memoryMB": 8165
+   },
+   "nam_bass_2x12": {
+    "box": [
+     1453,
+     872,
+     346,
+     390
+    ],
+    "shadowBox": [
+     1243,
+     1147,
+     721,
+     216
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.376,
+    "seconds": 18.8,
+    "bytes": 163114,
+    "memoryMB": 8165
+   },
+   "nam_bass_4x12": {
+    "box": [
+     1437,
+     752,
+     381,
+     515
+    ],
+    "shadowBox": [
+     1160,
+     1127,
+     880,
+     297
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.263,
+    "seconds": 27.2,
+    "bytes": 244748,
+    "memoryMB": 8165
+   },
+   "nam_bass_4x10": {
+    "box": [
+     1460,
+     808,
+     332,
+     460
+    ],
+    "shadowBox": [
+     1211,
+     1135,
+     780,
+     256
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.441,
+    "seconds": 22.5,
+    "bytes": 193765,
+    "memoryMB": 8165
    }
   },
   "eq2.lead": {
@@ -1368,68 +1992,68 @@
    "lead_nolly_crunch": {
     "box": [
      1058,
-     867,
+     869,
      554,
-     617
+     615
     ],
     "shadowBox": [
-     1050,
-     1229,
-     573,
-     267
+     1049,
+     1227,
+     574,
+     269
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.268,
-    "seconds": 18.1,
-    "bytes": 139456,
-    "memoryMB": 7974
+    "seconds": 17.1,
+    "bytes": 140777,
+    "memoryMB": 8165
    },
    "lead_nolly_clean": {
     "box": [
      1058,
-     867,
+     870,
      554,
-     617
+     614
     ],
     "shadowBox": [
      1049,
-     1228,
+     1227,
      574,
-     268
+     269
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.278,
-    "seconds": 17.3,
-    "bytes": 139741,
-    "memoryMB": 8572
+    "seconds": 16.6,
+    "bytes": 140090,
+    "memoryMB": 8165
    },
    "lead_nolly_rhythm": {
     "box": [
      1058,
-     867,
+     869,
      554,
-     617
+     615
     ],
     "shadowBox": [
      1049,
-     1228,
+     1227,
      574,
-     268
+     269
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.278,
-    "seconds": 17.2,
-    "bytes": 139815,
-    "memoryMB": 8572
+    "seconds": 18.8,
+    "bytes": 140364,
+    "memoryMB": 8165
    },
    "lead_nolly_lead": {
     "box": [
@@ -1719,9 +2343,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.064,
-    "seconds": 16.0,
-    "bytes": 53087,
-    "memoryMB": 8572
+    "seconds": 15.9,
+    "bytes": 53088,
+    "memoryMB": 8071
    },
    "board_darkglass_b7k": {
     "box": [
@@ -1794,24 +2418,24 @@
    "nolly_crunch_crunch": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     529
+     515
     ],
     "shadowBox": [
-     2069,
+     2079,
      1127,
-     764,
-     208
+     754,
+     204
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.525,
-    "seconds": 27.6,
-    "bytes": 290248,
-    "memoryMB": 8572
+    "lostBrightening": 0.64,
+    "seconds": 22.0,
+    "bytes": 272764,
+    "memoryMB": 8071
    },
    "toneking_turquoise": {
     "box": [
@@ -1882,244 +2506,244 @@
    "nolly_clean_clean": {
     "box": [
      2177,
-     745,
+     759,
      443,
-     524
+     510
     ],
     "shadowBox": [
-     2004,
+     2005,
      1127,
      859,
-     305
+     307
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.295,
-    "seconds": 23.3,
-    "bytes": 283257,
-    "memoryMB": 8572
+    "lostBrightening": 0.29,
+    "seconds": 20.9,
+    "bytes": 271747,
+    "memoryMB": 8071
    },
    "nolly_clean_crunch": {
     "box": [
      2177,
-     745,
+     759,
      443,
-     525
+     511
     ],
     "shadowBox": [
      2074,
      1127,
-     760,
-     193
+     755,
+     185
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.388,
-    "seconds": 22.9,
-    "bytes": 259135,
-    "memoryMB": 8572
+    "lostBrightening": 0.383,
+    "seconds": 21.9,
+    "bytes": 248633,
+    "memoryMB": 8071
    },
    "nolly_clean_rhythm": {
     "box": [
      2177,
-     745,
+     759,
      443,
-     524
+     510
     ],
     "shadowBox": [
-     2002,
+     2003,
      1127,
-     861,
+     862,
+     309
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.286,
+    "seconds": 21.1,
+    "bytes": 229667,
+    "memoryMB": 8071
+   },
+   "nolly_clean_lead": {
+    "box": [
+     2177,
+     759,
+     443,
+     510
+    ],
+    "shadowBox": [
+     2003,
+     1127,
+     862,
      308
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.295,
-    "seconds": 22.6,
-    "bytes": 240977,
-    "memoryMB": 8572
-   },
-   "nolly_clean_lead": {
-    "box": [
-     2177,
-     745,
-     443,
-     524
-    ],
-    "shadowBox": [
-     2002,
-     1127,
-     861,
-     313
-    ],
-    "hitScale": 4,
-    "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.0,
-    "searchTries": 1,
-    "lostBrightening": 0.295,
-    "seconds": 22.9,
-    "bytes": 263808,
-    "memoryMB": 8572
+    "lostBrightening": 0.286,
+    "seconds": 19.8,
+    "bytes": 252181,
+    "memoryMB": 8071
    },
    "nolly_crunch_clean": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     528
+     514
     ],
     "shadowBox": [
-     1995,
+     2008,
      1127,
-     885,
-     364
+     872,
+     375
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.437,
-    "seconds": 26.4,
-    "bytes": 315652,
-    "memoryMB": 8572
+    "lostBrightening": 0.536,
+    "seconds": 21.3,
+    "bytes": 298151,
+    "memoryMB": 8071
    },
    "nolly_crunch_rhythm": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     528
+     514
     ],
     "shadowBox": [
-     1994,
+     2007,
      1127,
-     886,
-     364
+     873,
+     376
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.424,
-    "seconds": 25.3,
-    "bytes": 272976,
-    "memoryMB": 8572
+    "lostBrightening": 0.526,
+    "seconds": 22.4,
+    "bytes": 255538,
+    "memoryMB": 8071
    },
    "nolly_crunch_lead": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     528
+     514
     ],
     "shadowBox": [
-     1994,
+     2007,
      1127,
-     886,
-     364
+     873,
+     376
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.423,
-    "seconds": 24.9,
-    "bytes": 295992,
-    "memoryMB": 8572
+    "lostBrightening": 0.527,
+    "seconds": 21.7,
+    "bytes": 278662,
+    "memoryMB": 8071
    },
    "nolly_rhythm_clean": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     528
+     514
     ],
     "shadowBox": [
-     1991,
+     2002,
      1127,
-     889,
-     383
+     878,
+     378
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.421,
-    "seconds": 26.1,
-    "bytes": 285683,
-    "memoryMB": 8572
+    "lostBrightening": 0.506,
+    "seconds": 22.7,
+    "bytes": 273439,
+    "memoryMB": 8071
    },
    "nolly_rhythm_crunch": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     529
+     515
     ],
     "shadowBox": [
-     2022,
+     2078,
      1127,
-     812,
-     212
+     802,
+     373
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.592,
+    "seconds": 26.0,
+    "bytes": 247876,
+    "memoryMB": 8071
+   },
+   "nolly_rhythm_rhythm": {
+    "box": [
+     2177,
+     755,
+     443,
+     514
+    ],
+    "shadowBox": [
+     1996,
+     1127,
+     884,
+     382
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.507,
-    "seconds": 26.3,
-    "bytes": 258096,
-    "memoryMB": 8572
-   },
-   "nolly_rhythm_rhythm": {
-    "box": [
-     2177,
-     741,
-     443,
-     528
-    ],
-    "shadowBox": [
-     1990,
-     1127,
-     890,
-     383
-    ],
-    "hitScale": 4,
-    "cutByItsBox": false,
-    "shadowAtSearchEdge": 0.0,
-    "searchTries": 1,
-    "lostBrightening": 0.415,
-    "seconds": 24.7,
-    "bytes": 243216,
-    "memoryMB": 8572
+    "seconds": 21.9,
+    "bytes": 231513,
+    "memoryMB": 8071
    },
    "nolly_rhythm_lead": {
     "box": [
      2177,
-     741,
+     755,
      443,
-     528
+     514
     ],
     "shadowBox": [
-     1990,
+     1996,
      1127,
-     890,
-     383
+     884,
+     382
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.415,
-    "seconds": 24.9,
-    "bytes": 266435,
-    "memoryMB": 8572
+    "lostBrightening": 0.503,
+    "seconds": 22.5,
+    "bytes": 254157,
+    "memoryMB": 8071
    },
    "nolly_lead_clean": {
     "box": [
@@ -2296,6 +2920,358 @@
     "seconds": 17.9,
     "bytes": 134542,
     "memoryMB": 8572
+   },
+   "nam_plain_1x12": {
+    "box": [
+     2181,
+     905,
+     381,
+     358
+    ],
+    "shadowBox": [
+     2048,
+     1151,
+     688,
+     213
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.305,
+    "seconds": 17.7,
+    "bytes": 148873,
+    "memoryMB": 8165
+   },
+   "nam_plain_2x12": {
+    "box": [
+     2171,
+     887,
+     405,
+     378
+    ],
+    "shadowBox": [
+     2042,
+     1147,
+     713,
+     232
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.258,
+    "seconds": 18.3,
+    "bytes": 165464,
+    "memoryMB": 8165
+   },
+   "nam_plain_4x12": {
+    "box": [
+     2155,
+     766,
+     455,
+     505
+    ],
+    "shadowBox": [
+     2002,
+     1127,
+     877,
+     349
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.272,
+    "seconds": 23.1,
+    "bytes": 250536,
+    "memoryMB": 8165
+   },
+   "nam_plain_4x10": {
+    "box": [
+     2177,
+     823,
+     402,
+     448
+    ],
+    "shadowBox": [
+     2014,
+     1135,
+     778,
+     289
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.326,
+    "seconds": 20.4,
+    "bytes": 198896,
+    "memoryMB": 8165
+   },
+   "nam_bright_1x12": {
+    "box": [
+     2181,
+     905,
+     381,
+     358
+    ],
+    "shadowBox": [
+     2052,
+     1151,
+     683,
+     189
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.351,
+    "seconds": 17.9,
+    "bytes": 155726,
+    "memoryMB": 8165
+   },
+   "nam_bright_2x12": {
+    "box": [
+     2171,
+     887,
+     405,
+     378
+    ],
+    "shadowBox": [
+     2047,
+     1147,
+     707,
+     219
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.317,
+    "seconds": 18.4,
+    "bytes": 172032,
+    "memoryMB": 8165
+   },
+   "nam_bright_4x12": {
+    "box": [
+     2155,
+     766,
+     455,
+     505
+    ],
+    "shadowBox": [
+     2003,
+     1127,
+     827,
+     295
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.307,
+    "seconds": 24.2,
+    "bytes": 256167,
+    "memoryMB": 8165
+   },
+   "nam_bright_4x10": {
+    "box": [
+     2177,
+     823,
+     402,
+     448
+    ],
+    "shadowBox": [
+     2016,
+     1135,
+     775,
+     286
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.356,
+    "seconds": 21.2,
+    "bytes": 205676,
+    "memoryMB": 8165
+   },
+   "nam_dark_1x12": {
+    "box": [
+     2181,
+     905,
+     381,
+     358
+    ],
+    "shadowBox": [
+     2048,
+     1151,
+     688,
+     215
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.304,
+    "seconds": 17.8,
+    "bytes": 145091,
+    "memoryMB": 8165
+   },
+   "nam_dark_2x12": {
+    "box": [
+     2171,
+     887,
+     405,
+     378
+    ],
+    "shadowBox": [
+     2041,
+     1147,
+     714,
+     234
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.259,
+    "seconds": 18.6,
+    "bytes": 161569,
+    "memoryMB": 8165
+   },
+   "nam_dark_4x12": {
+    "box": [
+     2155,
+     766,
+     455,
+     505
+    ],
+    "shadowBox": [
+     2002,
+     1127,
+     877,
+     350
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.273,
+    "seconds": 23.5,
+    "bytes": 246313,
+    "memoryMB": 8165
+   },
+   "nam_dark_4x10": {
+    "box": [
+     2177,
+     823,
+     402,
+     448
+    ],
+    "shadowBox": [
+     2013,
+     1135,
+     779,
+     290
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.329,
+    "seconds": 20.6,
+    "bytes": 195619,
+    "memoryMB": 8165
+   },
+   "nam_bass_1x12": {
+    "box": [
+     2181,
+     889,
+     381,
+     374
+    ],
+    "shadowBox": [
+     2045,
+     1151,
+     698,
+     228
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.267,
+    "seconds": 20.7,
+    "bytes": 152144,
+    "memoryMB": 8165
+   },
+   "nam_bass_2x12": {
+    "box": [
+     2171,
+     871,
+     405,
+     394
+    ],
+    "shadowBox": [
+     2029,
+     1147,
+     734,
+     238
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.351,
+    "seconds": 24.0,
+    "bytes": 170168,
+    "memoryMB": 8165
+   },
+   "nam_bass_4x12": {
+    "box": [
+     2155,
+     752,
+     455,
+     519
+    ],
+    "shadowBox": [
+     1997,
+     1127,
+     847,
+     313
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.273,
+    "seconds": 24.2,
+    "bytes": 253374,
+    "memoryMB": 8165
+   },
+   "nam_bass_4x10": {
+    "box": [
+     2177,
+     808,
+     402,
+     463
+    ],
+    "shadowBox": [
+     2018,
+     1131,
+     783,
+     289
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.244,
+    "seconds": 22.0,
+    "bytes": 202812,
+    "memoryMB": 8165
    }
   },
   "eq3.lead": {
@@ -2324,31 +3300,31 @@
    "lead_nolly_crunch": {
     "box": [
      1851,
-     866,
+     868,
      660,
-     616
+     614
     ],
     "shadowBox": [
      1842,
      1219,
-     678,
-     274
+     677,
+     271
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.362,
-    "seconds": 20.9,
-    "bytes": 160060,
-    "memoryMB": 8572
+    "lostBrightening": 0.357,
+    "seconds": 18.3,
+    "bytes": 159559,
+    "memoryMB": 8165
    },
    "lead_nolly_clean": {
     "box": [
      1851,
-     866,
+     868,
      660,
-     616
+     614
     ],
     "shadowBox": [
      1842,
@@ -2360,17 +3336,17 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.374,
-    "seconds": 26.0,
-    "bytes": 159955,
-    "memoryMB": 8572
+    "lostBrightening": 0.357,
+    "seconds": 18.7,
+    "bytes": 159879,
+    "memoryMB": 8165
    },
    "lead_nolly_rhythm": {
     "box": [
      1851,
-     866,
+     868,
      660,
-     616
+     614
     ],
     "shadowBox": [
      1842,
@@ -2382,10 +3358,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.374,
-    "seconds": 20.9,
-    "bytes": 160166,
-    "memoryMB": 8572
+    "lostBrightening": 0.357,
+    "seconds": 19.0,
+    "bytes": 159889,
+    "memoryMB": 8165
    },
    "lead_nolly_lead": {
     "box": [
@@ -2728,266 +3704,266 @@
    "nolly_clean_clean": {
     "box": [
      273,
-     744,
+     759,
      440,
-     524
+     509
     ],
     "shadowBox": [
-     53,
-     1126,
-     832,
+     55,
+     1127,
+     828,
      251
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.141,
-    "seconds": 23.0,
-    "bytes": 272620,
-    "memoryMB": 8129
+    "lostBrightening": 0.149,
+    "seconds": 28.2,
+    "bytes": 262920,
+    "memoryMB": 7677
    },
    "nolly_clean_crunch": {
     "box": [
      273,
-     744,
+     759,
      440,
-     524
+     509
     ],
     "shadowBox": [
-     58,
+     59,
      1127,
-     771,
-     206
+     764,
+     205
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.151,
-    "seconds": 22.8,
-    "bytes": 257344,
-    "memoryMB": 8129
+    "lostBrightening": 0.157,
+    "seconds": 19.3,
+    "bytes": 247104,
+    "memoryMB": 7965
    },
    "nolly_clean_rhythm": {
     "box": [
      273,
-     744,
+     759,
      440,
-     524
+     509
     ],
     "shadowBox": [
-     53,
-     1126,
-     834,
+     54,
+     1127,
+     830,
      252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.14,
-    "seconds": 22.5,
-    "bytes": 228599,
-    "memoryMB": 8129
+    "lostBrightening": 0.149,
+    "seconds": 18.3,
+    "bytes": 218446,
+    "memoryMB": 7965
    },
    "nolly_clean_lead": {
     "box": [
      273,
-     744,
+     759,
      440,
-     524
+     509
     ],
     "shadowBox": [
-     53,
-     1126,
-     834,
+     54,
+     1127,
+     830,
      252
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.14,
-    "seconds": 22.5,
-    "bytes": 253397,
-    "memoryMB": 8129
+    "lostBrightening": 0.149,
+    "seconds": 18.6,
+    "bytes": 242940,
+    "memoryMB": 7965
    },
    "nolly_crunch_clean": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     0,
-     1125,
-     865,
-     390
+     56,
+     1127,
+     869,
+     301
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.386,
-    "seconds": 24.1,
-    "bytes": 304532,
-    "memoryMB": 8129
+    "lostBrightening": 0.437,
+    "seconds": 19.6,
+    "bytes": 287279,
+    "memoryMB": 7965
    },
    "nolly_crunch_crunch": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     54,
-     1126,
-     762,
-     208
+     59,
+     1127,
+     754,
+     212
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.389,
-    "seconds": 27.4,
-    "bytes": 286286,
-    "memoryMB": 8129
+    "lostBrightening": 0.448,
+    "seconds": 20.3,
+    "bytes": 269966,
+    "memoryMB": 7965
    },
    "nolly_crunch_rhythm": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     0,
-     1125,
-     869,
-     390
+     56,
+     1127,
+     873,
+     301
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.385,
-    "seconds": 22.4,
-    "bytes": 259539,
-    "memoryMB": 8129
+    "lostBrightening": 0.437,
+    "seconds": 19.2,
+    "bytes": 242391,
+    "memoryMB": 7985
    },
    "nolly_crunch_lead": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     0,
-     1125,
-     869,
-     390
+     56,
+     1127,
+     873,
+     302
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.385,
-    "seconds": 23.1,
-    "bytes": 285794,
-    "memoryMB": 8129
+    "lostBrightening": 0.437,
+    "seconds": 19.3,
+    "bytes": 268545,
+    "memoryMB": 7985
    },
    "nolly_rhythm_clean": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     46,
-     1125,
-     822,
-     390
+     12,
+     1127,
+     915,
+     345
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.388,
-    "seconds": 23.1,
-    "bytes": 275326,
-    "memoryMB": 8129
+    "lostBrightening": 0.447,
+    "seconds": 19.9,
+    "bytes": 264384,
+    "memoryMB": 8039
    },
    "nolly_rhythm_crunch": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     52,
-     1125,
-     771,
-     215
+     56,
+     1127,
+     762,
+     214
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.392,
-    "seconds": 24.5,
-    "bytes": 256499,
-    "memoryMB": 8129
+    "lostBrightening": 0.462,
+    "seconds": 20.7,
+    "bytes": 245232,
+    "memoryMB": 8039
    },
    "nolly_rhythm_rhythm": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     46,
-     1125,
-     876,
-     390
+     10,
+     1127,
+     922,
+     346
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.386,
-    "seconds": 22.2,
-    "bytes": 230511,
-    "memoryMB": 8129
+    "lostBrightening": 0.448,
+    "seconds": 19.5,
+    "bytes": 219963,
+    "memoryMB": 8039
    },
    "nolly_rhythm_lead": {
     "box": [
      273,
-     741,
+     755,
      440,
-     527
+     513
     ],
     "shadowBox": [
-     46,
-     1125,
-     876,
-     390
+     10,
+     1127,
+     922,
+     346
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.387,
-    "seconds": 23.4,
-    "bytes": 256792,
-    "memoryMB": 8129
+    "lostBrightening": 0.448,
+    "seconds": 19.8,
+    "bytes": 245627,
+    "memoryMB": 8039
    },
    "nolly_lead_clean": {
     "box": [
@@ -3164,6 +4140,358 @@
     "seconds": 15.9,
     "bytes": 128311,
     "memoryMB": 8129
+   },
+   "nam_plain_1x12": {
+    "box": [
+     294,
+     904,
+     383,
+     359
+    ],
+    "shadowBox": [
+     119,
+     1151,
+     701,
+     205
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.075,
+    "seconds": 17.9,
+    "bytes": 143586,
+    "memoryMB": 8165
+   },
+   "nam_plain_2x12": {
+    "box": [
+     279,
+     886,
+     408,
+     379
+    ],
+    "shadowBox": [
+     102,
+     1147,
+     730,
+     221
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.181,
+    "seconds": 18.6,
+    "bytes": 162553,
+    "memoryMB": 8165
+   },
+   "nam_plain_4x12": {
+    "box": [
+     245,
+     766,
+     458,
+     505
+    ],
+    "shadowBox": [
+     38,
+     1127,
+     845,
+     256
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.146,
+    "seconds": 23.9,
+    "bytes": 242242,
+    "memoryMB": 8165
+   },
+   "nam_plain_4x10": {
+    "box": [
+     276,
+     823,
+     404,
+     448
+    ],
+    "shadowBox": [
+     62,
+     1135,
+     811,
+     238
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.199,
+    "seconds": 22.7,
+    "bytes": 194357,
+    "memoryMB": 8165
+   },
+   "nam_bright_1x12": {
+    "box": [
+     294,
+     904,
+     383,
+     359
+    ],
+    "shadowBox": [
+     120,
+     1151,
+     693,
+     198
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.076,
+    "seconds": 20.9,
+    "bytes": 150103,
+    "memoryMB": 8165
+   },
+   "nam_bright_2x12": {
+    "box": [
+     279,
+     886,
+     408,
+     379
+    ],
+    "shadowBox": [
+     103,
+     1147,
+     720,
+     216
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.189,
+    "seconds": 20.0,
+    "bytes": 169027,
+    "memoryMB": 8165
+   },
+   "nam_bright_4x12": {
+    "box": [
+     245,
+     766,
+     458,
+     505
+    ],
+    "shadowBox": [
+     38,
+     1127,
+     845,
+     253
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.152,
+    "seconds": 24.4,
+    "bytes": 247830,
+    "memoryMB": 8165
+   },
+   "nam_bright_4x10": {
+    "box": [
+     276,
+     823,
+     404,
+     448
+    ],
+    "shadowBox": [
+     63,
+     1135,
+     807,
+     233
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.2,
+    "seconds": 20.2,
+    "bytes": 200672,
+    "memoryMB": 8165
+   },
+   "nam_dark_1x12": {
+    "box": [
+     294,
+     904,
+     383,
+     359
+    ],
+    "shadowBox": [
+     119,
+     1151,
+     702,
+     206
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.076,
+    "seconds": 18.8,
+    "bytes": 140452,
+    "memoryMB": 8165
+   },
+   "nam_dark_2x12": {
+    "box": [
+     279,
+     886,
+     408,
+     379
+    ],
+    "shadowBox": [
+     102,
+     1147,
+     730,
+     221
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.18,
+    "seconds": 17.8,
+    "bytes": 159231,
+    "memoryMB": 8165
+   },
+   "nam_dark_4x12": {
+    "box": [
+     245,
+     766,
+     458,
+     505
+    ],
+    "shadowBox": [
+     38,
+     1127,
+     845,
+     256
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.146,
+    "seconds": 22.9,
+    "bytes": 238797,
+    "memoryMB": 8165
+   },
+   "nam_dark_4x10": {
+    "box": [
+     276,
+     823,
+     404,
+     448
+    ],
+    "shadowBox": [
+     62,
+     1135,
+     811,
+     238
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.198,
+    "seconds": 20.1,
+    "bytes": 190684,
+    "memoryMB": 8165
+   },
+   "nam_bass_1x12": {
+    "box": [
+     294,
+     889,
+     383,
+     374
+    ],
+    "shadowBox": [
+     114,
+     1151,
+     708,
+     219
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.159,
+    "seconds": 17.9,
+    "bytes": 148844,
+    "memoryMB": 8165
+   },
+   "nam_bass_2x12": {
+    "box": [
+     279,
+     871,
+     408,
+     394
+    ],
+    "shadowBox": [
+     93,
+     1147,
+     740,
+     225
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.173,
+    "seconds": 18.3,
+    "bytes": 166913,
+    "memoryMB": 8165
+   },
+   "nam_bass_4x12": {
+    "box": [
+     245,
+     751,
+     458,
+     520
+    ],
+    "shadowBox": [
+     34,
+     1127,
+     851,
+     279
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.142,
+    "seconds": 26.6,
+    "bytes": 246877,
+    "memoryMB": 8165
+   },
+   "nam_bass_4x10": {
+    "box": [
+     276,
+     809,
+     404,
+     462
+    ],
+    "shadowBox": [
+     55,
+     1134,
+     825,
+     238
+    ],
+    "hitScale": 4,
+    "cutByItsBox": false,
+    "shadowAtSearchEdge": 0.0,
+    "searchTries": 1,
+    "lostBrightening": 0.172,
+    "seconds": 21.9,
+    "bytes": 198332,
+    "memoryMB": 8165
    }
   },
   "eq1.keys": {
@@ -3303,9 +4631,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.063,
-    "seconds": 16.0,
+    "seconds": 16.3,
     "bytes": 61165,
-    "memoryMB": 8572
+    "memoryMB": 8071
    },
    "board_darkglass_b7k": {
     "box": [
@@ -3384,40 +4712,40 @@
     ],
     "shadowBox": [
      235,
-     1261,
+     1256,
      617,
-     252
+     257
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.196,
-    "seconds": 17.6,
-    "bytes": 141023,
-    "memoryMB": 8572
+    "lostBrightening": 0.197,
+    "seconds": 18.0,
+    "bytes": 141132,
+    "memoryMB": 8071
    },
    "lead_nolly_crunch": {
     "box": [
      245,
-     872,
+     873,
      597,
-     631
+     630
     ],
     "shadowBox": [
      235,
-     1261,
+     1255,
      617,
-     252
+     258
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.213,
-    "seconds": 18.3,
-    "bytes": 141411,
-    "memoryMB": 8572
+    "lostBrightening": 0.197,
+    "seconds": 18.1,
+    "bytes": 141306,
+    "memoryMB": 8071
    },
    "lead_nolly_rhythm": {
     "box": [
@@ -3428,18 +4756,18 @@
     ],
     "shadowBox": [
      235,
-     1261,
+     1255,
      617,
-     252
+     258
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.196,
-    "seconds": 18.3,
-    "bytes": 141146,
-    "memoryMB": 8572
+    "lostBrightening": 0.197,
+    "seconds": 18.2,
+    "bytes": 141218,
+    "memoryMB": 8071
    },
    "lead_nolly_lead": {
     "box": [

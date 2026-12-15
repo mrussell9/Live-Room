@@ -278,7 +278,10 @@ std::vector<GearRoom::Piece> GearRoom::pieces() const
     {
         // the amp its plugin has; a plain one for a plugin we have no picture of, and for none; none where none is wanted.
         // An acoustic's follows its plugin, and without one it has none (T3's third rule)
-        if (const auto amp = stage::ampItemFor (*m); m->amp != noAmp && (amp.isNotEmpty() || ! m->isAcoustic()))
+        // (the built-in amp: the stack its Amp page shows, in the looks the band chose)
+        if (const auto builtIn = stage::builtInAmpItem (*m); builtIn.isNotEmpty())
+            out.push_back ({ "eq.amp", builtIn, m->id, true });
+        else if (const auto amp = stage::ampItemFor (*m); m->amp != noAmp && (amp.isNotEmpty() || ! m->isAcoustic()))
         {
             out.push_back ({ "eq.amp", amp.isNotEmpty() ? amp : m->type == InstrumentType::bass ? String ("plain_bass") : String ("plain_guitar"), m->id, true });
         }

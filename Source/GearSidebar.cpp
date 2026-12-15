@@ -52,6 +52,9 @@ String itemForSound (const Member& m)
     if (! m.plugin)
         return "unit";
 
+    if (const auto builtIn = stage::builtInAmpItem (m); builtIn.isNotEmpty())   // (the built-in amp, in its looks)
+        return builtIn;
+
     if (const auto amp = stage::ampItemFor (m); amp.isNotEmpty())   // (its colour, its head and its cabinet, as it stands in the room)
         return amp;
 

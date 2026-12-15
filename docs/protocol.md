@@ -206,6 +206,8 @@ The page polls; there is no push. `poll()` in remote.html: every 200 ms (250 ms 
 
 Results: `/cmd` returns before the command runs. Commands that need an answer carry a `tag`; the phone watches `band.result.tag` (`/state`) or `result.tag` (`/drummap`).
 
+**Planned (2026-12-14, `docs/phone-plugin-controls-plan.md`; not built): controls for any plugin.** Additive only: `/params` gains `pid` (the parameter's own ID), `label` and `layout` (a profile from `Assets/phone-controls/` or the data folder, or a main page the Mac works out, resolved to indices); `/values` gains `layoutStamp`; `param` takes an optional `pid` and does nothing when it no longer matches; `preset` also loads `.vstpreset` files for any VST3 plugin; empty program names come as `""`. Ownership and the last-write rule above are unchanged. This section is to be rewritten when it is built (companion-sync).
+
 ## 8. Errors and reconnect
 
 - Network errors are caught; the page keeps polling on the same timer. After 4 s without a `/state` it shows "Cannot reach Live Room from this phone yet (...). Still trying..."; once a band is shown, a "lost" bar appears after 2.5 s without contact (8 s while a Superior Drummer change is pending).

@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Room: Neural Amp Modeler on the phone (Design/08-phone-amp.md)</title>
+<!-- For the team and the beginner-advocate. Static frames; the small script at the end only draws the knobs' SVG from
+     their data attributes. Spec: Design/08-phone-amp.md. Drawn in Assets/remote.html's look as the page is today
+     (stage 5 not started): its colours, cards, preset bar, sheet and stomp cards. Frames A to F (Part N) use only what
+     the protocol has today. Frames G to J (Part L) NEED ENGINE WORK FIRST (08 P6: N1, N2, N3) and are marked so.
+     Pictures: the rooms' uncommitted cut-outs (Assets/stage/equipment/cutouts/nam_*.png) and the amp page's small
+     heads (Assets/amp/head_*_112x80.jpg), both the stage-artist's renders. No stand-in gear is drawn anywhere:
+     Part N draws no head at all, only the chain's line art (07 A3, which the owner chose). Paints: Assets/amp/page.json. -->
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:#060606}
+body{font:13px/1.4 -apple-system,system-ui,sans-serif;color:#e9e6df}
+h1.t{font-size:16px;margin:18px 16px 4px} .mk{padding:0 16px 8px;color:#b4b4b4;font-size:12px;max-width:1240px;line-height:1.5}
+.frames{display:flex;flex-wrap:wrap;gap:26px;padding:10px 16px 48px;align-items:flex-start}
+.fr{flex:none;width:390px} .fr>h2{font-size:12.5px;font-weight:600;color:#d2d2d2;margin:0 0 6px} .fr>p{font-size:11.5px;color:#8c8c8c;margin:8px 0 0;line-height:1.45}
+.needs{display:inline-block;margin:0 0 6px;padding:2px 7px;border:1.5px dashed #e8862e;border-radius:3px;color:#e8862e;font-size:11px;font-weight:600}
+.part{width:100%;font-size:13px;font-weight:600;color:#d2d2d2;border-top:1px solid #333;padding-top:12px;margin-top:4px}
+
+/* ---- the phone, Assets/remote.html's own look ---- */
+.ph{--bg:#15171c;--card:#20232b;--line:#30343f;--text:#e9e6df;--dim:#8d919c;--accent:#e8a33d;--ink:#1a1206;--green:#5fbf77;--warn:#e8862e;
+    --ground:#241d16;--groundk:#1a140f;--lw:#efe8da;
+    width:390px;height:844px;background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,system-ui,sans-serif;
+    border-radius:30px;outline:6px solid #222;padding:12px 16px 0;overflow:hidden;position:relative}
+.ph button{font:inherit;color:var(--text);background:#2c303a;border:0;border-radius:10px;min-height:44px;padding:0 14px}
+.ph .bar{display:flex;align-items:center;justify-content:space-between;height:40px;margin-bottom:6px}
+.ph .bar .small{min-height:34px;font-size:13px;color:var(--dim);background:transparent;border:1px solid var(--line);padding:0 12px}
+.ph h1{font-size:26px;margin:2px 0 0} .ph .sub{color:var(--dim);font-size:14px;margin:0 0 8px}
+.ph .hint{color:var(--dim);font-size:13px;line-height:1.4;margin:8px 2px 12px}
+.ph .card{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px}
+
+/* preset bar: today's pickpreset, made larger (08 P3.1) */
+.pp{display:flex;gap:6px;margin:4px 0 10px}
+.pp .arrow{flex:none;width:52px;min-height:52px;font-size:22px;padding:0 0 2px}
+.pp .name{flex:1;min-width:0;min-height:52px;display:flex;align-items:center;gap:8px;text-align:left;background:#262a33;border:1px solid var(--line);padding:4px 12px}
+.pp .name .pn{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+.pp .name .pn span{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp .name .pn em{font-style:normal;font-weight:700;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-top:3px}
+.pp .name i{flex:none;width:8px;height:8px;border-right:1.5px solid var(--dim);border-bottom:1.5px solid var(--dim);transform:translateY(-2px) rotate(45deg);margin-right:2px}
+.pp.grey .arrow,.pp.grey .name{opacity:.45}
+
+/* the folded row: Before and after the amp (08 P3.2) */
+.fold{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;column-gap:8px;min-height:56px;align-content:center;background:var(--card);border-radius:12px;padding:6px 12px 6px 14px;margin-bottom:8px}
+.fold .ft{grid-column:1;font-size:15px;font-weight:600;white-space:nowrap}
+.fold .fs{grid-column:1;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--dim);white-space:nowrap;min-height:22px}
+.fold .chev{grid-column:2;grid-row:1 / span 2;align-self:center}
+.fold .fs b{font-weight:600;color:var(--text)}
+.fold .chev{color:var(--dim);font-size:18px;margin-left:2px;display:inline-block}
+.fold.open .chev{transform:rotate(90deg)}
+.plate{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 6px;border-radius:5px;background:#efe8da;color:#1a1611;font-weight:700;font-size:13px}
+
+/* opened row: two cards in signal order */
+.sect{background:var(--ground);border-radius:14px;padding:10px 10px 12px;margin-bottom:8px}
+.sect h3{font-size:12px;font-weight:600;color:#b8ad9a;margin:0 2px 6px;letter-spacing:0}
+.cols{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:4px;align-items:start}
+.col{display:flex;flex-direction:column;align-items:center;min-width:0}
+.col .kl{font-size:12.5px;font-weight:600;color:var(--lw);margin-top:2px;text-align:center}
+.col .kv{font-size:12px;color:#b8ad9a;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+.col.dim svg,.col.dim .kv{opacity:.45}
+.stp{display:flex;align-items:center;gap:4px;margin:9px 0 6px}
+.stp button{width:36px;min-width:36px;min-height:36px;height:36px;padding:0;border-radius:50%;background:transparent;border:1.5px solid var(--lw);color:var(--lw);font-size:20px;line-height:1}
+.stp .num{min-width:38px;text-align:center;font-weight:700;font-size:16px}
+.dt{display:flex;align-items:center;gap:2px;font-size:12.5px;font-weight:600;color:var(--lw);margin:-8px 0 0}
+.lvl{height:4px;border-radius:2px;background:#0f1014;overflow:hidden;margin:-2px 0 8px}.lvl i{display:block;height:100%;width:58%;background:#5fbf77}
+.line{font-size:12.5px;color:#b8ad9a;margin:8px 4px 0;line-height:1.4}
+
+/* switches: today's .sw, lit off-white (no amber on this screen) */
+.sw{position:relative;width:58px;height:44px;flex:none;display:inline-block}
+.sw::before{content:"";position:absolute;left:3px;right:3px;top:8px;height:28px;border-radius:14px;background:#0d0e11;box-shadow:inset 0 0 0 1px #3a3128}
+.sw::after{content:"";position:absolute;left:6px;top:11px;width:22px;height:22px;border-radius:50%;background:#8d919c}
+.sw.on::before{background:#efe8da;box-shadow:none} .sw.on::after{transform:translateX(24px);background:#1a1611}
+.sw.small{transform:scale(.86);margin:-3px 0}
+
+/* the chain (08 P3.3): today's tiles, line art */
+.chain{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:2px 0 12px}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:72px;border-radius:12px;background:var(--card);color:#c9c4ba}
+.tile svg{width:52px;height:34px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.tile span{font-size:12.5px;font-weight:600}
+.tile.on{background:#e9e6df;color:#15171c}
+.tile.off{color:#6e6a62} .tile.off span{font-weight:500}
+
+/* knobs: look "line", the Mac strip's line work (08 P3.4) */
+.kn svg{display:block;overflow:visible}
+.face{background:var(--ground);border-radius:16px;padding:14px 8px 10px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+.face .cols{row-gap:14px}
+.face .kl{font-size:13px}
+
+/* Pedals page (08 P3.5) */
+.board{display:flex;align-items:stretch;gap:2px;margin:0 0 12px}
+.fsw{flex:1;min-width:0;height:76px;border-radius:10px;background:#2c303a;display:flex;flex-direction:column;justify-content:space-between;padding:0;overflow:hidden;text-align:left;position:relative}
+.fsw .paint{height:8px;background:var(--p)}
+.fsw .fn{font-size:12.5px;font-weight:600;line-height:1.2;padding:4px 8px 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.fsw .fl{display:flex;align-items:center;gap:6px;padding:0 8px 8px;font-size:11.5px;color:var(--dim)}
+.led{width:10px;height:10px;border-radius:50%;background:#1c1f24;box-shadow:inset 0 0 0 1px rgba(0,0,0,.6);flex:none}
+.led.on{background:#5fbf77;box-shadow:0 0 0 3px rgba(95,191,119,.22),0 0 10px #5fbf77}
+.fsw.np{opacity:.55}
+.cv{flex:none;width:8px;align-self:center;color:#6e6a62;font-size:12px;text-align:center}
+.stomp{--p:#3E4A57;--ink:#EDE9E0;border-radius:16px;padding:12px 10px 10px;margin-bottom:10px;color:var(--ink);
+  background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,0) 30%,rgba(0,0,0,.2)),var(--p);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),inset 0 -5px 0 rgba(0,0,0,.2),0 3px 8px rgba(0,0,0,.4)}
+.stomp .kl{color:var(--ink)} .stomp .kv{color:var(--ink);opacity:.8}
+.stomp .base{display:flex;align-items:center;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.16)}
+.stomp .base b{flex:1;font-size:15px;letter-spacing:.12em;text-transform:uppercase}
+.stomp .base small{font-size:12.5px;opacity:.85}
+.stomp.offp{filter:saturate(.4) brightness(.75)}
+.stomp.dimk .cols{opacity:.5}
+.why{font-size:12.5px;line-height:1.35;margin:0 2px 4px;opacity:.9}
+.stomp.gone{--p:#2a2d34;--ink:#c9c4ba}
+
+/* sheets: today's .sheet */
+.sheethead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:6px 0 10px;border-bottom:1px solid var(--line)}
+.sheethead .back{color:var(--accent);font-size:16px} .sheethead .tt{font-weight:700;font-size:17px} .sheethead .done{justify-self:end;background:#2c303a;border-radius:10px;padding:8px 14px;font-size:15px}
+.sheethead2{color:var(--dim);font-size:13px;line-height:1.4;margin:10px 2px 8px}
+.ph h4{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:14px 4px 8px;font-weight:600}
+.srow{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:12px;min-height:56px;padding:0 14px;margin-bottom:8px;font-size:17px}
+.srow .rn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .rc{color:var(--dim);font-size:13px}
+.srow .tick{color:var(--text);font-weight:700}
+.srow.cur{outline:2px solid #e9e6df} .srow.cur .rn{font-weight:700}
+.srow img{width:56px;height:40px;object-fit:contain;border-radius:4px;background:#2a2622;flex:none}
+
+/* Part L */
+.stack{display:flex;flex-direction:column;align-items:center;background:var(--ground);border-radius:16px 16px 0 0;padding:6px 0 4px;margin-bottom:-2px}
+.stack img{width:220px;height:165px;object-fit:contain}
+.chooser{display:flex;align-items:center;gap:6px;width:100%;padding:4px 8px 0}
+.chooser .arrow{flex:none;width:44px;min-height:44px;background:rgba(0,0,0,.35);font-size:20px}
+.chooser .cn{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(0,0,0,.35);font-size:17px;font-weight:600}
+.chooser .cn i{width:7px;height:7px;border-right:1.5px solid #b8ad9a;border-bottom:1.5px solid #b8ad9a;transform:translateY(-2px) rotate(45deg)}
+.lface{border-radius:0 0 16px 16px}
+.empty{background:var(--ground);border-radius:16px;padding:14px;margin-bottom:10px;color:#ddd5c6;font-size:14px;line-height:1.45}
+.empty b{display:block;font-size:17px;color:var(--lw);margin-bottom:4px}
+.empty p{margin:6px 0 0} .empty .g{color:#b8ad9a;font-size:13px}
+.warnline{color:var(--warn);font-size:14px;line-height:1.4;margin:-2px 2px 10px}
+.fadeout{position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,var(--bg))}
+</style></head><body>
+
+<h1 class="t">Neural Amp Modeler on the phone</h1>
+<div class="mk"><b>Design/08-phone-amp.md</b>, proposed 2026-12-14, revised the same day after the beginner-advocate's review (08 P9a). The thin green bar under each player's name is the channel meter the phone already reads (<code>rig[].level</code>). Phone 390 x 844, drawn in <code>Assets/remote.html</code>'s look as it is today. <b>Frames A to F (Part N)</b> use only what the protocol already has: <code>param</code> with <code>shape</code>, <code>preset</code>, <code>board</code>, <code>states</code>, <code>mix.hears</code>. <b>Frames G to J (Part L) need engine work first</b> (dashed orange tag; 08 P6) and must not be built before their step. Example player: Yash, electric. Presets, sounds and pedals are made-up names.</div>
+
+<div class="frames">
+
+<div class="part">Part N: built from what the phone can do now</div>
+
+<!-- A: the Amp page -->
+<div class="fr"><h2>A. Amp page (the default page)</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Crunch rhythm</span><em>edited</em></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs"><span class="plate">−2</span><b>Whole step down</b> · Gate on · <b>Doubler</b></span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile on"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/><g fill="currentColor" stroke="none"><circle cx="13" cy="24" r="1.1"/><circle cx="18.5" cy="24" r="1.1"/><circle cx="24" cy="24" r="1.1"/><circle cx="29.5" cy="24" r="1.1"/><circle cx="35" cy="24" r="1.1"/><circle cx="40.5" cy="24" r="1.1"/></g></svg><span>Amp</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="face"><div class="cols">
+    <div class="col kn"><svg data-k="0.62" width="64" height="64"></svg><div class="kl">Gain</div><div class="kv">6.2</div></div>
+    <div class="col kn"><svg data-k="0.5" data-flat="1" width="64" height="64"></svg><div class="kl">Bass</div><div class="kv">5.0</div></div>
+    <div class="col kn"><svg data-k="0.44" data-flat="1" width="64" height="64"></svg><div class="kl">Middle</div><div class="kv">4.4</div></div>
+    <div class="col kn"><svg data-k="0.65" data-flat="1" width="64" height="64"></svg><div class="kl">Treble</div><div class="kv">6.5</div></div>
+    <div class="col kn"><svg data-k="0.55" data-flat="1" width="64" height="64"></svg><div class="kl">Presence</div><div class="kv">5.5</div></div>
+    <div class="col kn"><svg data-k="0.5" width="64" height="64"></svg><div class="kl">Volume</div><div class="kv">5.0</div></div>
+  </div></div>
+  <p class="hint">At 5, Bass, Middle, Treble and Presence sound as recorded.</p>
+</div>
+<p>Presets first: the bar is 52 high with an 18 px name. The folded row shows what changes the sound without touching the amp: Transpose on its plate (not 0 here), Gate, Doubler (on). The chain is the page turner, as the Mac's strip. No head is drawn: the phone does not know which head this sound wears until N1 and N2. Knob labels in sentence case (02 3.2).</p></div>
+
+<!-- B: the folded row opened -->
+<div class="fr"><h2>B. Tuning, Gate, Doubler and levels, opened</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Crunch rhythm</span><em>edited</em></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold open"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs"><span class="plate">−2</span><b>Whole step down</b> · Gate on · Doubler (not heard)</span><span class="chev">›</span></div>
+  <div class="sect"><h3>Before the amp</h3><div class="cols">
+    <div class="col kn"><svg data-k="0.667" data-zero="0.667" width="56" height="56"></svg><div class="kl">Input level</div><div class="kv">0.0 dB</div></div>
+    <div class="col"><div class="stp"><button>−</button><span class="num"><span class="plate">−2</span></span><button>+</button></div><div class="kl">Transpose</div><div class="kv">whole step down</div></div>
+    <div class="col kn"><svg data-k="0.29" width="56" height="56"></svg><div class="kl">Gate</div><div class="kv">−70.0 dB</div><span class="sw on small"></span></div>
+  </div></div>
+  <div class="sect"><h3>After the amp</h3><div class="cols" style="--n:2">
+    <div class="col kn"><div class="dt">Doubler <span class="sw on small"></span></div><svg data-k="0.07" width="56" height="56"></svg><div class="kl">Spread</div><div class="kv">6 ms · tight</div></div>
+    <div class="col kn"><svg data-k="0.667" data-zero="0.667" width="56" height="56"></svg><div class="kl">Output level</div><div class="kv">0.0 dB</div></div>
+  </div>
+  <div class="line">Not heard in your headphones: one output. Choose Outputs 1-2 in Hears through.</div></div>
+  <div class="chain">
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile on"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>Amp</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="fadeout"></div>
+</div>
+<p>Titled by what is inside (the beginner-advocate). Opened by a tap; remembered on the phone. The summary says Doubler (not heard) while the player hears one output. The Doubler's knob is <b>Spread</b>. Signal order, the Mac strip's left group then its right group. Input level and Output level: 0 dB sits at two thirds of the travel (the parameter runs −12..+12 and −24..+12), the arc lit from there. Transpose is today's stepper; a tap on the number opens the list of 25. The line under the Doubler is today's (<code>doublerNote</code>, by <code>mix.hears</code>). Gate and Doubler switches under their values, as on the Mac.</p></div>
+
+<!-- C: the Pedals page -->
+<div class="fr"><h2>C. Pedals page: footswitches, then one card per pedal</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Lead solo</span></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs">As tuned · Gate on</span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile on"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>Amp</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="board">
+    <button class="fsw" style="--p:#1B4434"><div class="paint"></div><div class="fn">Green Drive</div><div class="fl"><span class="led on"></span>on</div></button><span class="cv">›</span>
+    <button class="fsw" style="--p:#3E4A57"><div class="paint"></div><div class="fn">Boost</div><div class="fl"><span class="led"></span>off</div></button><span class="cv">›</span>
+    <button class="fsw" style="--p:#A8851C"><div class="paint"></div><div class="fn">Yellow Comp</div><div class="fl"><span class="led on"></span>on</div></button>
+  </div>
+  <div class="stomp" style="--p:#1B4434"><div class="cols">
+    <div class="col kn"><svg data-k="0.58" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Drive</div><div class="kv">5.8</div></div>
+    <div class="col kn"><svg data-k="0.4" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Tone</div><div class="kv">4.0</div></div>
+    <div class="col kn"><svg data-k="0.6" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Level</div><div class="kv">6.0</div></div>
+  </div><div class="base"><b>Green Drive</b><small>on</small></div></div>
+  <div class="stomp offp" style="--p:#3E4A57"><div class="cols" style="--n:2">
+    <div class="col kn"><svg data-k="0.7" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Drive</div><div class="kv">7.0</div></div>
+    <div class="col kn"><svg data-k="0.3" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Tight</div><div class="kv">3.0</div></div>
+  </div><div class="base"><b>Boost</b><small>off</small></div></div>
+  <div class="fadeout"></div>
+</div>
+<p>The footswitches stand in one row, left to right in the board's order, as on the Mac: every pedal's on and off under the thumb without scrolling. The light is green (on and heard). Then the cards, top to bottom in the same order, with the Mac's knob layouts; a card has no light (it would look like a dead switch), an off pedal's card is dimmed. Paints from <code>page.json</code> (N7 sends them). The Pedals tile says <b>Pedals</b>, dimmed when none is on, <b>No pedals</b> on an empty board.</p></div>
+
+<!-- D: Cab page -->
+<div class="fr"><h2>D. Cab page, Cab off</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Crunch rhythm</span><em>edited</em></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs">As tuned · Gate on</span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>Amp</span></div>
+    <div class="tile on off"><svg viewBox="0 0 52 34" style="opacity:.5"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="sect" style="padding:6px 14px 14px"><div style="display:flex;align-items:center;justify-content:space-between"><span style="font-size:17px;font-weight:600;color:var(--lw)">Cab</span><span class="sw"></span></div>
+    <div class="line" style="margin:6px 0 0">Cab off: you hear the amp without its speaker cabinet. Most amp sounds sound thin and fizzy like this.</div></div>
+</div>
+<p>Part N can say no more than this: the phone is not told which cab is chosen or whether there is one (N1). The tile reads <b>Cab</b>, dimmed, as the Mac's chain. No Mic position: the engine has none.</p></div>
+
+<!-- E: Presets sheet -->
+<div class="fr"><h2>E. Presets sheet (a tap on the preset's name)</h2>
+<div class="ph">
+  <div class="sheethead"><span class="back">‹ Electric</span><span class="tt">Presets</span><span class="done" style="background:#e9e6df;color:#15171c;font-weight:600">Done</span></div>
+  <div class="sheethead2">Tap one to hear it. Done when you like it.<br>Presets don't change your tuning, Doubler or levels.</div>
+  <h4>The band's</h4>
+  <div class="srow"><span class="rn">Clean bright</span></div>
+  <div class="srow cur"><span class="rn">Crunch rhythm</span><span class="rc">edited</span><span class="tick">✓</span></div>
+  <div class="srow"><span class="rn">Lead solo</span></div>
+  <div class="srow"><span class="rn">Low and heavy</span></div>
+  <div class="srow"><span class="rn">Sunday bass</span></div>
+  <p class="hint" style="margin-top:14px">Saving presets is on the computer: Yash's gear › Preset › Save as a new preset...</p>
+</div>
+<p>Today's sheet (<code>openPresets</code>). For this amp one tap loads and the sheet stays open, so several can be tried; Done or ‹ Electric closes it. Presets load during a take. The foot line goes when N5 brings Save to the phone.</p></div>
+
+<!-- F: pedals not playing, empty states that Part N can say -->
+<div class="fr"><h2>F. Pedals page: a pedal not playing</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Lead solo</span></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs">As tuned · Gate on</span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile on"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>Amp</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="board">
+    <button class="fsw np" style="--p:#9E1018"><div class="paint"></div><div class="fn">Red Fuzz</div><div class="fl"><span class="led"></span>not playing</div></button><span class="cv">›</span>
+    <button class="fsw" style="--p:#3E4A57"><div class="paint"></div><div class="fn">Boost</div><div class="fl"><span class="led on"></span>on</div></button><span class="cv">›</span>
+    <button class="fsw np" style="--p:#1A6060"><div class="paint"></div><div class="fn">Teal Fuzz</div><div class="fl"><span class="led"></span>not playing</div></button>
+  </div>
+  <div class="stomp gone"><div class="base" style="border:0;margin:0;padding:0"><b>Red Fuzz</b></div><div class="why" style="margin-top:6px">Not playing: not on this computer. Fix it on the computer: Yash's gear › Neural Amp Modeler › Pedals.</div></div>
+  <div class="stomp" style="--p:#3E4A57"><div class="cols" style="--n:2">
+    <div class="col kn"><svg data-k="0.7" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Drive</div><div class="kv">7.0</div></div>
+    <div class="col kn"><svg data-k="0.3" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Tight</div><div class="kv">3.0</div></div>
+  </div><div class="base"><b>Boost</b><small>on</small></div></div>
+  <div class="stomp offp dimk" style="--p:#1A6060"><div class="why">Not playing: computer at its limit. Try again on the computer.</div><div class="cols">
+    <div class="col kn"><svg data-k="0.5" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Tone</div><div class="kv">5.0</div></div>
+    <div class="col kn"><svg data-k="0.35" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Blend</div><div class="kv">3.5</div></div>
+    <div class="col kn"><svg data-k="0.5" data-ink="#EDE9E0" width="54" height="54"></svg><div class="kl">Level</div><div class="kv">5.0</div></div>
+  </div><div class="base"><b>Teal Fuzz</b><small>on</small></div></div>
+  <div class="fadeout"></div>
+</div>
+<p>Today's words (<code>pedalWhy</code>), never red. <code>missing</code>: name and reason only, its footswitch greyed and doing nothing. <code>noRoom</code>: its footswitch reads not playing with a dark light (never a green on while nothing is heard), knobs dimmed, both still working. Under the last card (scrolled off here): "Adding and moving pedals is on the computer: Yash's gear › Neural Amp Modeler › Pedals › Edit pedals."</p></div>
+
+<div class="part">Part L: needs engine work first (08 P6). Not to be built before its step.</div>
+
+<!-- G: Amp page with picture and chooser -->
+<div class="fr"><span class="needs">Needs N1 + N2 (picture, name) and N3 (choosing)</span><h2>G. Amp page with the sound's picture and chooser</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Crunch rhythm</span></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs">As tuned · Gate on</span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile on"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>Amp</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="stack"><img src="../../Assets/stage/equipment/cutouts/nam_dark_4x12.png" alt="">
+    <div class="chooser"><button class="arrow">‹</button><div class="cn">Crunch<i></i></div><button class="arrow">›</button></div></div>
+  <div class="face lface"><div class="cols">
+    <div class="col kn"><svg data-k="0.62" width="60" height="60"></svg><div class="kl">Gain</div><div class="kv">6.2</div></div>
+    <div class="col kn"><svg data-k="0.5" data-flat="1" width="60" height="60"></svg><div class="kl">Bass</div><div class="kv">5.0</div></div>
+    <div class="col kn"><svg data-k="0.44" data-flat="1" width="60" height="60"></svg><div class="kl">Middle</div><div class="kv">4.4</div></div>
+  </div></div>
+  <div class="fadeout"></div>
+</div>
+<p>The stack the sound wears, the rooms' own render (<code>/art/look/nam_dark_4x12.png</code>, amp-looks plan step 1e), and the amp sound's name. With N3 the name is a chooser, as on the Mac: arrows step and wrap, a tap on the name opens frame H. The knobs stay on the face below, not on the picture: on a phone the head's six knobs would be 30 px apart.</p></div>
+
+<!-- H: amp sounds list -->
+<div class="fr"><span class="needs">Needs N2 (small heads) and N3 (list, choose)</span><h2>H. Amp sounds (a tap on the chooser's name)</h2>
+<div class="ph">
+  <div class="sheethead"><span class="back">‹ Electric</span><span class="tt">Amp sounds</span><span class="done">Done</span></div>
+  <div class="sheethead2">Every player can use these.</div>
+  <div class="srow"><img src="../../Assets/amp/head_bright_112x80.jpg" alt=""><span class="rn">Clean</span></div>
+  <div class="srow cur"><img src="../../Assets/amp/head_dark_112x80.jpg" alt=""><span class="rn">Crunch</span><span class="tick">✓</span></div>
+  <div class="srow"><img src="../../Assets/amp/head_dark_112x80.jpg" alt=""><span class="rn">Big high gain</span></div>
+  <div class="srow"><img src="../../Assets/amp/head_plain_112x80.jpg" alt=""><span class="rn">Plexi edge</span></div>
+  <div class="srow"><img src="../../Assets/amp/head_bass_112x80.jpg" alt=""><span class="rn">Bass DI warm</span></div>
+  <p class="hint" style="margin-top:14px">Add amp sounds on the computer: Yash's gear › Neural Amp Modeler › Amp › Add amp sounds...</p>
+</div>
+<p>One tap chooses and the sheet stays open, as the Mac's list (07 A5). The band's sounds in the order they were added, each with the head its look gives. The Cab page has the same sheet, headed <b>Cabs</b>, ending "Add impulse responses on the computer: ... › Cab › Add impulse responses...". During a take: as the Mac decides (07 A4).</p></div>
+
+<!-- I: empty state -->
+<div class="fr"><span class="needs">Needs N1 (the phone must be told there is no amp sound)</span><h2>I. No amp sound yet (every new player's first look)</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Sam · Electric</div><div class="lvl"><i style="width:40%"></i></div>
+  <div class="pp grey"><button class="arrow">‹</button><button class="name"><div class="pn"><span>No preset</span></div><i></i></button><button class="arrow">›</button></div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs">As tuned · Gate on</span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile off"><svg viewBox="0 0 52 34" style="opacity:.5"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile on"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>No amp sound</span></div>
+    <div class="tile off"><svg viewBox="0 0 52 34" style="opacity:.5"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>No cab</span></div>
+  </div>
+  <div class="empty"><b>No amp sound yet</b>An amp sound is a small file (.nam) made by recording a real amp. Add yours on the computer: Sam's gear › Neural Amp Modeler › Amp › Add amp sounds...
+    <p class="g">Until then you hear your guitar as it comes in, through the tone knobs.</p></div>
+  <div class="face"><div class="cols">
+    <div class="col kn"><svg data-k="0.5" width="60" height="60"></svg><div class="kl">Gain</div><div class="kv">5.0</div></div>
+    <div class="col kn"><svg data-k="0.5" data-flat="1" width="60" height="60"></svg><div class="kl">Bass</div><div class="kv">5.0</div></div>
+    <div class="col kn"><svg data-k="0.5" data-flat="1" width="60" height="60"></svg><div class="kl">Middle</div><div class="kv">5.0</div></div>
+  </div></div>
+  <div class="fadeout"></div>
+</div>
+<p>07 A6's card with its button replaced by the route (adding files is the computer's). Never orange: it plays. The knobs stay in view and work. The Cab page shows <b>No impulse response yet</b> the same way. Without N1 the phone cannot tell this from a player with a sound, which is why 08 P2 recommends N1 before public users.</p></div>
+
+<!-- J: missing sound -->
+<div class="fr"><span class="needs">Needs N1 (a sound's state) and N3 (Choose another)</span><h2>J. An amp sound not on this computer</h2>
+<div class="ph">
+  <div class="bar"><button class="small">‹ Back</button><button class="small">Window</button></div>
+  <h1>Neural Amp Modeler</h1><div class="sub">Yash · Electric</div><div class="lvl"><i></i></div>
+  <div class="pp"><button class="arrow">‹</button><button class="name"><div class="pn"><span>Crunch rhythm</span></div><i></i></button><button class="arrow">›</button></div>
+  <div class="warnline">Your electric is silent: the amp sound Crunch is not on this computer. Fix it on the computer: Yash's gear › Neural Amp Modeler.</div>
+  <div class="fold"><span class="ft">Tuning, Gate, Doubler and levels</span><span class="fs">As tuned · Gate on</span><span class="chev">›</span></div>
+  <div class="chain">
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="15" y="3" width="22" height="28" rx="3"/><circle cx="21" cy="10" r="2.6"/><circle cx="31" cy="10" r="2.6"/><circle cx="26" cy="23" r="3.4"/></svg><span>Pedals</span></div>
+    <div class="tile on"><svg viewBox="0 0 52 34"><path d="M20 6V4h12v2"/><rect x="5" y="6" width="42" height="22" rx="2.5"/><path d="M5 19.5h42"/></svg><span>Amp</span></div>
+    <div class="tile"><svg viewBox="0 0 52 34"><rect x="9" y="3" width="34" height="28" rx="2.5"/><circle cx="19" cy="11" r="5"/><circle cx="33" cy="11" r="5"/><circle cx="19" cy="23.5" r="5"/><circle cx="33" cy="23.5" r="5"/></svg><span>Cab</span></div>
+  </div>
+  <div class="empty"><b>Crunch is not on this computer</b><span class="g">Find the file... on the computer, or choose another sound.</span>
+    <p><button style="min-height:44px;background:#efe8da;color:#1a1611;font-weight:600">Choose another sound</button></p></div>
+  <div class="fadeout"></div>
+</div>
+<p>One orange line, because the instrument is silent (07 A9); the card under it is grey and says what to press (one orange thing per problem). Find the file... stays on the computer. "Choose another sound" opens frame H and exists only with N3; with N1 alone the card has the route and no button. A missing cab is a grey line: "Playing without its cab until it is found."</p></div>
+
+</div>
+
+<script>
+// Draws each knob (look "line": a flat disc, off-white outline and pointer, an arc from the start, eleven tick dots).
+// data-k: the value 0..1; data-zero: where the arc starts (0 dB on Input and Output level); data-flat: a larger tick at 5.
+const A0 = -135, A1 = 135, R = 37, pt = (r, a) => [r * Math.sin(a * Math.PI / 180), -r * Math.cos(a * Math.PI / 180)];
+const arc = (from, to) => { if (Math.abs(to - from) < .5) return ''; const [x0, y0] = pt(R, from), [x1, y1] = pt(R, to);
+  return `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 ${Math.abs(to - from) > 180 ? 1 : 0} ${to > from ? 1 : 0} ${x1.toFixed(1)} ${y1.toFixed(1)}" fill="none" stroke="var(--ink-k)" stroke-width="3" stroke-linecap="round"/>`; };
+for (const s of document.querySelectorAll('svg[data-k]')) {
+  const k = +s.dataset.k, zero = s.dataset.zero !== undefined ? +s.dataset.zero : 0, ink = s.dataset.ink || '#efe8da';
+  const fill = s.dataset.ink ? 'rgba(0,0,0,.28)' : '#1a140f';
+  s.setAttribute('viewBox', '-50 -50 100 100'); s.style.setProperty('--ink-k', ink);
+  let ticks = '';
+  for (let n = 0; n <= 10; n++) { const [x, y] = pt(46, A0 + n * 27); ticks += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(n === 5 && s.dataset.flat) || (s.dataset.zero && Math.abs(n / 10 - zero) < .05) ? 2.6 : 1.5}" fill="${ink}" opacity=".7"/>`; }
+  const a = A0 + k * 270, az = A0 + zero * 270, [px, py] = pt(26, a), [qx, qy] = pt(9, a);
+  s.innerHTML = ticks + arc(Math.min(a, az), Math.max(a, az)) +
+    `<circle r="31" fill="${fill}" stroke="${ink}" stroke-width="2"/><path d="M${qx.toFixed(1)} ${qy.toFixed(1)} L${px.toFixed(1)} ${py.toFixed(1)}" stroke="${ink}" stroke-width="3.5" stroke-linecap="round"/>`;
+}
+</script>
+</body></html>

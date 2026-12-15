@@ -127,6 +127,9 @@ std::vector<Piece> layoutEquipment (const Catalogue&, const Engine&, int playerI
     none. The leads' pictures are named by the catalogue, not here (Catalogue::leads). */
 String itemFor (const Member&);
 String ampItemFor (const Member&);
+/** The built-in amp (Neural Amp Modeler) as it stands in the equipment room: "nam_<head>_<cab>", the looks its amp sound
+    and impulse response were given (plain and 2x12 while there is none), as on its own Amp page; empty for anything else. */
+String builtInAmpItem (const Member&);
 String boardItemFor (const Member&);
 StringArray everyItemAsked();   // every item id the three above can ask for (a test holds it against art/items.json)
 

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Room: amp looks for any plugin (Design/03-stage.md revision V, 04 section 2.6)</title><link rel="stylesheet" href="tokens.css">
+<!-- For the team. Static frames, no script. Spec: Design/03-stage.md revision V (Mac), Design/04-mixer-and-phone.md 2.6 (phone),
+     plan: docs/amp-looks-plan.md Phase 1. The stack pictures are the uncommitted equipment-room cut-outs
+     (Assets/stage/equipment/cutouts/nam_<head>_<cab>.png). The pedalboards nam_board_1..4 DO NOT EXIST YET: they are drawn here
+     only as dashed outlines marked "to come", never as a picture. The equipment room is a schematic, not the room. -->
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:#060606} body{font:13px/1.35 Inter,-apple-system,"Helvetica Neue",sans-serif;color:var(--lr-text-1);font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer}
+h1{font-size:16px;margin:18px 16px 4px} .mk{padding:0 16px 8px;color:#b4b4b4;font-size:12px;max-width:1180px;line-height:1.5}
+.frames{display:flex;flex-wrap:wrap;gap:22px;padding:8px 16px 40px;align-items:flex-start}
+.fr{flex:none} .fr>h2{font-size:12px;font-weight:600;color:#d2d2d2;margin:0 0 6px;max-width:330px} .fr>p{font-size:11.5px;color:#8c8c8c;margin:6px 0 0;max-width:330px;line-height:1.45}
+/* --- the Mac sidebar, 320 wide --- */
+.side{width:320px;background:var(--lr-bg-2);border:1px solid var(--lr-line);outline:1px solid #333}
+.sec{border-bottom:1px solid var(--lr-line);padding:8px 8px 10px}
+.sec h4{margin:0 0 6px 4px;font-size:12px;font-weight:600;color:var(--lr-text-2)}
+.it{display:flex;align-items:center;gap:10px;height:44px;padding:0 8px 0 6px;border-radius:3px}
+.it.is{background:var(--lr-sel-row);outline:1px solid #4b7f90;outline-offset:-1px}
+.it .t{flex:1;min-width:0} .it .t b{display:block;font-weight:500} .it .t small{font-size:12px;color:var(--lr-text-3)} .it i{font-style:normal;font-size:12px;color:var(--lr-text-2)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--lr-mon);display:inline-block}
+.th{flex:none;width:48px;height:36px;border-radius:2px;background:#3a3a3a;overflow:hidden;display:flex;align-items:center;justify-content:center} .th img{width:100%;height:100%;object-fit:contain}
+.inner{padding:0 4px}
+.cap{font-size:12px;color:var(--lr-text-2);margin:6px 0 4px}
+.looks{display:flex;gap:6px} .looks div{flex:1;height:62px;border:1px solid var(--lr-line-ctl);border-radius:3px;background:#3a3a3a;overflow:hidden;display:flex;align-items:center;justify-content:center} .looks img{height:100%;object-fit:contain} .looks .on{outline:2px solid var(--lr-sel);outline-offset:-1px}
+.row{display:flex;align-items:center;gap:8px;min-height:26px;margin-top:6px} .row>label{flex:0 0 76px;color:var(--lr-text-2)}
+.row:has(.fold){flex-wrap:wrap;gap:2px 8px} .row:has(.fold)>label{flex:0 0 100%;font-size:12px}
+.fold{flex:1;min-width:0;height:26px;display:flex;align-items:center;gap:8px;padding:0 8px 0 3px;border:1px solid var(--lr-line-ctl);border-radius:2px;background:var(--lr-bg-4);text-align:left}
+.fold .mini{width:32px;height:22px;flex:none;display:flex;align-items:center;justify-content:center} .fold .mini img{height:100%;object-fit:contain}
+.fold span{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .fold .chg{flex:none;font-weight:400;font-size:12px;color:var(--lr-text-1);text-decoration:underline;text-underline-offset:2px} .fold.off .chg{color:var(--lr-text-off)}
+.fold.hover{background:var(--lr-bg-5)} .fold.off{background:var(--lr-bg-3);color:var(--lr-text-off)}
+.picker{display:grid;grid-template-columns:72px 1fr;gap:4px 8px;margin-top:8px}
+.stack{grid-row:1 / span 2;width:64px;height:48px;background:var(--lr-bg-3);border-radius:2px;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:11px;color:var(--lr-text-3)} .stack img{height:100%;object-fit:contain}
+.prow{display:flex;align-items:center;gap:0} .prow>em{font-style:normal;flex:0 0 34px;color:var(--lr-text-2);font-size:12px}
+.grp{display:flex;flex:1} .grp b{flex:1;height:22px;display:flex;align-items:center;justify-content:center;font-weight:400;font-size:12px;background:var(--lr-bg-4);border:1px solid var(--lr-line-ctl);margin-left:-1px;white-space:nowrap}
+.grp b:first-child{border-radius:2px 0 0 2px;margin-left:0} .grp b:last-child{border-radius:0 2px 2px 0}
+.grp b.on{background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600}
+.grp b.hover{background:var(--lr-bg-5)}
+.grp.off b{background:var(--lr-bg-3);color:var(--lr-text-off);box-shadow:none}
+.tog{height:22px;display:flex;align-items:center;justify-content:center;border:1px solid var(--lr-line-ctl);border-radius:2px;background:var(--lr-bg-4);font-size:12px;width:100%}
+.tog.on{background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600} .tog.off{background:var(--lr-bg-3);color:var(--lr-text-off)}
+.sel{height:22px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;border:1px solid var(--lr-line-ctl);border-radius:2px;background:var(--lr-bg-4);font-size:12px;flex:1}
+.grey{font-size:12px;color:var(--lr-text-3);line-height:1.35} .grey a{color:var(--lr-text-1);text-decoration:underline;text-underline-offset:2px}
+.said{font-size:12px;color:var(--lr-text-2);margin-top:8px}
+.notice{padding:7px 12px;background:var(--lr-bg-4);font-size:12px}
+.help{min-height:22px;display:block;padding:4px 8px;line-height:1.4;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);font-size:12px;color:var(--lr-text-2)} .help b{color:var(--lr-text-1);font-weight:600}
+.menuish{display:flex;align-items:center;gap:8px;height:26px;margin-top:6px} .menuish label{flex:0 0 76px;color:var(--lr-text-2)}
+.inp{flex:1;height:24px;border:1px solid var(--lr-line-ctl);border-radius:2px;background:var(--lr-bg-4);display:flex;align-items:center;padding:0 8px;font-size:12px}
+.tocome{border:1.5px dashed #7a7a7a;border-radius:3px;color:#9a9a9a;font-size:10.5px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25}
+/* --- the equipment room, schematic --- */
+.room{position:relative;width:560px;height:330px;background:linear-gradient(#1b1b1b,#0e0e0e 62%,#171310);border:1px solid #333;overflow:hidden}
+.room .lbl{position:absolute;left:10px;top:8px;font-size:11px;color:#777}
+.room .amp{position:absolute;left:150px;top:46px;width:240px;height:180px} .room .amp img{width:100%;height:100%;object-fit:contain}
+.room .amp.lit:after{/* schematic: the real outline follows the amp's own shape (U1) */content:"";position:absolute;left:30px;top:6px;right:34px;bottom:10px;outline:1px solid var(--lr-sel);border-radius:2px}
+.room .board{position:absolute;left:182px;top:238px;width:170px;height:46px}
+.room .cursor{position:absolute;left:286px;top:258px;width:0;height:0;border-left:7px solid #fff;border-right:7px solid transparent;border-bottom:12px solid transparent;transform:rotate(-20deg);filter:drop-shadow(0 0 1px #000)}
+/* --- the phone, as Assets/remote.html is today --- */
+.ph{--bg:#15171c;--card:#20232b;--line:#30343f;--text:#e9e6df;--dim:#8d919c;--accent:#e8a33d;--ink:#1a1206;--red:#d9534a;--green:#5fbf77;
+    width:390px;height:780px;background:var(--bg);color:var(--text);font:16px/1.35 -apple-system,system-ui,sans-serif;border-radius:28px;outline:6px solid #222;padding:14px 16px;overflow:hidden;position:relative}
+.ph h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:18px 0 8px;font-weight:600}
+.ph .card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:10px}
+.ph .top{display:flex;align-items:center;gap:8px} .ph .top .name{flex:1;font-weight:600;font-size:17px}
+.ph button{background:#2c303a;border:0;border-radius:10px;min-height:44px;padding:0 14px;color:var(--text);font-size:16px}
+.ph button.on{background:var(--accent);color:var(--ink);font-weight:600}
+.ph .field{display:flex;align-items:center;gap:10px;margin-top:10px} .ph .field label{min-width:64px;color:var(--dim);font-size:13px;white-space:nowrap}
+.ph .well{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:#262a33;border:1px solid var(--line);border-radius:10px;min-height:42px;padding:0 10px;font-size:15px}
+.ph .field:has(u){flex-wrap:wrap;gap:4px} .ph .field:has(u) label{flex:0 0 100%}
+.ph .well img{width:40px;height:30px;object-fit:contain;flex:none} .ph .well span{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .ph .well i{font-style:normal;color:var(--dim);font-size:20px} .ph .well u{color:var(--text);font-size:14px;text-underline-offset:3px;flex:none}
+.ph .fader{margin-top:10px} .ph .fader .l{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)} .ph .bar{height:6px;border-radius:3px;background:#0f1014;margin-top:14px;position:relative} .ph .bar:after{content:"";position:absolute;left:62%;top:-12px;width:30px;height:30px;border-radius:50%;background:var(--accent)}
+.ph .wide{width:100%;margin-top:12px} .ph .note{font-size:13px;color:var(--dim);margin-top:8px}
+.ph .sheethead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.ph .sheethead .back{color:var(--accent);font-size:16px} .ph .sheethead .t{font-weight:700;font-size:17px} .ph .sheethead button{justify-self:end;width:84px}
+.ph .sub{color:var(--dim);font-size:14px;margin:10px 0 8px}
+.ph .pic{background:var(--card);border-radius:14px;height:170px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:15px} .ph .pic img{height:150px}
+.ph .seg{display:flex;gap:6px} .ph .seg button{flex:1;min-height:40px;font-size:14px;padding:0 4px}
+.ph .dis{opacity:.4} .ph .hint{color:var(--dim);font-size:13px;margin:8px 0 0}
+.ph .rec{position:absolute;left:0;right:0;bottom:0;padding:8px 16px 20px;background:#1d1f25;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
+/* --- the plugin list --- */
+.pl .search{margin:8px 8px 4px;height:24px;border:1px solid var(--lr-sel);border-radius:2px;background:var(--lr-bg-0);display:flex;align-items:center;padding:0 8px;font-size:12px;color:var(--lr-text-1)}
+.pl .hd{display:flex;align-items:center;gap:6px;padding:8px 12px 4px;font-size:12px;font-weight:600;color:var(--lr-text-2)} .pl .hd .n{font-weight:400;color:var(--lr-text-3)} .pl .hd.hfold{background:var(--lr-bg-3);margin:4px 8px;border-radius:2px;padding:4px 6px}
+.pl .r{display:flex;align-items:center;gap:10px;height:52px;padding:0 12px} .pl .r .t b{display:block;font-weight:500} .pl .r .t small{font-size:12px;color:var(--lr-text-3)} .pl .r.cur{background:var(--lr-sel-row)}
+.unit{width:48px;height:36px;border-radius:2px;background:linear-gradient(#4a4a4a,#2e2e2e);border:1px solid #1a1a1a;flex:none}
+.pl .back{padding:8px 12px;font-size:12px;color:var(--lr-text-2);border-bottom:1px solid var(--lr-line)}
+</style></head>
+<body class="lr">
+<h1>Amp looks for any plugin: How it looks in Gear, the board in the room, the phone, the plugin list</h1>
+<div class="mk">Design/03-stage.md revision V and Design/04-mixer-and-phone.md 2.6 (proposed 2026-12-14, step 1a and the design half of 1f of docs/amp-looks-plan.md). Static frames for the team and the beginner-advocate. <b>The pedalboard pictures do not exist yet</b> (stage-artist, step 1d): they appear only as dashed outlines marked "to come". The equipment room in frame G is a schematic. Example plugin: AmpliTube 5 (a friend's plugin; text only, no picture of it). Lit = what the room draws, chosen or followed; the Matches toggle is the only sign that the picture follows. Second version after the beginner-advocate's review (V21).</div>
+
+<div class="frames">
+
+<!-- A: folded -->
+<div class="fr"><h2>A. Gear, a friend's electric through AmpliTube 5: the row folded (the default)</h2>
+<div class="side">
+ <div class="sec"><h4>Instruments</h4>
+  <div class="it is"><div class="th"><img src="../../Assets/stage/equipment/cutouts/strat.png" alt=""></div><div class="t"><b>Electric</b><small>AmpliTube 5</small></div><span class="dot"></span><i>Live</i></div>
+  <div class="inner">
+   <div class="cap">How it looks (picture only)</div>
+   <div class="looks"><div class="on"><img src="../../Assets/stage/equipment/cutouts/strat.png" alt=""></div><div><img src="../../Assets/stage/equipment/cutouts/lespaul.png" alt=""></div><div><img src="../../Assets/stage/equipment/cutouts/es335.png" alt=""></div></div>
+   <div class="row"><label>Amp picture</label><div class="fold"><div class="mini"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""></div><span>Plain · 2 x 12 · 3 pedals</span><b class="chg">Change</b></div></div>
+  </div>
+  <div class="it"><div class="th"><img src="../../Assets/stage/equipment/cutouts/mic.png" alt=""></div><div class="t"><b>Vocals</b><small>Direct</small></div><span class="dot"></span><i>Live</i></div>
+ </div>
+ <div class="sec"><div class="menuish"><label>Input</label><div class="inp">Input 3</div></div><div class="menuish"><label>Headphones</label><div class="inp">Outputs 3-4</div></div></div>
+ <div class="sec"><h4>Sound</h4><div class="grey">AmpliTube 5 · Open AmpliTube 5 · Change...</div></div>
+ <div class="help"><b>Amp picture.</b> Which amp and pedals stand in the room for Sam's electric. Picture only: the sound is the same. · Click: change</div>
+</div>
+<p>Same height as today's Amp shown row, with a visible Change at its end, so Input and Headphones stay in view at the smallest window (V3). The field says what the room draws.</p></div>
+
+<!-- B: open, any other plugin, nothing chosen -->
+<div class="fr"><h2>B. Open, any other plugin, nothing chosen</h2>
+<div class="side"><div class="sec"><div class="inner">
+ <div class="cap">How it looks (picture only)</div>
+ <div class="row"><label>Amp picture</label><div class="fold"><div class="mini"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""></div><span>Plain · 2 x 12 · 3 pedals</span><b class="chg">Done</b></div></div>
+ <div class="grey" style="margin-top:6px">Picture only: the sound is the same.</div>
+ <div class="picker">
+  <div class="stack"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""></div>
+  <div class="prow"><em>Head</em><div class="grp"><b class="on">Plain</b><b>Bright</b><b class="hover">Dark</b><b>Bass</b></div></div>
+  <div class="prow"><em>Cab</em><div class="grp"><b>1 x 12</b><b class="on">2 x 12</b><b>4 x 12</b><b>4 x 10</b></div></div>
+  <div class="tog">Hide amp</div><div></div>
+  <div class="cap" style="margin:6px 0 0">Pedals</div><div class="grp" style="margin-top:4px"><b>None</b><b>1</b><b>2</b><b class="on">3</b><b>4</b></div>
+  <div></div><div class="grey">Just a picture. Your pedals are inside AmpliTube 5.</div>
+ </div>
+</div></div>
+<div class="help"><b>Dark.</b> Picture only: the sound is the same. · Click: choose it</div></div>
+<p>Plain, 2 x 12 and 3 are lit: they are what the room draws, though nothing is chosen yet. No "Matches" toggle for a plugin Live Room knows nothing about (V6).</p></div>
+
+<!-- C: built-in following -->
+<div class="fr"><h2>C. Open, Neural Amp Modeler, following its amp sound</h2>
+<div class="side"><div class="sec"><div class="inner">
+ <div class="cap">How it looks (picture only)</div>
+ <div class="row"><label>Amp picture</label><div class="fold"><div class="mini"><img src="../../Assets/stage/equipment/cutouts/nam_dark_4x12.png" alt=""></div><span>Dark · 4 x 12 · 2 pedals</span><b class="chg">Done</b></div></div>
+ <div class="grey" style="margin-top:6px">Picture only: the sound is the same.</div>
+ <div class="picker">
+  <div class="stack"><img src="../../Assets/stage/equipment/cutouts/nam_dark_4x12.png" alt=""></div>
+  <div class="prow"><em>Head</em><div class="grp"><b>Plain</b><b>Bright</b><b class="on">Dark</b><b>Bass</b></div></div>
+  <div class="prow"><em>Cab</em><div class="grp"><b>1 x 12</b><b>2 x 12</b><b class="on">4 x 12</b><b>4 x 10</b></div></div>
+  <div class="tog">Hide amp</div><div class="tog on">Matches the amp sound</div>
+  <div class="cap" style="margin:6px 0 0">Pedals</div><div class="grp" style="margin-top:4px"><b class="on">Shown</b><b>None</b></div>
+  <div></div><div class="grey">The 2 pedals on Yash's board, as on the <a>Pedals page</a>.</div>
+ </div>
+</div></div>
+<div class="help"><b>Matches the amp sound.</b> The head and cab follow the amp sound and the cab Yash has loaded. (Choosing another head or cab turns Matches off.)</div></div>
+<p>No number for the built-in amp's pedals: the room shows the real board (V7). The link opens the Pedals page.</p></div>
+
+<!-- D: look-alike following -->
+<div class="fr"><h2>D. Open, Tone King, following the plugin (look-alike unchanged in Phase 1)</h2>
+<div class="side"><div class="sec"><div class="inner">
+ <div class="cap">How it looks (picture only)</div>
+ <div class="row"><label>Amp picture</label><div class="fold"><div class="mini"><img src="../../Assets/stage/equipment/cutouts/toneking_cream.png" alt=""></div><span>Matches the plugin (Tone King)</span><b class="chg">Done</b></div></div>
+ <div class="grey" style="margin-top:6px">Picture only: the sound is the same.</div>
+ <div class="grey" style="margin-top:4px">Now: Tone King Imperial's own amp, Cream combo. Choose a head or cab to use one of ours.</div>
+ <div class="picker">
+  <div class="stack"><img src="../../Assets/stage/equipment/cutouts/toneking_cream.png" alt=""></div>
+  <div class="prow"><em>Head</em><div class="grp"><b>Plain</b><b>Bright</b><b>Dark</b><b>Bass</b></div></div>
+  <div class="prow"><em>Cab</em><div class="grp"><b>1 x 12</b><b>2 x 12</b><b>4 x 12</b><b>4 x 10</b></div></div>
+  <div class="tog">Hide amp</div><div class="tog on">Matches the plugin</div>
+  <div></div><div style="display:flex;gap:6px;align-items:center"><span class="grey" style="color:var(--lr-text-2)">Amp colour</span><div class="sel">Cream combo <span style="color:var(--lr-text-3)">▾</span></div></div>
+  <div class="cap" style="margin:6px 0 0">Pedals</div><div class="grp" style="margin-top:4px"><b class="on">Shown</b><b>None</b></div>
+ </div>
+</div></div></div>
+<p>No head or cab is lit: the look-alike is none of them, so the grey line says what is drawn. A click on Dark replaces it with a generic stack and a picture-only board; Matches the plugin brings it back.</p></div>
+
+<!-- E: chosen -->
+<div class="fr"><h2>E. Open, built-in amp, the player chose Bright and 4 x 10</h2>
+<div class="side"><div class="sec"><div class="inner">
+ <div class="cap">How it looks (picture only)</div>
+ <div class="row"><label>Amp picture</label><div class="fold"><div class="mini"><img src="../../Assets/stage/equipment/cutouts/nam_bright_4x10.png" alt=""></div><span>Bright · 4 x 10 · 2 pedals</span><b class="chg">Done</b></div></div>
+ <div class="grey" style="margin-top:6px">Picture only: the sound is the same.</div>
+ <div class="picker">
+  <div class="stack"><img src="../../Assets/stage/equipment/cutouts/nam_bright_4x10.png" alt=""></div>
+  <div class="prow"><em>Head</em><div class="grp"><b>Plain</b><b class="on">Bright</b><b>Dark</b><b>Bass</b></div></div>
+  <div class="prow"><em>Cab</em><div class="grp"><b>1 x 12</b><b>2 x 12</b><b>4 x 12</b><b class="on">4 x 10</b></div></div>
+  <div class="tog">Hide amp</div><div class="tog">Matches the amp sound</div>
+  <div class="cap" style="margin:6px 0 0">Pedals</div><div class="grp" style="margin-top:4px"><b class="on">Shown</b><b>None</b></div>
+  <div></div><div class="grey">The 2 pedals on Yash's board, as on the <a>Pedals page</a>.</div>
+ </div>
+ <div class="said">Only the picture changed. The sound is the same.</div>
+</div></div></div>
+<p>The room's amp fades to the new stack with T4's outline at the same moment. Cmd Z: "Undo amp picture of Electric".</p></div>
+
+<!-- F: No amp, recording, Direct -->
+<div class="fr"><h2>F. Hide amp on; the row while recording; and Direct</h2>
+<div class="side">
+ <div class="sec"><div class="inner">
+  <div class="row"><label>Amp picture</label><div class="fold"><span>No amp</span><b class="chg">Done</b></div></div>
+  <div class="grey" style="margin-top:6px">Picture only: the sound is the same.</div>
+ <div class="picker">
+   <div class="stack" style="text-align:center;line-height:1.2">No amp in the room</div>
+   <div class="prow"><em>Head</em><div class="grp off"><b>Plain</b><b>Bright</b><b>Dark</b><b>Bass</b></div></div>
+   <div class="prow"><em>Cab</em><div class="grp off"><b>1 x 12</b><b>2 x 12</b><b>4 x 12</b><b>4 x 10</b></div></div>
+   <div class="tog on">Hide amp</div><div></div>
+   <div class="cap" style="margin:6px 0 0">Pedals</div><div class="grp off" style="margin-top:4px"><b>None</b><b>1</b><b>2</b><b>3</b><b>4</b></div>
+  </div>
+ </div></div>
+ <div class="notice">Recording. Press Stop to change gear.</div>
+ <div class="sec"><div class="inner">
+  <div class="row"><label>Amp picture</label><div class="fold off"><div class="mini"><img style="opacity:.4" src="../../Assets/stage/equipment/cutouts/nam_dark_4x12.png" alt=""></div><span>Dark · 4 x 12 · 3 pedals</span><b class="chg">Change</b></div></div>
+ </div></div>
+ <div class="sec"><div class="inner">
+  <div class="row"><label>Amp picture</label><span style="color:var(--lr-text-3)">none (no amp in this sound)</span></div>
+  <div class="grey" style="margin-top:4px">(Direct: plain text, not a control)</div>
+ </div></div>
+ <div class="help"><b>Amp picture: none.</b> This sound has no amp, so no amp stands at this place.</div>
+</div>
+<p>With Hide amp on, the folded row reads No amp and what was drawn stays visible in grey and comes back when it is turned off (V8). During a take the row is grey: "Not while recording: press Stop first."</p></div>
+
+<!-- G: the room -->
+<div class="fr"><h2>G. The equipment room (schematic): pointing at a picture-only board</h2>
+<div class="room">
+ <div class="lbl">schematic, not the room picture</div>
+ <div class="amp lit"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""></div>
+ <div class="board tocome">nam_board_3: picture to come<br>(stage-artist, step 1d)</div>
+ <div class="cursor"></div>
+</div>
+<div class="help" style="width:560px"><b>Sam's pedals (just a picture).</b> Your real pedals are inside AmpliTube 5. · Click: open AmpliTube 5</div>
+<div class="help" style="width:560px;border-top:0">Pointing at the amp itself: <b>Sam's amp.</b> Click: open AmpliTube 5 · Change its picture: Amp picture, on the right</div>
+<p style="max-width:560px">The board takes no outline of its own. The amp is outlined instead, because a click on the board does what a click on the amp does: it opens the plugin as it shows, never a "pedals page" (V11). In the live room the board is part of the player: a click selects them, the help reads "Sam's pedals (just a picture). Stands at Front left."</p></div>
+
+<!-- H: phone card -->
+<div class="fr"><h2>H. Phone, My sound, today's page: the Amp chooser becomes one row</h2>
+<div class="ph">
+ <h2>My sound</h2>
+ <div class="card">
+  <div class="top"><div class="name">Electric</div><button class="on">Live</button><button>Mute</button></div>
+  <div class="fader"><div class="l"><span>Volume for everyone</span><b>-3.0 dB</b></div><div class="bar"></div></div>
+  <div class="field"><label>Sound</label><div class="well"><span>AmpliTube 5</span><i>▾</i></div></div>
+  <button class="wide">Edit AmpliTube 5 ›</button>
+  <div class="field"><label>Amp picture</label><div class="well"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""><span>Plain · 2 x 12 · 3 pedals</span><u>Change</u></div></div>
+  <div class="field"><label>Input</label><div class="well"><span>Input 3</span><i>▾</i></div></div>
+ </div>
+ <div class="card"><div class="top"><div class="name">Vocals</div><button>Mute</button></div></div>
+</div>
+<p>Where today's "Amp" select stood. A tap opens frame I. Shown for every guitar, bass or acoustic with a plugin (ampCan), not only the three.</p></div>
+
+<!-- I: phone sheet -->
+<div class="fr"><h2>I. Phone: the How it looks sheet (any other plugin, Dark chosen)</h2>
+<div class="ph">
+ <div class="sheethead"><span class="back">‹ Electric</span><span class="t">How it looks</span><button class="on">Done</button></div>
+ <div class="sub">Picture only: the sound is the same.</div>
+ <div class="pic"><img src="../../Assets/stage/equipment/cutouts/nam_dark_2x12.png" alt=""></div>
+ <h2>Head</h2><div class="seg"><button>Plain</button><button>Bright</button><button class="on">Dark</button><button>Bass</button></div>
+ <h2>Cab</h2><div class="seg"><button>1 x 12</button><button class="on">2 x 12</button><button>4 x 12</button><button>4 x 10</button></div>
+ <h2>Pedals</h2><div class="seg"><button>None</button><button>1</button><button>2</button><button class="on">3</button><button>4</button></div>
+ <p class="hint">Just a picture. Your pedals are inside AmpliTube 5.</p>
+ <button class="wide">Hide amp</button>
+</div>
+<p>Lit is what the room draws: Dark (chosen), 2 x 12 and 3. Every tap sends all three words (ampLook), the other part as drawn now. On the built-in amp a "Matches the amp sound" button stands above Head (choosing a head or cab turns it off), and Pedals reads Shown · None with "The pedals on your board, as on the amp's Pedals page."</p></div>
+
+<div class="fr"><h2>I2. Phone: the same sheet during a take</h2>
+<div class="ph">
+ <div class="sheethead"><span class="back">‹ Electric</span><span class="t">How it looks</span><button class="on">Done</button></div>
+ <div class="sub" style="color:var(--text)">Not while recording: press Stop first.</div>
+ <div class="dis">
+ <div class="pic"><img src="../../Assets/stage/equipment/cutouts/nam_dark_2x12.png" alt=""></div>
+ <h2>Head</h2><div class="seg"><button>Plain</button><button>Bright</button><button class="on">Dark</button><button>Bass</button></div>
+ <h2>Cab</h2><div class="seg"><button>1 x 12</button><button class="on">2 x 12</button><button>4 x 12</button><button>4 x 10</button></div>
+ <h2>Pedals</h2><div class="seg"><button>None</button><button>1</button><button>2</button><button class="on">3</button><button>4</button></div>
+ <button class="wide">Hide amp</button>
+ </div>
+ <div class="rec"><span style="color:var(--red)">●</span> Recording · Take 5</div>
+</div>
+<p>Grey and still, from recording and countingIn, as the Mac.</p></div>
+
+<!-- J: plugin list -->
+<div class="fr"><h2>J. The plugin list on a friend's Mac (none of the three): open, no fold</h2>
+<div class="side pl">
+ <div class="back">‹ Electric</div>
+ <div class="search">Search plugins</div>
+ <div class="hd">Made for electric</div>
+ <div class="r cur"><div class="th"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""></div><div class="t"><b>Neural Amp Modeler</b><small>Built in · plays .nam amp sounds</small></div></div>
+ <div class="hd">More amps and effects on this Mac <span class="n">(37)</span></div>
+ <div class="r"><div class="unit"></div><div class="t"><b>AmpliTube 5</b><small>IK Multimedia</small></div></div>
+ <div class="r"><div class="unit"></div><div class="t"><b>Guitar Rig 7</b><small>Native Instruments</small></div></div>
+ <div class="r"><div class="unit"></div><div class="t"><b>ValhallaRoom</b><small>Valhalla DSP</small></div></div>
+ <div class="r" style="color:var(--lr-text-3)">… 34 more</div>
+ <div class="r"><div class="t"><b>Direct</b><small>As it comes in, no amp or effects</small></div></div>
+ <div class="help"><b>More amps and effects on this Mac.</b> Not made for electric, but they work the same, and stand in the room with an amp picture you choose.</div>
+</div>
+<p>Nothing but the built-in amp is made for electric here, so the more amps and effects are simply listed (V16, point 2). The tick "Show every amp and effect plugin" is gone. Maker names are text, never pictures.</p></div>
+
+<div class="fr"><h2>J2. The same list on the owner's Mac: folded, under Made for</h2>
+<div class="side pl">
+ <div class="back">‹ Electric</div>
+ <div class="search">Search plugins</div>
+ <div class="hd">Made for electric</div>
+ <div class="r"><div class="th"><img src="../../Assets/stage/equipment/cutouts/nam_plain_2x12.png" alt=""></div><div class="t"><b>Neural Amp Modeler</b><small>Built in · plays .nam amp sounds</small></div></div>
+ <div class="r"><div class="unit"></div><div class="t"><b>Archetype Nolly X</b><small>Neural DSP</small></div></div>
+ <div class="r cur"><div class="unit"></div><div class="t"><b>Tone King Imperial MKII X</b><small>Neural DSP</small></div></div>
+ <div class="hd hfold"><span style="color:var(--lr-text-3)">▸</span> More amps and effects on this Mac <span class="n">(112)</span></div>
+ <div class="r"><div class="t"><b>Direct</b><small>As it comes in, no amp or effects</small></div></div>
+ <div class="help"><b>More amps and effects on this Mac.</b> … Shown for every guitar, bass and voice. · Click: show</div>
+</div>
+<p>The fold is the band's old tick (Engine::anyPlugin), moved from the foot to directly under Made for, with a count. Typing in the search finds a folded plugin and opens the section for the search. (Rows drawn as plain units here; the real list keeps today's pictures.)</p></div>
+
+</div>
+</body></html>

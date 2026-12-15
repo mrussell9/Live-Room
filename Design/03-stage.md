@@ -2,9 +2,276 @@
 
 Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a player's real plugin; built by `Design/mockups/src/build_rig_screen.py`), `Design/mockups/stage-views.html` (revision R, stopped: the live room, a player's place, the pedal close-up, the move, the safe area; built by `Design/mockups/src/build_stage_views.py`) and `Design/mockups/stage.html` (revision P, the 14-place room; built by `Design/mockups/src/build_stage.py`). Revision P's frames: a, a four-piece at 1440 with a free place offered; b, eight players at 1240; c, twelve players with two not in the room and Stands at open; d, dragging; e, the empty band; f, details. The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room, Live room.
 
-**Read revision U first** (2026-12-11: the owner's changes after trying the test copy; where they and T or S disagree, U wins), then revision T (2026-12-10, proposed: the equipment room, where a player's gear is chosen; mockup `Design/mockups/equipment-room.html`), then revision S, which it builds on.
+**Read revision V first for the amp in the rooms, the pedals and the plugin list** (2026-12-14, proposed: amp looks for any plugin, `docs/amp-looks-plan.md` Phase 1; mockup `Design/mockups/amp-looks.html`). **Then revision U** (2026-12-11: the owner's changes after trying the test copy; where they and T or S disagree, U wins), then revision T (2026-12-10, proposed: the equipment room, where a player's gear is chosen; mockup `Design/mockups/equipment-room.html`), then revision S, which it builds on.
 
 **Revision S** (2026-12-10: the room is a still picture, and a player's real plugin slides in over it; mockup `Design/mockups/rig-screen.html`). It replaces revision R and the views of revision Q; S11 says what still holds. Before it: **revision R** (2026-12-10: the live 3D room, the entire rig in a player's view, and turning a pedal's real knobs), then revision Q (2026-12-09: a small room, the live room and a view for each player). Where R and Q disagree, R wins (R15). Where Q and revision P disagree, Q wins; Q15 and Q16 say what P loses and keeps. Revision P was approved by the owner on 2026-12-08 (P15); where it and an older section disagree, P wins over the older section.
+
+---
+
+## Revision V (2026-12-14): amp looks for any plugin, and the plugin list for friends
+
+**Proposed by the ux-designer on 2026-12-14, step 1a and the design half of step 1f of `docs/amp-looks-plan.md` (Phase 1, approved by the owner the same day: "Yes, build Phase 1"). Second version the same day, after the beginner-advocate's review (V21 lists what changed). The owner's answers to V19 are pending; nothing built.** Mockup: `Design/mockups/amp-looks.html` (frames A to J). The phone's half is `Design/04-mixer-and-phone.md` 2.6. Where V and U or T disagree about the amp row, the pedals or the plugin list, V wins; everything else in U and T stands.
+
+Words used here as in the plan: the **rig** is what `looks::rigFor` answers for one instrument (the amp items, the board, whether the board is a picture only, what "not chosen" follows). A **part** is the head, the cab or the pedals. A **look-alike** is one of the pictures made to resemble Archetype Nolly, Tone King Imperial or Darkglass Ultimate; they are unchanged in Phase 1.
+
+### V1. What it is for
+
+A friend plays through a plugin Live Room has no picture of. Today the rooms give them the plain amp, no pedals, and nothing to change. After V every guitar or bass with any plugin stands in the rooms with one of our own heads and cabs and a board of our own pedals, and the player picks which, on the Mac and on their phone. It is a picture: nothing they pick here changes the sound, and the words say so wherever a choice is made.
+
+Only what the engine of plan step 1b backs is drawn: `Engine::setAmpLook (head, cab, board)`, `Engine::setAmpShown`, the three words `ampHead`, `ampCab`, `ampBoard`, and `Rig`. Tone King's colours are today's menu, unchanged. Nothing else is set from here.
+
+### V2. Where
+
+In Gear's sidebar, inside the chosen instrument's row, under **How it looks (picture only)** and under the instrument's own pictures (T5). It takes the place of the row **Amp shown** / **Amp colour**. The row is called **Amp picture**, the same words as its undo item ("Undo amp picture of Electric").
+
+| Instrument | What the row shows |
+|---|---|
+| A guitar, bass or acoustic with a plugin (any plugin, loading or failed included) | **Amp picture** and the picker (V3, V4) |
+| A guitar, bass or acoustic on **Direct** | **Amp picture: none (no amp in this sound)**, plain grey text, not a control. Help: "This sound has no amp, so no amp stands at this place." |
+| Keys, drums, a microphone, an audio source | Nothing, as today |
+
+An acoustic has no pictures of its own (it is one instrument, not a picture of an electric), so for an acoustic the heading stands over the amp row alone.
+
+### V3. Folded: one row
+
+The picker is folded by default into one row, where today's Amp shown row is:
+
+```
+Amp picture
+[ ▣  Dark · 4 x 12 · 3 pedals                       Change ]
+```
+
+- **Why folded.** The open picker is about 170 points tall (V4). U2 moved Input and Headphones above Sound so that the smallest window shows both for a player with three instruments; an always-open picker in the chosen row would push them below the fold again. Folded, it is the caption (18) and one field (26) at the full width of the row: 14 points more than today's Amp shown row.
+- **Why the caption stands above the field**, not at its left as Input's does: with a 76 point label, the thumbnail and **Change**, about 110 points are left for the words, and every summary was cut in the mockup ("Dark · 4 x 12 · 2 pedals" needs 134, "Matches the plugin (Tone King)" 179, measured in the browser at 12 point Inter). At full width there are about 200.
+- The field holds the stack's cut-out at 40 x 30 (the sidebar's own `nam_<head>_<cab>` cut-out, or the look-alike's), then what the room draws, in words, then the word **Change** at its right end (`text-1`, underlined as a link), so that it is plainly something to click and not a read-out. A click anywhere on the field opens the picker beneath it; open, the word reads **Done**, and a click folds it.
+- **What the field says** (always what is drawn, never what is stored):
+
+| The rig | Field |
+|---|---|
+| A generic amp with a board | **Dark · 4 x 12 · 3 pedals** (**1 pedal**; the built-in amp: as many as its board has) |
+| A generic amp without a board | **Dark · 4 x 12 · no pedals** |
+| A look-alike, followed | **Matches the plugin (Nolly)**, **(Tone King)**, **(Darkglass)** |
+| No amp | **No amp** (no picture) |
+
+- **It stays open** while the same instrument is chosen, so that several looks can be tried, as the plugin list stays open (T5). It folds on **Done**, when another instrument is chosen, or when Gear is left. Nothing is remembered from one visit to the next.
+- Escape keeps U8's meaning (one level back). It does not fold the picker.
+
+### V4. Open: the picker
+
+320 wide sidebar, about 296 points inside the row. Two columns: 72 on the left, the rest on the right.
+
+```
+How it looks (picture only)
+[ guitar ][ guitar ][ guitar ]                       ← the instrument's own pictures, unchanged (T5)
+Amp picture
+[ ▣  Dark · 4 x 12 · 3 pedals                         Done ]
+Picture only: the sound is the same.
+┌────────┐  Head  [ Plain ][ Bright ][ Dark ][ Bass ]
+│ stack  │  Cab   [ 1 x 12 ][ 2 x 12 ][ 4 x 12 ][ 4 x 10 ]
+└────────┘        [ Matches the amp sound              ]   ← only where something is followed (V6)
+[Hide amp]        Amp colour [ Cream combo ▾ ]              ← Tone King only, while it follows (V6)
+Pedals      [ None ][ 1 ][ 2 ][ 3 ][ 4 ]                   ← or [ Shown ][ None ] (V7)
+            Just a picture. Your pedals are inside AmpliTube 5.
+Only the picture changed. The sound is the same.            ← after a change, as today
+```
+
+- **The first line** inside the open picker, grey (`text-3`), always: "Picture only: the sound is the same."
+- **The stack** is the same cut-out as the folded row's, at 64 x 48, on the sidebar's `bg-3` ground. It changes the moment a part is clicked, and the room's amp fades to the new one with T4's outline at the same time, so the player sees both.
+- **Head** and **Cab**: four buttons each, `.lr-btngroup` of `.lr-btn` at 22 points, words from `amp::lookWords`: Plain, Bright, Dark, Bass; 1 x 12, 2 x 12, 4 x 12, 4 x 10. Words, not 16 small pictures: a grid of sixteen stacks at this width is 74 points a tile and four rows (about 240 points) for pictures that differ mostly in the cab's speakers; the one stack beside the words shows the result at once. The labels **Head** and **Cab** are 34 points, `text-2`.
+- **Hide amp** is a toggle under the stack: unlit while an amp is shown, lit (`--lr-lit`) while there is none. Under the picture because it is the picture's own switch: lit, the stack well is empty and reads "No amp in the room" in `text-3`.
+- **Pedals**: V7.
+- At the smallest window the open picker scrolls with the sidebar, as everything in it does.
+
+### V5. Lit is what the room draws
+
+One rule, the same on the Mac and the phone: **a lit button is what the room draws now**, whether the player chose it or it follows. There is no third state.
+
+- **Matches the amp sound** / **Matches the plugin** (V6), lit or not, is the only sign that the picture keeps following. With it lit, on the built-in amp playing a Dark sound through a 4 x 12 cab, **Dark** and **4 x 12** are lit too.
+- **Choosing another head or cab turns Matches off.** The click stores the part clicked *and* the other part as it is drawn now (`setAmpLook (h, the cab drawn now, board)`), so nothing keeps following silently once Matches is off. The stored values keep the plan's meaning ("" = not chosen, a word = chosen); only the picker writes both.
+- A click on a part that is already lit does nothing (as a radio button), so it never turns Matches off without changing the picture.
+- On any other plugin, with nothing chosen, **Plain** and **2 x 12** (a bass: **Bass** and **4 x 10**) are lit, and **3** among the pedals.
+- **While a look-alike is shown** no head or cab is drawn, so none is lit, and the right column says what is drawn instead, in grey above the Head row: "Now: Tone King Imperial's own amp, Cream combo. Choose a head or cab to use one of ours." (Nolly, Darkglass: "Now: Archetype Nolly's own amp." ...)
+
+### V6. The following choice
+
+One toggle, under the Cab row, worded by `Rig::follows`:
+
+| Plays through | Toggle | While it is lit |
+|---|---|---|
+| Neural Amp Modeler | **Matches the amp sound** | Head and cab follow the amp sound and the cab the player has loaded (the looks the band gave them on the Amp page) |
+| Tone King, Nolly or Darkglass | **Matches the plugin** | The look-alike stands. For Tone King, **Amp colour** with today's menu (Turquoise combo, Red combo, Brown combo, Cream combo) stands under it, unchanged |
+| Any other plugin | **Not shown** | |
+
+- **Lit** when head and cab are both not chosen. A click on it when it is unlit empties both (`setAmpLook ("", "", board)`); lit, a click does nothing.
+- **Why none for any other plugin.** There is nothing to match; a lit "Matches the plugin" over a plain amp would claim the plugin chose it. The toggle appears by itself if the player later changes to the built-in amp or one of the three, which is exactly when going back to following means something (a choice is kept when the plugin changes, plan section 4).
+- Choosing a head or a cab over a look-alike replaces the look-alike with a generic stack and its board with the picture-only board (plan section 6's table); **Matches the plugin** brings both back.
+
+### V7. The pedals' row
+
+What the row offers depends on which board the room draws (`Rig`, plan section 6), not only on the plugin:
+
+| The room draws | Buttons | Grey line under them |
+|---|---|---|
+| **A picture-only board** (any other plugin; or a generic amp picked over a look-alike) | **None 1 2 3 4**; with nothing chosen, **3** lit | "Just a picture. Your pedals are inside *AmpliTube 5*." |
+| **The built-in amp's board** | **Shown · None** | "The *2* pedals on *Yash*'s board, as on the **Pedals page**." The link opens the amp on its Pedals page (`Engine::showPluginPage`). With an empty board: "*Yash*'s board is empty, so no pedals stand here. Add them on the **Pedals page**." |
+| **A look-alike's board** | **Shown · None** | None |
+| **No amp** | The row stays, grey (V8) | |
+
+- **None** writes `"none"`; **1** to **4** write the number; **Shown** writes `""`. On the built-in amp a number chosen earlier for another plugin is kept, unused, and **Shown** only clears a `"none"` (plan section 4).
+- **Why the built-in amp has no number.** Its board is the player's real one; the room shows what is on the Pedals page and nothing else. The line says so and links there, which is where pedals are changed.
+- **The two lines are the whole difference** between a board that is real and one that is a picture (the same pictures are used for both: the owner, 2026-12-14). They are always on screen while the picker is open, never only in a help line.
+
+### V8. Hide amp
+
+- **Hide amp** lit: `setAmpShown (false)`. The stack well is empty and reads "No amp in the room"; Head, Cab, the following toggle and Pedals stay on screen, grey, showing what was drawn, so that turning it off again brings back exactly that. A click on a grey part says in the help line "The amp is hidden. Click Hide amp to show it again."
+- In both rooms the amp, its board and its leads go together (the standing rule). The folded row reads **No amp**.
+
+### V9. What each click sets
+
+Every click calls one setter with the whole value.
+
+| Click | Call |
+|---|---|
+| A head *h* (not lit) | `setAmpLook (h, the cab drawn now, ampBoard)` |
+| A cab *c* (not lit) | `setAmpLook (the head drawn now, c, ampBoard)` |
+| Matches the amp sound / Matches the plugin | `setAmpLook ("", "", ampBoard)` |
+| None / 1 / 2 / 3 / 4 (picture-only board) | `setAmpLook (ampHead, ampCab, "none" / "1" ... "4")` |
+| Shown / None (built-in or look-alike board) | `setAmpLook (ampHead, ampCab, "" / "none")` |
+| Hide amp | `setAmpShown (! shown)` |
+| Amp colour (Tone King) | Today's menu and its call, unchanged |
+| **Pedals page** (link) | `Engine::showPluginPage (Pedals)` and the plugin opens beside the sidebar, as a click on the board does today |
+
+"The cab drawn now" over a look-alike is the default of plan section 5 step 5 (2 x 12; a bass 4 x 10), as `Rig` gives it.
+
+### V10. States
+
+| State | The picker |
+|---|---|
+| **Recording or counting in** | Grey, folded or open (T8 already lists How it looks). The sidebar's first line says why; a click on a grey part: "Not while recording: press Stop first." The **Pedals page** link stays usable (it opens a page; it changes nothing) |
+| **Standby instrument** | Usable. Its rig is drawn faded in the equipment room and not at all in the live room (U6), so the outline after a change shows in the equipment room only |
+| **Plugin loading or failed** | Usable; the amp stays in the picture (T8) |
+| **Direct** | V2: "Amp picture: none (no amp in this sound)", no picker |
+| **Changed on a phone, or by undo** | The field, the stack and the lit parts follow on the next refresh, with T4's outline on the amp in the room |
+| **After a change** | "Only the picture changed. The sound is the same." under the picker, as today, gone at the next plugin, preset or amp change (glossary) |
+| **Undo** | Cmd Z takes back one change: one step in the Stage's list beside a picture step. Edit menu: **Undo amp picture of Electric** |
+| **A scene is recalled** | The picture stays (plan section 4). On the built-in amp following its sound, a scene that changes the amp sound changes the picture, because the sound's own look follows the sound |
+| **The room's pictures are missing** | The sidebar does not depend on them. The stack well shows the head and cab in words only |
+
+**For the release notes (the take rule is kept):** "A phone can no longer hide or show an amp during a take, as on the Mac. Press Stop first." Today the phone's `amp` works during a take; after Phase 1 it is refused like every other How it looks change.
+
+### V11. The board and the amp in the rooms
+
+**A picture-only board is never a control** (plan section 6).
+
+| Where | Pointing at it | A click on it |
+|---|---|---|
+| **The equipment room, the picture-only board** | No outline of its own. The **amp** of the same rig takes the 1 point outline (where seen, U1), because a click here does what a click on the amp does. Help line: **Yash's pedals (just a picture).** "Your real pedals are inside AmpliTube 5. · Click: open AmpliTube 5" | What a click on the amp does: the plugin opens as it shows, never asked for a pedals page |
+| **The equipment room, the amp** (every amp) | Its outline, as today. Help line: **Yash's amp.** "Click: open AmpliTube 5 · Change its picture: Amp picture, on the right" | The plugin, as today |
+| **The live room, the picture-only board** | As any of the player's gear (the whole player is pointed at). Help line: **Yash's pedals (just a picture).** "Stands at Front left. · Click: their gear · Double-click: their sound · Drag: move to another place" | Selects the player, as any of their gear |
+
+- **Why the amp lights.** A click with no visible target is a surprise; a board that lights itself says "I am something you can work". Lighting the amp shows what the click will open, and the board stays plainly a picture.
+- **The built-in amp's board and a look-alike's** keep today's behaviour: their own outline, a click opens the plugin on its pedals page. Help line for the built-in board: **Yash's pedals.** "The pedals on their board. · Click: open the Pedals page".
+- Never lit, any of them (the standing rule).
+- **Until the boards are rendered** (`nam_board_1` to `_4`, plan step 1d) no board stands with a generic amp; the code may land first, but friends get no build until they are in (the plan's gate). The mockup draws the board as a dashed outline marked "to come", never as a stand-in picture.
+
+### V12. Every new word
+
+| Where | Words |
+|---|---|
+| Folded row | **Amp picture** · *Dark · 4 x 12 · 3 pedals* · *no pedals* · *1 pedal* · **Matches the plugin (Nolly)** · **No amp** · **Change** / **Done** · Direct: **Amp picture: none (no amp in this sound)** |
+| Picker | "Picture only: the sound is the same." · **Head** · **Cab** · **Plain**, **Bright**, **Dark**, **Bass** · **1 x 12**, **2 x 12**, **4 x 12**, **4 x 10** · **Matches the amp sound** · **Matches the plugin** · **Amp colour** · **Hide amp** · "No amp in the room" · **Pedals** · **None**, **1**, **2**, **3**, **4** · **Shown** · "Now: Tone King Imperial's own amp, Cream combo. Choose a head or cab to use one of ours." |
+| Pedals' lines | "Just a picture. Your pedals are inside *plugin*." · "The *n* pedals on *Yash*'s board, as on the **Pedals page**." · "*Yash*'s board is empty, so no pedals stand here. Add them on the **Pedals page**." |
+| Help, folded row | **Amp picture.** "Which amp and pedals stand in the room for Yash's electric. Picture only: the sound is the same. · Click: change" |
+| Help, a head or cab | **Dark.** "Picture only: the sound is the same. · Click: choose it" · while Matches is lit: "· Click: choose it. Matches the amp sound turns off." |
+| Help, following toggle | **Matches the amp sound.** "The head and cab follow the amp sound and the cab Yash has loaded. · Click: follow again" · **Matches the plugin.** "The amp looks like the one in Tone King Imperial MKII X. · Click: follow again" |
+| Help, pedals | **3 pedals.** "Just a picture. Your pedals are inside AmpliTube 5. · Click: show 3" · **Shown.** "The pedals on Yash's board, as on the Pedals page." |
+| Help, Hide amp | **Hide amp.** "No amp or pedals stand in the room for Yash's electric. The sound is the same. · Click: hide" / lit: "· Click: show the amp" |
+| Grey part while hidden | "The amp is hidden. Click Hide amp to show it again." |
+| VoiceOver | The group: "How it looks, picture only. Amp picture." Each button: "Head, Dark, shown" · "Head, Plain" · "Matches the amp sound, on" · "Pedals, 3, shown. Just a picture." · "Hide amp, off". The field: "Amp picture, Dark, 4 by 12, 3 pedals. Change" |
+
+The words "impulse response" are not used anywhere in the picker or its help: it is a picture of a cab, and the sound's files are the Amp page's business.
+
+### V13. Keys
+
+The folded row is one control: Space or Return opens and folds it. Open, Tab moves through Head, Cab, the toggle, Amp colour, Pedals and Hide amp in that order; Left and Right move within a row; Space chooses. Nothing new in the menu bar: these are values, and their one home is here (02 section 2).
+
+### V14. An acoustic's start
+
+**A newly added acoustic starts on No amp** (`Member::amp = noAmp` when it is made: Add player's Acoustic, **+ Add instrument**'s Acoustic, and the phone's add list). An acoustic saved before keeps what it has; nothing else changes the rule of plan section 3. (The beginner-advocate agrees, 2026-12-14.)
+
+- **Why.** Our generic amps are electric stacks with a pedalboard. Behind an acoustic, which is usually played through a reverb, an EQ or an acoustic preamp, a 4 x 12 stack is the surprising picture; an acoustic plays into a microphone or a small combo, which we do not have. A new acoustic is also added without a plugin (T7: it is not asked), so the start only matters when a plugin comes later.
+- One click on **Hide amp** (lit) in Amp picture shows an amp, as for any guitar. Nothing is asked when the plugin is chosen.
+- The plan's trade-off (section 3) is unchanged for electrics and basses: they show an amp with any plugin, and a guitar through a reverb alone is corrected with one click.
+
+### V15. The Amp page: its heading and one line
+
+The Amp page's own look (Neural Amp Modeler: the look a *sound* has for the whole band) keeps working as it does, with three changes of words, for the builder (step 1c; `Source/AmpPage.cpp` is not edited by this design):
+
+- **Its heading and submenu become "How this sound looks (picture only)"**, so that it is never read as Gear's How it looks: the submenu in the sound list (near line 2683), the caption in Add amp sounds (near line 2843).
+- **The look buttons' help** (near line 2770): "How this sound looks here and in the room. A player's own amp picture in Gear comes first. It changes no sound." (It was "How this sound looks on the page and in the room. It changes no sound.")
+- **A visible grey line by the look buttons when the selected player has their own choice in Gear** (`ampHead` or `ampCab` not empty): "*Yash*'s amp picture is chosen in Gear, so the room shows that." Nothing is drawn when they follow the sound.
+
+### V16. The plugin list for a band without the owner's plugins (step 1f)
+
+Today (T5) the list shows **Made for electric** (for a guitar: Neural Amp Modeler, Archetype Nolly, Tone King Imperial) and lists everything else only when **Show every amp and effect plugin** is ticked at the list's foot (`Engine::anyPlugin`, off unless the band switched it on). A friend with none of the owner's plugins sees one row and a tick to find.
+
+**The design:**
+
+1. **The tick goes; a heading takes its place, directly under Made for.** **More amps and effects on this Mac (37)**, with a chevron, is the second section's heading, right under the last made-for row, not at the foot. A click opens or folds it. Its open state is the same value as the tick was (`Engine::setAnyPlugin`), for every guitar, bass and voice of the band, as before; the help line says so: **More amps and effects on this Mac.** "Not made for electric, but they work the same, and stand in the room with an amp picture you choose. Shown for every guitar, bass and voice. · Click: show / hide".
+2. **Open, with no fold, when nothing but the built-in amp is made for the instrument.** That is a friend's Mac. The heading then has no chevron, the list is simply Neural Amp Modeler and then their plugins. A friend sees AmpliTube in the first screen of the list without being told anything. On the owner's Mac (Nolly and Tone King made for electric) the fold keeps the band's choice, so the owner's list looks as today.
+3. **The search finds every plugin, folded or not.** Typing "ampli" with the section folded lists AmpliTube 5 under its heading, opened for the search; clearing the search folds it back.
+4. Order inside the section by name, with the maker on the second line and the plain rack unit for a picture (T5, unchanged); **Direct** last, as today. Plugins with a saved state say "settings kept", as today.
+5. **Drums and keys are unchanged** (Superior Drummer only); "any instrument plugin" is on the plan's later list. Audio Units on a player's instrument stay out (plan section 17).
+6. Nothing found: "No plugin by that name." No other plugins on this Mac: no heading, and under the made-for rows "No other amp or effect plugins on this Mac. Install one, then press **Look for new plugins**." (T5's wording, kept).
+7. **The phone** uses the same heading as an `optgroup`, **More amps and effects on this Mac**, and drops today's "(other)" after the names (04 2.6).
+
+**What the engine must back (plugin-host):** one rule written once, used by the Mac's list and the phone's `band.plugins`: *the other plugins are offered when `anyPlugin` is on, or when nothing but the built-in amp is made for that kind of instrument*. `pluginChoices` hands the others to the Mac's list always (so that the search finds them folded), with the made-for count; the phone's list carries them by the same rule, marked so the page can group them. No new stored value.
+
+**Rejected:** guessing which plugins are amps from their VST3 categories (the makers' words are unreliable, plan section 3); turning `anyPlugin` on by default for every new band (the owner's band would see the whole Mac in every list); a question "Is this an amp?" when a plugin is chosen (plan section 3).
+
+### V17. What others must provide
+
+| Who | What |
+|---|---|
+| **plugin-host** (1b) | As the plan: `setAmpLook`, `setAmpShown`, the fields, the undo step named "amp picture of *instrument*". Also: a new acoustic starts on `noAmp` (V14), in every place an acoustic is made; the rule of V16 for `pluginChoices` and the phone's list |
+| **ux-designer** (1c) | The picker in `GearSidebar` (the folded row with **Change**, the open block, V5's rule), the board's and the amp's pointing and click in `GearRoom` (V11), the Sound card's picture from the rig, V15's words and grey line in `AmpPage.cpp` (lines near 2683, 2770, 2843), V16's list |
+| **stage-artist** (1d) | Nothing beyond the plan's 1d. V uses the 16 stack cut-outs that exist (`Assets/stage/equipment/cutouts/nam_<head>_<cab>.png`) for both the folded row and the open stack; **no** head-only or cab-only cut-outs are asked for. The boards `nam_board_1` to `_4` as the plan says |
+| **companion-sync, mobile-app** (1e) | `Design/04-mixer-and-phone.md` 2.6 |
+| **qa-tester** (1g) | Beside the plan's list: the folded row's words for each row of V3's table; lit parts equal to what the room draws on each kind of plugin; a head chosen while following turns Matches off and stores both head and cab; the pedals' row and its line for each kind of board; the picture-only board lights the amp and opens the plugin, never a pedals page; Input and Headphones still in view at the smallest window for a player with three instruments, picker folded; a new acoustic on No amp; the plugin list open on a copy with none of the three, folded on the owner's settings, the search finding a folded plugin; the Amp page's grey line when a player has chosen in Gear |
+| **architect** (1i) | `docs/stage-photoreal-plan.md` 10.4's "an unknown plugin gets no board" replaced by V11 |
+| **Whoever writes the release notes** | V10's line about the phone and takes |
+
+### V18. For the beginner-advocate
+
+Reviewed 2026-12-14; their points are in V21. Still to look at in the built picker (step 1h): whether **Change** is found folded, whether the grey "Now: ... own amp" line over unlit buttons reads clearly, and whether "Just a picture" stops people clicking a pedal.
+
+### V19. Open for the owner
+
+1. **An acoustic starts on No amp** (V14). Or follows the rule as an electric does. (The advocate agrees with No amp.)
+2. **Folded by default** (V3), so the smallest window still shows Input and Headphones. Or always open, with Input and Headphones lower. (The advocate agrees with folded, given the visible **Change**.)
+3. **The plugin list** (V16): the more amps and effects listed open on a Mac with none of the three, and a fold right under Made for on yours, in place of the tick at the foot. (The advocate agrees, with the heading's new words.)
+4. **The heads' names.** Plain, Bright, Dark and Bass are the Amp page's existing words (`amp::lookWords`). The advocate asked whether Bright and Dark should be named for their finish (what a player sees, for example the colour of the front) rather than a sound word, which a beginner may take as a promise about the tone. Renaming changes the Amp page's looks too. The owner's call; nothing is changed until then.
+
+### V20. What was not checked
+
+- Nothing was built or run; no test copy was started. The widths in V4 are estimated from 12 point Inter, not measured in the app.
+- The sixteen stack cut-outs were looked at closely for one stack only (`nam_dark_4x12`); they are another session's uncommitted files. The Amp page's own head and cab pictures (`Assets/amp/head_*_88x60.jpg`, `cab_*`) were looked at and not used: they are lit on the Amp page's warm floor and would not match the room's cut-outs.
+- That `GearRoom` can outline the amp while the pointer is over the board (V11) was not tried; the plan says the board's click can be passed to the amp, also untried.
+- Whether the live room today says anything of its own for a board under the pointer was read only in `StageRoom.cpp`'s help (it gives the instrument's line).
+- Today's `GearRoom::pieces` (the room without pictures) shows no amp for an acoustic through an unknown plugin (`m->amp != noAmp && (amp.isNotEmpty() || ! m->isAcoustic())`); the plan's section 3 says it shows the plain amp. V14 makes the difference matter only for acoustics saved before.
+- Where on the Amp page the "chosen in Gear" line fits beside the look buttons was not measured.
+
+### V21. What the beginner-advocate's review changed (2026-12-14)
+
+1. The row is **Amp picture** (was Amp shown), matching its undo item, and the folded field ends in a visible **Change** (was a bare chevron). The amp's help in the equipment room adds "Change its picture: Amp picture, on the right".
+2. **Half-lit is gone.** Lit is what the room draws; **Matches** is the only sign of following; choosing another head or cab turns it off (V5). The proposed `.lr-btn.is-implied` is withdrawn.
+3. The Amp page's heading and submenu read **How this sound looks (picture only)**, and a grey line says when a player's Gear choice wins (V15).
+4. The open picker begins "Picture only: the sound is the same."; no "impulse response" in its help. The heads' names are an open question (V19.4).
+5. The board's words: "Just a picture. Your pedals are inside *plugin*." and "*Name*'s pedals (just a picture)." (V7, V11).
+6. The plugin list's heading is **More amps and effects on this Mac (n)**, on the phone too, without "(other)" (V16).
+7. **Hide amp** (was No amp) as the button; "No amp in the room" in the empty well; the folded row keeps **No amp** (V8).
+8. The take rule stays; a release-notes line says the phone can no longer hide the amp during a take (V10).
+9. A followed look-alike reads **Matches the plugin (Nolly)** folded; Direct reads **Amp picture: none (no amp in this sound)**; with a look-alike shown, the picker says what is drawn (V5).
 
 ---
 

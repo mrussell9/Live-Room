@@ -9,6 +9,7 @@
 #undef Component
 
 #include "StageArt.h"
+#include "Amp.h"
 
 // JUCE's own description of what its CoreGraphics drawing asks an image for (the CGImage to draw), and the pointer
 // type it is written with. Neither is among the headers JUCE hands out to plain C++, and the JUCE in third_party/ is
@@ -265,6 +266,28 @@ String ampItemFor (const Member& m)
     return {};
 }
 
+String builtInAmpItem (const Member& m)
+{
+    if ((m.type != InstrumentType::guitar && m.type != InstrumentType::bass) || m.amp == noAmp)
+        return {};
+
+    const auto* builtIn = dynamic_cast<const amp::Processor*> (m.processor());
+
+    if (builtIn == nullptr)
+        return {};
+
+    // (the looks the band gave the files, as the Amp page shows them; none chosen, or a file gone: plain, 2x12)
+    const auto lookOf = [&] (const amp::Processor::Chosen& c, const StringArray& looks, const String& otherwise)
+    {
+        if (const auto s = builtIn->sounds().find (c.id); s && looks.contains (s->look))
+            return s->look;
+
+        return otherwise;
+    };
+
+    return "nam_" + lookOf (builtIn->ampSound(), amp::headLooks(), "plain") + "_" + lookOf (builtIn->cab(), amp::cabLooks(), "2x12");
+}
+
 String boardItemFor (const Member& m)
 {
     if (! m.usesAmp())   // (a hidden amp hides the whole rig; a plugin the app does not know has no board)
@@ -341,6 +364,14 @@ AmpAsked ampAskedFor (const Catalogue& c, const Member& m)
 {
     if (m.usesAmp())
         return { ampItemFor (m), true };
+
+    // the built-in amp: its own stack, in the looks the band chose (no board or leads of its own: none are named for it)
+    // (only where this room has its pictures: the equipment room has them, the live room not yet, and there the plain
+    //  amp below stands as before rather than nothing: the owner, 2026-12-14)
+    if (const auto builtIn = builtInAmpItem (m); builtIn.isNotEmpty())
+        for (const auto& [spot, items] : c.layers)
+            if (spot.endsWith (".amp") && items.count (builtIn) > 0)
+                return { builtIn, true };
 
     if (stringedType (m) && m.plugin.has_value() && m.amp != noAmp && ! m.followsPlugin())
         if (const auto plain = c.plain.find (m.type == InstrumentType::bass ? "bassAmp" : "amp"); plain != c.plain.end())

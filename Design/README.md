@@ -14,6 +14,7 @@ Design only. Nothing in the app has been changed. Every mockup is a static page 
 | Stage | [mockups/stage.html](mockups/stage.html) | [03-stage.md](03-stage.md) |
 | Mixer | [mockups/mixer.html](mockups/mixer.html) | [04-mixer-and-phone.md](04-mixer-and-phone.md) |
 | Phone remote | [mockups/phone.html](mockups/phone.html) | [04-mixer-and-phone.md](04-mixer-and-phone.md) |
+| Phone: Neural Amp Modeler's screen | [mockups/phone-amp.html](mockups/phone-amp.html) | [08-phone-amp.md](08-phone-amp.md) |
 | Studio, main window | [mockups/studio.html](mockups/studio.html) | [05-studio.md](05-studio.md) |
 | Studio, lower zone and sheets | [mockups/studio-lower.html](mockups/studio-lower.html) | [06-studio-lower.md](06-studio-lower.md) |
 

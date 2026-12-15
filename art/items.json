@@ -372,6 +372,102 @@
    "what": "Amp: a plain black bass cabinet and head, for a bass plugin the app does not know"
   },
   {
+   "id": "nam_plain_1x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the plain head on the 1x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_plain_2x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the plain head on the 2x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_plain_4x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the plain head on the 4x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_plain_4x10",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the plain head on the 4x10 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bright_1x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bright head on the 1x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bright_2x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bright head on the 2x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bright_4x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bright head on the 4x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bright_4x10",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bright head on the 4x10 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_dark_1x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the dark head on the 1x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_dark_2x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the dark head on the 2x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_dark_4x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the dark head on the 4x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_dark_4x10",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the dark head on the 4x10 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bass_1x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bass head on the 1x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bass_2x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bass head on the 2x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bass_4x12",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bass head on the 4x12 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
+   "id": "nam_bass_4x10",
+   "kind": "amp",
+   "source": "own",
+   "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bass head on the 4x10 cab (art/amp_page.py, art/nam_amp.py)"
+  },
+  {
    "id": "board_toneking",
    "kind": "board",
    "source": "own",
@@ -495,7 +591,23 @@
     "nolly_lead_clean": ["nolly_lead_crunch", "nolly_lead_rhythm", "nolly_lead_lead", "nolly_clean_clean", "nolly_crunch_clean", "nolly_rhythm_clean", "nolly_clean_crunch", "nolly_clean_rhythm", "nolly_clean_lead", "nolly_crunch_crunch", "nolly_crunch_rhythm", "nolly_crunch_lead", "nolly_rhythm_crunch", "nolly_rhythm_rhythm", "nolly_rhythm_lead"],
     "nolly_lead_crunch": ["nolly_lead_clean", "nolly_lead_rhythm", "nolly_lead_lead", "nolly_clean_crunch", "nolly_crunch_crunch", "nolly_rhythm_crunch", "nolly_clean_clean", "nolly_clean_rhythm", "nolly_clean_lead", "nolly_crunch_clean", "nolly_crunch_rhythm", "nolly_crunch_lead", "nolly_rhythm_clean", "nolly_rhythm_rhythm", "nolly_rhythm_lead"],
     "nolly_lead_rhythm": ["nolly_lead_clean", "nolly_lead_crunch", "nolly_lead_lead", "nolly_clean_rhythm", "nolly_crunch_rhythm", "nolly_rhythm_rhythm", "nolly_clean_clean", "nolly_clean_crunch", "nolly_clean_lead", "nolly_crunch_clean", "nolly_crunch_crunch", "nolly_crunch_lead", "nolly_rhythm_clean", "nolly_rhythm_crunch", "nolly_rhythm_lead"],
-    "nolly_lead_lead": ["nolly_lead_clean", "nolly_lead_crunch", "nolly_lead_rhythm", "nolly_clean_lead", "nolly_crunch_lead", "nolly_rhythm_lead", "nolly_clean_clean", "nolly_clean_crunch", "nolly_clean_rhythm", "nolly_crunch_clean", "nolly_crunch_crunch", "nolly_crunch_rhythm", "nolly_rhythm_clean", "nolly_rhythm_crunch", "nolly_rhythm_rhythm"]
+    "nolly_lead_lead": ["nolly_lead_clean", "nolly_lead_crunch", "nolly_lead_rhythm", "nolly_clean_lead", "nolly_crunch_lead", "nolly_rhythm_lead", "nolly_clean_clean", "nolly_clean_crunch", "nolly_clean_rhythm", "nolly_crunch_clean", "nolly_crunch_crunch", "nolly_crunch_rhythm", "nolly_rhythm_clean", "nolly_rhythm_crunch", "nolly_rhythm_rhythm"],
+    "nam_plain_1x12": ["nam_plain_2x12", "nam_plain_4x12", "nam_plain_4x10", "nam_bright_1x12", "nam_dark_1x12", "nam_bass_1x12", "nam_bright_2x12", "nam_bright_4x12", "nam_bright_4x10", "nam_dark_2x12", "nam_dark_4x12", "nam_dark_4x10", "nam_bass_2x12", "nam_bass_4x12", "nam_bass_4x10"],
+    "nam_plain_2x12": ["nam_plain_1x12", "nam_plain_4x12", "nam_plain_4x10", "nam_bright_2x12", "nam_dark_2x12", "nam_bass_2x12", "nam_bright_1x12", "nam_bright_4x12", "nam_bright_4x10", "nam_dark_1x12", "nam_dark_4x12", "nam_dark_4x10", "nam_bass_1x12", "nam_bass_4x12", "nam_bass_4x10"],
+    "nam_plain_4x12": ["nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x10", "nam_bright_4x12", "nam_dark_4x12", "nam_bass_4x12", "nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x10", "nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x10", "nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x10"],
+    "nam_plain_4x10": ["nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_bright_4x10", "nam_dark_4x10", "nam_bass_4x10", "nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x12", "nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x12", "nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x12"],
+    "nam_bright_1x12": ["nam_bright_2x12", "nam_bright_4x12", "nam_bright_4x10", "nam_plain_1x12", "nam_dark_1x12", "nam_bass_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_plain_4x10", "nam_dark_2x12", "nam_dark_4x12", "nam_dark_4x10", "nam_bass_2x12", "nam_bass_4x12", "nam_bass_4x10"],
+    "nam_bright_2x12": ["nam_bright_1x12", "nam_bright_4x12", "nam_bright_4x10", "nam_plain_2x12", "nam_dark_2x12", "nam_bass_2x12", "nam_plain_1x12", "nam_plain_4x12", "nam_plain_4x10", "nam_dark_1x12", "nam_dark_4x12", "nam_dark_4x10", "nam_bass_1x12", "nam_bass_4x12", "nam_bass_4x10"],
+    "nam_bright_4x12": ["nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x10", "nam_plain_4x12", "nam_dark_4x12", "nam_bass_4x12", "nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x10", "nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x10", "nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x10"],
+    "nam_bright_4x10": ["nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x12", "nam_plain_4x10", "nam_dark_4x10", "nam_bass_4x10", "nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x12", "nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x12"],
+    "nam_dark_1x12": ["nam_dark_2x12", "nam_dark_4x12", "nam_dark_4x10", "nam_plain_1x12", "nam_bright_1x12", "nam_bass_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_plain_4x10", "nam_bright_2x12", "nam_bright_4x12", "nam_bright_4x10", "nam_bass_2x12", "nam_bass_4x12", "nam_bass_4x10"],
+    "nam_dark_2x12": ["nam_dark_1x12", "nam_dark_4x12", "nam_dark_4x10", "nam_plain_2x12", "nam_bright_2x12", "nam_bass_2x12", "nam_plain_1x12", "nam_plain_4x12", "nam_plain_4x10", "nam_bright_1x12", "nam_bright_4x12", "nam_bright_4x10", "nam_bass_1x12", "nam_bass_4x12", "nam_bass_4x10"],
+    "nam_dark_4x12": ["nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x10", "nam_plain_4x12", "nam_bright_4x12", "nam_bass_4x12", "nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x10", "nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x10", "nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x10"],
+    "nam_dark_4x10": ["nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x12", "nam_plain_4x10", "nam_bright_4x10", "nam_bass_4x10", "nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x12", "nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x12"],
+    "nam_bass_1x12": ["nam_bass_2x12", "nam_bass_4x12", "nam_bass_4x10", "nam_plain_1x12", "nam_bright_1x12", "nam_dark_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_plain_4x10", "nam_bright_2x12", "nam_bright_4x12", "nam_bright_4x10", "nam_dark_2x12", "nam_dark_4x12", "nam_dark_4x10"],
+    "nam_bass_2x12": ["nam_bass_1x12", "nam_bass_4x12", "nam_bass_4x10", "nam_plain_2x12", "nam_bright_2x12", "nam_dark_2x12", "nam_plain_1x12", "nam_plain_4x12", "nam_plain_4x10", "nam_bright_1x12", "nam_bright_4x12", "nam_bright_4x10", "nam_dark_1x12", "nam_dark_4x12", "nam_dark_4x10"],
+    "nam_bass_4x12": ["nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x10", "nam_plain_4x12", "nam_bright_4x12", "nam_dark_4x12", "nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x10", "nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x10", "nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x10"],
+    "nam_bass_4x10": ["nam_bass_1x12", "nam_bass_2x12", "nam_bass_4x12", "nam_plain_4x10", "nam_bright_4x10", "nam_dark_4x10", "nam_plain_1x12", "nam_plain_2x12", "nam_plain_4x12", "nam_bright_1x12", "nam_bright_2x12", "nam_bright_4x12", "nam_dark_1x12", "nam_dark_2x12", "nam_dark_4x12"]
   },
  "standInNote": "what may stand in for an item the catalogue has no picture of in a spot, in the order to try them (stage.json 'standIn'); the darkglass_<cab>_<pedal> names are the ones the app asked for when the pedal stood on the cab",
  "plain": {

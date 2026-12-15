@@ -179,3 +179,162 @@ Live Room specifics: Mason plays an **EFNOTE 3X electronic kit** through Superio
 7. **Drums:** show an acoustic kit (the sound) or the band's EFNOTE e-kit (what Mason actually plays)?
 8. **Markers:** may they leave the floor (a strip under the picture, or small floating tags) so the room is not covered?
 9. **App size:** is about 100 to 300 MB more for the Stage acceptable?
+
+---
+
+## B. Phone control for any amp plugin (researched 2026-12-14)
+
+**The ask (owner, 2026-12-14):** what is the best way for the phone to control *whatever* amp plugin a player has (Neural DSP, AmpliTube, Guitar Rig, BIAS, Helix Native, STL, Bogren, Kuassa, ML Sound Lab, NAM-based plugins and others), not only the five with hand-built screens? The owner is not sold on "pin your own knobs". If the best answer is to support popular plugins one by one, say so.
+
+### B.0 Where Live Room stands today (from the repo, not the web)
+
+- `GET /params` already sends each parameter's name, group (the VST3 unit path, `"A / B"`), unit, kind (switch, choice or knob), default and value texts, plus programs and presets (`docs/protocol.md`, `/params`).
+- Five plugins have a screen of their own, chosen by a name regex (`Assets/remote.html`, `SCREENS`, around line 5302): Tone King Imperial, Archetype Nolly, Darkglass, Mantra and Superior Drummer.
+- Every other plugin goes through `arrange()` (around line 1776). It sorts controls into cards by the plugin's own groups, or into pages of 20 when the plugin has no groups.
+- **Assessment:** the hand-built amp screens are mostly data already. Each one has:
+  - a tab list (`Utility, Amp, Pedals, Cab, EQ, Post FX`);
+  - a group-to-tab map (`NOLLY_HOME`, `DG_HOME`, `MANTRA_HOME`);
+  - a chosen set of front controls;
+  - `leftovers()`, which puts everything else into a tab.
+
+  The JavaScript is about 150 to 270 lines per amp plugin. Superior Drummer and Mantra are larger and do more than lay out knobs.
+- Neural DSP plugins fill in VST3 groups well. Nolly has a long flat list with "… Section Active" switches; Darkglass has nested `" / "` paths. The current code depends on both (`arrange()`, `DG_HOME`). Neural DSP plugins also expose `Preset Previous` / `Preset Next` as parameters (`arrange()`), and they are the only plugins seen that report which page their window shows (`docs/protocol.md`, `/values`).
+
+### B.1 How other products drive arbitrary plugins from a surface or phone
+
+| Product | How a plugin with no special support gets controls | What works / what users complain about |
+|---|---|---|
+| **Logic Remote** (iPad) | Two layers. **Smart Controls** are a small curated face; "Automatic Smart Controls… Logic Pro determines an appropriate mapping" ([Apple](https://help.apple.com/logicpro/mac/10.2.1/en.lproj/lgcp6deeba65.html)). The **plug-in view** is a generic grid: "For plug-ins that have more than 24 parameters, you can swipe to access multiple pages of controls" ([Apple, Logic Remote guide](https://support.apple.com/guide/logicremote-logicpro-ipad/chsb5b8435b5/ipados)). | Assessment: the closest model to Live Room's need, a curated face over a complete generic list. Apple does not document what the automatic mapping picks for third-party plugins (not found). |
+| **Cubase / iC Pro** | **Quick Controls**: 8 per track, assigned by the user, with a per-plugin Quick Control panel since Cubase 12 ([Sound On Sound](https://www.soundonsound.com/techniques/using-midi-remote-cubase-12?amp), [Steinberg forum](https://forums.steinberg.net/t/optimized-plugin-control-via-midi-remote-devices/900093.md)). iC Pro covers mixing and transport ([Yamaha](https://usa.yamaha.com/products/apps/cubase_ic_pro/index.html)); no source says it shows plugin Quick Controls. | Users ask to lift the 8-control limit and note plugin parameters are missing from the Functions Browser ([Steinberg forum](https://forums.steinberg.net/t/optimized-plugin-control-via-midi-remote-devices/900093.md)). |
+| **Ableton Live / Push** | A plugin with more than 64 parameters opens with an empty panel; the user adds controls in **Configure** mode and saves them as the default ([Live 12 manual](https://www.ableton.com/en/live-manual/12/using-plug-ins/), [Ableton help](https://help.ableton.com/hc/en-us/articles/209073089)). Third-party banks show only as "Bank 1, Bank 2" ([Ableton forum](https://forum.ableton.com/viewtopic.php?p=1795621)). | Users filled the gap with community remap files (**Ubermap**: "bank and parameter remapping for AudioUnit and VST devices", [Ableton forum](https://forum.ableton.com/viewtopic.php?p=1712556)). |
+| **touchAble Pro** (iPad, Ableton) | Device templates "with complete support for third-party plug-ins" ([App Store](https://apps.apple.com/us/app/touchable-pro/id1205967746)). | Reviews report knobs driving the wrong parameters in Live 12, crashes and stalled updates (same page). |
+| **Bitwig** | **Remote Controls** pages of 8 per device. The user builds them, or the plugin's makers or users supply them ([Bitwig guide](https://bitwig.com/userguide/latest/vst_plug-ins)). | A long community thread shares page files ([KVR](https://www.kvraudio.com/forum/viewtopic.php?p=9141157)). Users report no automatic mapping for plugins, and parameter names that change at run time are not picked up (same thread). |
+| **Avid Control / EuCon** | Plugin makers ship **page tables** (encoder pages) made with Avid's PeTE editor ([AAX SDK](https://learn-cdn.avid.com/AAX_SDK_2p1p1/Documentation/Doxygen/output/html/a00276.html)). Since EuCon 2021.6, users can drag parameters onto encoders as custom knob maps ([Production Expert](https://www.pro-tools-expert.com/production-expert-1/how-to-use-custom-knob-mapping-in-eucon-2021-6)). | Maker-supplied pages are the default; user maps came later as a supplement. |
+| **Gig Performer** | Nothing automatic. The user makes a widget per parameter (Learn helps) and names it for OSC, then builds a TouchOSC/OSC layout and imports it on the phone, in 5 steps ([GP: phone control](https://gigperformer.freshdesk.com/support/solutions/articles/47001237737-use-your-mobile-phone-to-control-your-guitar-or-keyboard-effects), [GP: assigning](https://gigperformer.freshdesk.com/support/solutions/articles/47000222054-how-to-rapidly-assign-plugin-parameters-to-widgets)). | Powerful for a keyboard player's rig; far too much work for a beginner. |
+| **TouchOSC / Lemur** | Blank canvas; the user draws every control and addresses it ([hexler](https://hexler.net/docs/touchosc-controls)). | Same as Gig Performer: everything is by hand. |
+| **Camelot Pro** | Remote control covers mixing and navigation; plugin parameters are left to "the plugin's user interface" ([Audio Modeling KB](https://kb.audiomodeling.com/en/c/how-to/d/camelot-tutorial-10-remote-control)). | No generic plugin face found. |
+| **Native Instruments NKS** | Each plugin ships a **preset with its knob pages** (8 per page, named sections). NKS 2 adds self-describing switches and lists and a section jump ([NI blog](https://www.native-instruments.com/de/blogs/blog/what-is-nks)). A non-NKS plugin gets no automatic map; users map by hand or rely on community NKS libraries ([NI community](https://community.native-instruments.com/discussion/305/nks-freelance-soundlabs-3rd-party-nks-libraries-for-komplete-kontrol-maschine/p23)). | NKS is a partner program ([NI NKS Builder](https://www.native-instruments.com/pages/nks-builder)). The `.nksf` format has no public spec (users asking, [NI community](https://community.native-instruments.com/discussion/13469/is-there-any-documentation-on-the-nks-preset-file-format-nksf)). A user reports NKS effects only work in Komplete Kontrol after an NKS instrument, not on an audio track ([KVR](https://www.kvraudio.com/forum/viewtopic.php?p=8744522)). No amp-sim maker in the list was found shipping NKS (searched; not proven absent). |
+| **Novation Automap** | Wrapped every plugin to map it automatically. | **Discontinued**, "not recommended for use" ([Novation](https://support.novationmusic.com/hc/de/articles/206863679-Automap-Compatible-software-DAW-control)). Users report crashes and projects that would not open without it ([Steinberg forum](https://forums.steinberg.net/t/novation-automap-and-their-wrapped-plugin-disaster/651945), [KVR](https://kvraudio.com/forum/viewtopic.php?p=7639729)). |
+| **Akai VIP** | One host controls any plugin; maps are expected to come from "plugin developers and the user community" (user comment, [KVR](https://www.kvraudio.com/forum/viewtopic.php?p=7499966)). | Users report it faded; Akai still lists VIP 3.1 ([Akai](https://www.akaipro.com/vip)). |
+| **Softube Console 1** | **Named plugin families only**: FabFilter and UADx "without the need for mapping" ([Production Expert](https://pro-tools-expert.com/production-expert-1/softube-console-1-update-released-with-fabfilter-and-uadx-plugins-control)); Plugin Alliance brands pre-mapped, May 2025 ([KVR](https://www.kvraudio.com/news/softube-announces-plugin-alliance-control-for-console-1-mixing-system-63818)). The newer Flow Studio maps third-party VST3, but a review says to "expect only basic parameters to map reliably" ([Production Expert](https://www.production-expert.com/production-expert-1/softube-flow-studio-third-party-support-and-lock-track-released)). | **Assessment:** the most polished surface on the market chose a curated list of plugins, added family by family. That is evidence for profiles. |
+| **Quad Cortex / BOSS Tone Studio / Line 6 / Fractal** | The maker owns both the sound and the editor, so every block has a designed face. The phone apps are **preset-first**: Cortex Cloud mainly "send[s] Presets, Neural Captures" to the unit ([App Store](https://apps.apple.com/us/app/cortex-cloud/id1484938666)); BOSS Tone Studio pairs Tone Edit with a Tone Librarian ([App Store](https://apps.apple.com/us/app/bts-for-katana-gen-3/id6477823493)). | A reviewer found phone pairing "a doddle", but deeper edits are on the desktop editor ([MusicRadar](https://www.musicradar.com/reviews/boss-katana-go-review)). |
+
+**What the pattern says (assessment):**
+1. Every product that feels good on a small surface uses a **curated face of about 8 to 24 controls per page**, with the complete list one step away (Logic Remote, NKS, EuCon, Bitwig, Console 1).
+2. The curated face comes from a **mapping file made by someone who has the plugin**: the maker (NKS, EuCon page tables, Bitwig), the surface's maker (Softube), or the community (Ubermap, NKS libraries, the Bitwig thread). A host guessing on its own (Logic's automatic Smart Controls, Flow Studio's third-party mode) gives a usable but basic result.
+3. **User-built maps are always the escape hatch, never the main road.** The products that depend on them (Gig Performer, TouchOSC, Live Configure, Quick Controls) are the ones users call fiddly. This supports the owner's doubt about "pin your own knobs".
+4. **Wrapping plugins to map them automatically failed** (Automap). Live Room must not add a layer between the host and the plugin.
+5. **For guitar, presets come first.** Every amp-modeller phone app leads with presets and leaves deep editing to a bigger screen.
+
+### B.2 What a host can learn automatically, and how amp plugins fill it in
+
+**What the formats offer:**
+- **VST3 `ParameterInfo`**:
+  - `title`, `shortTitle`, `units`, `stepCount`, `defaultNormalizedValue` and `unitId` (the group);
+  - flags `kIsList`, `kIsHidden`, `kIsReadOnly`, `kIsBypass` and `kIsProgramChange`.
+
+  ([Steinberg](https://steinbergmedia.github.io/vst3_doc/vstinterfaces/structSteinberg_1_1Vst_1_1ParameterInfo.html)) JUCE turns units into nested parameter groups, which is what Live Room already sends.
+- **VST3 `IXmlRepresentationController`** (since 3.5): a plugin can describe pages of cells (for example 8 per page) for a remote. The host first looks for an XML file named for the remote in a standard folder, then asks the plugin ([Steinberg](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Change+History/3.5.0/IXmlRepresentationController.html)).
+  - Assessment: this is exactly the "profile" idea, standardised. Adoption by amp sims is unknown and likely near zero, since nothing found mentions it outside Steinberg's own plugins ([Steinberg forum](https://forums.steinberg.net/t/vst-xmls/630971)).
+  - Cheap to check: ask each installed plugin and use the answer if one comes back.
+- **VST3 `IParameterFunctionName`** (3.7): lets a plugin tag a parameter by function (for example dry/wet or gain reduction) ([Steinberg](https://steinbergmedia.github.io/vst3_dev_portal/pages/Technical+Documentation/Change+History/3.7.0/IParameterFunctionName.html)). There are no amp-specific functions (gain, bass, treble), so it is no help here.
+- **Audio Units**: parameter **clumps** (an ID and a clump name) in AUv2; a nested `parameterTree` of groups in AUv3 ([Apple](https://developer.apple.com/documentation/audiotoolbox/auaudiounit/parametertree.md), [coreaudio-api](https://lists.apple.com/archives/coreaudio-api/2005/May/msg00225.html)). Players' instruments are VST3 only today (`docs/architecture.md` section 6), so this matters only if that changes.
+- **CLAP remote-controls**: pages of 8 that the plugin supplies ([CLAP](https://cleveraudio.org/news/2023)). Out of scope (no CLAP in Live Room), but it shows where the industry standard is heading.
+- **Programs and presets**: VST3 program lists and `.vstpreset` files, plus each maker's own preset folders. Live Room already reads these (`docs/protocol.md`).
+
+**How amp plugins fall into two families (fact lines sourced; grouping is assessment):**
+
+| Family | Examples | What the host sees | What works for the phone |
+|---|---|---|---|
+| **A. Fixed rig**: one or a few fixed amps, pedals and cabs | Neural DSP Archetypes and suites; STL Tonality; Bogren AmpKnob; Kuassa; ML Sound Lab; UAD/Softube amps; NAM plugins | Every knob as a stable, named, automatable parameter, usually grouped (Neural DSP: repo evidence, B.0; Neural DSP says "any parameter" can be MIDI-learned: [Neural DSP](https://neuraldsp.com/getting-started/controlling-plugins-with-midi)) | **A face can be made**: by recognising the words, or exactly by a per-plugin profile. One profile per maker family covers many plugins, because Neural DSP plugins share section names (`Pre FX`, `Amp Section`, `Cab Section`, `Post FX`: `NOLLY_HOME`, `DG_HOME`). |
+| **B. Modular rack**: the user chooses amps and blocks inside the plugin | AmpliTube 5, Guitar Rig 7, Helix Native, BIAS FX 2 / BIAS X, ToneX | **Generic slots, not the knobs.** AmpliTube exposes 16 slots ("parameter 1-16") that do nothing until mapped inside AmpliTube ([IK forum](https://forum.ikmultimedia.com/viewtopic.php?p=120964)). Guitar Rig 7: IDs 1-16 are fixed to Macros 1-16, and IDs 17-256 are "dynamically mapped" to the current rack ([NI manual](https://docs.native-instruments.com/online-guides/guitar-rig-manual/en/automation-and-midi-control)). Helix Native: a parameter must first be assigned to an automation controller in the plugin ([Line 6](https://manuals.line6.com/helix-stadium-native/live/automation-controller-panel)); one user counts 16 knobs and 16 switches. BIAS: no documentation found. | **No host-side face can be right**, because which amp sits behind slot 5 changes with the preset. What works: **presets first**, the plugin's own **macros** (stable in Guitar Rig; named in Helix), and the **Window** button for deep edits on the computer. |
+
+### B.3 Which amp plugins home and band players use
+
+- **No public market-share data was found.** No vendor publishes user counts. Neural DSP's revenue is only estimated (about $16M a year, [GetLatka](https://getlatka.com/companies/neural-dsp), June 2024).
+- **Proxies** (each weak on its own):
+  - GearDecider's ranking "by votes": 8 of the top 20 entries are Neural DSP. Then come AmpliTube 5 Max (#4), Helix Native (#7), Bogren (#9), ToneX (#10), STL AmpHub (#11), BIAS FX 2 (#15), S-Gear (#19) and Guitar Rig 7 (#20) ([GearDecider](https://geardecider.com/amp-simulator-plugins/)).
+  - KVR's 2025 list (chosen for "widespread popularity"): Helix Native, AmpliTube 5 (and the free CS), Guitar Rig 7, Neural DSP Gojira X, UAD '55 Tweed, S-Gear, BIAS FX 2 / BIAS X, Softube Amp Room, Ampeg SVT-VR, Neural DSP Parallax; also Kuassa and Bogren ([KVR, 2025-10-10](https://www.kvraudio.com/the-best-guitar-amp-simulator-vst-plugins-amp-sims-for-your-daw-in-2025)).
+  - **NAM:** TONE3000 reports more than 600,000 monthly active users and 9 million downloads ([SonicState, 2026-09-02](https://sonicstate.com/news/2026/09/02/get-access-to-the-worlds-largest-library-of-guitar-tone)). Live Room's built-in amp already covers NAM.
+  - **BIAS X** ($149, AI tone generation) succeeds BIAS FX 2 ([Guitar World](https://www.guitarworld.com/gear/plugins-apps/positive-grid-bias-x-launch)); it has since added NAM support ([Guitar World](https://www.guitarworld.com/gear/plugins-apps/positive-grid-bias-x-nam-support)).
+- **Assessment (sizing):** about 10 makers cover most of what a home band will own.
+  - Family A: Neural DSP (about 25 plugins sharing one structure), STL, Bogren, Kuassa, ML Sound Lab, UAD/Softube.
+  - Family B: AmpliTube, Guitar Rig, Helix Native, BIAS, ToneX.
+
+  Family A is where profiles pay off. Family B is where only presets and macros pay off.
+
+### B.4 Options compared (assessment)
+
+| Option | Covers | Quality | Effort | Main risk |
+|---|---|---|---|---|
+| 1. Hand-built screens per plugin (today) | 5 plugins | Best | About 150 to 270 lines of JS per amp; a developer with the plugin installed | Does not scale; each new plugin is engineering work |
+| 2. Pin your own knobs | Any | As good as the user's effort | Small to build | The pattern users call fiddly (B.1 point 3); beginners will not do it; owner unconvinced |
+| 3. Automatic "amp face" by recognising words and groups | All of family A, roughly | Good to fair | Small: phone-side only, the data is already sent | Wrong guesses: a boost pedal's "Gain" or a compressor's "Level" taken for the amp's. Needs group context. |
+| 4. Shipped profile files (data, not code) | Named plugins and maker families | Near option 1 | Medium once, then about half a day per maker family | Parameter names or IDs changing between plugin versions; who writes profiles for plugins the team does not own |
+| 5. NKS | Almost none of the amp sims | n/a | Partner program; no public format | Not worth pursuing |
+| 6. Presets and macros first | All, especially family B | The only right answer for family B | Small: presets already exist | Plugins whose presets Live Room cannot list (maker formats) |
+
+### B.5 Recommendation
+
+**Do not choose between profiles and automatic. Use three layers, each the fallback for the one above. Do not make "pin your own knobs" the main road.**
+
+1. **Profiles (data files) for the popular plugins, by maker family. This is the "one by one" answer, made cheap.**
+   - Turn what `SCREENS` and the `*_HOME` maps already hold into a JSON profile. A profile has:
+     - a name match and a minimum plugin version;
+     - tabs;
+     - a group-to-tab map;
+     - the front controls, matched by parameter name within a group, never by index;
+     - labels and an optional control look.
+   - The phone draws a profile with one generic renderer. Today's five hand-built screens stay as they are; they are the gold standard, and Superior Drummer and Mantra do more than knobs.
+   - The desktop ships profiles in `Assets/` and serves them with `/params`. It also reads a user folder, so a profile file can be dropped in without a new build (no network, no accounts).
+   - Order of work: Neural DSP family template (covers about 25 plugins), STL, Bogren, Kuassa, ML Sound Lab, then the free favourites.
+   - Also ask each plugin for `IXmlRepresentationController` pages and use them if present (cheap, probably rare).
+2. **Automatic amp face for any family-A plugin without a profile.**
+   - Recognise the common amp words within the amp group, or across the whole plugin if it has no groups: Gain/Drive, Bass, Mid(dle), Treble, Presence, Master/Volume, Depth/Resonance, plus Input/Output, Gate and Bypass.
+   - Use the groups to tell the amp from pedals and EQ: a "Gain" inside a group named Overdrive, Boost, Comp or Pedal is a pedal.
+   - Put these on a first "Amp" page that looks like an amp, and keep today's grouped list as "All controls".
+   - Show the face only when enough is recognised (for example at least 4 of the core 6). Otherwise open on the grouped list, so a wrong guess is never forced.
+   - This also gives a profile author a draft to start from.
+3. **Presets and the plugin's macros first, for family-B plugins.**
+   - When the parameters are generic slots, open on the preset list:
+     - AmpliTube: "parameter N" slots.
+     - Guitar Rig: dynamic IDs after the 16 Macros.
+     - Helix Native: only assigned controllers.
+   - Then show the plugin's own named macros (Guitar Rig Macros 1-16; Helix's assigned controllers by their names) and hide unnamed, unmapped slots.
+   - Add a plain sentence that deep edits are on the computer ("Window").
+   - Assessment: no one has solved this better. The plugin is the only thing that knows what sits behind a slot.
+
+**Pin your own knobs:** at most a later advanced extra, from the desktop and saved as a profile in the user folder. Never the default and never needed. This matches the owner's doubt and B.1 point 3.
+
+**Effort (assessment):**
+- Layer 2: about 1 to 2 weeks (mobile-app, ux-designer).
+- Profile format, renderer and serving: about 2 to 3 weeks (architect for the format, mobile-app for the renderer, companion-sync for serving and versions).
+- Each maker family: about half a day to a day, with the plugin installed or its parameter list dumped by a desktop tool.
+- Layer 3: about 1 week (mobile-app; plugin-host for slot and macro detection).
+
+**Risks:**
+- **Plugin updates rename or regroup parameters.** Match by name within a group, keep a minimum version per profile, and fall back to layer 2 when a profile's controls are missing (qa-tester: a test that loads a profile against a stand-in parameter list).
+- **Writing profiles needs the plugin.** The team owns Neural DSP and NAM. For other makers, authors need trial versions, a parameter dump from a user, or the maker's help.
+- **Parameter names that change at run time** (family B macros) may not update in hosts (user report, Bitwig, B.1). plugin-host should check that JUCE passes VST3 title-change notices through to `/params`.
+- **Wrong automatic guesses.** Mitigated by the threshold and by "All controls" always being one tap away.
+- **Look and licences.** Profiles hold names and layouts only: no maker logos or copied artwork (consistent with the owner's rule against maker logos on gear pictures).
+
+**Checked against the vision and rules:**
+- "Do not draw a control the engine cannot back": every control in a profile is a real parameter, and missing ones are dropped.
+- Not "automatic tone setting" (out of scope): the layers choose which controls to *show*, never what they are set to.
+- No control from outside the Wi-Fi, no accounts: profiles ship with the app or come from a local folder.
+- **Challenge:** "a phone per player controls their own tone" can only be partly true for family-B plugins. Their phone page will be presets, macros and "edit on the computer", not a full amp face. Say so plainly in the plugin picker.
+
+**Owners:**
+- architect: the profile format and where profiles live.
+- mobile-app: the renderer and layers 2 and 3.
+- plugin-host: slot and macro detection, `IXmlRepresentationController`, a desktop "dump this plugin's controls" tool.
+- companion-sync: serving profiles.
+- ux-designer: the amp face and the family-B page.
+- beginner-advocate: review.
+- qa-tester: profile-against-parameter-list tests.
+
+### B.6 Questions for the owner
+1. Which amp plugins do the band and the people they will share Live Room with actually own, beyond Neural DSP and NAM? That sets the profile order.
+2. May profiles also come from a folder the user can drop files into (no network)? Or only with app releases?
+3. For plugins like AmpliTube or Guitar Rig, is a phone page of "presets plus the plugin's own macros, deep edits on the computer" acceptable?

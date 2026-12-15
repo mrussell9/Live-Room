@@ -130,6 +130,10 @@ def builder(item_id):
         return lambda: centred(0.035, lambda: nolly(h, c))      # the head's cable lies out to the left; the cab is symmetric
     if item_id.startswith("darkglass_"):
         return lambda: darkglass(*item_id.split("_")[1:])
+    if item_id.startswith("nam_"):                              # the built-in amp, as its Amp page draws it (art/nam_amp.py)
+        _, h, c = item_id.split("_")
+        import nam_amp
+        return lambda: nam_amp.stack(RS, h, c)
     if item_id.startswith("plain_"):
         return lambda: centred(0.0, lambda: RS["plain_amp"](item_id.split("_")[1]))
     return {"drums_blue": lambda: drum_kit("blue"), "drums_black": lambda: drum_kit("black"), 

@@ -701,8 +701,15 @@ HEADS = {     # width, height, the panel's share of it, shell, corners, jack hol
 }
 
 
+NOLLY_HEAD_W = float(os.environ.get("NOLLY_HEAD_W", "0.59"))  # the owner, 2026-12-14: the guitar heads this wide (the plugin's are
+# ~80 % of the cab; 0.66 before), their height with it; the knobs' places are shares of the width, the knobs keep their
+# real size; lead as it is (0.58). NOLLY_HEAD_W=0: the heads as they were
+
+
 def nolly_head(b, kind):
     k = HEADS[kind]
+    if NOLLY_HEAD_W and kind != "lead":
+        k = dict(k, w=NOLLY_HEAD_W, h=k["h"] * NOLLY_HEAD_W / k["w"])
     w, h, d, t = k["w"], k["h"], .23, .021 if kind != "lead" else .0035
     front = -d / 2
     X = lambda f: (f - .5) * w

@@ -250,6 +250,16 @@ CABS = {      # width, height, depth, speakers (columns, rows, radius), open bac
 HEAD_W, HEAD_D, PANEL_H = .66, .25, .092
 KNOB_X = [-.185 + k * .066 for k in range(6)]          # Gain, Bass, Middle, Treble, Presence, Volume
 JACK_X, LAMP_X, SWITCH_X = -.262, .222, .272
+# PAGE_HEAD_W (the owner, 2026-12-14: the heads were too wide on their cabs; 0.58, was 0.66): every head that wide, its height and
+# panel with it, the knobs, jack, lamp and switch spaced with it; the knobs and their scales keep their real size. The
+# page's frame follows the head (HEAD_W / .84), so the head is the same size on screen and the cab shows wider round it
+HEAD_S = float(os.environ.get("PAGE_HEAD_W", "0.58")) / HEAD_W
+if HEAD_S != 1.0:
+    HEAD_W, PANEL_H = HEAD_W * HEAD_S, PANEL_H * HEAD_S
+    KNOB_X = [x * HEAD_S for x in KNOB_X]
+    JACK_X, LAMP_X, SWITCH_X = JACK_X * HEAD_S, LAMP_X * HEAD_S, SWITCH_X * HEAD_S
+    for _L in HEADS.values():
+        _L["h"] *= HEAD_S
 KNOB_R = {"amp": 12.5 * MM, "cream": 12.5 * MM, "boost": 9.0 * MM, "board": 9.0 * MM, "board_cream": 9.0 * MM, "board_metal": 9.0 * MM}
 BOARD_CAP = ["board"]                                   # the cap board_scene puts on its knobs (knobs:board_cream ...)
 
@@ -697,9 +707,33 @@ def save_table():
 
 
 # ----------------------------------------------------------------------------- jobs
+AMP_H = int(os.environ.get("AMP_H", "1800"))     # the Amp page's plates run on down the cab (the owner, 2026-12-14: "they should go
+# all the way to the bottom of the image"): 2240 x 1800 fills a page fitted to its width down to 4:3 and a little past it
+CAB_TOP = float(os.environ.get("CAB_TOP", "0"))  # the row of the cab's top front edge, the same in every amp plate (the head grows
+# upward from it); 0: where the tallest head (bass) had it in the old 1136 frame, measured in job_amp
+
+
+def cab_top_row(c):
+    """The row of the cab's top front edge, where the head stands on it (plate pixels)."""
+    return px((0, c["front"], c["h"]))[1]
+
+
 def job_amp(look, kind):
-    global W, H
+    global W, H, CAB_TOP
     W, H = 2240, 1136
+    if not CAB_TOP:                                     # the bass head's old frame, measured: the tallest head, so every head fits
+        clear()
+        b = A.Build(A.Scene(RS))
+        c = cab(b, "2x12", "plain")
+        with group("head_on", (0, -.01, c["h"] + .014)):
+            hd = head(b, "bass")
+        bpy.context.view_layer.update()
+        lift, zc = c["h"] + .014, c["h"] + .014 + hd["zc"]
+        fw = HEAD_W / .84
+        camera((0, -7.0, zc), (0, -.01 - hd["d"] / 2, lift + hd["h"] * .40), fw, centre=(0, lift + hd["h"] + .030 - fw * H / W / 2 - .012))
+        CAB_TOP = round(cab_top_row(c), 1)
+        print("CAB_TOP %.1f (the bass head's old frame, on the 2x12)" % CAB_TOP, flush=True)
+    H = AMP_H
     clear()
     stage()
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
@@ -716,8 +750,12 @@ def job_amp(look, kind):
     aim = (0, -.01 - hd["d"] / 2, lift + hd["h"] * .40)
     fw = HEAD_W / .84                                   # the head 84 % of the frame's width
     top = lift + hd["h"] + .030                          # its handle's top, then a little air
-    plate_cam = camera((0, -7.0, zc), aim, fw, centre=(0, top - fw * H / W / 2 - .012))
-    # (the camera level with the panel; the frame's foot cuts the cab)
+    plate_cam = camera((0, -7.0, zc), aim, fw, centre=(0, top - fw * 1136 / W / 2 - .012))
+    # (the camera level with the panel; the frame's foot cuts the cab.) Then the frame slid up or down so the cab's top edge
+    # is on CAB_TOP in every plate: a shift is in frame widths
+    for _ in range(2):
+        plate_cam.data.shift_y += (CAB_TOP - cab_top_row(c)) / W
+        bpy.context.view_layer.update()
     finish()
     EXPOSURE[0] = .35
     lights(aim, .9, key=1.25, pool=.5)
@@ -740,7 +778,7 @@ def job_amp(look, kind):
     bsdf.inputs["Emission Strength"].default_value = 60.0
     times["on"] = render(os.path.join(d, "on.png"), lb, bloom=True, soft=True)
     head_obj = [o for o in bpy.data.objects if o.name.startswith("head_on")][0]
-    rec = dict(file=name + "/plate.png", size=[W, H], head=look, cab=kind,
+    rec = dict(file=name + "/plate.png", size=[W, H], head=look, cab=kind, cabTop=round(cab_top_row(c), 1),
                knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R[style], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1))
                       for n, k in zip(("Gain", "Bass", "Middle", "Treble", "Presence", "Volume"), knobs)],
                knobStyle=style, on=dict(file=name + "/on.png", at=lb[:2], size=[lb[2] - lb[0], lb[3] - lb[1]], centre=px(head_obj.matrix_world @ Vector((LAMP_X, hd["y"], hd["zc"])))),
@@ -1453,13 +1491,13 @@ def job_pack(ship):
         bpy.data.images.remove(im)
         return np.clip(a * 255 + .5, 0, 255).astype(np.uint8)
 
-    def jpeg(a, name):
+    def jpeg(a, name, quality=85):
         """Blender's own JPEG writer (libjpeg, quality 85, chroma at half size): about 40 % smaller than sips at the same
         number. The view transform is set to Standard so the picture's bytes go out as they are."""
         pngio.write(tmp, a[..., :3])
         scene.view_settings.view_transform, scene.view_settings.look, scene.view_settings.exposure = "Standard", "None", 0.0
         st = scene.render.image_settings
-        st.file_format, st.color_mode, st.quality = "JPEG", "RGB", 85
+        st.file_format, st.color_mode, st.quality = "JPEG", "RGB", quality
         im = bpy.data.images.load(tmp)
         im.save_render(os.path.join(ship, name), scene=scene)
         bpy.data.images.remove(im)
@@ -1476,7 +1514,8 @@ def job_pack(ship):
         h, w = a.shape[0] // f * f, a.shape[1] // f * f
         return (a[:h, :w].astype(np.float32).reshape(h // f, f, w // f, f, -1).mean((1, 3)) + .5).astype(np.uint8)
 
-    out = {"note": "Design/07-built-in-amp.md A16. Positions in plate pixels (2240 x 1136, x right, y down). Layers with 'at' are laid on "
+    out = {"note": "Design/07-built-in-amp.md A16. Positions in plate pixels (each plate's 'size'; x right, y down); an amp plate's 'cabTop' is "
+                   "the row of the cab's top edge, the same in all of them. Layers with 'at' are laid on "
                    "their plate at that point; 'feather' px at a layer's edges fade to the plate.", "plates": {}, "knobs": {}, "small": {}}
     for name, rec in TABLE["plates"].items():
         r = json.loads(json.dumps(rec))
@@ -1510,6 +1549,9 @@ def job_pack(ship):
         if f.startswith("thumb_") and f.endswith(".png"):
             a, key = load(f), f[6:-4]
             out["small"][key] = dict(row=jpeg(pool(a, 4), key + "_112x80.jpg"), list=jpeg(pool(a[10:310, 4:444], 5), key + "_88x60.jpg"))
+    if os.path.exists(os.path.join(OUT, "room_shared.png")):   # (art/amp_page_bg.py: the amp plates' one room) its top rows,
+        a = load("room_shared.png")                             # drawn above a room plate instead of stretching the plate's own
+        out["roomTop"] = dict(file=jpeg(a[:60, :2240], "room_top.jpg", 90), size=[2240, 60])   # (the bass head's handle is in those)
     os.remove(tmp)
     json.dump(out, open(os.path.join(ship, "page.json"), "w"), indent=1)
     total = sum(os.path.getsize(os.path.join(ship, f)) for f in os.listdir(ship))

@@ -133,7 +133,7 @@ function ampView(){
  // the chain: the Pedals tile draws one small outline per pedal on the board
  const n=board.length, anyOn=board.some(b=>b[1]&&!b[2]);
  const pw=n<=1?22:n==2?16:n==3?13:11, tile=`<svg width="56" height="40" viewBox="0 0 56 40" fill="none" stroke="#f2e8d8" stroke-width="1.4">${n?board.map((b,i)=>{const x=28-(n*pw+(n-1)*2)/2+i*(pw+2);return `<rect x="${x}" y="4" width="${pw}" height="32" rx="3"/><circle cx="${x+pw/2}" cy="28" r="${pw>15?4:2.6}"/>`}).join(''):'<rect x="17" y="3" width="22" height="34" rx="4" stroke-dasharray="3 3"/>'}</svg>`;
- const pword=!n?'No pedals':anyOn?'Pedals':'Pedals off', poff=!n||!anyOn;
+ const pword=!n?'No pedals':'Pedals', poff=!n||!anyOn;
  const pages=`<div class="pages"><div class="pg on ${poff?'off':''}">${tile}<span>${pword}</span></div><span class="ar">&rarr;</span><div class="pg">${line.amp}<span>Amp</span></div><span class="ar">&rarr;</span><div class="pg">${line.cab}<span>Cab</span></div></div>`;
  const take=F=='take';
  const edit=`<div style="position:absolute;right:40px;top:100px;display:flex;flex-direction:column;align-items:flex-end;gap:5px">

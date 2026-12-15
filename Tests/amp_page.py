@@ -71,6 +71,15 @@ def run(*lines, timeout=60):
     raise Exception('the driver did not finish: %r' % (lines,))
 def do(line, wait=150): return run('do stagetab ' + line, 'wait %d' % wait)
 def page(i, line, wait=150): return do('amppage %d %s' % (i, line), wait)
+def room_amp(i):
+    """the built-in amp as the equipment room stands it for instrument i (the shipped catalogue): "nam_<head>_<cab>" """
+    f = DRIVE + '/pieces.json'
+    if os.path.exists(f): os.remove(f)
+    who = next(m['id'] for m in lr.get('/state')['members'] if any(r['id'] == i for r in m['rig']))
+    run('do engine pieces %s %s equipment %d %d' % (os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'Assets', 'stage', 'equipment')), f, who, i))
+    d = json.load(open(f))
+    return next((p['item'] for p in d.get('pieces', []) if p['spot'].endswith('.amp')), d.get('error', 'none'))
+
 def dump(i):
     f = DRIVE + '/page.json'
     if os.path.exists(f): os.remove(f)
@@ -168,6 +177,7 @@ def main():
     check('the page stands in the Stage beside the sidebar, live', p.get('live') is True, p)
     d = dump(G)
     check('it opens on the Amp page', d.get('page') == 'amp', d.get('page'))
+    check('with no sounds, the equipment room stands the plain head on the 2 x 12', room_amp(G) == 'nam_plain_2x12', room_amp(G))
     check('the pictures are there (page.json and the plates)', d.get('art') is True)
     check('no amp sound yet: the card says so (A6)', d.get('card') == 'No amp sound yet' and 'small file (.nam)' in d.get('cardText', '') and '.zip' in d.get('cardText', ''), (d.get('card'), d.get('cardText')))
     check('the card adds, and says what plays meanwhile', d.get('cardButtons') == 'Add amp sounds...' and 'you hear the guitar as it comes in' in d.get('cardFoot', ''), (d.get('cardButtons'), d.get('cardFoot')))
@@ -241,9 +251,17 @@ def main():
     page(G, 'page cab'); page(G, 'drop ' + made['cab']); settled_adding(G); page(G, 'adding look 0 4x12'); page(G, 'adding add', 400)
     a = until(lambda: ready(G)['cab']['id'] != '' and ready(G))
     check('the dropped cab is added and chosen', a and a['cab']['name'] == 'cab', a and a['cab'])
+    check('the equipment room stands the built-in amp in the looks chosen: the dark head on the 4 x 12', room_amp(G) == 'nam_dark_4x12', room_amp(G))
     d = dump(G)
     check('the Cab page: the 4 x 12, the microphone in its one position', d.get('plate') == 'cab_4x12' and d.get('dim') == 1.0 and d.get('chooser') == 'cab', (d.get('plate'), d.get('dim'), d.get('chooser')))
     shots(G, 'cab')
+    if '--cab-shots' in sys.argv:   # (a picture of the Cab page with each cab's look, and nothing more: a quick run for the pictures alone)
+        for look in ('1x12', '2x12', '4x10', '4x12'):
+            page(G, 'look %s %s' % (a['cab']['id'], look)); page(G, 'page amp'); page(G, 'page cab', 300)
+            check('the Cab page draws the %s' % look, dump(G).get('plate') == 'cab_' + look, dump(G).get('plate'))
+            shots(G, 'cab-' + look)
+        page(G, 'press cab'); shots(G, 'cab-off'); page(G, 'press cab')   # (the tile reads Cab, dimmed: the owner, 2026-12-14)
+        return
     page(G, 'press cab'); d = dump(G)
     check('Cab off: the switch reaches the engine and the picture is drawn at 40 %', value_of(G, 'Cab') == 0.0 and abs(d.get('dim', 0) - 0.4) < 0.01, (value_of(G, 'Cab'), d.get('dim')))
     shots(G, 'cab-off')
@@ -536,6 +554,9 @@ def main():
         say('        %-17s %s  ground %s  gear %s' % (label, '  '.join('%s %s' % (k, sm.get(k)) for k in ('input', 'chain', 'chooser', 'aboveGear')), sm.get('ground'), sm.get('gear')))
         if label == 'Pedals' and d.get('fill'):   # (the floor is the whole page, no flat ground: the owner, 2026-12-12)
             check('Pedals: the floor picture covers the whole page, edge to edge', d.get('covers') is True, d.get('covers'))
+        elif label != 'Pedals':   # (the Amp and Cab plates are rendered in the room: the room runs up behind the strip, darkened there, no flat band of ground: the owner, 2026-12-14)
+            strip = [tuple(int(sm[k][i:i + 2], 16) for i in (0, 2, 4)) for k in ('input', 'chain', 'chooser') if sm.get(k)]
+            check('%s: the room behind the strip, darkened (no flat brown band)' % label, len(strip) == 3 and max(max(c) for c in strip) <= 0x38, strip)
         else:
             check('%s: the four samples within 3 steps of 255' % label, spread(sm) <= 3, spread(sm))
     lr.cmd(a='ampSound', id=G, sound=CRUNCH, wait=0.3); ready(G); page(G, 'page amp')
@@ -589,7 +610,7 @@ def main():
     p = b['pedals'][0]; on = p['on']
     check('the Boost: layout 2, slate, its Drive and Tight on the art\'s places', p['layout'] == 2 and p['paint'] == 'slate' and p['kinds'] == ['drive', 'tight'] and len([k for k in p['knobs'] if k['visible']]) == 2, p)
     check('its line: one pedal, the long form', p['line'] == ('Boost on' if on else 'Boost off \u00b7 click the footswitch to turn it on'), p['line'])
-    check('the tile says Pedals or Pedals off, and names them in its help', b['tile'] == ('Pedals' if on else 'Pedals off') and b['tileHelp'].startswith('Pedals: Boost '), (b['tile'], b['tileHelp']))
+    check('the tile says Pedals, on or off, and names them in its help', b['tile'] == 'Pedals' and b['tileHelp'].startswith('Pedals: Boost '), (b['tile'], b['tileHelp']))
     shots(G, 'board-1')
     board('boost', GREEN); b = B(); g = b['pedals'][1]
     check('two: the order marks and one chevron; Green Drive after the Boost, put on and on, three knobs (Level always)', b['marks'] and b['chevrons'] == 1 and names(b) == ['Boost', 'Green Drive'] and g['on'] and g['layout'] == 3 and sorted(g['kinds']) == ['drive', 'level', 'tone'], (b['marks'], b['chevrons'], g))
@@ -632,7 +653,7 @@ def main():
     check('Green Drive\'s footswitch turns it off; the line says so (short form, four pedals)', not b['pedals'][1]['on'] and b['pedals'][1]['line'] == 'Green Drive off \u00b7 click the footswitch', b['pedals'][1]['line'])
     for i in range(4):
         if bp(i)['on']: page(G, 'board press footswitch %d' % i)
-    check('all off: the tile reads Pedals off', B()['tile'] == 'Pedals off', B()['tile'])
+    check('all off: the tile still reads Pedals (dimmed)', B()['tile'] == 'Pedals', B()['tile'])
     for i in range(4): page(G, 'board press footswitch %d' % i)
     check('all on: Pedals', B()['tile'] == 'Pedals' and all(p['on'] for p in B()['pedals']), [p['on'] for p in B()['pedals']])
     page(G, 'board hold 2 on'); shots(G, 'board-held'); page(G, 'board hold 2 off')

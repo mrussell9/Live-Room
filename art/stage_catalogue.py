@@ -19,6 +19,7 @@ comes from art/stage_items.py's builders, its sources and licences from art/item
     composite:<band>    only the second of the two
                         (LIVEROOM_STAGE_ROOM=equipment: the equipment room, art/stage/equipment.json, the same jobs)
     cutouts             the sidebar's small pictures of every kind of gear, 480 x 360 with alpha -> cutouts/ (run it alone)
+    cutouts:nam         the same of the built-in amp's sixteen stacks (art/nam_amp.py)
     index               stage.json and credits.json from what is in <out dir>
 
 Finished layers are skipped by pilot, place and catalogue, so a run can be stopped and started again. stage.json and
@@ -1056,8 +1057,9 @@ def plain_rack():
             cyl(0.016, 0.015, (sx * 0.23, sy * 0.15, 0.0075), m=RS["mat_rubber"](), seg=24)
 
 
-def job_cutouts():
-    """The sidebar's small pictures: each item alone, from a little to one side and above, in plain soft light, no floor."""
+def job_cutouts(which=None):
+    """The sidebar's small pictures: each item alone, from a little to one side and above, in plain soft light, no floor.
+    which: "nam" for the built-in amp's sixteen stacks (nam_<head>_<cab>) instead of CUTOUTS."""
     os.makedirs(os.path.join(OUT, "cutouts"), exist_ok=True)
     for o in scene.objects:
         if o.type in ("MESH", "CURVE", "LIGHT"):
@@ -1078,7 +1080,7 @@ def job_cutouts():
     r.resolution_x, r.resolution_y = 480, 360
     cam.data.dof.use_dof = False
     s = r.image_settings
-    for item in CUTOUTS:
+    for item in (CUTOUTS if which is None else [i["id"] for i in ITEMS["items"] if i["id"].startswith(which + "_")]):
         path = os.path.join(OUT, "cutouts", item + ".png")
         if os.path.exists(path):
             continue

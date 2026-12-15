@@ -86,6 +86,7 @@ public:
     var knobStyle (const String& style) const   { return table["knobs"][Identifier (style)]; }
     var small (const String& key) const   { return table["small"][Identifier (key)]; }
     var board() const                     { return table["board"]; }   // (the Pedals page's board: Design/07 A17, 5d 10)
+    var roomTop() const                   { return table["roomTop"]; }   // (the shared room's top rows, no gear in them: drawn above a room amp plate)
 
     Image image (const String& file)
     {
@@ -5671,7 +5672,7 @@ var Page::describeBoard() const
     const auto marks = all.size() >= 2 || (editing && ! all.isEmpty());
     o->setProperty ("marks", marks);
     o->setProperty ("chevrons", marks ? all.size() - 1 : 0);
-    o->setProperty ("tile", entries.isEmpty() ? "No pedals" : anyOn ? "Pedals" : "Pedals off");
+    o->setProperty ("tile", entries.isEmpty() ? "No pedals" : "Pedals");
     o->setProperty ("tileHelp", tabs[0]->getProperties()[ui::helpTextId]);
     o->setProperty ("drag", Array<var> { dragFrom, dragTo });
     o->setProperty ("dragOver", dragOver);
@@ -6070,9 +6071,24 @@ void Page::layout()
     //  sides: the owner, 2026-12-12, "make the floor go all the way across")
     const auto wideView = onCab() && plate["view"].isArray();
 
+    // (a tall amp plate, one with "cabTop": the cab runs past its bottom edge and its top is on the same row in every
+    //  plate, so the page fits it to its width and lets it run off the bottom; every head shows the same cab and there
+    //  is no gap under the amp: the owner, 2026-12-14)
+    const auto tallAmp = onAmp() && plate["cabTop"].isDouble() && plate["size"].isArray();
+
     if (wideView)
         placed.box = { (float) (double) plate["view"][0], (float) (double) plate["view"][1], (float) (double) plate["view"][2], (float) (double) plate["view"][3] };
-    placed.scale = jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * (onCab() ? 1.0f : 1.12f) / placed.box.getHeight());   // (the Cab page: all of it, the microphone stand's foot included)
+    if (tallAmp)
+        placed.box = { 0.0f, 0.0f, (float) (double) plate["size"][0], (float) (double) plate["size"][1] };
+    // (an amp rendered in the room is sized by the page's height, so the same amount of cab shows under every head, with
+    //  or without a card, in every window: the owner, 2026-12-14, "I want the same amount of cab on each of them"; the
+    //  room beyond the plate's sides is drawn out to the page's edges in compose)
+    const auto roomAmp = tallAmp && plate["room"].isBool() && (bool) plate["room"];
+    constexpr auto cabShown = 260.0f;   // (plate pixels of cab under the head's feet: as at 1440 x 900 when this was approved)
+
+    placed.scale = roomAmp ? (float) pic.getHeight() / ((float) (double) plate["cabTop"] + cabShown - placed.box.getY())
+                 : tallAmp ? (float) pic.getWidth() / placed.box.getWidth()
+                           : jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * (onCab() ? 1.0f : 1.12f) / placed.box.getHeight());   // (the Cab page: all of it, the microphone stand's foot included)
 
     // (the Pedals page, when its plate says so: the floor is the whole page, edge to edge, the strip and the chain drawn
     //  over it; no ground, no fade: the owner, 2026-12-12, "no need to fade to that brown at the top")
@@ -6103,10 +6119,24 @@ void Page::layout()
             lowest = jmax (lowest, (float) (double) plate["knobs"][i]["centre"][1] + 110.0f);
 
         if (lowest <= 0.0f) lowest = 760.0f;
-        placed.scale = jmax (0.2f, jmin (placed.scale, (float) (pic.getHeight() - shift) / (lowest - placed.box.getY())));
+
+        if (roomAmp)
+            // (an amp in the room does not move for the card: the card stands over the room and the top of the head,
+            //  and the head, its knobs and the cab under it stay where they are on every page)
+            shift = 0;
+        else
+            placed.scale = jmax (0.2f, jmin (placed.scale, (float) (pic.getHeight() - shift) / (lowest - placed.box.getY())));
     }
 
     card->setVisible (kind != CardKind::none);
+
+    // (a tall amp plate that would still end above the page's bottom, on a page taller than the plate's shape: larger,
+    //  so it reaches the bottom, its sides cropped evenly)
+    const auto roomCab = onCab() && plate["room"].isBool() && (bool) plate["room"];   // (and a cab in the room, the same)
+
+    if (((tallAmp && ! roomAmp) || roomCab) && (float) (pic.getY() + shift) + placed.box.getHeight() * placed.scale < (float) getHeight())
+        placed.scale = ((float) getHeight() - (float) (pic.getY() + shift)) / placed.box.getHeight();
+
     placed.origin = { (float) pic.getCentreX() - placed.box.getWidth() * placed.scale * 0.5f, (float) (pic.getY() + shift) };
 
     if (wideView && plate["size"].isArray())   // (the plate's own width either side of the view, as far as the page's sides)
@@ -6346,7 +6376,8 @@ void Page::compose()
     }
 
     edges.average = backdrop.ground;
-    g.setColour (backdrop.ground);
+    // (a room plate dims toward black, not the warm ground: the owner, 2026-12-14, the red wash over Cab off)
+    g.setColour (plate["room"].isBool() && (bool) plate["room"] && ! pedalsFill() ? Colours::black : backdrop.ground);
     g.fillRect (all);
 
     if (! image.isValid())
@@ -6385,7 +6416,11 @@ void Page::compose()
         }
     }
 
-    if (! pedalsFill())
+    // (a plate rendered in the equipment room: the room is the page's picture, edge to edge, so nothing is taken away
+    //  and nothing fades: the owner, 2026-12-14, "render in room")
+    const auto roomPlate = plate["room"].isBool() && (bool) plate["room"];
+
+    if (! pedalsFill() && ! roomPlate)
     {
         // the gear only: the wall is taken away (the ground shows), the gear fading into it at its edges; the floor and
         // anything else reaching the plate's own edges fade over 24 points there
@@ -6424,8 +6459,58 @@ void Page::compose()
     }
 
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.setOpacity (pedalsFill() ? dim : 1.0f);   // (the whole-page floor dims as a whole, toward the ground)
+    g.setOpacity (pedalsFill() || roomPlate ? dim : 1.0f);   // (the whole-page floor, or the room, dims as a whole, toward the ground)
+
+    // (the room runs up behind the strip, never a flat band of ground under the controls: the owner, 2026-12-14, "a
+    //  brown bar across the top under the buttons". Above the plate's top edge its top rows, the room out of focus
+    //  there, are drawn stretched up to the page's top)
+    if (roomPlate && ! pedalsFill())
+    {
+        // (and beyond its sides, when the page is wider than the plate as placed: its outer columns, the same way)
+        const auto band = 40;
+        const auto sx = roundToInt (placed.box.getX()), sy = roundToInt (placed.box.getY());
+        const auto sw = roundToInt (placed.box.getWidth()), sh = roundToInt (placed.box.getHeight());
+        const auto ax = roundToInt (area.getX()), ay = roundToInt (area.getY()), aw = roundToInt (area.getWidth()), ah = roundToInt (area.getHeight());
+        const auto right = ax + aw, w = getWidth();
+
+        // (above an amp plate, the shared room's own top rows: a tall head's handle reaches the plate's top rows, and
+        //  stretching those would draw it again, ghostly, behind the strip)
+        const auto top = art.image (art.roomTop()["file"].toString());
+        const auto useTop = onAmp() && top.isValid();
+
+        if (ay > 0 && useTop)
+            g.drawImage (top, ax, 0, aw, ay + 1, sx * top.getWidth() / jmax (1, (int) (double) plate["size"][0]), 0,
+                         sw * top.getWidth() / jmax (1, (int) (double) plate["size"][0]), top.getHeight());
+        else if (ay > 0)
+            g.drawImage (image, ax, 0, aw, ay + 1, sx, sy, sw, band);
+        if (ax > 0)
+        {
+            g.drawImage (image, 0, ay, ax + 1, ah, sx, sy, band, sh);
+            if (useTop) g.drawImage (top, 0, 0, ax + 1, jmax (0, ay) + 1, 0, 0, band, top.getHeight());
+            else        g.drawImage (image, 0, 0, ax + 1, jmax (0, ay) + 1, sx, sy, band, band);
+        }
+        if (right < w)
+        {
+            g.drawImage (image, right - 1, ay, w - right + 1, ah, sx + sw - band, sy, band, sh);
+            if (useTop) g.drawImage (top, right - 1, 0, w - right + 1, jmax (0, ay) + 1, top.getWidth() - band, 0, band, top.getHeight());
+            else        g.drawImage (image, right - 1, 0, w - right + 1, jmax (0, ay) + 1, sx + sw - band, sy, band, band);
+        }
+    }
+
     g.drawImage (layer, area);
+
+    // (and darkened under the strip so its words and knobs read, fading out just below it)
+    if (roomPlate && ! pedalsFill())
+    {
+        const auto below = (float) stripHeight + 22.0f + 36.0f;
+        ColourGradient shade (Colours::black.withAlpha (0.55f), 0.0f, (float) stripHeight - 20.0f,
+                              Colours::black.withAlpha (0.0f), 0.0f, below, false);
+        g.setOpacity (1.0f);
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.fillRect (Rectangle<float> (all.getWidth(), (float) stripHeight - 20.0f));
+        g.setGradientFill (shade);
+        g.fillRect (Rectangle<float> (0.0f, (float) stripHeight - 20.0f, all.getWidth(), below - ((float) stripHeight - 20.0f)));
+    }
 }
 
 //==============================================================================
@@ -6620,7 +6705,7 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
     // strength and underlined; a part that is off is dimmed and says so.
     const auto on = amp.view == v;
     const auto noCab = v == Processor::View::cab && amp.cab().id.isEmpty();
-    // (the Pedals tile: one pedal drawn, "Pedals off" when none is on, "No pedals" when the
+    // (the Pedals tile: one pedal drawn, the word "Pedals" (dimmed when none is on), "No pedals" when the
     //  board is empty, dimmed like No cab: A17.2)
     const auto onBoard = v == Processor::View::pedals ? amp.board() : Array<Processor::BoardEntry>();
     auto anyOn = false;
@@ -6678,10 +6763,10 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
         g.strokePath (p, line);
     }
 
-    // ("No cab" when none is chosen; "Cab off" only for one that is there and switched off. Held to 4.5:1 against
+    // ("No cab" when none is chosen; "Cab", dimmed, for one that is there and switched off. Held to 4.5:1 against
     //  the surface behind it, on every plate)
     const auto word = v == Processor::View::pedals ? "Pedals" : v == Processor::View::amp ? "Amp" : "Cab";
-    const auto words = noCab ? String ("No cab") : noPedals ? String ("No pedals") : word + String (off ? " off" : "");
+    const auto words = noCab ? String ("No cab") : noPedals ? String ("No pedals") : word   /* (the tiles are just Pedals and Cab, dimmed when off: the owner, 2026-12-14) */;
     const auto label = Rectangle<int> (b.getWidth(), 14).withPosition (b.getX(), b.getY() + 44);
     const auto text = readable (on ? warm1 : warm2, label);
     g.setColour (text);

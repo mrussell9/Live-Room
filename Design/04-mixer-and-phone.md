@@ -1,6 +1,6 @@
 # Mixes tab and phone remote: design spec
 
-Mockups: `Design/mockups/mixer.html` (five desktop states, built by `Design/mockups/src/build_mixer.py`: the Main mix with three players; Yash's mix with four, with pan, both mutes and the limiter light; eight players at 1240 with the Hears through menu open; the empty state; a close-up of the strip's top at 64 and 119 px, revision of 2026-12-08) and `Design/mockups/phone.html` (nine phone screens at 390 x 844, built by `build_phone.py`). Run either script to rebuild its page.
+Mockups: `Design/mockups/mixer.html` (five desktop states, built by `Design/mockups/src/build_mixer.py`: the Main mix with three players; Yash's mix with four, with pan, both mutes and the limiter light; eight players at 1240 with the Hears through menu open; the empty state; a close-up of the strip's top at 64 and 119 px, revision of 2026-12-08) and `Design/mockups/phone.html` (nine phone screens at 390 x 844, built by `build_phone.py`); and `Design/mockups/amp-looks.html` frames H to I2 (the amp's How it looks on the phone, 2.6, 2026-12-14). Run either script to rebuild its page.
 
 This spec follows `02-direction.md`, above all **one home per setting** (its section 2). Where it adds something the direction does not have, it says **New**. Where the engine has to learn something, it says **Engine**. Words are from the glossary: player, instrument, channel, Main mix, *Name*'s mix, Hears through, Output master, click, take.
 
@@ -501,7 +501,7 @@ Sizes: every touch target is at least 44 x 44 px; fader thumbs are 30 x 34 insid
 - **Preset bar**: previous, name (tap for the preset folders), "edited" mark, next, **Bypass**.
 - **Section tabs**: Utility, Amp, Pedals, Cab, EQ, Post FX, exactly today's sections and contents.
 - **The amp**, drawn as hardware as today: Imperial MK II badge, Amp on, Rhythm channel (Volume, Treble, Bass), Lead channel (Volume, Tone, Mid bite), Reverb, Tremolo (Speed, Depth), Rhythm / Lead switch. Knobs: drag up or right, double-tap resets, the big read-out appears while dragging. The amp picture keeps its own colours (it is a picture of a thing, like the Stage's room); the chrome round it is neutral.
-- "..." in the name bar: **Instrument setup** sheet with today's set-up items: rename this instrument, Sound (which plugin), Amp in the room (colour or none), Input, **Plugin window on the Mac** (today's Window view with zoom), Add an instrument or mic, Remove this instrument.
+- "..." in the name bar: **Instrument setup** sheet with today's set-up items: rename this instrument, Sound (which plugin), How it looks (the amp's picture, 2.6), Input, **Plugin window on the Mac** (today's Window view with zoom), Add an instrument or mic, Remove this instrument.
 
 **5. My sound, vocals (Mantra)**
 - Same switch, card (no Live button for a microphone) and preset bar.
@@ -563,7 +563,7 @@ Sizes: every touch target is at least 44 x 44 px; fader thumbs are 30 x 34 insid
 | "Edit *plugin* >" | Not needed: the plugin's controls are the My sound tab itself |
 | Drums: Plugin / "Kit's own sound (USB)", and the hint about the stereo input | Drummer's My sound card |
 | Drums: "Kit setup >" | Kit tab, **Kit setup** |
-| "Amp" chooser (Turquoise, Red, Brown, Cream, Show the amp, No amp in the room) | Instrument setup > Amp in the room |
+| "Amp" chooser (Turquoise, Red, Brown, Cream, Show the amp, No amp in the room) | **How it looks** (2.6, 2026-12-14): today a row **Amp picture** in the card opening a sheet; after stage 5 the same sheet from Instrument setup. It covers every guitar or bass with a plugin, not only the three |
 | "Input" chooser, "(not connected)" | Instrument setup > Input |
 | "Remove *instrument*" (with confirm) | Instrument setup > Remove |
 | "Loading *plugin*..." and plugin error note | Shown in place of the plugin area on My sound |
@@ -617,6 +617,48 @@ New on the phone: More me, groups, All channels, Undo, mute-me in the dock, Copy
 **Beginner.** Taps their name once. Sees More me and four faders. Drags More me. That is the whole job for most players. The tab bar shows where sound and recording are.
 
 **Expert.** Opens groups or All channels and sets every source; uses the amp, pedal and EQ sections; the drummer edits curves, notes and pedal positions; anyone records, names and plays back takes.
+
+### 2.6 How it looks on the phone (2026-12-14, amp looks Phase 1)
+
+**Proposed by the ux-designer, step 1a of `docs/amp-looks-plan.md` (section 9); the Mac's half is `Design/03-stage.md` revision V. Second version the same day, after the beginner-advocate's review (`03-stage.md` V21). Not yet reviewed by the mobile-app agent; nothing built.** Mockup: `Design/mockups/amp-looks.html`, frames H to I2. It is drawn in `Assets/remote.html` as the page is today (stage 5 has not started): its cards, `.field` rows, `.seg` buttons and full-screen `.sheet`. When stage 5 comes, the same sheet opens from **Instrument setup** (2.2 screen 4) instead of from the card; nothing in it changes.
+
+**It replaces today's Amp chooser** (Tone King: four colours and "No amp in the room"; Nolly: "Show the amp" / "No amp in the room"; nothing for any other plugin). Every guitar, bass or acoustic whose `rig` row has `ampCan` gets it; nothing is shown where `ampCan` is false (Direct, keys, drums, microphones).
+
+**In the card: one row.** Where the Amp chooser stood, between the plugin's button and Input, a `.field` row whose label **Amp picture** stands above a full-width button (beside it, the words were cut: 118 points left for 156 in the mockup) styled as the page's `select` (the same well, 42 high) holding the stack's picture at 40 x 30 (`/art/look/<ampItem>.png`; none for a look-alike or No amp), the words the Mac's folded row says (**Dark · 4 x 12 · 3 pedals**, **Matches the plugin (Tone King)**, **No amp**: `03-stage.md` V3) and **Change** at its right end. A tap opens the sheet. One row because the card already holds Live, Mute, Volume, Sound, Edit, Input and Remove, and the picker is a set-up choice, not something played with (2.3, "No set-up on the main screens").
+
+**The sheet** (`.sheet`, as Presets): head **‹ Electric** · **How it looks** · **Done**. Under the head, grey: "Picture only: the sound is the same." Then, top to bottom:
+
+| Part | What | Sends |
+|---|---|---|
+| **The picture** | The stack as the rooms draw it now, `/art/look/<ampItem>.png`, about 240 x 180 on the card's ground. A look-alike: no picture, the words "Now: Tone King Imperial's own amp, Cream combo. Choose a head or cab to use one of ours." in its place. Hidden: the words "No amp in the room" | |
+| **Following** (only when `ampFollows` is not empty) | A wide button **Matches the amp sound** (`sound`) or **Matches the plugin** (`plugin`), lit (`.on`) when `ampHead` and `ampCab` are both empty | `ampLook` with head `""`, cab `""`, board as read |
+| **Amp colour** (only `ampKind` `toneking`, while following) | `.seg` of four: Turquoise, Red, Brown, Cream | Today's `amp` with choice 0 to 3 |
+| **Head** | Caption, then `.seg` of four from `ampLooks.heads` (Plain, Bright, Dark, Bass) | `ampLook` with the head tapped and the cab drawn now |
+| **Cab** | Caption, then `.seg` of four from `ampLooks.cabs` (1 x 12, 2 x 12, 4 x 12, 4 x 10) | `ampLook` with the cab tapped and the head drawn now |
+| **Pedals** | `ampBoardKind` `picture`: `.seg` **None 1 2 3 4** and the grey line "Just a picture. Your pedals are inside AmpliTube 5." · `real`: **Shown · None** and "The pedals on your board, as on the amp's Pedals page." · `own`: **Shown · None** · `""`: the row grey | `ampLook`, the board tapped (`none`, `1` to `4`; **Shown** sends `""`), head and cab as read |
+| **Hide amp** | A wide toggle at the foot, lit while there is no amp (`amp` is -1) | Today's `amp`: choice -1 to hide; to show, see below |
+
+- **Lit is what the room draws, the Mac's rule** (`03-stage.md` V5). The page lights the head and cab of `ampItem` (`nam_<head>_<cab>`) and the pedal count of `ampBoardItem` (or None when it is empty and `ampBoardKind` is `picture`), whether chosen or followed. **Matches** lit is the only sign of following. No half-lit state, no extra class.
+- **Choosing a head or cab while following turns Matches off**: the tap sends the part tapped and the other part as drawn now (`id`, `head`, `cab`, `board`, all three every time), so nothing keeps following silently. A tap on a part already lit sends nothing.
+- The page holds the control for about a second after a tap, as every control does (2.3), so the answer does not fight the finger, then shows what the Mac says.
+- **The sheet stays open** after a tap, so several looks can be tried; the picture changes when the answer comes. **Done**, **‹ Electric** or the phone's back gesture close it.
+- **During a take** (`recording` or `countingIn`): the card's row and the whole sheet are grey, and the sheet's first line reads "Not while recording: press Stop first." in place of the picture-only line. A tap does nothing. The take rule is kept, and is a change for the owner's band: **for the release notes**, "A phone can no longer hide or show an amp during a take, as on the Mac. Press Stop first."
+- **A refusal or no answer** shows on the page's one message line (2.3): "Live Room did not answer, so nothing was changed."
+- **Hide amp on**: the picture reads "No amp in the room"; Head, Cab and Pedals stay, grey, showing what was drawn.
+- **Showing the amp again on Tone King**: today `amp` 0 to 3 is also Tone King's colour, so turning Hide amp off must not send 0 (turquoise) by accident. The page sends the colour it last saw shown (Cream when it never saw one); companion-sync to say whether the server keeps the colour apart from the hidden state, in which case any number shows and keeps it. **To settle at 1e.**
+- **Two phones, or the Mac and a phone**, change the same value: the last to arrive stays and everyone reads it on their next look (plan section 9).
+
+**Words.** The Mac's, with the phone's two differences: the sheet's title is **How it looks** (the "picture only" is in the line under it, where a phone's title has no room), and the built-in amp's pedals line names no player ("your board"), because the phone is the player's own. **Hide amp** replaces today's "No amp in the room" as the button; "No amp in the room" stays as what the empty picture says, and the card's row says **No amp**. No "impulse response" anywhere in the sheet.
+
+**The plugin list on the phone** (`03-stage.md` V16): the Sound chooser lists the other plugins by the same rule as the Mac (offered when the band shows them, or when nothing but the built-in amp is made for the instrument), under an `optgroup` **More amps and effects on this Mac**. Today's "(other)" after their names goes.
+
+**For mobile-app and companion-sync** (plan step 1e): the `rig` fields `ampCan`, `ampHead`, `ampCab`, `ampBoard`, `ampBoardKind`, `ampBoardItem`, `ampFollows`, `ampItem` and `/state`'s `ampLooks` as the plan's section 9 has them; the `ampLook` command; `amp` kept for Hide amp and Tone King's colours; `/art/look/<item>.png`; a mark on the other plugins in `band.plugins` so the page can group them (in place of the tab ending a name). The page draws no list of heads or cabs of its own: it reads `ampLooks`, so a head added later appears by itself. For a look-alike the "Now: ..." line needs the plugin's short name and, for Tone King, the colour's name: from `rig.plugin` and `amp`, or a field companion-sync adds.
+
+**Not checked:** the sheet at 320 wide (an iPhone SE): five pedal buttons at `.seg`'s 40 high and 6 gap fit in 288; the four cab words ("4 x 12") at 14 px were not measured. The picture's weight over Wi-Fi (`/art/look/` serves the 480 x 360 cut-out; plan section 18 also lists it).
+
+### 2.7 Neural Amp Modeler's screen (2026-12-14)
+
+**Proposed by the ux-designer, not yet reviewed; nothing built.** The built-in amp gets a screen of its own, as Tone King, Nolly and Darkglass have: `Design/08-phone-amp.md`, mockup `Design/mockups/phone-amp.html`. Presets first, then **Tuning, Gate, Doubler and levels** (one folded row that always shows Transpose, Gate and Doubler; it replaces 2.3's proposed "Before and after the amp", the owner to choose), the chain **Pedals · Amp · Cab** as the page turner, and the page. Part N is built from today's commands (`param`, `preset`, `board`, `states`); Part L needs engine and protocol steps first (08 P6: the amp sound's and cab's names and states, choosing them from the phone, the meters, saving presets). It replaces the built-in amp's rows in 2.4 ("Generic plugin controls" for this plugin) and `07-built-in-amp.md` A11. In stage 5 its preset bar, folded row, chain and page sit under the My sound card unchanged (08 P8).
 
 ---
 
