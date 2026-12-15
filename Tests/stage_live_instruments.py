@@ -50,7 +50,7 @@ def items(g): return {i['key']: i for i in g['items']}
 def levels(): return {r['id']: (r['db'], r['muted']) for r in rigs().values()}
 
 os.makedirs(SHOTS, exist_ok=True)
-lr.fresh_band()
+lr.made_up_band()
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'

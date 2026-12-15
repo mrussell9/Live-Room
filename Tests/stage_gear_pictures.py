@@ -46,7 +46,7 @@ def settle():
         if all(not r.get('loading') for r in rigs().values()): return
         time.sleep(0.5)
 
-os.makedirs(SHOTS, exist_ok=True); lr.fresh_band(); shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+os.makedirs(SHOTS, exist_ok=True); lr.plugin_band(); shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE; os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
 lr.start(wait_for_kit=False); time.sleep(3)
 try:

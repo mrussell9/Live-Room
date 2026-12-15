@@ -17,7 +17,7 @@ snare_curve = "JSON.stringify(view.sd.map.pieces.find(p => p.label === 'Snare').
 kick_curve = "JSON.stringify(view.sd.map.pieces.find(p => p.label === 'Kick').curve)"
 hint = "[...document.querySelectorAll('.sd3 .panel p.hint')].filter(p => p.style.display !== 'none').map(p => p.textContent).join(' / ')"
 
-fresh_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
+drum_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
 change(a='padDefaults', what='curve', box=-1)
 print('--- 390 wide')
 lines = run(open_drums() + LOG + wait(1.5)

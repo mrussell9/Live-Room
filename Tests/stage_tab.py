@@ -78,8 +78,8 @@ def settle(test, seconds=20):
         time.sleep(0.25)
     return False
 
-# ============================================================ the band (a copy of the real one)
-lr.fresh_band()
+# ============================================================ the made-up band (Tests/fixtures/made_up_band.xml)
+lr.plugin_band()
 start_copy()
 pid = int(open(lr.WORK + '/pid').read())
 try:
@@ -550,7 +550,7 @@ finally:
 
 # ============================================================ a band whose only instrument is a kit with no MIDI device
 # (the take leaves such a kit out, so Record take refuses: it says why, not "nobody in the band"; then an amp with no input beside it)
-lr.fresh_band()
+lr.plugin_band()
 tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
 drummer = next((m for m in root.findall('Member') if m.get('type') == '0' and 'Superior' in ((m.find('PLUGIN').get('name', '') if m.find('PLUGIN') is not None else ''))), None)
 if drummer is None:
@@ -596,7 +596,7 @@ else:
         lr.stop()
 
 # ============================================================ an empty band
-lr.fresh_band()
+lr.plugin_band()
 tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
 for m in root.findall('Member'): root.remove(m)
 tree.write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)

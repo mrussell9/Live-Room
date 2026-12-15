@@ -23,7 +23,7 @@ def heard():
     L = lr.readwav(f)[0][SR // 2: SR + SR // 4]
     return 10 * math.log10(sum(x * x for x in L) / max(1, len(L)) + 1e-16)
 
-fresh_band(); start(); quiet_band()
+made_up_band(); start(); quiet_band()
 try:
     tone = lr.WORK + '/tone.wav'; w = wave.open(tone, 'wb'); w.setnchannels(1); w.setsampwidth(3); w.setframerate(SR)
     w.writeframes(b''.join(struct.pack('<i', int(8388607 * 10 ** (-70 / 20) * math.sin(2 * math.pi * 150 * i / SR)))[:3] for i in range(SR * 2))); w.close()

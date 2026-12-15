@@ -27,9 +27,12 @@ def show(rows):
         if k != last: print('   %-7s rec=%-5s preset=%r index=%s edited=%s valid=%s | row edited=%s %r | settings %s (%d chars)' % (r['t'], r['recording'], r['name'], r['index'], r['edited'], r['valid'], r['rowEdited'], r['rowEditedName'], r['hash'], r['len'])); sys.stdout.flush()
         last = k
 
-lr.fresh_band(); lr.start()
+lr.drum_band(); lr.start()
 fails = []
 try:
+    for _ in range(60):   # (the made-up kit starts as the plugin comes, with no saved settings: its preset is known a moment after it loads)
+        if lr.get('/values?id=%d' % lr.DRUMS).get('preset', -1) >= 0: break
+        time.sleep(0.5)
     before = watch('before', SECONDS); show(before)
     lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=41, wait=1.0)
     took = lr.get('/state')['band'].get('recordingBand') is True

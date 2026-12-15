@@ -12,7 +12,7 @@ def notes_at(n): return sorted(x for a in box(n)['pads'] if not a['control'] for
 def where(note): return [p['box'] for p in drummap()['pieces'] if any(note in a['notes'] for a in p['pads'] if not a['control'])]
 def mine(): return drummap()['myKit']
 
-fresh_band()
+drum_band()
 try:
     start(); quiet_band()
     kits = [x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets']]

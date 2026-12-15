@@ -6,7 +6,7 @@
 # step (one point larger everywhere) nothing in the toolbar is cut or overlapping, and Record take's "Song" caption gives
 # way in its turn. Silent test copy with its own data folder (Tests/lr.py); never
 # the real app.
-#   python3 Tests/stage_shots.py            the band (a copy of the real one) at 1440 and 1240, then an empty band
+#   python3 Tests/stage_shots.py            the made-up band (Tests/fixtures/made_up_band.xml) at 1440 and 1240, then an empty band
 # Pictures go to Design/build/stage3b/.
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -67,7 +67,7 @@ def lane_checks(d, n, width):
 
 def sweep(width, height, pictures, most=8):
     """from one player to `most` at this window size: the lane at each count"""
-    lr.fresh_band()
+    lr.made_up_band()
     start_copy(args=('--size', str(width), str(height)))
     try:
         time.sleep(3)
@@ -96,8 +96,8 @@ def sweep(width, height, pictures, most=8):
     finally:
         lr.stop()
 
-# --- the band (a copy of the real one), 1440 x 900
-lr.fresh_band()
+# --- the made-up band (Tests/fixtures/made_up_band.xml), 1440 x 900
+lr.made_up_band()
 start_copy(args=('--size', '1440', '900'))
 try:
     time.sleep(3)   # (plugins settle)
@@ -169,7 +169,7 @@ sweep(1440, 900, {4: 'stage-4-players-1440.png', 8: 'stage-8-players-1440.png'})
 sweep(1240, 760, {8: 'stage-8-players-1240.png', 10: 'stage-10-players-1240.png', 12: 'stage-12-players-1240.png'}, most=12)
 
 # --- 1240 x 760, the smallest window, after the type step: the toolbar's items whole and apart, Record take's caption
-lr.fresh_band()
+lr.made_up_band()
 start_copy(args=('--size', '1240', '760'))
 try:
     time.sleep(3)
@@ -208,7 +208,7 @@ finally:
 
 # --- an empty band
 import xml.etree.ElementTree as ET
-lr.fresh_band()
+lr.made_up_band()
 tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
 for m in root.findall('Member'): root.remove(m)
 tree.write(lr.DATA + '/session.xml', encoding='UTF-8', xml_declaration=True)

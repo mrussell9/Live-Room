@@ -237,7 +237,7 @@ def without_art(size):
 def pointing():
     """at 1440: offer, select, outline, drag, swap, refusal"""
     print('-- pointing and dragging at 1440 x 900')
-    lr.fresh_band()   # (the real band: a drummer, a guitarist, a bassist, with their plugins)
+    lr.plugin_band()   # (the made-up band: a drummer, a guitarist, a bassist, with their plugins)
     start_copy((1440, 900))
     try:
         run('do stagetab select none', 'wait 300')
@@ -247,7 +247,7 @@ def pointing():
         to_window = lambda p: (room['x'] + p[0], room['y'] + p[1])
         free = [p for p in rv['places'] if p['free']]
         k1 = next(p for p in rv['places'] if p['id'] == 'k1')
-        check('Right keys is free in the real band', k1['free'])
+        check('Right keys is free in the made-up band', k1['free'])
         fx, fy = to_window(place_point(rv, 'k1'))
         run('mouse window move %.1f %.1f' % (fx, fy), 'wait 300')
         d = dump(); rv = d['roomView']
@@ -269,7 +269,7 @@ def pointing():
         # select a guitarist by their gear
         d = settled(); rv = d['roomView']
         guitar = next((p for p in rv['pieces'] if p['owner'] and not p['house'] and p['spot'].endswith('standA')), None)
-        check('the real band\'s guitarist has a guitar on a stand', guitar is not None, [p['spot'] + '/' + p['item'] for p in rv['pieces'] if p['owner']])
+        check('the made-up band\'s guitarist has a guitar on a stand', guitar is not None, [p['spot'] + '/' + p['item'] for p in rv['pieces'] if p['owner']])
         if guitar:
             gx, gy = to_window((guitar['rect']['x'] + guitar['rect']['w'] * 0.5, guitar['rect']['y'] + guitar['rect']['h'] * 0.55))
             run('mouse window move %.1f %.1f' % (gx, gy), 'wait 300')

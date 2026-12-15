@@ -37,7 +37,7 @@ def saved(): return open(lr.DATA + '/audio.xml').read()
 def remembered(text): return 'audioOutputDeviceName="No Such Interface"' in text and 'audioInputDeviceName="No Such Interface"' in text \
                              and 'audioDeviceBufferSize="128"' in text and 'No Such Kit' in text
 
-fresh_band()
+made_up_band()
 open(lr.DATA + '/audio.xml', 'w').write(AUDIO)
 try:
     print('the interface is away when the app starts')

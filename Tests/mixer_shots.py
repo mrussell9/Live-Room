@@ -1,7 +1,7 @@
 # Pictures of the Mixes tab (redesign stage 3b, one home per setting) for comparing with Design/mockups/mixer.html, checks
 # that the strips drive the engine, and the strip width formula (clamp (floor (A / n), 64, 160)) for 3, 11, 17 and 18
 # strips at 1440 and 1240. Silent test copy with its own data folder (Tests/lr.py); never the real app.
-#   python3 Tests/mixer_shots.py            the band (a copy of the real one: three players) at 1440, then at 1240, then an empty band
+#   python3 Tests/mixer_shots.py            the made-up band (Tests/fixtures/made_up_band.xml: three players) at 1440, then at 1240, then an empty band
 # Pictures go to Design/build/stage3b/ (mixes-*.png).
 import json, os, re, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -139,7 +139,7 @@ def sends_of(o):
 
 def width_sweep(width, height, pictures):
     """3, 11, 17 and 18 strips at this window size; pictures named by strip count"""
-    lr.fresh_band()
+    lr.made_up_band()
     start_copy(args=('--size', str(width), str(height)))
     try:
         time.sleep(3)
@@ -240,7 +240,7 @@ def width_sweep(width, height, pictures):
         lr.stop()
 
 # --- a band of three players, 1440 x 900
-lr.fresh_band()
+lr.made_up_band()
 start_copy(args=('--size', '1440', '900'))
 try:
     time.sleep(3)   # (plugins settle)
@@ -498,7 +498,7 @@ width_sweep(1240, 760, {17: 'mixes-8-players-1240.png', 18: 'mixes-18-strips-124
 
 # --- an output that is not on the device, at 1240 with eight players: Hears through never cuts a word
 #     ("Outputs 81-82" alone, in orange, when the whole does not fit; the band's warning carries "(unavailable)" whole)
-lr.fresh_band()
+lr.made_up_band()
 session = lr.session_text()
 session = re.sub(r'(<Member\b[^>]*?)\smixOutput="[^"]*"', r'\1', session, count=1)
 session = re.sub(r'<Member\b', '<Member mixOutput="1040"', session, count=1)
@@ -519,7 +519,7 @@ finally:
     lr.stop()
 
 # --- no players: the empty state
-lr.fresh_band()
+lr.made_up_band()
 session = lr.session_text()
 session = re.sub(r'<Member\b.*?</Member>\s*', '', session, flags=re.S)
 session = re.sub(r'<Member\b[^>]*/>\s*', '', session)

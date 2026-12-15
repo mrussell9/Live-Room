@@ -25,7 +25,7 @@ BOLD = ['e53e3e', 'f6921e', '2f7fe6', '9b51e0', '27ae60', '7f8794', '00b8c4', 'f
 NAMES = { 'Lead Guitar': GUITAR, 'Electric (dry)': GUITAR, 'Gtr 2': GUITAR, 'Bass': BASS, 'Bass DI': BASS, 'Bass drum': DRUM,
           'Snare top': DRUM, 'Hi-hat': DRUM, 'Lead vocals': VOCALS, 'Vox double': VOCALS, 'Piano': KEYS, 'That thing': OTHER }
 
-fresh_band(); start(); quiet_band()
+made_up_band(); start(); quiet_band()
 try:
     for name in NAMES: studio('addTrack', name=name, kind='audio', source='wet', wait=0.15)
     studio('addTrack', name='Take 3', kind='audio', source='wet', member=lr.DRUMS, wait=0.15)

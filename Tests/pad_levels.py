@@ -18,7 +18,7 @@ def state_level(pad):
     L = drumstate().split('\n'); i = L.index('pad %s {' % pad); j = i + L[i:].index('}'); v = [l for l in L[i:j] if l.startswith('pvolume ')]
     return round(20 * math.log10(float(v[0].split()[1])), 1) if v else 0.0
 
-fresh_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
+drum_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
 hat = piece('Hi-hat'); box = hat['box']
 print('the hi-hat\'s pads that a note plays, and their levels now:')
 for a in reversed(hat['pads']):

@@ -20,7 +20,7 @@ def plus(label): return say(label, "[...document.querySelectorAll('.sd-setup .pc
 def learn(row): return js("const r = [...document.querySelectorAll('.sd-art')].find(r => r.querySelector('b').textContent === %s); if (!r) return 'NO ROW'; r.querySelector('button').click();" % json.dumps(row)) + wait(1.0)
 def row(label, name): return say(label, "(([...document.querySelectorAll('.sd-art')].find(r => r.querySelector('b').textContent === %s) || {}).innerText || 'NO ROW').replace(/\\n+/g, ' / ')" % json.dumps(name))
 
-fresh_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
+drum_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
 try:
     for i in reversed(range(len(drummap()['myKit']))): change(a='kitPad', remove=i)   # (a band copied with a kit already set up)
     k = drummap()

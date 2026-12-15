@@ -49,7 +49,7 @@ def shared():
 if '<true/>' in subprocess.run('ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked', shell=True, capture_output=True, text=True).stdout:
     print('      (the screen is locked: the pictures may not show what the plugins draw)')
 os.makedirs(SHOTS, exist_ok=True)
-lr.fresh_band()
+lr.made_up_band()
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)

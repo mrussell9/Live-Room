@@ -25,7 +25,7 @@ def levels(): return {k['label']: k['db'] for k in get('/values?id=%d' % lr.DRUM
 def padnotes(): return {p['label'] + '/' + a['pad']: a['notes'] for p in drummap()['pieces'] if not p['empty'] for a in p['pads']}
 STRAIGHT = [[0.0, 0.0], [1.0, 1.0]]; HARDER = [[0.0, 0.0], [0.3, 0.5], [0.65, 0.84], [1.0, 1.0]]
 
-fresh_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
+drum_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
 change(a='padDefaults', what='curve', box=-1)
 labels = [p['label'] for p in drummap()['pieces'] if not p['empty']]
 kinds = ['Kick', 'Snare', 'Hi-hat', next(l for l in labels if 'tom' in l), next(l for l in labels if l.startswith('Cymbal')), 'Ride']

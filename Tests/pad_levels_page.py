@@ -21,7 +21,7 @@ def slide(name, px): return js('''const t = %s.querySelector('.sd-f'), r = t.get
 ROWS = "[...document.querySelectorAll('.sd-pl')].map(r => r.querySelector('.sd-plh span').textContent + ' [' + r.querySelector('.sd-plh small').textContent + '] ' + r.querySelector('.sd-plh b').textContent).join(' / ')"
 PARTS = "[...document.querySelectorAll('.sd3 .panel > .sec.fold')].map(h => h.querySelector('h3').textContent + (h.parentNode.classList.contains('shut') ? ' (folded)' : '')).join(', ')"
 
-fresh_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
+drum_band(); start(); quiet_band(); load_kit(next(x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets'] if 'Dry Yamaha Rock' in x['name']))
 L = labels('Hi-hat'); opens = [p for p, l in L.items() if 'Open' in l and 'Pedal' not in l]; pedals = [p for p, l in L.items() if 'Pedal' in l and 'CC' not in l]; closeds = [p for p, l in L.items() if ('Closed' in l or 'Tight' in l) and 'Pedal' not in l]
 d0 = dbs('Hi-hat')
 

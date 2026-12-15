@@ -21,7 +21,7 @@ def loud(db): return db > -60
 def away(): return [r['midiInputAway'] for m in get('/state')['members'] for r in m['rig'] if r['id'] == lr.DRUMS][0]
 def chosen(): return [r['midiInput'] for m in get('/state')['members'] for r in m['rig'] if r['id'] == lr.DRUMS][0]
 
-fresh_band()
+drum_band()
 try:
     start()
     print('as it comes: no device plays the drums')

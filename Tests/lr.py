@@ -33,11 +33,11 @@ DRUMS = None
 def fresh_band():
     """REFUSED (owner, 2026-12-14: no test reads anything from the band's own data folder). It used to copy the real band's
     session, plugin list, audio settings and levels. Prints why and stops the check with exit code 77 (skipped), before
-    a test copy is started. A check that wants a band makes its own: lr.own_band() or lr.fixture_band(<file in Tests/fixtures>)."""
+    a test copy is started. A check that wants a band makes its own: lr.made_up_band(), lr.own_band() or lr.fixture_band(<file in Tests/fixtures>)."""
     print('SKIPPED: this check begins with lr.fresh_band(), which copied the real band (its session, plugins, audio settings and\n'
           'levels) and no longer does: no test may read the band\'s data folder. It needs a band of its own, built with\n'
-          'lr.own_band() (EMPTY: no players, which it adds with the phone\'s commands) or lr.fixture_band(<fixture>), and,\n'
-          'for a drummer, real Superior Drummer (lr.need_real_plugins()). Not run.')
+          'lr.made_up_band() (the made-up three-player band; drum_band() and plugin_band() for real plugins from the tests\' own\n'
+          'scan), lr.own_band() (EMPTY: no players, which it adds with the phone\'s commands) or lr.fixture_band(<fixture>). Not run.')
     sys.exit(SKIPPED)
 
 SKIPPED = 77
@@ -91,6 +91,43 @@ def fixture_band(session_file, real_plugins=False):
     shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
     plugins_into(DATA, real=real_plugins)
     shutil.copy(session_file, DATA + '/session.xml')
+
+MADE_UP_BAND = REPO + '/Tests/fixtures/made_up_band.xml'
+
+def made_up_band(drums=False, real_plugins=False, guitar=None, bass=None):
+    """the made-up band of Tests/fixtures/made_up_band.xml in a new data folder, for the checks that once copied the real
+    band: Mason on drums, Yash singing (his player is the microphone) with an electric (live, built-in amp) and an acoustic,
+    John on bass (built-in amp). Nothing of the real band's is read.
+    drums=True: Mason's kit is Superior Drummer 3. guitar / bass: the name of a plugin for Yash's electric / John's bass
+    in place of the built-in amp (as 'Archetype Nolly X', 'Darkglass Ultimate'). Each from the tests' own plugin scan
+    (python3 Tests/lr.py scan-plugins): the check is skipped (exit 77) without it, or if the plugin is not in it.
+    real_plugins=True: the Mac's plugins from that scan as the plugin list (for a check that picks others); otherwise
+    NO_PLUGINS, and the kit has no plugin."""
+    fixture_band(MADE_UP_BAND, real_plugins=drums or real_plugins or bool(guitar) or bool(bass))
+    known = open(DATA + '/plugins.xml', encoding='utf-8').read()
+    def described(name, instrument):
+        found = [p for p in re.findall(r'<PLUGIN [^>]*/>', known) if ('name="%s' % name) in p and ('isInstrument="1"' in p) == instrument]
+        found.sort(key=lambda p: 'format="VST3"' not in p)   # (the VST3, where there is one, as the band's own)
+        if not found:
+            print('needs real plugins: skipped. %s is not in the tests\' own plugin scan (%s)' % (name, _plugin_cache()))
+            sys.exit(SKIPPED)
+        return found[0]
+    text = session_text()
+    if drums: text = text.replace('<!-- DRUMMER-PLUGIN -->', described('Superior Drummer', True))
+    for uid, name in (('made-up-yash-electric', guitar), ('made-up-john', bass)):
+        if name:
+            text = re.sub(r'(uid="%s">\s*)<PLUGIN [^>]*/>' % uid, lambda m: m.group(1) + described(name, False), text)
+    write_session(text)
+
+def drum_band():
+    """made_up_band(drums=True): Mason's kit on Superior Drummer 3 (skipped without it in the tests' own scan)"""
+    made_up_band(drums=True)
+
+def plugin_band():
+    """the made-up band on third-party plugins, as the checks of choosing and switching plugins were written against:
+    Superior Drummer 3, Tone King Imperial MKII X on Yash's electric, Darkglass Ultimate on John's bass, and the Mac's
+    plugins (Archetype Nolly X among them) to choose from; all from the tests' own scan (skipped without it)"""
+    made_up_band(drums=True, real_plugins=True, guitar='Tone King Imperial MKII X', bass='Darkglass Ultimate')
 
 # A band of the check's own, nothing of the real band's (owner, 2026-12-12: "made-up only"). EMPTY is a band with no
 # players: a check adds its own. NO_PLUGINS is a plugin list that is not empty, with the note that Audio Units have been

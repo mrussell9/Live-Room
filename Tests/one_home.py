@@ -103,7 +103,7 @@ stale = sorted({l for l in literals if re.search(r'\b(inspector|Send overview|Pe
 check('no help or label text names the Inspector, Send overview, Perform / Edit, Lock levels or Wide / Narrow (%s)' % stale[:4], not stale)
 
 # ============================================================ the band
-lr.fresh_band()
+lr.made_up_band()
 start_copy()
 pid = int(open(lr.WORK + '/pid').read())
 try:
@@ -438,7 +438,7 @@ finally:
 def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] and a['y'] < b['y'] + b['h'] and b['y'] < a['y'] + a['h']
 def inside(a, b): return a['x'] >= b['x'] and a['y'] >= b['y'] and a['x'] + a['w'] <= b['x'] + b['w'] and a['y'] + a['h'] <= b['y'] + b['h']
 
-lr.fresh_band()
+lr.made_up_band()
 start_copy(args=('--size', '2200', '1100'))
 pid = int(open(lr.WORK + '/pid').read())
 try:
@@ -488,7 +488,7 @@ def lane_sweep(label, most):
               len(ms) == n and not strip.problems(d))
     return d
 
-lr.fresh_band()
+lr.made_up_band()
 open(lr.DATA + '/stage-view.xml', 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n<StageView editing="1" lockLevels="1" inspectorWidth="380"/>\n')
 start_copy(args=('--size', '1240', '760'))
 pid = int(open(lr.WORK + '/pid').read())
@@ -507,7 +507,7 @@ finally:
 xml = open(lr.DATA + '/stage-view.xml').read()
 print('      stage-view.xml after the run (the divider was not dragged, so it is not rewritten): %s' % xml.strip().splitlines()[-1])
 
-lr.fresh_band()
+lr.made_up_band()
 if os.path.exists(lr.DATA + '/stage-view.xml'): os.remove(lr.DATA + '/stage-view.xml')
 start_copy(args=('--size', '1240', '760'))
 pid = int(open(lr.WORK + '/pid').read())

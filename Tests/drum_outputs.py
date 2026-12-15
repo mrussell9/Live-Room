@@ -19,7 +19,7 @@ def level(t):
     v = [int.from_bytes(d[i:i + 3], 'little', signed=True) / 8388608.0 for i in range(0, len(d) - 2, 3)]
     return 10 * math.log10(sum(x * x for x in v) / max(1, len(v)) + 1e-16)
 
-fresh_band(); start(); quiet_band()
+drum_band(); start(); quiet_band()
 try:
     rig = next(r for m in get('/state')['members'] for r in m['rig'] if r['id'] == lr.DRUMS)
     check('the drum plugin has many outputs', rig.get('outs', 0) >= 4, rig.get('outs'))

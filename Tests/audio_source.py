@@ -10,7 +10,7 @@ def check(what, ok, detail=''):
 def drummer(): return next(m for m in get('/state')['members'] if any(r['id'] == lr.DRUMS for r in m['rig']))
 def sources(): return [r for r in drummer()['rig'] if r.get('source')]
 
-fresh_band()
+made_up_band()   # (a made-up band: Mason on drums with no kit plugin, Yash, John; Tests/fixtures/made_up_band.xml)
 try:
     start()
     d = drummer(); owner = d['id']
