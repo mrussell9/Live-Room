@@ -2,6 +2,7 @@
 #include "GearRoom.h"
 #include "PlayerNeeds.h"
 #include "StageArt.h"
+#include "Looks.h"
 
 namespace
 {
@@ -173,8 +174,8 @@ void GearRoom::paintPicture (Graphics& g)
     for (auto& spot : chosenSpots())
         ring (spot, true, ui::text1.withAlpha (0.85f));
 
-    if (isPositiveAndBelow (pointed, (int) front.size()))
-        ring (front[(size_t) pointed].spot, false, ui::text2);
+    if (const auto spot = ringed(); spot.isNotEmpty())
+        ring (spot, false, ui::text2);
 
     if (const auto note = notDrawn(); note.isNotEmpty())
     {
@@ -257,7 +258,11 @@ std::vector<GearRoom::Piece> GearRoom::pieces() const
     {
         for (auto& p : stage::layoutEquipment (art->catalogue(), engine, ownerId, shownId))
             if (p.memberId != 0)   // (the leads are nothing to point at)
-                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && ! p.spot.endsWith (".stand") });
+            {
+                auto* c = engine.find (p.memberId);
+                const auto picture = c != nullptr && p.spot.endsWith (".board") && looks::rigOf (*c).boardIsPicture;
+                out.push_back ({ p.spot, p.item, p.memberId, p.memberId == shownId && ! p.spot.endsWith (".stand"), picture });
+            }
 
         return out;
     }
@@ -276,15 +281,12 @@ std::vector<GearRoom::Piece> GearRoom::pieces() const
 
     if (stringed (*m))
     {
-        // the amp its plugin has; a plain one for a plugin we have no picture of, and for none; none where none is wanted.
-        // An acoustic's follows its plugin, and without one it has none (T3's third rule)
-        // (the built-in amp: the stack its Amp page shows, in the looks the band chose)
-        if (const auto builtIn = stage::builtInAmpItem (*m); builtIn.isNotEmpty())
-            out.push_back ({ "eq.amp", builtIn, m->id, true });
-        else if (const auto amp = stage::ampItemFor (*m); m->amp != noAmp && (amp.isNotEmpty() || ! m->isAcoustic()))
-        {
-            out.push_back ({ "eq.amp", amp.isNotEmpty() ? amp : m->type == InstrumentType::bass ? String ("plain_bass") : String ("plain_guitar"), m->id, true });
-        }
+        // the amp its rig has (looks::rigOf: any plugin, its first picture, which names the block); a plain one, to be
+        // clicked for a plugin, for an electric or a bass on Direct; none where none is wanted (No amp, an acoustic on Direct)
+        if (const auto rig = looks::rigOf (*m); ! rig.amp.isEmpty())
+            out.push_back ({ "eq.amp", rig.amp[0], m->id, true });
+        else if (! m->plugin && m->amp != noAmp && ! m->isAcoustic())
+            out.push_back ({ "eq.amp", m->type == InstrumentType::bass ? String ("plain_bass") : String ("plain_guitar"), m->id, true });
 
         out.push_back ({ "eq.stand", stage::itemFor (*m), m->id, false });
     }
@@ -414,6 +416,25 @@ int GearRoom::at (Point<float> p) const
     return found;
 }
 
+String GearRoom::ringed() const
+{
+    if (! isPositiveAndBelow (pointed, (int) front.size()))
+        return {};
+
+    const auto& p = front[(size_t) pointed];
+
+    if (p.picture)   // (a picture-only board takes no outline of its own: its amp does, because a click here is a click on it)
+    {
+        for (auto& other : front)
+            if (other.memberId == p.memberId && other.spot.endsWith (".amp"))
+                return other.spot;
+
+        return {};
+    }
+
+    return p.spot;
+}
+
 void GearRoom::pointAt (int piece)
 {
     auto* m = engine.find (shownId);
@@ -422,6 +443,7 @@ void GearRoom::pointAt (int piece)
         return;
 
     pointed = piece;
+    lastRing = ringed();
     auto* o = m->ownerId != 0 ? engine.find (m->ownerId) : m;
     const auto presses = piece >= 0 && (front[(size_t) piece].opens || front[(size_t) piece].memberId != shownId);
     setMouseCursor (presses ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
@@ -436,11 +458,17 @@ void GearRoom::pointAt (int piece)
         auto* c = engine.find (p.memberId);
         const auto name = c != nullptr ? needs::possessive (engine, *c) : String();
         const auto amp = p.spot.endsWith (".amp"), board = p.spot.endsWith (".board");
+        const auto plugin = c != nullptr && c->plugin ? c->plugin->name : String();
+        const auto real = board && ! p.picture && c != nullptr && looks::rigOf (*c).boardKind == "real";   // (the built-in amp's own pedals)
 
-        ui::setHelp (*this, name + (amp ? " amp." : board ? " pedals." : "."), ! presses ? "Choose how it looks on the right."
-                                                         : ! p.opens ? (c != nullptr && c->standby && p.memberId != shownId ? "On standby. Click: make it live and choose it" : "Click: choose it")
-                                                         : c != nullptr && c->plugin ? "Click: open " + c->plugin->name
-                                                         : String ("Click the ") + (amp ? "amp" : p.spot.endsWith (".kit") ? "kit" : p.spot.endsWith (".keys") ? "keyboard" : "microphone") + " to choose a plugin.");
+        // (Design/03-stage.md V11: a picture-only board says it is one; the amp says where its picture is changed)
+        ui::setHelp (*this, name + (amp ? " amp." : p.picture ? " pedals (just a picture)." : board ? " pedals." : "."),
+                     ! presses ? "Choose how it looks on the right."
+                     : ! p.opens ? (c != nullptr && c->standby && p.memberId != shownId ? "On standby. Click: make it live and choose it" : "Click: choose it")
+                     : p.picture ? "Your real pedals are inside " + plugin + "." + dot + "Click: open " + plugin
+                     : real ? "The pedals on their board." + dot + "Click: open the Pedals page"
+                     : plugin.isNotEmpty() ? "Click: open " + plugin + (amp ? dot + "Change its picture: Amp picture, on the right" : String())
+                     : String ("Click the ") + (amp ? "amp" : p.spot.endsWith (".kit") ? "kit" : p.spot.endsWith (".keys") ? "keyboard" : "microphone") + " to choose a plugin.");
     }
 
     repaint();
@@ -463,8 +491,9 @@ void GearRoom::click (int piece)
     {
         // the pedals open the plugin on its pedals page, the amp on its amp page, where the plugin has them (plugin-host's
         // Engine::showPluginPage, the owner's word of 2026-12-11); otherwise, and during a take, on whatever page it shows
-        if (p.spot.endsWith (".board"))     engine.showPluginPage (*c, PluginPage::pedals);
-        else if (p.spot.endsWith (".amp"))  engine.showPluginPage (*c, PluginPage::amp);
+        // (a picture-only board does what a click on the amp does, and never asks for a pedals page: V11)
+        if (p.spot.endsWith (".board") && ! p.picture)   engine.showPluginPage (*c, PluginPage::pedals);
+        else if (p.spot.endsWith (".amp"))               engine.showPluginPage (*c, PluginPage::amp);
 
         if (onOpenPlugin != nullptr) onOpenPlugin (p.memberId);
     }
@@ -538,12 +567,14 @@ var GearRoom::describe() const
         e->setProperty ("item", p.item);
         e->setProperty ("member", p.memberId);
         e->setProperty ("opens", p.opens);
+        e->setProperty ("picture", p.picture);
         e->setProperty ("lit", lit.count (p.spot) > 0);
         list.add (var (e));
     }
 
     o->setProperty ("pieces", list);
     o->setProperty ("help", getProperties()[ui::helpTextId]);
+    o->setProperty ("helpName", getProperties()[ui::helpNameId]);
     o->setProperty ("plain", art == nullptr);
     o->setProperty ("notDrawn", notDrawn());
 
@@ -557,6 +588,7 @@ var GearRoom::describe() const
 
         o->setProperty ("drawn", drawn.joinIntoString (", "));
         o->setProperty ("outlined", chosenSpots().joinIntoString (", "));
+        o->setProperty ("pointedRing", lastRing);
         o->setProperty ("missing", shown != nullptr ? shown->missing.joinIntoString (", ") : String());
         o->setProperty ("busy", art->busy() || resizedAt > 0.0 || fading != nullptr);
     }

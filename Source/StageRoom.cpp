@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "StageArt.h"
+#include "Looks.h"
 
 /*  THE PHOTOREAL ROOM's drawing and pointing: RoomComponent in art mode (MainComponent.h; Design/03-stage.md
     revision P, P1, P2, P4, P6, P13). The composite comes from stage::Art's thread; here it is drawn, then the floor
@@ -383,6 +384,11 @@ void RoomComponent::pointAt (Point<float> p)
         {
             name = o->name + "'s amp.";   // (the help line sets name and words apart: the name is a sentence of its own)
             text = "For their " + engine.instrumentName (*m).toLowerCase() + (m->standby ? ", on standby." : ", the live one.") + dot + clickHint + dot + dragHint;
+        }
+        else if (spot != nullptr && spot->kind == "board" && m != nullptr && looks::rigOf (*m).boardIsPicture)
+        {
+            name = o->name + "'s pedals (just a picture).";   // (Design/03-stage.md V11: part of the player, as any of their gear)
+            text = "Stands at " + place + "." + dot + clickHint + dot + dragHint;
         }
         else if (m != nullptr)
         {

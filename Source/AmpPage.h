@@ -26,6 +26,8 @@ struct PageHost
     std::function<String (Processor&)> inputName;        // "Input 1"
     std::function<bool()> recording;                     // a take is being recorded or counted in
     std::function<void (Processor&)> changed;            // a setting changed here: the band is saved with it
+    std::function<String (Processor&)> gearLook;         // "Yash's amp picture is chosen in Gear, so the room shows that.", or
+                                                         //   empty while the player's amp picture follows the sound (Design/03-stage.md V15)
 
     /** Whether the player can hear this amp's Doubler as two sides (Design/07 A3b; Engine::hearsTwoSides). `twoSides`
         when their own mix plays from a pair of outputs (with no mix of their own: the Main mix does); `oneOutput` when

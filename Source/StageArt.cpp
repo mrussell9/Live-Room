@@ -10,6 +10,7 @@
 
 #include "StageArt.h"
 #include "Amp.h"
+#include "Looks.h"
 
 // JUCE's own description of what its CoreGraphics drawing asks an image for (the CGImage to draw), and the pointer
 // type it is written with. Neither is among the headers JUCE hands out to plain C++, and the JUCE in third_party/ is
@@ -266,28 +267,6 @@ String ampItemFor (const Member& m)
     return {};
 }
 
-String builtInAmpItem (const Member& m)
-{
-    if ((m.type != InstrumentType::guitar && m.type != InstrumentType::bass) || m.amp == noAmp)
-        return {};
-
-    const auto* builtIn = dynamic_cast<const amp::Processor*> (m.processor());
-
-    if (builtIn == nullptr)
-        return {};
-
-    // (the looks the band gave the files, as the Amp page shows them; none chosen, or a file gone: plain, 2x12)
-    const auto lookOf = [&] (const amp::Processor::Chosen& c, const StringArray& looks, const String& otherwise)
-    {
-        if (const auto s = builtIn->sounds().find (c.id); s && looks.contains (s->look))
-            return s->look;
-
-        return otherwise;
-    };
-
-    return "nam_" + lookOf (builtIn->ampSound(), amp::headLooks(), "plain") + "_" + lookOf (builtIn->cab(), amp::cabLooks(), "2x12");
-}
-
 String boardItemFor (const Member& m)
 {
     if (! m.usesAmp())   // (a hidden amp hides the whole rig; a plugin the app does not know has no board)
@@ -356,47 +335,47 @@ Shown shownIn (const Catalogue& c, const Catalogue::Spot& s, const String& item)
 
 bool stringedType (const Member& m)   { return m.type == InstrumentType::guitar || m.type == InstrumentType::bass; }
 
-// The amp item for an instrument, and whether it is the plugin's own (false: the catalogue's plain amp for a guitar or
-// bass through a plugin the app does not know, plan 10.4; an empty item: no amp).
-struct AmpAsked { String item; bool own = false; };
+// The amp a spot draws for an instrument and the board that goes with it (Design/03-stage.md V11; docs/amp-looks-plan.md
+// sections 5 and 6): the first of its rig's items (looks::rigOf) that this spot has a picture of; else the catalogue's plain
+// amp (the live room has no generic stacks until step 1d's renders, and there the plain amp stands as before rather than
+// nothing: the owner, 2026-12-14); else the rig's first item, which puts the room's own amp there, or nothing. The board
+// goes with the rig's FIRST item only: a generic amp standing in for a look-alike does not take the look-alike's board,
+// and the plain amp takes none. `picture`: that board is a picture only (no outline or click of its own: V11).
+struct AmpAsked { String item, board; bool picture = false; };
 
-AmpAsked ampAskedFor (const Catalogue& c, const Member& m)
+AmpAsked ampAskedFor (const Catalogue& c, const Catalogue::Spot* s, const Member& m)
 {
-    if (m.usesAmp())
-        return { ampItemFor (m), true };
+    const auto rig = looks::rigOf (m);
 
-    // the built-in amp: its own stack, in the looks the band chose (no board or leads of its own: none are named for it)
-    // (only where this room has its pictures: the equipment room has them, the live room not yet, and there the plain
-    //  amp below stands as before rather than nothing: the owner, 2026-12-14)
-    if (const auto builtIn = builtInAmpItem (m); builtIn.isNotEmpty())
-        for (const auto& [spot, items] : c.layers)
-            if (spot.endsWith (".amp") && items.count (builtIn) > 0)
-                return { builtIn, true };
+    if (rig.amp.isEmpty())
+        return {};
 
-    if (stringedType (m) && m.plugin.has_value() && m.amp != noAmp && ! m.followsPlugin())
-        if (const auto plain = c.plain.find (m.type == InstrumentType::bass ? "bassAmp" : "amp"); plain != c.plain.end())
-            return { plain->second, false };
+    if (s != nullptr)
+        for (int i = 0; i < rig.amp.size(); ++i)
+            if (const auto shown = shownIn (c, *s, rig.amp[i]); shown.item.isNotEmpty() && ! shown.house)
+                return { rig.amp[i], i == 0 ? rig.board : String(), i == 0 && rig.boardIsPicture };
 
-    return {};
+    if (const auto plain = c.plain.find (m.type == InstrumentType::bass ? "bassAmp" : "amp"); plain != c.plain.end())
+        return { plain->second, {}, false };
+
+    return { rig.amp[0], {}, false };
 }
 
 // The pedalboard and the leads that go with an amp as it is drawn: both or neither (see layout in the header). Empty
-// unless the amp drawn is the plugin's own, an instrument is drawn on the stand, the board's picture is there and the
-// catalogue names a picture of the leads for that amp (with that board first) which is there too.
+// unless the rig has a board for the amp drawn (ampAskedFor), an instrument is drawn on the stand, the board's picture is
+// there and the catalogue names a picture of the leads for that amp (with that board first) which is there too.
 struct BoardAndLeads { String board, leads; };
 
-BoardAndLeads boardAndLeads (const Catalogue& c, const Member& rig, const Shown& amp, const Shown& stand,
+BoardAndLeads boardAndLeads (const Catalogue& c, const String& board, const Shown& amp, const Shown& stand,
                              const Catalogue::Spot* boardSpot, const Catalogue::Spot* leadSpot)
 {
-    if (boardSpot == nullptr || leadSpot == nullptr || ! rig.usesAmp())
+    if (boardSpot == nullptr || leadSpot == nullptr || board.isEmpty())
         return {};
 
     if (amp.item.isEmpty() || amp.house || stand.item.isEmpty() || stand.house)
         return {};   // (the amp or the instrument has no picture here: the leads would run to nothing)
 
-    const auto board = boardItemFor (rig);
-
-    if (board.isEmpty() || c.layer (boardSpot->id, board) == nullptr)
+    if (c.layer (boardSpot->id, board) == nullptr)
         return {};
 
     auto leads = c.leads.find (amp.item + "+" + board);
@@ -462,7 +441,6 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 
         // Only what the player has live is drawn: the live instrument, with its amp, and their microphone beside it (the
         // owner's word of 2026-12-11: standby instruments are not shown in the live room; a microphone is always live).
-        const auto rig = live != nullptr && live->usesAmp() ? live : nullptr;
         const auto liveIs = [live] (std::function<bool (const Member&)> kind) -> const Member* { return live != nullptr && kind (*live) ? live : nullptr; };
 
         if (s.kind == "kit")
@@ -480,16 +458,12 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         }
         else if (s.kind == "amp")
         {
-            chosen = rig;
-            item = chosen != nullptr ? ampItemFor (*chosen) : String();
-
-            // a live guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
-            if (chosen == nullptr)
-                if (auto* other = liveIs ([&c] (const Member& m) { return ampAskedFor (c, m).item.isNotEmpty(); }))
-                {
-                    chosen = other;
-                    item = ampAskedFor (c, *other).item;
-                }
+            // the live guitar or bass's rig (looks::rigOf): the first of its amps this spot has, else the plain amp
+            if (live != nullptr && live->showsAmp())
+            {
+                chosen = live;
+                item = ampAskedFor (c, &s, *live).item;
+            }
         }
         else if (s.kind == "mic")
         {
@@ -552,7 +526,7 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
             return {};
 
         const auto stand = wantedAt (*standSpot, player);
-        const auto both = boardAndLeads (c, *amp.member, resolve (*ampSpot, amp.item),
+        const auto both = boardAndLeads (c, ampAskedFor (c, ampSpot, *amp.member).board, resolve (*ampSpot, amp.item),
                                          stand.member != nullptr ? resolve (*standSpot, stand.item) : Shown(),
                                          spotOf (station, "board"), spotOf (station, "lead"));
 
@@ -665,15 +639,14 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
             else if (stringedType (*m))
             {
                 const auto stand = put (at + ".stand", itemFor (*m), *m, m->id);
-                const auto asked = ampAskedFor (c, *m);
+                const auto asked = ampAskedFor (c, c.spot (at + ".amp"), *m);
                 const auto amp = asked.item.isNotEmpty() ? put (at + ".amp", asked.item, *m, m->id) : Shown();
 
-                if (asked.own)
-                    if (const auto both = boardAndLeads (c, *m, amp, stand, c.spot (at + ".board"), c.spot (at + ".lead")); both.board.isNotEmpty())
-                    {
-                        put (at + ".board", both.board, *m, m->id);
-                        put (at + ".lead", both.leads, *m, 0);   // (the leads fade with their instrument; nothing to point at)
-                    }
+                if (const auto both = boardAndLeads (c, asked.board, amp, stand, c.spot (at + ".board"), c.spot (at + ".lead")); both.board.isNotEmpty())
+                {
+                    put (at + ".board", both.board, *m, m->id);
+                    put (at + ".lead", both.leads, *m, 0);   // (the leads fade with their instrument; nothing to point at)
+                }
             }
             else
             {
@@ -725,21 +698,20 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
     if (stringedType (*centre))
     {
         const auto stand = put ("eq.stand", itemFor (*centre), *centre);
-        const auto asked = ampAskedFor (c, *centre);
+        const auto asked = ampAskedFor (c, c.spot ("eq.amp"), *centre);
         const auto amp = asked.item.isNotEmpty() ? put ("eq.amp", asked.item, *centre) : Shown();
 
-        if (asked.own)
-            if (const auto both = boardAndLeads (c, *centre, amp, stand, c.spot ("eq.board"), c.spot ("eq.lead")); both.board.isNotEmpty())
-            {
-                put ("eq.board", both.board, *centre);
+        if (const auto both = boardAndLeads (c, asked.board, amp, stand, c.spot ("eq.board"), c.spot ("eq.lead")); both.board.isNotEmpty())
+        {
+            put ("eq.board", both.board, *centre);
 
-                if (auto* s = c.spot ("eq.lead"))   // (the leads are the player's, and no instrument's: nothing to point at)
-                {
-                    Piece leads { s->id, both.leads, place, s->order, player->id, 0, false, {} };
-                    leads.faded = centre->standby;   // (they fade with their instrument)
-                    out.push_back (leads);
-                }
+            if (auto* s = c.spot ("eq.lead"))   // (the leads are the player's, and no instrument's: nothing to point at)
+            {
+                Piece leads { s->id, both.leads, place, s->order, player->id, 0, false, {} };
+                leads.faded = centre->standby;   // (they fade with their instrument)
+                out.push_back (leads);
             }
+        }
     }
     else if (centre->type == InstrumentType::drums)   put ("eq.kit", itemFor (*centre), *centre);
     else if (centre->type == InstrumentType::keys)    put ("eq.keys", itemFor (*centre), *centre);

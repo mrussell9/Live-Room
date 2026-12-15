@@ -2681,7 +2681,7 @@ public:
 
         PopupMenu menu;
         menu.addItem (1, "Rename...");
-        menu.addSubMenu ("How it looks (picture only)", looks);
+        menu.addSubMenu ("How this sound looks (picture only)", looks);   // (never read as Gear's How it looks: Design/03-stage.md V15)
         menu.showMenuAsync (PopupMenu::Options(), [safe = SafePointer<SoundList> (this), s, all] (int chosen)
         {
             if (safe == nullptr || chosen <= 0)
@@ -2768,7 +2768,7 @@ public:
         struct LookButton final : public Component
         {
             LookButton (Row& r, const String& l) : row (r), look (l)   { setMouseCursor (MouseCursor::PointingHandCursor); setHelpText(); }
-            void setHelpText()   { getProperties().set (ui::helpNameId, lookWords (look)); getProperties().set (ui::helpTextId, "How this sound looks on the page and in the room. It changes no sound."); }
+            void setHelpText()   { getProperties().set (ui::helpNameId, lookWords (look)); getProperties().set (ui::helpTextId, "How this sound looks here and in the room. A player's own amp picture in Gear comes first. It changes no sound."); }
             void paint (Graphics& g) override
             {
                 const auto thumb = Art::get().image (Art::get().small ((row.cab ? "cab_" : "head_") + look)["list"].toString());
@@ -2841,7 +2841,7 @@ public:
             {
                 g.setColour (ui::text3);
                 g.setFont (ui::small());
-                g.drawText ("How it looks (picture only)", 0, 40, 176, 38, Justification::centredLeft);
+                g.drawFittedText ("How this sound looks (picture only)", 0, 40, 176, 38, Justification::centredLeft, 2, 1.0f);
             }
             else if (state != State::checking)
             {
@@ -2954,7 +2954,7 @@ public:
         for (auto* r : list)
             h += r->heightWanted();
 
-        h = jmin (h + 30 + 52, getHeight() - 40);
+        h = jmin (h + 30 + 52 + (gearNote().isNotEmpty() ? noteHeight : 0), getHeight() - 40);
         return Rectangle<int> (panelWidth, h).withCentre (getLocalBounds().getCentre());
     }
 
@@ -2970,7 +2970,7 @@ public:
         }
 
         rows.setSize (panelWidth - 40 - 10, y);
-        port.setBounds (b.getX() + 20, b.getY() + 50, panelWidth - 30, b.getHeight() - 50 - 82);
+        port.setBounds (b.getX() + 20, b.getY() + 50, panelWidth - 30, b.getHeight() - 50 - 82 - (gearNote().isNotEmpty() ? noteHeight : 0));
         add.setBounds (b.getRight() - 20 - 150, b.getBottom() - 46, 150, 28);
         cancel.setBounds (add.getX() - 10 - 90, b.getBottom() - 46, 90, 28);
     }
@@ -2990,7 +2990,14 @@ public:
         g.setFont (ui::small());
         g.drawText ("Live Room keeps its own copy, so the sound stays if you move or delete your file.",
                     Rectangle<float> (b.getX() + 20, b.getBottom() - 78, b.getWidth() - 40, 24).toNearestInt(), Justification::centredLeft);
+
+        if (const auto note = gearNote(); note.isNotEmpty())   // (the player chose their own amp picture in Gear: V15)
+            g.drawText (note, Rectangle<float> (b.getX() + 20, b.getBottom() - 82 - (float) noteHeight + 2, b.getWidth() - 40, (float) noteHeight).toNearestInt(), Justification::centredLeft);
     }
+
+    /** "Yash's amp picture is chosen in Gear, so the room shows that.": the room does not show these looks for them. */
+    String gearNote() const   { return pageHost().gearLook != nullptr ? pageHost().gearLook (page.amp) : String(); }
+    static constexpr int noteHeight = 18;
 
     void mouseDown (const MouseEvent&) override {}
 

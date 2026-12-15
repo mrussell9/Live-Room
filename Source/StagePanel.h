@@ -99,7 +99,7 @@ private:
     void fillAmpRow (InspectorList&, Member& instrument);
     static StringArray ampNames (const Member&);
     static int ampChoice (const Member&);
-    void showAmpMenu (int memberId, Rectangle<int> screenArea);
+    void showAmpMenu (int memberId, Rectangle<int> screenArea, bool coloursOnly = false);   // coloursOnly: Gear's Amp colour (Tone King's four)
     void setAmp (int memberId, int choice);
     String stateWords (const Member&) const;               // "live", "standby", or nothing (a microphone is always on)
     String listStateWords (const Member&) const;           // Player settings' list: "live" or "standby" on every row (a microphone: "live")

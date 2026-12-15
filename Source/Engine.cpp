@@ -863,6 +863,13 @@ Engine::Engine()
         host.inputName = [this, memberOf] (amp::Processor& p) { auto* m = memberOf (p); return m != nullptr && m->inputChannel >= 0 ? inputName (m->inputChannel) : String ("your input"); };
         host.recording = [this] { return ! pluginChangesAllowed(); };
         host.changed = [this] (amp::Processor&) { touch(); };
+        host.gearLook = [this, memberOf] (amp::Processor& p)
+        {
+            auto* m = memberOf (p);
+            auto* owner = m != nullptr ? (m->ownerId != 0 ? find (m->ownerId) : m) : nullptr;
+            return m != nullptr && owner != nullptr && (m->ampHead.isNotEmpty() || m->ampCab.isNotEmpty())
+                 ? owner->name + "'s amp picture is chosen in Gear, so the room shows that." : String();
+        };
     }
 
     auto format = std::make_unique<VST3PluginFormat>();

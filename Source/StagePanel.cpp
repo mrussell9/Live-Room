@@ -2629,7 +2629,7 @@ void StagePanel::joinSidebar()
     s.onMidiMonitor = [this] (Component& from) { if (onMidiMonitor != nullptr) onMidiMonitor (&from); };
     s.onState = [this] (int id, bool live) { setState (id, live); };
     s.onInputMenu = [this] (int id, Rectangle<int> at) { showInputMenu (id, at); };
-    s.onAmpMenu = [this] (int id, Rectangle<int> at) { showAmpMenu (id, at); };
+    s.onAmpMenu = [this] (int id, Rectangle<int> at) { showAmpMenu (id, at, true); };
     s.onPresetMenu = [this] (int, Rectangle<int> at) { screen->showPresetMenu (at); };
     s.onEditedBack = [this] (int) { screen->putEditedBack(); };
     s.onPresetStep = [this] (int, int step) { screen->stepPreset (step); };
@@ -2655,7 +2655,7 @@ void StagePanel::joinSidebar()
     s.standsAtText = [this] (const Member& p) { return standsAtText (p); };
     s.standsAtNote = [this] (const Member& p) { return notInRoomNote (p); };
     s.notShownNote = [this] (const Member& m) { const auto why = notShownReason (m); return why.isEmpty() ? String() : words::notShown (why, m.standby); };
-    s.ampText = [] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin() ? ampNames (m)[ampChoice (m)] : String(); };
+    s.ampText = [] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsToneKing() ? ampNames (m)[jlimit (0, 3, m.toneKingColour)] : String(); };
     s.presetOf = [this] (const Member& m) { return screen->presetOf (m); };
 }
 
@@ -3056,18 +3056,18 @@ int StagePanel::ampChoice (const Member& m)
     return m.followsPlugin() && m.amp != noAmp ? 0 : ampNames (m).size() - 1;
 }
 
-void StagePanel::showAmpMenu (int memberId, Rectangle<int> screenArea)
+void StagePanel::showAmpMenu (int memberId, Rectangle<int> screenArea, bool coloursOnly)
 {
     auto* m = engine.find (memberId);
 
-    if (m == nullptr)
+    if (m == nullptr || (coloursOnly && ! m->followsToneKing()))
         return;
 
     PopupMenu menu;
     const auto names = ampNames (*m);
 
-    for (int i = 0; i < names.size(); ++i)
-        menu.addItem (i + 1, names[i], true, i == ampChoice (*m));
+    for (int i = 0; i < (coloursOnly ? 4 : names.size()); ++i)   // (Gear's Amp colour: the colours, ticked whether or not the amp is hidden)
+        menu.addItem (i + 1, names[i], true, i == (coloursOnly ? jlimit (0, 3, m->toneKingColour) : ampChoice (*m)));
 
     menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea), [safe = SafePointer<StagePanel> (this), memberId] (int chosen)
     {
@@ -3080,19 +3080,23 @@ void StagePanel::setAmp (int memberId, int choice)
 {
     if (auto* m = engine.find (memberId))
     {
+        // No amp, or an amp again, through the engine (its take rule and its undo step: docs/amp-looks-plan.md section 4).
+        // setAmpShown answers false when nothing changed (the amp already shown): a colour is written all the same
         if (m->followsToneKing())   // its menu is the four colours, then "No amp"
         {
-            m->amp = choice < 4 ? 0 : noAmp;
+            if (choice < 4 && engine.pluginChangesAllowed() && m->toneKingColour != choice)
+            {
+                m->toneKingColour = choice;   // (Phase 1 keeps the colour's own code: plan section 8)
+                engine.touch();
+            }
 
-            if (choice < 4)
-                m->toneKingColour = choice;
+            engine.setAmpShown (*m, choice < 4);
         }
         else
         {
-            m->amp = choice == 0 ? 0 : noAmp;
+            engine.setAmpShown (*m, choice == 0);
         }
 
-        engine.touch();
         refresh();
     }
 }

@@ -107,10 +107,12 @@ struct Piece
     nothing live, the player's first instrument that is one of them). Where a place has one stand it holds the live
     guitar or bass, else the one the amp belongs to, else the first.
 
-    The rig is the amp, the pedalboard and the leads between them and the instrument. The board and the leads are all or
-    nothing, and never without their amp: a board is shown only when the amp of the same plugin is drawn there (not a
-    plain one, not the room's own), an instrument is drawn on the stand, the board's picture is there and the catalogue
-    names a picture of the leads for that amp (Catalogue::leads) which is there too. So no lead ever runs to something
+    The rig is the amp, the pedalboard and the leads between them and the instrument; which amp and which board is
+    looks::rigOf's (Source/Looks.h, docs/amp-looks-plan.md sections 5 and 6): a spot draws the first of the rig's amps it
+    has a picture of, else the catalogue's plain amp. The board and the leads are all or nothing, and never without their
+    amp: a board is shown only when the rig's first amp is drawn there (not one behind it, not a plain one, not the room's
+    own), an instrument is drawn on the stand, the board's picture is there and the catalogue names a picture of the
+    leads for that amp (Catalogue::leads) which is there too. So no lead ever runs to something
     that is not drawn, and no board lies there without its leads (Tests/stage_leads.py). */
 std::vector<Piece> layout (const Catalogue&, const Engine&);
 
@@ -126,12 +128,10 @@ std::vector<Piece> layoutEquipment (const Catalogue&, const Engine&, int playerI
     pedalboard of that plugin ("board_toneking", "board_nolly", "board_darkglass_b7k", "board_darkglass_vdu"); empty for
     none. The leads' pictures are named by the catalogue, not here (Catalogue::leads). */
 String itemFor (const Member&);
-String ampItemFor (const Member&);
-/** The built-in amp (Neural Amp Modeler) as it stands in the equipment room: "nam_<head>_<cab>", the looks its amp sound
-    and impulse response were given (plain and 2x12 while there is none), as on its own Amp page; empty for anything else. */
-String builtInAmpItem (const Member&);
+String ampItemFor (const Member&);   // (the look-alikes; the rooms ask looks::rigOf, which asks these two)
 String boardItemFor (const Member&);
-StringArray everyItemAsked();   // every item id the three above can ask for (a test holds it against art/items.json)
+StringArray everyItemAsked();   // every item id the three above can ask for (a test holds it against art/items.json; looks::everyItem
+                                // joins it once step 1d's generic pictures are in the room)
 
 /** P1: the part of the master shown in a room area w x h (any unit): the safe frame whole and as large as it can be,
     centred across; spare height shared as the master's margins above and below it are. May reach past the master. */
