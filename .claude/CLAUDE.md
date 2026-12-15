@@ -66,3 +66,38 @@ Read these before working in their areas:
 - `docs/product-direction.md`: goals, what the research found, what we borrow from other DAWs and what sets Live Room apart
 - `docs/redesign-status.md`: the redesign's branches, what is built, decisions made and open, what is next
 - `Design/02-direction.md` and the spec for the part you are touching (`Design/03-stage.md`, `04-mixer-and-phone.md`, `05-studio.md`, `06-studio-lower.md`), with its mockup in `Design/mockups/`: binding for all interface work
+
+## On the Windows desktop
+These rules apply only to a session running on the owner's Windows desktop (from docs/windows-port-plan.md section 5; added 2026-12-14 at the owner's go-ahead to start the port). The Mac rules above stay as they are; where they speak of `deploy.sh`, `dist/`, `pkill` and `~/Library`, these are their Windows forms.
+- Standing yes (owner, 2026-12-14): push the `windows` branch only (`git push origin windows`). The Mac merges it into `devel` after building it and checking the Mac is unaffected. Never push `devel` or `main`.
+**This machine and the band's.**
+- This is the owner's Windows desktop. The band's Mac, its installed app and its data are not here and are never reached from here: no SSH to the Mac, no copy of its data folder, no band recordings (owner's rule: made-up sources only).
+- Once Live Room is installed on this desktop for the owner's own use, that copy is "the real app" here: its data is `%APPDATA%\LiveRoom`, its port is 8750. Never write there, never send port 8750 anything but a read-only GET, never stop it. Install or replace it only when the owner says yes, each time.
+
+**Test copies.**
+- Built in `build-drums` in the clone (the same folder name as on the Mac: the guards know it). Started only through `Tests/lr.py`, with `LIVEROOM_DATA_DIR` set to a folder under `%TEMP%\liveroom-tests`. Never start a build with no data folder of its own.
+- One at a time. Stopped by process id or through `Tests/lr.py`. Never `taskkill /IM "Live Room.exe"` or any stop by name: it would take the real one too.
+- After any run, check that no test copy is left: list the processes whose program is under `build-drums` and stop those by id.
+- Test copies answer on 127.0.0.1 only, from port 8751, so Windows Firewall is never asked about them. If a Firewall question ever appears, do not answer it: only the owner does.
+
+**Sound.**
+- A test copy is muted by default (`LIVEROOM_STUDIO_SILENT`). Anything that makes sound, or that opens an ASIO driver (many give the interface to one program and cut off whatever else was playing), needs the owner's OK at that moment.
+- Never change Windows' sound settings, the default device, a driver's panel, the power plan or the microphone privacy setting. Say what is needed and let the owner do it.
+
+**Installing.** Nothing is installed, updated or removed without the owner's yes, item by item, with the name, the source and the size said first:
+- Git for Windows; Python 3 (the tests; one test uses numpy).
+- Visual Studio Build Tools 2022 with the C++ workload, a Windows SDK and "C++ Clang tools for Windows" (several GB).
+- CMake 3.22 or later. Ninja only if wanted: the Visual Studio generator needs neither Ninja nor a prepared command prompt.
+- The audio interface's ASIO driver, from its maker's own site, installed by the owner (it asks for administrator rights). Never ASIO4ALL or another stand-in unless the owner asks for it.
+- `third_party/`: JUCE 9.0.5, NeuralAmpModelerCore v0.6.2 and the Eigen commit it pins, by the commands in the README on `main`. Later, with their own yes: a QR library, SQLite's source if Windows' own will not do.
+- No administrator rights taken, no registry edits, no Firewall rules, no antivirus exclusions, no OpenSSH server switched on, no accounts or keys made. If the owner wants SSH from the Mac for compiling, the owner switches it on; over SSH only `cmake --build` and the aids that have no window are run (a program started that way has no screen and may have no audio devices).
+
+**Git.**
+- `git config core.autocrlf false` in the clone, before the first checkout of files (or clone with `-c core.autocrlf=false`).
+- Work on `windows`, cut from `devel`. Commit as on the Mac: `git -c user.name="Live Room" -c user.email="liveroom@localhost" commit`. Run `git status` first and commit only your own files.
+- Bring `devel` in often: `git fetch origin`, then `git merge origin/devel` into `windows`, at least at the start of every session and before every push.
+- Push `windows` only (`git push origin windows`), when the owner has said so (owner's point 5: a standing yes for this one branch would save many questions). **Never push `devel` or `main`, never force a push, never rewrite pushed history.** How `windows` reaches `devel` is section 9.
+- In a file the Mac also builds, change nothing the Mac would compile differently: Windows lines go inside `#if JUCE_WINDOWS`, or better into a file under `Source/win/`. Where a shared line must change for both, say so in the commit message so the Mac side tests it at the merge.
+
+**As everywhere:** read `docs/architecture.md`, `docs/realtime-rules.md`, `docs/protocol.md` and this plan first; visible words follow `docs/glossary.md`; no control the engine cannot back; report what was checked and what was not; a picture not looked at is not a check; anything on the audio thread goes to the architect for review.
+

@@ -355,6 +355,14 @@ Other sessions edit `Engine.cpp`, `Remote.cpp`, `CMakeLists.txt`, `StageArt.cpp`
 11. **Zip now, installer later?** And signing only if it goes beyond friends?
 12. **The two things of section 13** (the push command, the link on `main`): fix now, with the checkpoint?
 
+
+**The owner's answers (2026-12-14).**
+- **Licence (point 1):** the GitHub repository is **private** (the owner; checked with `gh`), so way A's premise ("the repository is public") does not hold. Until the owner decides otherwise, plan on **way B**: JUCE's free Starter licence (closed program, revenue under 20 000 dollars) and Steinberg's own ASIO licence, which needs the owner to sign Steinberg's free agreement before any build with ASIO is given to friends. The port starts now; nothing goes to friends until that is signed (or another way is chosen).
+- **The desktop's interface (point 3):** a Focusrite Scarlett Solo (it has an ASIO driver), for W3.
+- **How `windows` reaches `devel` (point 5):** through the Mac (recommended way). The Windows session has a standing yes to push the `windows` branch only.
+- **The friends (point 2):** mostly have audio interfaces: ASIO first.
+- `.claude/CLAUDE.md` now has the section "On the Windows desktop" (section 5 of this plan).
+
 ## 12. The checkpoint before starting
 
 The Windows session clones `devel` from GitHub. What is not pushed does not exist for it, and what is half-committed on the Mac will collide with it. As this plan was written (2026-12-14):
