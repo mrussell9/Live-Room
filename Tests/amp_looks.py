@@ -197,11 +197,15 @@ FLOORS = [   # one pedal of the built-in amp's board (looks::floorPedal), and wh
     ('Drive and Blend: three', dict(look=dict(drive=True, blend=True, paint='olive')), pedal(3, 'olive')),
     ('Tone and Blend: three', dict(look=dict(tone=True, blend=True, paint='olive')), pedal(3, 'olive')),
     ('all of them: four', dict(look=dict(drive=True, tone=True, blend=True, paint='olive')), pedal(4, 'olive')),
-    ('a paint the app does not know: Slate', dict(look=dict(drive=True, paint='chartreuse')), pedal(2)),
-    ('...no paint at all: Slate', dict(look=dict(drive=True, paint='')), pedal(2)),
-    ('...a paint by its name and not its id: Slate', dict(look=dict(drive=True, paint='Olive')), pedal(2)),
-    ('...any paint, with no table of paints: Slate', dict(look=dict(drive=True, paint='olive'), paints=[]), pedal(2)),
-    ('a pedal with no look (its file is not on this Mac): one knob in Slate', dict(), pedal(1)),
+    # (never other than the Pedals page draws it: AmpPage.cpp board::paintOf and Page::artOf)
+    ('a paint the app does not know: Cream, as the Pedals page draws it', dict(look=dict(drive=True, paint='chartreuse')), pedal(2, 'cream')),
+    ('...no paint at all: Cream', dict(look=dict(drive=True, paint='')), pedal(2, 'cream')),
+    ('...a paint by its name and not its id: Cream', dict(look=dict(drive=True, paint='Olive')), pedal(2, 'cream')),
+    ('...with a table that has no Cream: its first paint', dict(look=dict(drive=True, paint='chartreuse'), paints=['olive', 'pink']), pedal(2, 'olive')),
+    ('...any paint, with no table of paints: Cream', dict(look=dict(drive=True, paint='olive'), paints=[]), pedal(2, 'cream')),
+    ('a pedal whose file is not on this Mac, its settings holding Drive, Tone and Blend: those knobs, in Cream', dict(look=dict(drive=True, tone=True, blend=True, paint='')), pedal(4, 'cream')),
+    ('...its settings holding Level alone: one knob in Cream', dict(look=dict(paint='')), pedal(1, 'cream')),
+    ('nothing known of a pedal at all: one knob in Cream', dict(), pedal(1, 'cream')),
 ] + [('the paint %s is kept' % p, dict(look=dict(drive=True, tone=True, paint=p)), pedal(3, p)) for p in PAINTS]
 
 SEEDS = [SEED, 'another', '', 'Zo\u00eb\'s bass', 'fixture-yash'] + ['%08x-%04x-4%03x-a%03x-%012x' % (i * 2654435761 % 2**32, i * 40503 % 2**16, i * 977 % 2**12, i * 613 % 2**12, i * 0x9e3779b97f4a % 2**48) for i in range(1, 200)]
@@ -271,6 +275,7 @@ def tables():
     have = [dict(p, hex=p['hex'].upper(), ink=p['ink'].upper(), sheen=round(p['sheen'], 4)) for p in got['paints']]
     check('amp::paints() is the Pedals page\'s table (Assets/amp/page.json): the twelve, with name, colour, ink and sheen', len(want) == 12 and have == want, have)
     check('the Boost on the floor is as the Pedals page has it: layout %s in %s' % (PAGE['boost']['layout'], PAGE['boost']['paint']), pedal(PAGE['boost']['layout'], PAGE['boost']['paint']) == got['floor'][0] and PAGE['boost']['paint'] in PAINTS, got['floor'][0])
+    check('the table has Cream, which the Pedals page paints a pedal whose paint it does not know', 'cream' in PAINTS, PAINTS)
     for (name, _, want), have in zip(FLOORS, got['floor']):
         check(name, have == want, 'wanted %s, got %s' % (want, have))
 
@@ -455,20 +460,21 @@ def engine():
     check('three pedals made of made-up files', all(x.get('ok') and x.get('id') for x in (three, one, four)), (three, one, four))
     T, O, F = three.get('id', ''), one.get('id', ''), four.get('id', '')
     said, g = board(G, 'boost', T, O, F)
-    check('on the board after the Boost: four pedals in order, each with its knobs and paint, a paint that is not known in Slate',
-          said.get('ok') and g['rig']['board'] == 'nam_board_4' and g['rig']['pedals'] == [pedal(2), pedal(3, 'olive'), pedal(1, 'pink'), pedal(4)] and g['rig']['boardKind'] == 'real', (said, g['rig']))
+    check('on the board after the Boost: four pedals in order, each with its knobs and paint, a paint that is not known in Cream as on the Pedals page',
+          said.get('ok') and g['rig']['board'] == 'nam_board_4' and g['rig']['pedals'] == [pedal(2), pedal(3, 'olive'), pedal(1, 'pink'), pedal(4, 'cream')] and g['rig']['boardKind'] == 'real', (said, g['rig']))
     said, g = board(G, F, 'boost', O, T)
-    check('moved about: the pedals in the new order, the leads the same', said.get('ok') and g['rig']['board'] == 'nam_board_4' and g['rig']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(3, 'olive')], (said, g['rig']))
+    check('moved about: the pedals in the new order, the leads the same', said.get('ok') and g['rig']['board'] == 'nam_board_4' and g['rig']['pedals'] == [pedal(4, 'cream'), pedal(2), pedal(1, 'pink'), pedal(3, 'olive')], (said, g['rig']))
     lr.cmd(a='pedalLook', pedal=T, paint='teal', knobs='drive,tone,blend', wait=0.4); g = amp_of(G)
-    check('one repainted and given a knob on its Pedals page: the floor has it at the next asking', g['rig']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')] and g['rig']['board'] == 'nam_board_4', g['rig'])
+    check('one repainted and given a knob on its Pedals page: the floor has it at the next asking', g['rig']['pedals'] == [pedal(4, 'cream'), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')] and g['rig']['board'] == 'nam_board_4', g['rig'])
     p, g = look(G, 'bright', '1x12', 'none'); check('no pedals chosen: none on the floor', g['rig']['board'] == '' and g['rig']['pedals'] == [] and g['rig']['boardKind'] == 'real', g['rig'])
-    p, g = look(G, 'bright', '1x12'); check('...and back', g['rig']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')], g['rig'])
-    p, g = shown(G, False); check('hidden: none, and what would come back is said', g['rig']['pedals'] == [] and g['rigIfShown']['pedals'] == [pedal(4), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')], g)
+    p, g = look(G, 'bright', '1x12'); check('...and back', g['rig']['pedals'] == [pedal(4, 'cream'), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')], g['rig'])
+    p, g = shown(G, False); check('hidden: none, and what would come back is said', g['rig']['pedals'] == [] and g['rigIfShown']['pedals'] == [pedal(4, 'cream'), pedal(2), pedal(1, 'pink'), pedal(4, 'teal')], g)
     p, g = shown(G, True)
     said, g = board(G)
     check('everything taken off, the Boost too: no pedals and no leads', said.get('ok') and g['rig']['board'] == '' and g['rig']['pedals'] == [] and g['rig']['boardKind'] == 'real', (said, g['rig']))
-    said, g = board(G, T, 'boost')
-    check('two put back, the Boost last (left so for the quit)', said.get('ok') and g['rig']['board'] == 'nam_board_2' and g['rig']['pedals'] == [pedal(4, 'teal'), pedal(2)], (said, g['rig']))
+    lr.cmd(a='pedalLook', pedal=O, knobs='drive,tone', wait=0.4)
+    said, g = board(G, T, 'boost', O)
+    check('three put back, the Boost in the middle (left so for the quit)', said.get('ok') and g['rig']['board'] == 'nam_board_3' and g['rig']['pedals'] == [pedal(4, 'teal'), pedal(2), pedal(3, 'pink')], (said, g['rig']))
 
     say('        a saved player')
     P = add('Guitar'); known = [x['uid'] for x in lr.get('/state')['saved']]
@@ -487,6 +493,13 @@ def engine():
     check('before the quit: the file has the choice on the one guitar', [l for _, l in with_looks(root) if l] == [dict(ampHead='bass', ampCab='4x10', ampBoard='2')], with_looks(root))
     lr.stop(); time.sleep(1.0)
 
+    # one of the guitar's pedals is no longer on this Mac: its file and its line in the band's list of pedals are gone
+    index = lr.DATA + '/Pedals/index.xml'; listed = ET.parse(index); gone = [e for e in listed.getroot().findall('Pedal') if e.get('id') == O]
+    for e in gone: listed.getroot().remove(e)
+    listed.write(index, encoding='UTF-8', xml_declaration=True)
+    had_file = os.path.exists(lr.DATA + '/Pedals/' + O + '.nam')
+    if had_file: os.remove(lr.DATA + '/Pedals/' + O + '.nam')
+
     say('\n== 3. a quit and a launch, with two made-up plugins that cannot be found')
     tree = ET.parse(lr.DATA + '/session.xml'); root = tree.getroot()
     made_up_plugin(member(root, P), 'Some Other Amp'); member(root, P).set('ampHead', 'purple'); member(root, P).set('ampCab', '4x12'); member(root, P).set('ampBoard', '9')
@@ -497,7 +510,9 @@ def engine():
     r = rigs(); p = places(); g = amp_of(G, p)
     check('the band is back, the two made-up plugins named and failed', (r[P].get('plugin'), r[B].get('plugin')) == ('Some Other Amp', 'Darkglass Ultimate (made up)') and bool(r[P].get('error')) and bool(r[B].get('error')), (r[P].get('plugin'), r[P].get('error'), r[B].get('plugin'), r[B].get('error')))
     check('the guitar\'s amp picture came through the quit and the launch', chosen(g) == ('bass', '4x10', '2') and g['rig']['amp'] == ['nam_bass_4x10'] and g['rig']['boardKind'] == 'real', g)
-    check('...and its two pedals lie as they did, through the player\'s leaving and return, the quit and the launch', g['rig']['board'] == 'nam_board_2' and g['rig']['pedals'] == [pedal(4, 'teal'), pedal(2)], g['rig'])
+    check('the pedal that was taken from this Mac before the launch was one of the band\'s, with its file', len(gone) == 1 and had_file, (len(gone), had_file))
+    check('...and its pedals lie as they did, through the player\'s leaving and return, the quit and the launch; the one that is not on this Mac with the knobs its settings hold, in Cream, as the Pedals page draws it',
+          g['rig']['board'] == 'nam_board_3' and g['rig']['pedals'] == [pedal(4, 'teal'), pedal(2), pedal(3, 'cream')], g['rig'])
     UP, UB = member(session(), P).get('uid') or '', member(session(), B).get('uid') or ''   # (what their picture-only pedals are drawn by)
     check('the two instruments with made-up plugins have their uids in the band\'s file', len(UP) > 8 and len(UB) > 8 and UP != UB, (UP, UB))
     check('nothing to undo after a launch', not p['canUndo'], p['undoName'])

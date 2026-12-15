@@ -14,9 +14,10 @@ const char* const boardPicture = "picture";
 const char* const boardReal = "real";
 const char* const boardOwn = "own";
 const char* const noBoard = "none";
-const char* const slate = "slate";   // the Boost's paint, and what stands in for a paint that is not known
+const char* const slate = "slate";   // the Boost's paint (page.json "board.boost"; Tests/amp_looks.py holds it)
+const char* const cream = "cream";   // what the Pedals page paints a pedal whose paint it does not know (AmpPage.cpp, board::paintOf)
 constexpr int mostPedals = 4, usualPedals = 3;   // a picture-only set: what the player can pick, and what stands unpicked
-constexpr int mostKnobs = 4, boostKnobs = 2;     // (the Boost: page.json "board.boost", layout 2; Tests/amp_looks.py holds it)
+constexpr int mostKnobs = 4, boostKnobs = 2;     // (the Boost: page.json "board.boost", layout 2)
 
 // Six spots are at least what the built-in amp's board can hold (the Boost and its added pedals), so "the first six"
 // cannot leave a pedal out by accident (docs/room-pedals-plan.md section 3). An amp given more needs the owner's word
@@ -107,11 +108,18 @@ FloorPedal floorPedal (bool boost, const amp::PedalLook* look, const StringArray
     if (boost)
         return { bodyItem (boostKnobs), slate };
 
-    if (look == nullptr)   // (on the board, so it is drawn; what it looks like is not known on this Mac)
-        return { bodyItem (1), slate };
+    // The floor never disagrees with the Pedals page (the coordinator, 2026-12-15): a paint the table does not have is
+    // drawn as the page draws it (board::paintOf: Cream; a table with no Cream, its first paint).
+    const auto paintAsThePageDraws = [&paints] (const String& id)
+    {
+        return paints.contains (id) ? id : paints.contains (cream) || paints.isEmpty() ? String (cream) : paints[0];
+    };
+
+    if (look == nullptr)   // (nothing known of it: Level alone, no paint)
+        return { bodyItem (1), paintAsThePageDraws ({}) };
 
     const auto knobs = 1 + (look->drive ? 1 : 0) + (look->tone ? 1 : 0) + (look->blend ? 1 : 0);   // (Level, which every pedal has)
-    return { bodyItem (knobs), paints.contains (look->paint) ? look->paint : String (slate) };
+    return { bodyItem (knobs), paintAsThePageDraws (look->paint) };
 }
 
 Array<FloorPedal> pictureOnlyPedals (int n, const String& seed, const StringArray& paints)
@@ -278,9 +286,24 @@ Asked askedFor (const Member& m)
         a.soundCab = lookOf (builtIn->cab(), amp::cabLooks());
 
         // its board as the floor shows it: each pedal's knobs and paint as the library has them (a pedal's repaint or a
-        // change of the board shows at the next asking), the Boost among them where the player put it
+        // change of the board shows at the next asking), the Boost among them where the player put it. A pedal whose
+        // file is not on this Mac has no look: then the knobs its settings hold and no paint, as the Pedals page draws
+        // it (AmpPage.cpp, Page::artOf)
         for (const auto& e : builtIn->board())
-            a.floor.add (floorPedal (e.boost, e.pedal ? &e.pedal->look : nullptr, a.paints));
+        {
+            amp::PedalLook look;
+
+            if (e.pedal)
+                look = e.pedal->look;
+            else
+            {
+                look.drive = e.drive != nullptr;
+                look.tone = e.tone != nullptr;
+                look.blend = e.blend != nullptr;
+            }
+
+            a.floor.add (floorPedal (e.boost, &look, a.paints));
+        }
 
         a.pedals = a.floor.size();
     }

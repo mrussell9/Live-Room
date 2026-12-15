@@ -50,8 +50,8 @@ Proposed here, each with its reason in its section:
 | Its knobs (Level, and drive, tone, blend if it has them) | The body: `nam_pedal_<1 + how many of the three it has>` |
 | Its paint | The tint (section 6) |
 | The Boost | `nam_pedal_2` in Slate (as `page.json` `board.boost` says: layout 2, Slate) |
-| A pedal whose file is not on this Mac (no look is known) | `nam_pedal_1` in Slate. It is on the board, so it is drawn |
-| A paint id the app does not know | Slate |
+| A pedal whose file is not on this Mac (no look is known) | The knobs its settings hold, in Cream, as the Pedals page draws it. It is on the board, so it is drawn (changed at step 2, section 15) |
+| A paint id the app does not know, or none | Cream, as the Pedals page draws it (changed at step 2, section 15) |
 | Off, loading, no room in the band | Drawn the same. Nothing in the rooms is lit |
 
 **Left out, and why.** The name (cannot be read). The knob caps: black caps vanish on the dark floor (the artist found this on 2026-12-15 and gave the room's pedals the metal caps), and three cap styles would triple the body pictures. Where the knobs point, the light, on or off: those are the Pedals page's to show, the standing rule. So "do not draw a control the engine cannot back" holds as before: the pedals are a picture of what is on the board, and a click on them opens the Pedals page.
@@ -279,7 +279,7 @@ Each run once by its builder; names are proposals.
 
 | Test | Checks |
 |---|---|
-| `Tests/amp_looks.py` (the table, `--test-looks`), plugin-host | A real board gives its pedals in order with the right body and paint; reordering changes the list and not `board`; the Boost is two knobs in Slate; a pedal with no look is one knob in Slate; an unknown paint is Slate; more than six gives six and `nam_board_6`; six is at least what the amp can hold (`amp::pedalPlaces + 1` today); a picture-only board gives the first n of the Slate set; `none`, No amp and a look-alike give none; `everyItem` |
+| `Tests/amp_looks.py` (the table, `--test-looks`), plugin-host | A real board gives its pedals in order with the right body and paint; reordering changes the list and not `board`; the Boost is two knobs in Slate; a pedal with no look has the knobs its settings hold, in Cream; an unknown paint is Cream (both as the Pedals page); more than six gives six and `nam_board_6`; six is at least what the amp can hold (`amp::pedalPlaces + 1` today); a picture-only board gives the first n of the set, each in its own paint drawn by the instrument's uid; `none`, No amp and a look-alike give none; `everyItem` |
 | `Tests/stage_leads.py`, ux-designer | Its made-up catalogue with the `pedals` block: pedals, chain and leads all or nothing; a body's picture missing at one spot draws none of the three; a chain missing, the same; the catalogue without the block gives today's pieces exactly |
 | New `Tests/stage_floor_pedals.py`, qa-tester | The shipped catalogues, a made-up band, a guitar on the built-in amp with the Boost and three made-up pedals of different knobs and paints. The pieces at every place of both rooms; a reorder swaps bodies and paints and moves no lead; a repaint from the Pedals page shows at the Stage's next look; the colour of the picture at each pedal's paint is the paint's hue; standby fades the pedals. One picture of each room **looked at**. The picture-only set needs a plugin that is not the built-in amp: skipped unless the tests' own plugin cache is filled |
 | The art's truth and catalogue check, stage-artist | Six pedals in six paints at one place per room, rendered whole and put together the app's way: the difference, as the catalogues' other truths. Every place has six spots and four bodies with both files; the shared shadow and hit exist; every body's enclosure and jacks agree; no lead picture crosses a spot; `geometry` is unchanged |
@@ -307,6 +307,13 @@ Nothing here runs on, or is read by, the audio thread. `looks::askedFor` reads t
 3. **The picture-only pedals** (any other plugin) stay all in Slate, so they look generic beside real ones. Recommended. Or a few colours?
 
 **The owner's answers (2026-12-15):** 1. Yes, metal caps for every room pedal. 2. Yes, reverb and delay later lie in the same line at the amp's end, in the one chain. 3. **No: the picture-only pedals are "a random pedal board, different colours for each pedal".** So each picture-only pedal gets its own paint from the twelve, chosen at random but fixed per instrument (seeded by the instrument's id, so the same player always shows the same colours and a redraw never changes them), no two neighbours alike; the knob layouts stay the fixed set. Section 6's "all Slate" and its tests change to this. And: "Start trial and Looks code" (step 1's trial at g1 and eq2, and plugin-host's Looks work).
+
+**Decided while step 2 was built (the coordinator, 2026-12-15; `Source/Looks.h`, `Tests/amp_looks.py`):**
+
+- **The seed is the instrument's `uid`** (`Member::uid`), not its number: the number changes when a saved player comes back, the uid stays with the instrument through a quit, a redraw and a return.
+- **The lot picks by a paint's place in the table** (`Assets/amp/page.json`, `board.paints`). With the twelve, an instrument's four picture-only pedals all differ. A thirteenth paint, or the table put in another order, gives every picture-only instrument other colours, once. Accepted.
+- **The floor never disagrees with the Pedals page.** Section 3 said Slate for a paint the app does not know and one knob in Slate for a pedal whose file is not on this Mac; the page draws Cream for the first (`board::paintOf`) and the knobs the pedal's settings hold, in Cream, for the second (`Page::artOf`). The floor now does the same in both cases. Section 12's two test rows read so too.
+- **The Amp page still reads the table itself.** `amp::paints()` is made from the page's own reading of `page.json`, so there is one reading; the page's drawing code was not changed to call it.
 
 Not asked, decided by the artist's trial unless the owner wants a say: whether the Boost needs a body of its own; how much lighter the paints are drawn in the room.
 

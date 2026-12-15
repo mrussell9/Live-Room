@@ -38,7 +38,8 @@ inline constexpr int floorSpots = 6;
 struct FloorPedal
 {
     String body;                    // which picture: "nam_pedal_1" to "nam_pedal_4", by how many knobs it has
-    String paint;                   // its paint, by id (amp::paints(): "slate", "olive"); always one the table has, or "slate"
+    String paint;                   // its paint, by id (amp::paints(): "slate", "olive"); one the table has, unless the
+                                    //   app has no table at all
 
     bool operator== (const FloorPedal& o) const   { return body == o.body && paint == o.paint; }
     bool operator!= (const FloorPedal& o) const   { return ! operator== (o); }
@@ -106,16 +107,18 @@ Asked askedFor (const Member&);
     on anything else pictureOnlyPedals; none with a look-alike's own board, with no board and with no amp. */
 Rig rigFor (const Asked&);
 
-/** One pedal of the built-in amp's board as the floor shows it (docs/room-pedals-plan.md section 3's table). The Boost:
-    two knobs in Slate. A pedal of the band's: one knob for Level and one more for each of drive, tone and blend it has,
-    in its paint; a paint that `paints` does not have: Slate. No look (the pedal's file is not on this Mac): one knob in
-    Slate. */
+/** One pedal of the built-in amp's board as the floor shows it (docs/room-pedals-plan.md section 3's table), which is
+    always as the Pedals page draws it. The Boost: two knobs in Slate. A pedal of the band's: one knob for Level and one
+    more for each of drive, tone and blend it has, in its paint; a paint that `paints` does not have, or none: Cream, as
+    the page (a table with no Cream: its first paint). A pedal whose file is not on this Mac has no look of its own:
+    askedFor gives the knobs its settings hold and no paint, so those knobs in Cream. `look` null: Level alone in Cream. */
 FloorPedal floorPedal (bool boost, const amp::PedalLook* look, const StringArray& paints);
 
 /** The pedals drawn for any plugin that is not the built-in amp, whose own pedals Live Room cannot see: the first `n`
     (1 to 4) of a set of four with two, three, four and one knob. Each has a paint of its own from `paints`, drawn by lot
     from `seed` alone: the same seed and paints give the same four on every call, in every run and on every computer, and
-    a smaller `n` is the start of a larger one. No paint comes twice while there are paints left (so with the twelve, all
+    a smaller `n` is the start of a larger one. The lot picks by a paint's place in `paints`: a paint added to the table,
+    or the table put in another order, gives every instrument other paints, once. No paint comes twice while there are paints left (so with the twelve, all
     four differ), and two neighbours are never alike while there are two paints. No paints at all: Slate. */
 Array<FloorPedal> pictureOnlyPedals (int n, const String& seed, const StringArray& paints);
 
