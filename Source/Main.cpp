@@ -589,9 +589,15 @@ public:
     static bool testBuildWithoutItsOwnData()
     {
         const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
-       #if JUCE_WINDOWS   // (a path is written with backslashes here, and without regard to capitals: the Mac's text below would never be
-                          //  found, and this guard would do nothing. docs/windows-port-plan.md 2.2; compiled in step W1, first run in W2)
-        return exe.replaceCharacter ('\\', '/').containsIgnoreCase ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
+       #if JUCE_WINDOWS   // (a path is written with backslashes here, without regard to capitals, and sometimes in short names
+                          //  ("BUILD-~1") or through a link: the Mac's text below would never be found, and this guard would do nothing.
+                          //  So the folders are asked by name, in the path given and in the file's real one (Platform.h's part 4). And
+                          //  a folder "of its own" is not the installed app's, %APPDATA%\LiveRoom, nor one inside it.
+                          //  docs/windows-port-plan.md 2.2; step W2, first run by qa-tester)
+        const auto own = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
+        const auto installed = platform::dataFolder();
+        return platform::standsInFolderNamed (exe, "build-drums")
+            && (own.isEmpty() || File (own) == installed || File (own).isAChildOf (installed));
        #else
         return exe.contains ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
        #endif

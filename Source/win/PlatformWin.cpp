@@ -12,7 +12,8 @@
 #include "../Platform.h"
 
 /*  WINDOWS' BODIES of what Source/Platform.h declares for every system: its part (1) and its part (2), platform::
-    (docs/windows-port-plan.md, step W1: "it compiles"). Part (3) is the Mac's alone and has no body here.
+    (docs/windows-port-plan.md, step W1: "it compiles"). Part (3) is the Mac's alone and has no body here. Part (4),
+    at the end, is Windows' alone (step W2: the data folder, and the test-build guard's question).
 
     Written on the Windows desktop in step W1 and COMPILED AND LINKED ONLY: Live Room was not started in that step,
     so nothing below has run. Tests/platform_seam.py (`--test-platform`) is the first check of part (2), in step W2.
@@ -148,5 +149,52 @@ juce::String computerModel()
 juce::int64 memoryFootprint()
 {
     return 0;
+}
+} // namespace platform
+
+//==============================================================================
+// (4) Windows only (step W2, "it opens"): asked from inside the shared code's own `#if JUCE_WINDOWS`
+
+// Whether one of that path's folders has that name: whole names, without regard to capitals. The last piece is the
+// program's own name and is not a folder. (A real path begins "\\?\C:", which only adds pieces no folder is named.)
+static bool pathHasFolderNamed (const juce::String& path, const juce::String& folder)
+{
+    auto pieces = juce::StringArray::fromTokens (path.replaceCharacter ('/', '\\'), "\\", "");
+    pieces.remove (pieces.size() - 1);
+    return pieces.contains (folder, true);
+}
+
+namespace platform
+{
+// WRITTEN, not run (step W2: qa-tester's first test copy never asks it, the installed app does). %APPDATA% is the
+// user's roaming folder (JUCE asks Windows for CSIDL_APPDATA), and Live Room's folder stands straight in it: there
+// is no "Application Support" on Windows. Nothing is made here; Engine's constructor makes the folder it is given.
+juce::File dataFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("LiveRoom");
+}
+
+// WRITTEN, not run (step W2: qa-tester sees the guard refuse). The path as given first. Then the file's real path,
+// because Windows hands a program the path it was started by, and that may be short names
+// (C:\Users\...\BUILD-~1\LIVERO~1\Release\LIVERO~1.EXE: this desktop's drive makes them) or go through a link or a
+// junction with another name; in either the folder's name is not to be read. The file is opened for nothing (no
+// reading, no writing, shared with everyone: a running program's file allows that) only to be asked its path.
+// Either check can only add a yes, so if Windows refuses the second, the first stands as it was.
+bool standsInFolderNamed (const juce::String& program, const juce::String& folder)
+{
+    if (pathHasFolderNamed (program, folder))
+        return true;
+
+    const auto file = CreateFileW (program.toWideCharPointer(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+
+    std::vector<WCHAR> real (32768);   // (the longest path Windows has)
+    const auto length = GetFinalPathNameByHandleW (file, real.data(), (DWORD) real.size(), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    CloseHandle (file);
+
+    return length > 0 && length < (DWORD) real.size() && pathHasFolderNamed (juce::String (real.data()), folder);
 }
 } // namespace platform
