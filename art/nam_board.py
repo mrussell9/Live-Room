@@ -1,8 +1,11 @@
 """The built-in amp's pedals in the rooms, and the picture-only pedals shown for any other amp plugin (docs/amp-looks-plan.md
-section 6, step 1d): catalogue items nam_board_1 to nam_board_4, one to four pedals.
+section 6, step 1d; docs/room-pedals-plan.md): six spots in a loose line, one to six pedals.
 
     import nam_board
     chain = nam_board.board(RS, n)       # at the current group, footswitches toward -Y; pedals.board() hands "nam:<n>" here
+    p = nam_board.pedal(RS, k, layout, paint)   # one pedal at spot k (0-5) of the current group (the board frame):
+                                         # {"paint": [objects in the paint], "parts": [the rest], "jacks": (in, out)}
+    nam_board.paint_material(P, rgb)     # the room pedals' powder coat: rgb None is the white reference (no metal fleck)
     nam_board.size()                     # (width, depth, width of what stands there), as pedals.board_size()
     nam_board.patch_via(k)               # floor points (board frame) of the patch lead from pedal k to pedal k + 1
     nam_board.amp_route(n, toward)       # floor points from pedal n's output to the amp lead's fixed meeting point
@@ -25,15 +28,17 @@ live room's size, so the slate is drawn a little lighter (FACE) and the knobs ca
 Imports bpy: a build tool in art/, never part of the app.
 """
 import os, re
+import bpy
 from math import radians, cos, sin
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SET = ["boost", 3, 4, 1]                 # signal order; n pedals are the first n
-VALUES = [[6.0, 5.0], [4.5, 6.5, 5.0], [5.5, 4.0, 6.0, 5.0], [7.0]]      # the knobs' settings (as they are left)
+SET = ["boost", 3, 4, 1, 2, 3]           # signal order; n pedals are the first n (the picture-only set's knobs: the first four)
 PEDAL_W, PEDAL_D, PEDAL_H = .066, .118, .046
-# where each pedal lies, board frame (x along the row, y away from the player, metres) and its turn (degrees): spread a
-# little, not in line, each turned its own way
-LIE = [(-.190, .032, -10.0), (-.078, -.036, 6.0), (.046, .010, -13.0), (.176, -.040, 12.0)]
+# where each pedal lies, board frame (x along the row, y away from the player, metres) and its turn (degrees): a loose
+# line, each turned a little its own way. Six spots (docs/room-pedals-plan.md section 4, 2026-12-15): spot 1 where it was
+# (so the instrument's lead stands), the six within the floor the room's checks keep clear (size()), at least 10.8 mm
+# apart at their nearest corners. Was four: (-.190, .032, -10) (-.078, -.036, 6) (.046, .010, -13) (.176, -.040, 12).
+LIE = [(-.190, .032, -10.0), (-.108, -.022, 4.0), (-.025, .018, -4.0), (.057, -.026, 3.0), (.140, .016, -4.0), (.222, -.020, 3.0)]
 SLATE = "#3E4A57"                        # the Boost's paint (art/amp_page.py boost())
 FACE = float(os.environ.get("NAM_PEDAL_FACE", "2.0"))    # the slate's albedo x this (linear): a little lighter, its hue kept
 CAP = os.environ.get("NAM_PEDAL_CAP", "board_metal")      # the Amp page's knob caps: board (black), board_cream, board_metal
@@ -43,7 +48,12 @@ BACK = .17                               # the line behind the pedals the leads 
 
 def size():
     """(width, depth, width of the pedals): the room's checks keep this much floor clear for them (as the board had)."""
-    return .518, .2, .458
+    return .518, .2, .492
+
+
+def values(k, n):
+    """Where pedal k's n knobs are left: fixed per spot and layout (the room does not follow the player's knobs)."""
+    return [3.5 + ((k * 7 + i * 3 + n) % 5) * .9 for i in range(n)]
 
 
 def at(k, x, y):
@@ -78,7 +88,7 @@ def amp_route(n, toward=None):
     x0 = pts[0][0]
     if toward is not None and q1[1] > BACK + .02 and abs(q1[0] - x0) > .05:
         pts.append((x0 + (.015 if q1[0] > x0 else -.015), BACK + .03))
-    for k in range(n, 4):                               # behind the places of the pedals not there, easing to the line
+    for k in range(n, len(LIE)):                        # behind the places of the pedals not there, easing to the line
         px = LIE[k][0]
         if min(x0, q1[0]) + .04 < px < max(x0, q1[0]) - .04:
             pts.append((px, BACK - .03 + .008 * (k % 2)))
@@ -99,43 +109,72 @@ def layouts():
     return eval(m.group(1))
 
 
-def board(RS, n):
+PAINTS = {}
+
+
+def paint_material(P, rgb=None, name=None):
+    """The room pedals' powder coat (art/amp_page.py powder()): rgb (linear albedo) None is the white reference the paint
+    layers are rendered in, with no metal in it and its worn edges white too, as the Amp page's player_paint, so a paint of
+    albedo c is exactly c x the reference's light, plus its sheen (docs/room-pedals-plan.md section 6). One per colour."""
+    key = name or ("nam_room_paint_ref" if rgb is None else "nam_room_paint_%02x%02x%02x" % tuple(round(min(1, c) ** (1 / 2.2) * 255) for c in rgb))
+    if key in bpy.data.materials:
+        return bpy.data.materials[key]
+    c = (1.0, 1.0, 1.0) if rgb is None else tuple(min(1.0, v) for v in rgb)
+    m = P["powder"](key, c, bare=c)
+    for nd in m.node_tree.nodes:                        # no metal: its gloss is then not tinted by the paint
+        if nd.type == "MAP_RANGE" and abs(nd.inputs["To Min"].default_value - .15) < 1e-6:
+            nd.inputs["To Min"].default_value = 0.0
+    m.use_fake_user = True
+    return m
+
+
+def set_paint(m, rgb):
+    """Changes a paint_material's colour in place (the white and black renders of the paint layer)."""
+    for nd in m.node_tree.nodes:
+        if nd.type == "MIX_RGB" and nd.inputs[0].is_linked:
+            nd.inputs[1].default_value = nd.inputs[2].default_value = (*rgb, 1.0)
+
+
+def pedal(RS, k, layout, paint=None):
+    """Pedal k (0-5) at its spot of the current group, a body of layout knobs (1 to 4, art/amp_page.py LAYOUTS) or the Boost
+    ("boost"), in the material paint (None: the slate of the four-count pictures). Every body is one enclosure with its
+    jacks in the same two places. Returns {"paint": [...], "parts": [...], "jacks": (in, out), "top": group}."""
     import nam_amp, pedals
-    assert 1 <= n <= 4, n
     P = nam_amp.page(RS)
     S = P["Shapes"](RS)
     group, cyl = RS["group"], RS["cyl"]
-    lin = P["lin"](SLATE)
-    face = P["powder"]("nam_floor_pedal_paint", tuple(min(1.0, c * FACE) for c in lin))
+    if paint is None:
+        paint = PAINTS.get("slate") or P["powder"]("nam_floor_pedal_paint", tuple(min(1.0, c * FACE) for c in P["lin"](SLATE)))
+        PAINTS["slate"] = paint
     led = P["pbr"]("page_led", (.10, .30, .14), rough=.35, spec=.6)
     L = layouts()
-    chain = []
+    w, d, h = PEDAL_W, PEDAL_D, PEDAL_H
+    before = set(bpy.data.objects)
 
     def jack(x, y, z, kind):
         cyl(0.0074, 0.0022, (x, y + 0.0011, z), (radians(-90), 0, 0), S.chrome, seg=6)
         cyl(0.0056, 0.005, (x, y + 0.0030, z), (radians(-90), 0, 0), S.chrome, seg=16)
         return pedals.marker(RS, "pedal_" + kind, (x, y + 0.006, z), (radians(-90), 0, 0))
 
-    def body(k, layout):
-        """A player's pedal of layout knobs, or the Boost: as the Amp page draws them, in the (lighter) slate paint."""
+    x, y, a = LIE[k]
+    with group("pedal", (x, y, 0.0), (0, 0, radians(a))) as top:
         if layout == "boost":
             p = P["boost"](S)
-            knobs = p["knobs"]                          # (its paint is swapped for the lighter slate below)
+            knobs = p["knobs"]
         else:
-            w, d, h = PEDAL_W, PEDAL_D, PEDAL_H
             lay = L[layout]
-            S.slab("pedal_base", w, d, .0045, S.edge(.0004, .002, h - .011, 1, .0012), face)
-            S.slab("pedal_body", w, d, .0045, S.edge(.0024, h - .0106, h, 5), face, seg=8, bottom=False)
+            S.slab("pedal_base", w, d, .0045, S.edge(.0004, .002, h - .011, 1, .0012), paint)
+            S.slab("pedal_body", w, d, .0045, S.edge(.0024, h - .0106, h, 5), paint, seg=8, bottom=False)
             for sx in (-1, 1):
                 for sy in (-1, 1):
                     cyl(.005, .002, (sx * (w / 2 - .010), sy * (d / 2 - .010), .001), m=S.black, seg=12)
             S.begin_print(dict(id="nam_pedal%d" % k, size=(w, d)))
             S.of = "scale"
             ang = lambda t: radians(240 - 300 * t)
-            for x, y in lay["knobs"]:
+            for kx, ky in lay["knobs"]:
                 for j in range(11):
-                    a = ang(j / 10)
-                    S.stroke([(x + .0112 * cos(a), y + .0112 * sin(a)), (x + .0122 * cos(a), y + .0122 * sin(a))], .00028)
+                    t = ang(j / 10)
+                    S.stroke([(kx + .0112 * cos(t), ky + .0112 * sin(t)), (kx + .0122 * cos(t), ky + .0122 * sin(t))], .00028)
             S.of = "pedal"
             S.end_print("#E9E6DE", h)
             S.footswitch(lay["foot"][0], lay["foot"][1], h)
@@ -144,18 +183,26 @@ def board(RS, n):
                 S.lathe("led", [(1.95 * .001, 0.0003), (1.9 * .001, 0.0011), (1.4 * .001, 0.0019), (.6 * .001, 0.0022)], led, seg=20)
             p = dict(w=w, d=d, h=h)
             knobs = lay["knobs"]
-        for i, (x, y) in enumerate(knobs):
-            P["knob"](S, "boardknob%d_%d" % (k, i), (x, y, p["h"]), (0, 0, 0), CAP, VALUES[k][i])
-        return (jack(-JACK_X, p["d"] / 2, JACK_Z, "in"), jack(JACK_X, p["d"] / 2, JACK_Z, "out"))
+        vals = values(k, len(knobs))
+        for i, (kx, ky) in enumerate(knobs):
+            P["knob"](S, "boardknob%d_%d" % (k, i), (kx, ky, p["h"]), (0, 0, 0), CAP, vals[i])
+        jacks = (jack(-JACK_X, p["d"] / 2, JACK_Z, "in"), jack(JACK_X, p["d"] / 2, JACK_Z, "out"))
+    made = [o for o in bpy.data.objects if o not in before and o.type in ("MESH", "CURVE")]
+    for o in made:                                      # the Boost's own paint -> the one given
+        for i, m in enumerate(o.data.materials):
+            if m is not None and m.name.startswith("boost_paint"):
+                o.data.materials[i] = paint
+    in_paint = [o for o in made if any(m is paint for m in o.data.materials)]
+    return dict(paint=in_paint, parts=[o for o in made if o not in in_paint], jacks=jacks, top=top)
 
-    with group("pedals_nam_%d" % n, (0, 0, 0)) as top:
+
+BODY_PAINT = [None]                                     # board()'s bodies: None (slate), or a material (the chains' cut-outs)
+
+
+def board(RS, n):
+    assert 1 <= n <= len(LIE), n
+    chain = []
+    with RS["group"]("pedals_nam_%d" % n, (0, 0, 0)):
         for k in range(n):
-            x, y, a = LIE[k]
-            with group("pedal", (x, y, 0.0), (0, 0, radians(a))):
-                chain.append(body(k, SET[k]))
-    for o in top.children_recursive:                    # the Boost's own paint -> the same lighter slate as the others
-        if o.type == "MESH":
-            for i, m in enumerate(o.data.materials):
-                if m is not None and m.name.startswith("boost_paint"):
-                    o.data.materials[i] = face
+            chain.append(pedal(RS, k, SET[k], BODY_PAINT[0])["jacks"])
     return chain

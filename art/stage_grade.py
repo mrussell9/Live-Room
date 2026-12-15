@@ -50,7 +50,7 @@ def beauty_layers():
     out = []
     for p in sorted(glob.glob(os.path.join(LAYERS, "*", "*.png"))):
         b = os.path.basename(p)
-        if b.endswith((".shadow.png", ".hit.png")) or not b.startswith(ITEMS):
+        if b.endswith((".shadow.png", ".hit.png", ".paint.png")) or not b.startswith(ITEMS):    # (a paint layer: the app grades it, "pedals")
             continue
         out.append(p)
     return out

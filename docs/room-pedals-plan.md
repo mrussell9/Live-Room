@@ -113,23 +113,41 @@ After this the six places and the meeting point are frozen: written into `stage.
 
 The app makes one ordinary beauty for a pedal from its two files and the paint's colour, when the layer is decoded, and from there on it is a layer like any other (scaled, outlined, cached, faded on standby).
 
-For each pixel, each colour channel c, in linear light:
+**As built (the stage-artist, step 1's trial and step 4, 2026-12-15).** This replaces the first sketch below it: the light and the sheen are not neutral (the room's light is warm), so each layer carries their colour, and the grade is applied after the curve, as `art/stage_grade.py` does to every other picture of the built-in amp (the sketch's gain before the curve was off by up to 20 of 255 on orange).
+
+The files of a body at a spot (section 4): `nam_pedal_<k>.paint.png` (8-bit RGBA: R the light, G the sheen, both as luminance in linear light divided by `headroom` and then sRGB-encoded; B unused, 0; A where the paint is, straight) and `nam_pedal_<k>.png` (the parts, an ordinary straight-alpha beauty, already brightened and graded). The two have the same size and the same `box`.
+
+For each pixel, in floating point, with `T` = `stage.json` `pedals.tint`, `v` = the layer's entry, `p` = the paint from `Assets/amp/page.json` `board.paints`:
 
 ```
-light = decode (R) * headroom          sheen = decode (G) * headroom
-value = gain[c] * (lift * paint[c] * light + paintSheen * sheen)
-out[c] = curve (value)                 alpha = A
+decode(u)  = sRGB to linear of u/255          encode(x) = linear to sRGB, x clamped to 0..1
+lum(c)     = 0.2126 c.r + 0.7152 c.g + 0.0722 c.b
+
+paint[c]   = min(1, T.lift * decode(p.hex[c]))                 the paint's albedo, lifted (T.lift 2.0)
+light      = decode(R) * T.headroom                             sheen = decode(G) * T.headroom
+value[c]   = paint[c] * light * v.lightColour[c]  +  p.sheen * sheen * v.sheenColour[c]      (p.sheen 1.0 if absent)
+d[c]       = curve(value[c])                                    each channel alone (below); display value 0..1
+-- the grade (art/stage_grade.py, the same sum):
+lin[c]     = sRGB to linear of d[c]
+w          = clamp((T.grade.fade[1] - lum(d)) / (T.grade.fade[1] - T.grade.fade[0]), 0, 1)     (lum of the display values d)
+w          = T.grade.high + (1 - T.grade.high) * w
+out[c]     = lin[c] * T.grade.gain[c] ^ w
+out[c]    *= lum(lin) / lum(out)                                (the brightness kept; skip when lum(out) is 0)
+paintRGB   = encode(out),  paintA = A / 255
 ```
 
-then the body's other parts (`nam_pedal_<k>.png`) over it.
+`curve`: `T.curve.values` has 1025 entries; entry i is the display value of the linear value `T.curve.max * (i / 1024)^2` (`max` is 64). Between two entries the app goes straight; below 0 take entry 0, above `max` the last. It is the room's view (Filmic, Medium High Contrast) at the catalogue's exposure with its brightening (`stage.json` `exposure`, +0.5) included, read from Blender itself; per channel it is within 1.6 of 255 of Blender on coloured light (`art/brighten.py`'s own check).
 
-- `paint[c]` and `paintSheen` are the paint's colour and sheen from `Assets/amp/page.json`, the table the Amp page uses. `decode` is sRGB to linear.
-- `headroom`, `lift`, `gain` and `curve` come from the catalogue (`stage.json`, section 7), so the art sets them and no number of the room's light is written in the program:
-  - `lift`: all paints a little lighter than on the Pedals page (today's Slate is drawn at twice its lightness, hue kept), so black, racing green and purple do not vanish on the dark rug.
-  - `gain`: the neutral grade's white balance (`art/stage_grade.py`), which the built-in amp's other pictures have baked in.
-  - `curve`: the room's view (Filmic, as every picture of the rooms) at the catalogue's exposure, the brightening of `art/brighten.py` included. A table of numbers read from Blender itself, as `brighten.py` already reads it. In Blender 3.6 that view works on each channel by itself, so a table is exact.
-- `art/brighten.py` and `art/stage_grade.py` leave paint layers' pixels alone and write `curve` and `gain` instead. The chain, the bodies' other parts and the shadows are brightened and graded as every layer is.
-- **Checked by the art** (as the Amp page's `board_truth`): a few bodies rendered by Blender in real paints, in the room, beside the same bodies made by this sum in Python. The pass mark is the artist's, set from the first trial.
+Then the parts over it (both straight alpha): `a = pa + paintA * (1 - pa)`, `rgb = (parts * pa + paintRGB * paintA * (1 - pa)) / a`, where `pa` is the parts' alpha. The result is the body's beauty, `box` as the layer says. The shadow is the spot's `body.shadow.png`, drawn as every shadow is.
+
+- The light and sheen colours are one per layer (`lightColour`, `sheenColour`: rgb whose luminance is 1). The pass marks hold that this is enough at this size (below).
+- The knobs and jacks in `nam_pedal_<k>.png` were rendered over a mid-grey paint (0.15 linear): they reflect a middling body, not the paint the player chose. At 25 to 90 pixels a pedal this cannot be seen.
+- `headroom`: whatever the catalogue says (2.0 in the live room, where the brightest light on a white body reaches 1.28; the trial's single place had 1.0). Never write it in the program.
+- **Checked by the art** (section 12): six bodies in six paints, rendered really painted in the room with chain 6, against the same put together this way. Figures in `stage.json` `pedalsTruth` and in the step 4 report.
+
+**The first sketch (2026-12-15, before the trial), kept for the record:** `value = gain[c] * (lift * paint[c] * light + paintSheen * sheen)`, `out = curve(value)`. Not what was built.
+
+- `art/brighten.py` and `art/stage_grade.py` leave paint layers alone (`brighten.py` copies a `.paint.png` and follows a layer's `shadow` and `hit` words; `stage_grade.py` skips `.paint.png`). The chain, the bodies' parts and the shadows are brightened and graded as every layer is. The floor pedals themselves are rendered by `art/floor_pedals.py`, finished by `art/floor_pedals_post.py` and put into the shipped catalogues by `art/floor_pedals_merge.py`, which also runs the catalogue check.
 - **Cost.** A body is at most about 100 by 100 pixels: ten thousand pixels, three channels, a table look-up each. Far under a millisecond a pedal, on the art's own background thread.
 
 Tinting in the app, not 12 painted copies of every body: 12 x 240 would be 2,880 pictures, and every new paint a full render.
@@ -138,24 +156,33 @@ Tinting in the app, not 12 painted copies of every body: 12 x 240 would be 2,880
 
 All additions are optional. A catalogue without them (an older one, a test's made-up one) is read and drawn as today: its `nam_board_<n>` is taken to be the whole picture.
 
-**Spots.** Six more per place:
+**As shipped (step 4, 2026-12-15), in both `Assets/stage/catalogue/stage.json` and `Assets/stage/equipment/stage.json`:**
+
+**Spots.** Six more per place with a `board` spot (live room: g1 g2 b1 k1 m1 v1 v2; equipment room: eq1 eq2 eq3), in the `spots` list like any other:
 
 ```json
-{ "id": "g1.pedal3", "station": "l2", "kind": "pedal", "order": 413 }
+{ "id": "g1.pedal3", "station": "l2", "kind": "pedal", "order": 403 }
 ```
 
-**Layers.** Three optional words:
+- `station` is the place's own. `order` lies between the place's instrument (`stand`) and its chain (`board`): the chain's order minus 9 to minus 4, so the six are drawn after the instrument and before the chain. Their order among themselves is far to near **as they overlap in the picture**, which is not always 1 to 6 (at g2, m1, v2 it is 6 first; at b1 2, 1, 4, 3, 5, 6; the art chooses it from where the six really overlap, art/floor_pedals.py fit). Draw by `order`, never by the number in the id. `hitBox` may equal `box` when one body is the widest at that spot.
+- No two spots share an `order`.
+
+**Layers.** Under `layers["g1.pedal3"]`, the four bodies:
 
 ```json
-"g1.pedal3": {
-  "nam_pedal_2": { "box": [1790, 2360, 84, 71], "paint": true,
-                   "shadow": "body.shadow.png", "shadowBox": [1784, 2368, 104, 70],
-                   "hit": "body.hit.png", "hitScale": 2 }
-}
+"nam_pedal_2": { "box": [1781, 2345, 79, 54], "paint": true,
+                 "lightColour": [1.3769, 0.9284, 0.5991], "sheenColour": [1.4895, 0.8982, 0.567],
+                 "shadow": "body.shadow.png", "shadowBox": [1766, 2359, 105, 53],
+                 "hit": "body.hit.png", "hitScale": 2, "hitBox": [1781, 2345, 79, 54],
+                 "seconds": 1.8, "bytes": 3557 }
 ```
 
-- `paint`: the layer has a `<item>.paint.png` beside its `<item>.png`, and is drawn only tinted.
-- `shadow`, `hit`: the file to use in place of `<item>.shadow.png` and `<item>.hit.png`, in the same folder (one for the spot's four bodies).
+- `paint`: the layer has `<item>.paint.png` beside its `<item>.png`, the same size, and is drawn only tinted (section 6). `lightColour`, `sheenColour`: section 6.
+- `shadow`: the file to use in place of `<item>.shadow.png`, in the same folder; one for the spot's four bodies, with the same `shadowBox` in each.
+- `hit`, `hitScale`, `hitBox`: the hit mask file in place of `<item>.hit.png`, one for the spot. It covers **`hitBox`, not `box`**: the union of the spot's four bodies, so a pointer finds the spot whatever body lies there. It is at half size (`hitScale` 2): its size is `ceil(hitBox.w / 2)` by `ceil(hitBox.h / 2)`, and its pixel (i, j) covers master pixels `hitBox.x + 2j, hitBox.y + 2i` and the next one each way. 8-bit grey, 255 inside.
+- `seconds`, `bytes`: the art's own, not read.
+
+**The chains** at `<place>.board`: `nam_board_1` to `nam_board_6`, each `<item>.png` and `<item>.shadow.png` with `box` and `shadowBox` as any layer, **no `hitScale` and no hit file** (the old count pictures' hit masks are removed: a chain is nothing to point at; a click on the pedals is found through the pedals' own masks).
 
 **The block that says the catalogue has pedals of this kind:**
 
@@ -163,17 +190,23 @@ All additions are optional. A catalogue without them (an older one, a test's mad
 "pedals": {
   "spots": 6,
   "bodies": ["nam_pedal_1", "nam_pedal_2", "nam_pedal_3", "nam_pedal_4"],
-  "tint": { "headroom": 4.0, "lift": 2.0, "gain": [0.62, 1.03, 1.82],
-            "curve": { "max": 8.0, "values": [0.0, "... 1025 numbers, 0 to 1 ..."] } },
-  "geometry": "<the artist's fingerprint of the six places and the meeting points>"
+  "tint": { "headroom": 2.0, "lift": 2.0,
+            "curve": { "max": 64.0, "values": [0.0, "... 1025 numbers, rising, 0 to 1 ..."] },
+            "grade": { "gain": [0.6168, 1.0307, 1.8241], "fade": [0.3, 0.7], "high": 0.45, "note": "..." } },
+  "geometry": "98e45f8b333d327e",
+  "note": "..."
 }
 ```
 
 - With the block: `nam_board_<n>` is a chain, and a rig's pedals are drawn from the `pedal` spots. Without it: today's behaviour.
-- `curve.values[i]` is the displayed value for a linear value of `max * (i / 1024)^2` (finer steps in the darks); between two entries the app goes straight. The numbers above are examples, not the art's.
-- `geometry` is for the art's own check, not read by the app.
+- `grade.gain` differs between the rooms (the equipment room's is its own: 0.6564, 1.0405, 1.6103), as each room's other pictures were graded. Read it from the catalogue, never write it in the program.
+- `geometry` is the art's fingerprint of the six places, the jacks, the meeting points and each place's frame (`art/floor_pedals.py` fit), one per room (live `98e45f8b333d327e`, equipment `125984cc7db13ec5`), for the art's own check; not read by the app.
+- `headroom` is the equipment room's own too (2.0 in both as shipped).
+- `note` strings are for people, not read.
 
-`leads`, `standIn` and the rest are unchanged. The equipment room's `oneOf` groups gain their place's six spots. `art/items.json` gains the four bodies and chains 5 and 6, and its words for `nam_board_<n>` change.
+**Also:** a top-level `pedalsTruth` (the art's truth figures; not read by the app). The equipment room's `oneOf` groups gain their place's six spots (`["eq2.stand", "eq2.amp", "eq2.board", "eq2.lead", "eq2.pedal1", ..., "eq2.pedal6"]`). `leads`, `standIn` and the rest are unchanged. `art/items.json` has the four bodies (kind `pedal`) and chains 5 and 6, and its words for `nam_board_<n>` say they are the leads only.
+
+**The first sketch (before the trial), for the record:** the same spots; `paint`, `shadow`, `hit` as above but no `hitBox`, `lightColour`, `sheenColour`; `tint` with `gain` and `curve.max` 8. The trial's `-app` catalogues (`build-art/floor-pedals-g1-app`, `-eq2-app`) already had the shipped shape except `geometry`.
 
 ## 8. The code, and who builds it
 
