@@ -1004,10 +1004,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.13,
+    "lostBrightening": 0.149,
     "seconds": 45.6,
-    "bytes": 163925,
-    "memoryMB": 8572
+    "bytes": 161266,
+    "memoryMB": 8055
    }
   },
   "eq2.board": {
@@ -2576,10 +2576,10 @@
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
-    "lostBrightening": 0.255,
-    "seconds": 31.7,
-    "bytes": 172393,
-    "memoryMB": 8572
+    "lostBrightening": 0.276,
+    "seconds": 32.2,
+    "bytes": 169889,
+    "memoryMB": 8188
    }
   },
   "eq3.board": {
@@ -4144,16 +4144,16 @@
      328,
      1151,
      627,
-     336
+     335
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.108,
-    "seconds": 32.2,
-    "bytes": 175009,
-    "memoryMB": 8063
+    "seconds": 41.8,
+    "bytes": 172592,
+    "memoryMB": 8055
    }
   },
   "eq1.amp": {

@@ -1322,16 +1322,16 @@
      2068,
      1950,
      337,
-     116
+     115
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.09,
-    "seconds": 19.1,
-    "bytes": 81661,
-    "memoryMB": 7686
+    "seconds": 14.4,
+    "bytes": 80492,
+    "memoryMB": 4523
    }
   },
   "b1.board": {
@@ -2848,16 +2848,16 @@
      879,
      2201,
      941,
-     392
+     391
     ],
     "hitScale": 4,
     "cutByItsBox": false,
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.035,
-    "seconds": 64.5,
-    "bytes": 242653,
-    "memoryMB": 7686
+    "seconds": 53.3,
+    "bytes": 239842,
+    "memoryMB": 3304
    }
   },
   "g1.board": {
@@ -4405,9 +4405,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.087,
-    "seconds": 60.4,
-    "bytes": 247204,
-    "memoryMB": 7686
+    "seconds": 52.9,
+    "bytes": 244412,
+    "memoryMB": 3636
    }
   },
   "g2.board": {
@@ -5955,9 +5955,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.102,
-    "seconds": 20.9,
-    "bytes": 111108,
-    "memoryMB": 7686
+    "seconds": 20.0,
+    "bytes": 110284,
+    "memoryMB": 4523
    }
   },
   "k1.keys": {
@@ -6161,9 +6161,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.104,
-    "seconds": 44.9,
-    "bytes": 143960,
-    "memoryMB": 7686
+    "seconds": 49.0,
+    "bytes": 142542,
+    "memoryMB": 4523
    }
   },
   "v1.board": {
@@ -7687,9 +7687,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.102,
-    "seconds": 49.0,
-    "bytes": 145815,
-    "memoryMB": 7686
+    "seconds": 54.0,
+    "bytes": 144331,
+    "memoryMB": 4523
    }
   },
   "v2.board": {
@@ -10653,9 +10653,9 @@
     "shadowAtSearchEdge": 0.0,
     "searchTries": 1,
     "lostBrightening": 0.132,
-    "seconds": 9.0,
-    "bytes": 47530,
-    "memoryMB": 7686
+    "seconds": 7.7,
+    "bytes": 46747,
+    "memoryMB": 4523
    }
   },
   "k1.board": {

@@ -21,7 +21,8 @@ LIBRARY = {
     "acoustic":    dict(file="Guitar/Acoustic/acoustic_guitar.glb", kind="guitar", length=1.03,
                         remove=("Legs_", "Pading", "Joint_", "Bar_")),     # it comes on a wooden stand of its own
     "pjbass":      dict(file="Bass/PJBass/fender_pj_bass.glb", kind="guitar", length=1.17),
-    "pbass":       dict(file="Bass/PBass/percussion_bass_guitar.glb", kind="guitar", length=1.17),
+    "pbass":       dict(file="Bass/PBass/percussion_bass_guitar.glb", kind="guitar", length=1.17,
+                        paint_out=[(336, 768, 66)]),     # the hand-drawn peace sign on the body (the owner, 2026-12-15: off)
     "ric4001":     dict(file="Bass/Rickenbacker4001/rickenbacker_4001.glb", kind="guitar", length=1.14),
     "drums_blue":  dict(file="Drums/drum_kit.glb", kind="prop", axis=0, size=2.2, drop_floor=True,
                         remove=("Circle.009",)),      # a spare cymbal left leaning against the floor tom
@@ -98,10 +99,66 @@ def _prop_matrix(pts, spec):
     return Matrix(M.tolist())
 
 
+def _paint_out(images, spots):
+    """Takes marks off a model's textures, in memory (the model file is not touched). spots: (x, y, r), pixels of the
+    texture from its top left. The mark is what is neither the white body nor the black pickguard within r of (x, y)
+    in the base colour (the image whitest round the spot), grown 2 px and kept a pixel off the black; every texture of
+    the same size is filled there from its own surroundings (only from the white body's pixels), so the colour, the
+    roughness and the metal lose the mark alike."""
+    for cx, cy, r in spots:
+        n = 2 * r + 24
+        cut = {}
+        for im in images:
+            w, h = im.size
+            if not w or im.channels < 3:
+                continue
+            a = np.empty(w * h * im.channels, np.float32)
+            im.pixels.foreach_get(a)
+            a = a.reshape(h, w, im.channels)[::-1]
+            y0, x0 = max(0, cy - n // 2), max(0, cx - n // 2)
+            cut[im.name] = (im, a, (slice(y0, y0 + n), slice(x0, x0 + n)), (cx - x0, cy - y0))
+        if not cut:
+            continue
+        base = max(cut.values(), key=lambda t: float(t[1][t[2]][..., :3].mean()))
+        L = base[1][base[2]][..., :3].mean(-1) * 255
+        yy, xx = np.mgrid[0:L.shape[0], 0:L.shape[1]]
+        near = (xx - base[3][0]) ** 2 + (yy - base[3][1]) ** 2 < r * r
+
+        def grow(m, k):
+            for _ in range(k):
+                m = m | np.roll(m, 1, 0) | np.roll(m, -1, 0) | np.roll(m, 1, 1) | np.roll(m, -1, 1)
+            return m
+        mark = grow(near & (L < 215) & (L > 25), 2) & ~grow(near & (L <= 25), 1) & near
+        src = (L > 150) & ~mark
+        for im, a, sl, _ in cut.values():
+            if a.shape[:2] != base[1].shape[:2]:
+                continue
+            reg = a[sl].copy()
+            known = src.copy()
+            for _ in range(600):
+                if (known | ~mark).all():
+                    break
+                s_, c_ = np.zeros_like(reg), np.zeros(reg.shape[:2])
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    k = np.roll(known, (dy, dx), (0, 1))
+                    s_ += np.roll(reg * known[..., None], (dy, dx), (0, 1)) * k[..., None]
+                    c_ += k
+                new = mark & ~known & (c_ > 0)
+                reg[new] = s_[new] / c_[new][:, None]
+                known |= new
+            a[sl] = reg
+            im.pixels.foreach_set(np.ascontiguousarray(a[::-1]).ravel())
+            im.update()
+        print("MODELS painted out %d pixels at %s in %d textures" % (int(mark.sum()), (cx, cy), len(cut)), flush=True)
+
+
 def load(name, parent=None):
     spec = LIBRARY[name]
     before = set(bpy.data.objects)
+    images_before = set(bpy.data.images)
     bpy.ops.import_scene.gltf(filepath=os.path.join(MODEL_DIR, spec["file"]))
+    if spec.get("paint_out"):
+        _paint_out([im for im in bpy.data.images if im not in images_before], spec["paint_out"])
     new = [o for o in bpy.data.objects if o not in before]
     bpy.context.view_layer.update()
     meshes = [o for o in new if o.type == "MESH"]
