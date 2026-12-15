@@ -463,7 +463,7 @@ def stage_tests():
         run('do stagetab windowdump ' + f)
         undo = json.load(open(f))['undo']
         check('on the Stage, Edit > Undo reads "Undo move Yash", with help about the Stage, not the song',
-              undo['name'] == 'Undo move Yash' and undo['active'] and 'song' not in undo['help'].lower() and 'place' in undo['help'] and 'knob' in undo['help'], undo)
+              undo['name'] == 'Undo move Yash' and undo['active'] and 'song' not in undo['help'].lower() and 'place' in undo['help'] and 'picture' in undo['help'] and 'knob' not in undo['help'] and 'pedal' not in undo['help'], undo)
         run('do stagetab windowkey command + Z')
         check('Cmd Z puts Yash back at Front left', stations(places())['Yash'] == 'l2')
         run('do stagetab windowdump ' + f)

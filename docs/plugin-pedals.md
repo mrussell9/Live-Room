@@ -2,6 +2,8 @@
 
 By plugin-host, 2026-12-09, in two passes. Sections 1 to 7 were written from files and manuals with no plugin loaded, for the stage-artist (the `BOARDS` table in `art/pedals.py`). Section 8 was added the same evening with the three plugins loaded in a muted test copy (`Tests/plugin_pedals.py`), for the live Stage's pedal close-up (`docs/stage-photoreal-plan.md` 9.5): every control's parameter, range, steps and direction. What the loaded plugins showed has been corrected into sections 3, 4 and 6 and is marked "seen in the plugin's window". No app code changed.
 
+**2026-12-15 (plugin-host; `docs/cleanup-old-stage.md` step 5, `docs/stage-photoreal-plan.md` 10.7):** the Stage's pedal calls of section 9 were taken out with the dropped 3D room: `Source/PluginPedals.h/.cpp`, their declarations in `Engine.h`, the lamp timer's line, the pedal half of Edit > Undo on the Stage, the two test aids (`/pedals`, the `pedal` command), and the two tests this document names, `Tests/plugin_pedals.py` and `Tests/stage_pedals.py`. They are in git under the tag `live-room-prototype`. Sections 1 to 8 stand as what was learned about the three plugins' parameters on 2026-12-09 and 2026-12-10, no longer held by a test; section 9 is the record of code that is gone. The phone's plugin pages never used these calls: they list a plugin's parameters as the plugin gives them and set them with `param`.
+
 The plugins' pictures are reference for effect type, colour, layout and counts only. Nothing here is to be traced, copied or used as a texture, and no pedal carries a name, logo or the makers' line art.
 
 ## 1. Which plugins
@@ -354,6 +356,8 @@ Not confirmed:
 One thing to know about `--look`: the pages of a plugin's window are turned by a press sent to the window (`click`), and that press does not always land. On the first runs of the evening every press landed, and the pictures and the tap-tempo readings in this section come from those runs. On the later runs no press landed in any of the three plugins: the windows stayed on the amp's page and the tap footswitch did nothing. Why was not established; the likeliest cause is another app's window lying over the plugin's (the test copy is never the front app), but that was not tested. The run now compares the window's picture before and after a press, says "PAGE NOT TURNED" and saves no picture of the wrong page; that check has only been run in the failing state, so its passing side is untried. Setting parameters from the host needs no press and worked on every run.
 
 ## 9. The Stage's pedal calls, as built
+
+**Removed on 2026-12-15** (see the note at the top). What follows is the record.
 
 Built on 2026-12-10 for `docs/stage-photoreal-plan.md` 9.5 and `Design/03-stage.md` R6 to R9. The code is `Source/PluginPedals.cpp` (types in `Source/PluginPedals.h`, declarations in `Source/Engine.h` under "The pedals inside a player's plugin"). Checked by `Tests/stage_pedals.py` with the three plugins of section 8 loaded as VST3.
 

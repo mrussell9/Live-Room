@@ -61,7 +61,6 @@ endif()
 target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
-    Source/PluginPedals.cpp
     Source/PluginEditors.cpp
     ${LIVEROOM_EMBED_TRIAL}       # EMBED TRIAL (with the .mm below)
     Source/MainComponent.cpp

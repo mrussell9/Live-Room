@@ -2439,7 +2439,6 @@ void MainComponent::timerCallback()
     if (ticks % 6 == 0)   // a few times a second is plenty for following a plugin's amp choice
     {
         engine.followPluginAmps();
-        engine.followPluginPedals();   // (and the lamps of its pedals)
     }
     if (stage->isVisible())
         stage->tick();
@@ -2930,12 +2929,12 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
     {
         case cmdUndo:
             if (! studioShown && ! mixerShown)   // on the Stage, Undo is the Stage's own (Design/03-stage.md P6, R7), never the song's
-                about = "Take back the last thing done on the Stage: a knob or switch of a pedal, or a move to another place";
+                about = "Take back the last thing done on the Stage: a move to another place, or a change of an instrument's picture or amp picture";
 
-            if (! studioShown && ! mixerShown && engine.canUndoOnStage())   // (a move, or a pedal's knob: whichever was last)
+            if (! studioShown && ! mixerShown && engine.canUndoMove())   // (a move, a picture or an amp picture: whichever was last)
             {
                 active = true;
-                name = engine.undoOnStageName();
+                name = engine.undoMoveName();
             }
             else
             {
@@ -3144,9 +3143,9 @@ bool MainComponent::perform (const InvocationInfo& info)
     if (row == nullptr)
         return false;
 
-    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: the last move to another place, or the last turn of a pedal's knob
+    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: the last move to another place, picture or amp picture
     {
-        if (engine.undoOnStage())
+        if (engine.undoMove())
             stage->refresh();
 
         return true;
