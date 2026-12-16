@@ -102,20 +102,12 @@ void RoomComponent::mouseExit (const MouseEvent&)
 
 String RoomComponent::plainTitle()
 {
-   #if JUCE_WINDOWS
-    return "The room's picture is not in the Windows version yet";   // (until the port's step W6 builds the pictures there)
-   #else
-    return "The room's picture can't be shown";
-   #endif
+    return "The room's picture can't be shown";   // (Windows too since the port's step W6 built the pictures there)
 }
 
 String RoomComponent::plainText()
 {
-   #if JUCE_WINDOWS
-    return "The band still plays, hears and records as normal.";
-   #else
     return "The band still plays, hears and records as normal. Install Live Room again to get the picture back.";
-   #endif
 }
 
 void RoomComponent::paint (Graphics& g)

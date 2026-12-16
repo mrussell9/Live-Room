@@ -16,7 +16,7 @@ import lr
 
 SHOTS = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else lr.REPO + '/build-art/handoff/plain-room'
 DRIVE = lr.WORK + '/drive-stageplain'
-BUNDLED = os.path.normpath(os.path.dirname(lr.APP) + '/../Resources/stage')
+BUNDLED = os.path.normpath(os.path.dirname(lr.APP) + ('/Resources/stage' if lr.WIN else '/../Resources/stage'))   # (Windows: Resources beside the exe)
 SIZE = (1440, 900)
 TITLE = "The room's picture can't be shown"
 TEXT = 'The band still plays, hears and records as normal. Install Live Room again to get the picture back.'
@@ -147,9 +147,14 @@ else:
     try:
         d = dump()
         log = open(lr.WORK + '/app.log').read()
-        check('it is refused: the plain room (%s, "%s"), and the log says why' % (d.get('photoreal'), (d.get('roomPlain') or {}).get('title')),
-              d.get('photoreal') is False and (d.get('roomPlain') or {}).get('title') == TITLE and "not the app's table of places" in log,
-              [l for l in log.splitlines() if 'stage art' in l][:3])
+        if lr.WIN:   # (Windows: JUCE's Logger writes to the debugger only, so the copy's app.log is empty; the refusal is checked, the line is not)
+            check('it is refused: the plain room (%s, "%s")' % (d.get('photoreal'), (d.get('roomPlain') or {}).get('title')),
+                  d.get('photoreal') is False and (d.get('roomPlain') or {}).get('title') == TITLE)
+            print('NOT CHECKED: that the log says why (on Windows the log goes to the debugger, not to app.log)')
+        else:
+            check('it is refused: the plain room (%s, "%s"), and the log says why' % (d.get('photoreal'), (d.get('roomPlain') or {}).get('title')),
+                  d.get('photoreal') is False and (d.get('roomPlain') or {}).get('title') == TITLE and "not the app's table of places" in log,
+                  [l for l in log.splitlines() if 'stage art' in l][:3])
     finally:
         lr.stop()
         os.environ.pop('LIVEROOM_STAGE_ART', None)

@@ -205,7 +205,7 @@ The engine's part of the photoreal Stage (first built as phase 2, commit `e25343
 - Works as ever: the band strip (in the order the players were added: `RoomComponent::standPoint`), a click on a card opening the player's screen, Add player, Record take, scenes, the phone. A click on the plain room selects nobody.
 - Not there: gear, name tags, free places, dragging to a place, Stands at (`StagePanel::roomShowsPlaces()` is false).
 - The trade-off: a damaged install shows a message where it used to show something that looked like a room. That is the simpler and more honest thing for a beginner (the line says what to do), and it costs nothing in latency or stability: no thread, no decoding.
-- A Windows build shows it, with words of its own (`#if JUCE_WINDOWS`), until the port builds the room's pictures there (`docs/windows-port-plan.md` W6).
+- A Windows build shows it with the same words, when its picture set is missing or refused, as the Mac does (its own words until the port built the room's pictures there in W6, 2026-12-16).
 - In a test copy `LIVEROOM_NO_STAGE_ART=1` asks for no pictures in either room; it is the only way a test reaches the plain room on a Mac. `Tests/stage_plain.py`.
 - The equipment room and the built-in amp's page have plain forms of their own when their pictures are missing (named blocks on a dark ground, `GearRoom.cpp`; the controls on a plain ground and no gear, `AmpPage.cpp`). Those are current code, not old pictures.
 
