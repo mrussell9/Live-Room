@@ -173,12 +173,93 @@ String kindName (Kind k)
 }
 
 //==============================================================================
+// The storage area (StagePlaces.h; docs/rooms-plan.md section 11)
+std::vector<Stored> store (const std::vector<Owned>& owned, Space space)
+{
+    std::vector<Stored> out;
+    out.reserve (owned.size());
+
+    const auto rack = jmax (0, space.rack), wall = jmax (0, space.wall);
+    auto rackUsed = 0, wallUsed = 0;
+    auto casesFree = space.cases > 0;   // (one spot, however many the catalogue claims)
+
+    for (auto& thing : owned)
+    {
+        Stored s;
+        s.instrument = thing.instrument;
+
+        if (! thing.standby)
+        {
+            s.why = Stored::inUse;
+        }
+        else if (space.none())
+        {
+            s.why = Stored::noStorage;
+        }
+        else
+        {
+            switch (thing.what)
+            {
+                case Owned::stringed:
+                    if (rackUsed < rack)     { s.spot = "rack" + String (++rackUsed); s.why = Stored::shown; }
+                    else                     s.why = Stored::rackFull;
+                    break;
+
+                case Owned::keys:
+                    if (wallUsed < wall)     { s.spot = "wall" + String (++wallUsed); s.why = Stored::shown; }
+                    else                     s.why = Stored::wallFull;
+                    break;
+
+                case Owned::kit:
+                    if (casesFree)           { s.spot = "cases"; s.why = Stored::shown; casesFree = false; }
+                    else                     s.why = Stored::casesTaken;
+                    break;
+            }
+        }
+
+        out.push_back (std::move (s));
+    }
+
+    return out;
+}
+
+bool rackShown (const std::vector<Stored>& stored)
+{
+    for (auto& s : stored)
+        if (s.why == Stored::shown && s.spot.startsWith ("rack"))
+            return true;
+
+    return false;
+}
+
+String whyName (Stored::Why why)
+{
+    switch (why)
+    {
+        case Stored::shown:       return "shown";
+        case Stored::inUse:       return "inUse";
+        case Stored::rackFull:    return "rackFull";
+        case Stored::wallFull:    return "wallFull";
+        case Stored::casesTaken:  return "casesTaken";
+        case Stored::noStorage:   return "noStorage";
+    }
+
+    return {};
+}
+
+//==============================================================================
 /*  The table tests' runner. The file holds {"cases": [...]}, each case
       {"name": ..., "players": [{"key", "kind": "drum|keys|stringed|vocal", "bass": bool, "station", "wish"}],
        "steps": [{"do": "seat"} | {"do": "move", "who": key, "to": place} | {"do": "remove", "who": key} | {"do": "add", "player": {...}}]}
     and the answer is, per case, every step's result ("ok", "same", "unknownPlace", "wrongKind", "otherCannotSwap", or "seated")
     and the stations after it. The expectations are the test's own (Tests/stage_places.py). The answer also carries the
     table of places as built in ("plan"), which the test holds against art/stage/study.json.
+
+    The storage rule's cases are beside them, {"store": [...]}, each
+      {"name": ..., "space": {"rack": n, "wall": n, "cases": n},
+       "owned": [{"player", "instrument", "what": "stringed|keys|kit", "standby": bool}]}
+    and the answer is, per case, {"name", "rackShown": bool, "stored": [{"instrument", "spot", "why"}]}, under "store".
+    Its expectations are Tests/stage_store.py's. Either list may be left out.
 */
 String runTableTests (const File& in, const File& out)
 {
@@ -204,8 +285,9 @@ String runTableTests (const File& in, const File& out)
     };
 
     Array<var> answers;
+    static const Array<var> noCases;
 
-    for (const auto& c : *root["cases"].getArray())
+    for (const auto& c : root["cases"].isArray() ? *root["cases"].getArray() : noCases)
     {
         std::vector<Player> band;
 
@@ -291,10 +373,54 @@ String runTableTests (const File& in, const File& out)
     table->setProperty ("stations", places);
     table->setProperty ("prefer", var (prefer));
 
+    // the storage rule (stage::store), by table
+    Array<var> storeAnswers;
+
+    for (const auto& c : root["store"].isArray() ? *root["store"].getArray() : noCases)
+    {
+        std::vector<Owned> owned;
+
+        if (c["owned"].isArray())
+            for (const auto& v : *c["owned"].getArray())
+            {
+                Owned thing;
+                thing.player = v["player"].toString();
+                thing.instrument = v["instrument"].toString();
+                const auto what = v["what"].toString();
+                thing.what = what == "kit" ? Owned::kit : what == "keys" ? Owned::keys : Owned::stringed;
+                thing.standby = (bool) v["standby"];
+                owned.push_back (thing);
+            }
+
+        Space space;
+        space.rack = (int) c["space"]["rack"];
+        space.wall = (int) c["space"]["wall"];
+        space.cases = (int) c["space"]["cases"];
+
+        const auto stored = store (owned, space);
+        Array<var> list;
+
+        for (auto& s : stored)
+        {
+            auto* o = new DynamicObject();
+            o->setProperty ("instrument", s.instrument);
+            o->setProperty ("spot", s.spot);
+            o->setProperty ("why", whyName (s.why));
+            list.add (var (o));
+        }
+
+        auto* answer = new DynamicObject();
+        answer->setProperty ("name", c["name"]);
+        answer->setProperty ("rackShown", rackShown (stored));
+        answer->setProperty ("stored", list);
+        storeAnswers.add (var (answer));
+    }
+
     auto* doc = new DynamicObject();
     doc->setProperty ("room", room.roomId);
     doc->setProperty ("plan", var (table));
     doc->setProperty ("cases", answers);
+    doc->setProperty ("store", storeAnswers);
     out.replaceWithText (JSON::toString (var (doc)));
     return {};
 }

@@ -84,6 +84,83 @@ Move move (const Plan&, std::vector<Player>&, int who, const String& station);
 
 String kindName (Kind);                                // "drum", ... as in session dumps and tests
 
-/** Runs the table tests in a JSON file and writes what came out (a test copy's `--test-places <in> <out>`). */
+//==============================================================================
+/*  THE STORAGE AREA (docs/rooms-plan.md section 11; the owner, 2026-12-15 and 2026-12-16).
+
+    The one part of a room where the band's instruments that are not live are kept: guitars and basses on a floor
+    rack, a keyboard against a wall, a kit as drum cases with a cymbal bag. `store` says, for every such instrument
+    the band owns, whether it is drawn there and at which spot, or why not. The rooms' layout and the Gear sidebar
+    both ask it, so the picture and the sentence cannot disagree.
+
+    Pure, as the seating rules above: no Engine, no Member, no catalogue, no pictures. Whoever asks hands it the
+    band's instruments and how many spots the room's catalogue has. Only a picture: message thread only, and nothing
+    about the sound, the mixes, the phones or recording depends on what it answers.
+
+    What the caller hands over, and what the rule therefore never asks:
+     - only guitars (an acoustic too), basses, keyboards and kits. A microphone is always live and drawn at the place,
+       an audio source is never drawn: neither is in the list.
+     - every such instrument of every player, in the band's order: player by player in the order the players were
+       added (Engine::members), and within a player their instruments in their own order. Never the order the players
+       stand across the picture, so a drag to another place does not reshuffle the rack.
+     - `standby` as the engine has it (Member::standby: its player has another instrument live, or all of theirs off).
+       That is the whole test of being stored. Whether its player has a place in the room is not asked (a player who
+       is "Not in the room" still owns their guitars, and the storage is the band's), nor its plugin or its input.
+*/
+struct Owned
+{
+    enum What { stringed, keys, kit };   // a guitar or bass; a keyboard; a drum kit
+
+    String player, instrument;           // whatever names them for the caller (uids); the rule only hands `instrument` back
+    What what = stringed;
+    bool standby = false;
+};
+
+/** How many storage spots the room's catalogue has (docs/rooms-plan.md 12.1): `rack` slots on the floor rack
+    (store.rack1 to store.rack<N>), `wall` spots for a keyboard (store.wall1 ...), and whether it has the drum cases'
+    spot (`cases`: 0 or 1; there is one spot, so anything above 1 is 1). All 0: the room has no storage area (the
+    plain room, or a catalogue rendered before storage). A number below 0 is 0. */
+struct Space
+{
+    int rack = 0, wall = 0, cases = 0;
+
+    bool none() const   { return rack <= 0 && wall <= 0 && cases <= 0; }
+};
+
+/** One instrument's answer. `spot` is "rack1" ... "rack<N>", "wall1" ..., or "cases" (the catalogue's spot id is
+    "store." + spot); empty: it is not drawn in the storage area, and `why` says why not. */
+struct Stored
+{
+    enum Why
+    {
+        shown,        // stored, and drawn at `spot`
+        inUse,        // not on standby: it is live, so it is not in storage (Gear's line for it is as it was)
+        rackFull,     // a guitar or bass on standby past the rack's last slot
+        wallFull,     // a keyboard on standby past the last wall spot (also a room with a rack and no wall spot)
+        casesTaken,   // a kit on standby when another kit's cases stand there (also a room with a rack and no cases spot)
+        noStorage     // on standby, in a room with no storage area at all: Gear says what it said before storage
+    };
+
+    String instrument, spot;
+    Why why = inUse;
+};
+
+/** The rule. One answer for each instrument handed over, in the same order.
+     - Not on standby: inUse.
+     - On standby, in a room with no storage (Space::none): noStorage.
+     - Otherwise it takes the next spot of its sort, counted in the order handed over: guitars and basses the rack's
+       slots from rack1, keyboards the wall spots from wall1, the first kit the cases. One with no spot left is not
+       drawn (rackFull, wallFull, casesTaken): the first ones in the order are the ones drawn.
+    An instrument that is in use takes no spot, so the spots close up over it; they do not close up over one whose
+    picture is missing at its slot, which is the layout's to leave empty (12.2), not this rule's. */
+std::vector<Stored> store (const std::vector<Owned>&, Space);
+
+/** Whether the rack's frame stands in the room: only with at least one instrument on it (never an empty rack,
+    which would be gear nobody owns). The layout adds its own condition: the pictures must be there (12.2). */
+bool rackShown (const std::vector<Stored>&);
+
+String whyName (Stored::Why);                          // "shown", "inUse", "rackFull", ... as in tests
+
+/** Runs the table tests in a JSON file and writes what came out (a test copy's `--test-places <in> <out>`):
+    the seating rules' cases ("cases"; Tests/stage_places.py) and the storage rule's ("store"; Tests/stage_store.py). */
 String runTableTests (const File& in, const File& out);
 }
