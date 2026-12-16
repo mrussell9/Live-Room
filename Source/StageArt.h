@@ -307,6 +307,10 @@ private:
     w x h pixels. Builds the live room for the band as it is, then the equipment room for one player (the live room then
     rests), goes back and forth as a person would, lets both rest and closes them, and writes this process's footprint
     and each frame's own figures after every step to a JSON file. No window is involved, so any size can be asked for
-    (a 5K screen's). It holds the message thread until it is done. Empty when it went through, else what was wrong. */
-String measureRooms (const File& liveCatalogue, const File& equipmentCatalogue, int w, int h, const Engine&, int playerId, const File& out);
+    (a 5K screen's). It holds the message thread until it is done. Empty when it went through, else what was wrong.
+    With `pictures` (a folder): each room's first composite is written there as <room>-<w>x<h>.png, and
+    reference-<w>x<h>.json says what the Mac's and Windows' must have equal (docs/windows-port-plan.md 2.3.1 point 7,
+    Tests/stage_reference.py). On Windows each step also has the private commit, its peak and the card's memory. */
+String measureRooms (const File& liveCatalogue, const File& equipmentCatalogue, int w, int h, const Engine&, int playerId, const File& out,
+                     const File& pictures = {});
 }

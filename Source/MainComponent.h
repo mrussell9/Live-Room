@@ -400,6 +400,13 @@ private:
 
     void artLayout();                                  // the band changed, or the size: ask for a composite if what is wanted differs
     void artPaint (Graphics&);
+
+    // a test copy's "room paint <n> <file>" (StageRoom.cpp, docs/windows-port-plan.md 2.3.1 point 5): how long paint takes
+    // on this computer's drawing (Direct2D on Windows, CoreGraphics on the Mac), the first paint of a new frame (its picture
+    // loaded for drawing) and then n repaints of the room as it stands, written to the file. Idle unless asked.
+    struct PaintTimes { int wanted = 0; File out; const void* shown = nullptr; double firstMs = -1.0; bool fadeInFirst = false; std::vector<double> ms; };
+    PaintTimes paintTimes;
+    void paintTimed (double startedMs);
     void artTimer();
     void timerCallback() override     { artTimer(); }
     void layoutTags();

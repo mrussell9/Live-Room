@@ -113,7 +113,15 @@ String RoomComponent::plainText()
 void RoomComponent::paint (Graphics& g)
 {
     if (art != nullptr)
-        return artPaint (g);
+    {
+        const auto started = paintTimes.wanted > 0 ? Time::getMillisecondCounterHiRes() : 0.0;
+        artPaint (g);
+
+        if (started > 0.0)
+            paintTimed (started);
+
+        return;
+    }
 
     // the plain room: a title and one line in the middle of a dark room, nothing else (docs/cleanup-old-stage.md 2)
     g.fillAll (ui::bg0);

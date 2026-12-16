@@ -8,7 +8,13 @@
 #      are compared for late blocks, the device's own count and the slowest block (nothing is heard: no inputs, and
 #      the helpers mute a test copy).
 #   3. --picture <file.png>: the composite in view written out, to hold one build's picture against another's.
-#   python3 Tests/stage_still.py [catalogue folder] [--runs N] [--size W H] [--players N] [--sound] [--amps] [--only art|plain] [--picture file]
+#   python3 Tests/stage_still.py [catalogue folder] [--runs N] [--size W H] [--maximise] [--players N] [--sound] [--amps] [--only art|plain] [--picture file]
+#   --maximise: the window made as large as the screen allows (a screen's real row), after it starts at --size
+#   On Windows (docs/windows-port-plan.md 2.3.1, point 7): the band is the made-up band of eight on the built-in amp
+#   (Tests/stage_reference.py's; no plugin of this computer's), the memory is the copy's own figures from the Stage's dump
+#   (the private working set as "now", the highest private commit as "highest", the commit and the graphics card's
+#   memory by kind), and with the art the room's paint is timed (`room paint 50`): the first paint of a new frame and
+#   the middle and worst of 50 repaints.
 #   --amps: six amp plugins in the band instead of three, two each of Tone King, Nolly and Darkglass: the six-plugin late-block
 #           count that Tests/stage_live.py made for the dropped 3D room, kept here (plan 10.7). The memory figures are then of
 #           another band: compare like with like
@@ -39,7 +45,8 @@ SOUND = option('--sound', 0, False)
 AMPS = option('--amps', 0, False)
 ONLY = option('--only', 1, '')
 PICTURE = option('--picture', 1, '')
-BUNDLED = os.path.normpath(os.path.dirname(lr.APP) + '/../Resources/stage')
+MAXIMISE = option('--maximise', 0, False)
+BUNDLED = os.path.normpath(os.path.dirname(lr.APP) + ('/Resources/stage' if lr.WIN else '/../Resources/stage'))   # (Windows: Resources beside the exe)
 ART = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else BUNDLED
 DRIVE = lr.WORK + '/drive'
 USES = 20          # composites in the "use" part
@@ -97,6 +104,10 @@ def megabytes(text):
 
 def memory(pid):
     """the footprint now, the highest it has been, and the dirty and swapped megabytes of the kinds that matter here"""
+    if lr.WIN:   # (no vmmap: the copy's own figures, PlatformWin.cpp; "highest" is the private commit's peak)
+        rv = dump().get('roomView', {})
+        return {'now': rv.get('footprintMB', 0.0), 'peak': rv.get('peakCommitMB', 0.0),
+                'kinds': {'commit': round(rv.get('commitMB', 0.0), 1), 'card': round(rv.get('cardMB', 0.0), 1)}}
     out = subprocess.run(['vmmap', '-summary', str(pid)], capture_output=True, text=True).stdout
     r = {'kinds': {}}
     for l in out.splitlines():
@@ -116,16 +127,17 @@ def use(art, d):
     first = d['markers'][0]['player']
     for k in range(USES):
         if k % 5 == 4:   run('do stagetab select %s' % ('none' if k % 10 == 9 else '%d' % first), 'wait 300')
+        elif k % 5 == 2 and MAXIMISE: run('maximise off' if k % 10 == 2 else 'maximise', 'wait 300')
         elif k % 5 == 2: run('size %d %d' % (LARGER if k % 10 == 2 else SIZE), 'wait 300')
         elif art:        run('do stagetab room again', 'wait 100')
         else:            run('wait 100')
         settled(art)
-    run('size %d %d' % SIZE, 'do stagetab select none', 'wait 300')
+    run('maximise' if MAXIMISE else 'size %d %d' % SIZE, 'do stagetab select none', 'wait 300')
     return settled(art)
 
 def one(art, n):
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
+    lr.plugins_into(lr.DATA, real=not lr.WIN)   # (the tests' own scan of this Mac's plugins; skipped without it)
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
     if art and ART != BUNDLED: os.environ['LIVEROOM_STAGE_ART'] = ART
@@ -143,9 +155,14 @@ def one(art, n):
     try:
         time.sleep(2)
         run('do tab stage', 'wait 600')
-        for i in range(PLAYERS):
-            kind, plugin, acoustic = BAND[i % len(BAND)]
-            L.add(kind, plugin, acoustic)   # (a plugin that is not on this Mac is said at the end, and the player stands without it)
+        if MAXIMISE: run('maximise', 'wait 1500')
+        if lr.WIN:
+            from stage_reference import made_up_eight
+            made_up_eight()
+        else:
+            for i in range(PLAYERS):
+                kind, plugin, acoustic = BAND[i % len(BAND)]
+                L.add(kind, plugin, acoustic)   # (a plugin that is not on this Mac is said at the end, and the player stands without it)
         run('wait 600')
         run('do stagetab select none', 'do stagetab quiet', 'wait 1500')
         d = settled(art)
@@ -159,6 +176,20 @@ def one(art, n):
                 print('        composite %dx%d in %.0f ms (plate %.0f ms); held: picture %.1f, plate at this size %.1f, decoded layers %.1f, layers at this size %.1f, outlines and patches %.1f, masks %.2f MB'
                       % (f['w'], f['h'], f['ms'], f['baseMs'], f['pictureMB'], f['baseMB'], f['cacheMB'], f.get('scaledMB', 0), f['outlineMB'], f['maskMB']))
         r['loaded'] = memory(pid)
+        if art and lr.WIN and n == 0:   # (the room's paint on this computer's drawing: the plan's 2.3.1, point 5)
+            pf = DRIVE + '/paint.json'
+            if os.path.exists(pf): os.remove(pf)
+            run('do stagetab room paint 50 ' + pf)
+            for _ in range(300):
+                if os.path.exists(pf): break
+                time.sleep(0.1)
+            if os.path.exists(pf):
+                p = json.load(open(pf)); r['paint'] = p
+                print('        paint (room %dx%d pt, picture %dx%d): the first of a new frame %.1f ms%s; then 50: middle %.2f ms, worst %.2f ms'
+                      % (p['roomW'], p['roomH'], p.get('w', 0), p.get('h', 0), p['firstMs'], ' (with the fade)' if p['firstWhileFading'] else '', p['middleMs'], p['worstMs']))
+            else:
+                check('the room\'s paint was timed', False)
+            settled(art)
         if SOUND:
             seconds = None
             for name in ('use', 'rest'):
@@ -198,6 +229,8 @@ if __name__ == '__main__':
             print('   %-5s run %d: loaded %.0f MB, after use %.0f, after 5 s rest %.0f; highest %.0f; by kind after rest: %s'
                   % (name, n + 1, r['loaded']['now'], r['used']['now'], r['rested']['now'], r['rested']['peak'],
                      ', '.join('%s %.0f' % kv for kv in sorted(r['rested']['kinds'].items()) if kv[1] >= 1)))
+            if lr.WIN:   # (the graphics card's memory at each moment: what a picture shown and painted holds there)
+                print('         card: loaded %.0f MB, after use %.0f, after 5 s rest %.0f' % tuple(r[k]['kinds'].get('card', 0) for k in ('loaded', 'used', 'rested')))
             for half in ('use', 'rest'):
                 a = r.get('audio_' + half)
                 if a: print('         audio, %-4s %5.1f s: %s late blocks, %s underruns, device xruns %s, slowest block %s us, mean %s us'

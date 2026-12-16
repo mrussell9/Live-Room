@@ -16,6 +16,8 @@
       magnify <lanes|ruler> <x> <y> <scale>
       key <description>             e.g.  key cmd + d     key spacebar     key delete     key shift + cmd + z
       shot <file.png>               a picture of the whole window
+      maximise [off]                the window as large as the screen allows, as its own button does (and back)
+      windowshot <file.png>         the window as the system shows it (its own drawing, not shot's software one)
       menubar <index> <file.png>    the window's own menu bar (Windows): that menu dropped down, a picture of the
                                     window with it open over it, and the menu closed again
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
@@ -60,8 +62,9 @@
                                     stage::layout, StageArt.h: no picture is read or made, and no path may hold a space);
                                     pieces <catalogue folder> <file.json> equipment <player> <instrument> (that player's gear
                                     in an equipment room's catalogue, stage::layoutEquipment; instrument 0: the live one);
-                                    rooms <live catalogue> <equipment catalogue> <w> <h> <player> <file.json> (what the two
-                                    rooms' pictures cost together at w x h pixels, stage::measureRooms: no window)
+                                    rooms <live catalogue> <equipment catalogue> <w> <h> <player> <file.json> [<folder>] (what
+                                    the two rooms' pictures cost together at w x h pixels, stage::measureRooms: no window;
+                                    with a folder, each room's picture and the reference figures written there)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -303,6 +306,13 @@ private:
                 if (auto* top = dynamic_cast<ResizableWindow*> (window->getTopLevelComponent()))
                     top->setContentComponentSize ((int) number (1), (int) number (2));
         }
+        else if (what == "maximise")
+        {
+            // maximise: the window made as large as the screen's working area allows, as its own button does (a
+            // screen's real row: docs/windows-port-plan.md 2.3.1, point 5); "maximise off" puts it back
+            if (auto* top = dynamic_cast<ResizableWindow*> (view.getTopLevelComponent()))
+                top->setFullScreen (line.fromFirstOccurrenceOf ("maximise", false, false).trim() != "off");
+        }
         else if (what == "shot")
         {
             if (auto* window = view.getParentComponent())
@@ -312,6 +322,22 @@ private:
                 file.deleteFile();
                 FileOutputStream out (file);
                 PNGImageFormat().writeImageToStream (image, out);
+            }
+        }
+        else if (what == "windowshot")
+        {
+            // windowshot <file.png>: the window as the system shows it, from its own drawing (on Windows the picture
+            // Direct2D presented: what shot's software drawing cannot show, such as how the room's picture is filtered on
+            // its way to the screen; docs/windows-port-plan.md 2.3.1 point 7). This copy's window only, never the screen.
+            if (auto* top = view.getTopLevelComponent(); top != nullptr && top->getPeer() != nullptr)
+            {
+                const auto image = createSnapshotOfNativeWindow (top->getWindowHandle());
+                const File file (line.fromFirstOccurrenceOf ("windowshot ", false, false).trim());
+                file.deleteFile();
+                FileOutputStream out (file);
+
+                if (! image.isValid() || ! PNGImageFormat().writeImageToStream (image, out))
+                    errors << "no picture of the window: " << line << "\n";
             }
         }
         else if (what == "menubar")
@@ -852,7 +878,8 @@ private:
         }
         else if (verb == "rooms")
         {
-            if (const auto wrong = stage::measureRooms (File (w[1]), File (w[2]), w[3].getIntValue(), w[4].getIntValue(), engine, w[5].getIntValue(), File (w[6])); wrong.isNotEmpty())
+            if (const auto wrong = stage::measureRooms (File (w[1]), File (w[2]), w[3].getIntValue(), w[4].getIntValue(), engine, w[5].getIntValue(), File (w[6]),
+                                                             w.size() > 7 ? File (w[7]) : File()); wrong.isNotEmpty())
                 return wrong + "\n";
 
             return {};

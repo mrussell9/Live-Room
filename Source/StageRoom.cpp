@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "StageArt.h"
 #include "Looks.h"
+#include "Platform.h"
 
 /*  THE PHOTOREAL ROOM's drawing and pointing: RoomComponent in art mode (MainComponent.h; Design/03-stage.md
     revision P, P1, P2, P4, P6, P13). The composite comes from stage::Art's thread; here it is drawn, then the floor
@@ -899,6 +900,15 @@ var RoomComponent::describe() const
 {
     auto* o = new DynamicObject();
 
+   #if JUCE_WINDOWS
+    // (the copy's memory, with pictures or without: Windows' footprint and two more, docs/windows-port-plan.md 2.3.1
+    //  point 5: the private commit and its peak, the graphics card's. Tests/stage_still.py reads them here)
+    o->setProperty ("footprintMB", (double) stage::footprint() / 1048576.0);
+    o->setProperty ("commitMB", (double) platform::privateCommit() / 1048576.0);
+    o->setProperty ("peakCommitMB", (double) platform::peakPrivateCommit() / 1048576.0);
+    o->setProperty ("cardMB", (double) platform::graphicsMemory() / 1048576.0);
+   #endif
+
     if (art == nullptr)
         return var (o);
 
@@ -1082,6 +1092,14 @@ String RoomComponent::artTest (const StringArray& w)
         return {};
     }
 
+    // room rest: this room lets go of all but its last frame, as when the other room is asked or after 10 s (the next
+    // composite is then a first picture with nothing kept: its time is a room's coming back from rest)
+    if (w[1] == "rest")
+    {
+        art->rest();
+        return {};
+    }
+
     // room picture <file.png>: the composite in view, pixel for pixel (to hold one build's picture against another's)
     if (w[1] == "picture" && w.size() >= 3)
     {
@@ -1096,7 +1114,70 @@ String RoomComponent::artTest (const StringArray& w)
         return out.openedOk() && PNGImageFormat().writeImageToStream (f->picture, out) ? String() : "room picture: could not write " + file.getFullPathName();
     }
 
-    return "room: point <x> <y> | cache <MB> | key <key> | items <file> | again | picture <file.png>";
+    // room paint <n> <file.json>: the same band composited once more, the time of the first paint that draws it (its
+    // picture loaded for drawing: on Windows, onto the graphics card), then, once its fade is over, n repaints of the room
+    // as it stands, one at each of the screen's frames; the figures are written to the file when the last is done
+    if (w[1] == "paint" && w.size() >= 4)
+    {
+        paintTimes = {};
+        paintTimes.wanted = jmax (1, w[2].getIntValue());
+        paintTimes.out = File (w.joinIntoString (" ", 3));
+        paintTimes.out.deleteFile();
+        paintTimes.shown = shownFrame.get();
+        art->request (pieces, roundToInt (getWidth() * askedScale), roundToInt (getHeight() * askedScale), askedScale, currentCrop());
+        return {};
+    }
+
+    return "room: point <x> <y> | cache <MB> | key <key> | items <file> | again | rest | picture <file.png> | paint <n> <file.json>";
+}
+
+void RoomComponent::paintTimed (double startedMs)
+{
+    const auto took = Time::getMillisecondCounterHiRes() - startedMs;
+    auto& t = paintTimes;
+
+    if (t.firstMs < 0.0)
+    {
+        if (shownFrame.get() != t.shown && shownFrame != nullptr)   // (the new frame's first paint)
+        {
+            t.firstMs = took;
+            t.fadeInFirst = fadingFrame != nullptr;
+        }
+
+        return;   // (the new frame is not here yet: the paints before it are not counted)
+    }
+
+    if (fadingFrame != nullptr)
+        return;   // (still fading in: two pictures a paint; the timer repaints until it is over)
+
+    t.ms.push_back (took);
+
+    if ((int) t.ms.size() < t.wanted)
+    {
+        MessageManager::callAsync ([safe = Component::SafePointer<RoomComponent> (this)] { if (safe != nullptr) safe->repaint(); });
+        return;
+    }
+
+    auto sorted = t.ms;
+    std::sort (sorted.begin(), sorted.end());
+    auto* o = new DynamicObject();
+    o->setProperty ("firstMs", t.firstMs);
+    o->setProperty ("firstWhileFading", t.fadeInFirst);
+    o->setProperty ("paints", (int) sorted.size());
+    o->setProperty ("middleMs", sorted[sorted.size() / 2]);
+    o->setProperty ("worstMs", sorted.back());
+    o->setProperty ("bestMs", sorted.front());
+
+    if (auto* f = static_cast<const stage::Art::Frame*> (shownFrame.get()))
+    {
+        o->setProperty ("w", f->picture.getWidth());
+        o->setProperty ("h", f->picture.getHeight());
+    }
+
+    o->setProperty ("roomW", getWidth());
+    o->setProperty ("roomH", getHeight());
+    t.out.replaceWithText (JSON::toString (var (o)));
+    t.wanted = 0;
 }
 
 Point<float> RoomComponent::standPoint (int ownerId) const
