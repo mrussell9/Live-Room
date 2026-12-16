@@ -7,7 +7,8 @@
 #     kind, Stands at's moves, swaps and refusals.
 #  2. The engine, in a silent test copy started on an old session (Tests/fixtures/stage_old_session.xml): migration on load by the
 #     orders, the one-time backup session.xml.before-stations (the old file byte for byte, never written again), station and
-#     stageRoom in session.xml with the old x, y, ampX and ampSide carried unchanged, /state's station and notInRoom, overflow,
+#     stageRoom in session.xml, the first room's x, y, ampX and ampSide read past and no longer written (in the band, in a scene
+#     saved now and in a saved player; docs/cleanup-old-stage.md step 7), /state's station and notInRoom, overflow,
 #     seating when a place comes free with its "now stands at" notice, change of kind, Stands at with swap, refusal and undo (also
 #     Cmd Z on the Stage), a scene recall not moving players (an old scene's newcomer seated by the order), saved players
 #     (members.xml), a restart, and a session saved for the older room (woodroom-a), seated again with a backup of its own,
@@ -28,6 +29,7 @@ import lr, sidebar
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OLD = HERE + '/fixtures/stage_old_session.xml'
+FIRST_ROOM = ('x', 'y', 'ampX', 'ampSide')   # where a player and their amp stood in the first room: read past, never written
 DRIVE = lr.WORK + '/drive-places'
 failures = []
 count = [0]
@@ -202,13 +204,15 @@ def engine_tests():
         check('an instrument has no station attribute', ms['Yash mic'].get('station') is None)
         old_root = ET.fromstring(original.decode('utf-8').split('?>', 1)[1])
         old_ms = {m.get('name'): m for m in old_root.findall('Member')}
-        carried = {n: [(a, old_ms[n].get(a), ms[n].get(a)) for a in ('x', 'y', 'ampX', 'ampSide') if abs(float(ms[n].get(a)) - float(old_ms[n].get(a))) > 1e-6] for n in old_ms}
-        carried = {n: v for n, v in carried.items() if v}
-        # (a player's own x and y: an instrument's is laid out beside its player by the old room's drawing, as in the old build)
-        check('each player\'s old x and y are carried unchanged', not any(a in ('x', 'y') for n, v in carried.items() if old_ms[n].get('owner') == '0' for a, _, _ in v), carried)
-        carried = {n: [c for c in v if c[0] in ('ampX', 'ampSide')] for n, v in carried.items()}
-        # (ampX and ampSide are the old room's own: updateBackline, unchanged, clears them on a guitar with no amp plugin, as the old build does)
-        check('ampX and ampSide change only as the old build would (no amp plugin here: cleared)', all(a in ('ampX', 'ampSide') and new in ('-1.0', '-1', '0') for v in carried.values() for a, _, new in v), carried)
+        # where a player and their amp stood in the first room (docs/cleanup-old-stage.md step 7): an old file has all four on
+        # every member and still loads (everything above ran on one); this build writes none of them
+        check('the old session.xml has x, y, ampX and ampSide on every member (it is a file from before places)',
+              bool(old_ms) and all(m.get(a) is not None for m in old_ms.values() for a in FIRST_ROOM), {n: [a for a in FIRST_ROOM if m.get(a) is None] for n, m in old_ms.items()})
+        check('...everyone in it is in the band, by name', set(ms) == set(old_ms), (sorted(ms), sorted(old_ms)))
+        left = {n: [a for a in FIRST_ROOM if m.get(a) is not None] for n, m in ms.items()}
+        check('x, y, ampX and ampSide are no longer written on any member', not any(left.values()), {n: v for n, v in left.items() if v})
+        check('...the old scene in the file is kept as it was saved, attributes and all (a scene is rewritten only when saved again)',
+              any(m.get('ampX') is not None for sc in root.findall('Scene') for m in sc.find('Band').findall('Member')))
         backup_time = os.path.getmtime(backup)
 
         # overflow: guitarists added from a phone are never refused
@@ -319,6 +323,7 @@ def engine_tests():
         lib = ET.parse(lr.DATA + '/members.xml').getroot()
         saved_ana = [s for s in lib.findall('SavedMember') if s.get('name') == 'Ana'][0]
         check('members.xml keeps a saved player\'s station', saved_ana.find('Member').get('station') == 'r1')
+        check('...and a player saved now has no x, y, ampX or ampSide', not any(m.get(a) is not None for m in saved_ana.findall('Member') for a in FIRST_ROOM))
         lr.cmd(a='removeMember', owner=ana, wait=0.3)
         lr.cmd(a='addMember', type='Keys', wait=0.3)   # someone else takes Back right meanwhile
         lr.cmd(a='addSaved', uid=saved_ana.get('uid'), wait=0.5)
@@ -333,6 +338,7 @@ def engine_tests():
         root = ET.parse(lr.DATA + '/session.xml').getroot()
         scene = [sc for sc in root.findall('Scene') if sc.get('name') != 'Old three']
         check('a scene saved now carries station on its players', bool(scene) and all(m.get('station') is not None for m in scene[0].find('Band').findall('Member') if m.get('owner') == '0'))
+        check('...and no x, y, ampX or ampSide', bool(scene) and not any(m.get(a) is not None for m in scene[0].find('Band').findall('Member') for a in FIRST_ROOM))
         lr.stop(); time.sleep(1.0)
         start_copy()
         d = places()
@@ -523,7 +529,7 @@ def real_band_test():
     try:
         d = places()
         for p in d['players']:
-            print('   %-12s %-9s x=%.2f -> %s %s' % (p['name'], p['kind'], p['x'], p['station'] or '(not in the room)', p['place']))
+            print('   %-12s %-9s -> %s %s' % (p['name'], p['kind'], p['station'] or '(not in the room)', p['place']))
         check('the made-up band: everyone at a place that takes them', all(not p['station'] or (p['station'] == 'd1') == (p['kind'] == 'drum') for p in d['players']))
         check('the made-up band: nobody left out while a place is free', len(d['players']) > 8 or all(p['station'] for p in d['players'] if p['kind'] != 'drum'))
         held = [p['station'] for p in d['players'] if p['station']]

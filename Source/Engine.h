@@ -460,8 +460,6 @@ struct Member
     int ownerId = 0;                     // set on a microphone or extra instrument that belongs to another member
     int activeId = 0;                    // on an owner: which of their instruments is the one being played (-1 = none: all switched off)
     bool standby = false;                // an instrument its owner has switched away from (kept loaded, but silent)
-    float ampX = -1.0f;                  // where this instrument's amp stands across the room (fraction of its width), or -1
-    int ampSide = 0;                     // which side of the room it was placed on (-1 left, 1 right), to notice its owner changing sides
     int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
 
     /*  How its amp looks in the rooms, as its player chose (docs/amp-looks-plan.md section 4; looks::rigFor in Looks.h
@@ -474,7 +472,9 @@ struct Member
     String ampCab;                       // one of amp::cabLooks() ("1x12", "2x12", "4x12", "4x10")
     String ampBoard;                     // the pedalboard's picture: "none", or "1" to "4" pedals (the number is used only
                                          //   where the board is a picture only, and kept, unused, otherwise)
-    Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room (the old free-standing room: still drawn from, and carried in the files)
+    // (Where it stood in the first room, and its amp in that room's row, are gone: pos, ampX, ampSide, and x, y, ampX,
+    //  ampSide in the files, which are no longer written and are passed over when an older file has them.
+    //  docs/cleanup-old-stage.md step 7. Where a player stands is `station`, below.)
 
     /*  On a player (ownerId == 0): the place in the room they stand at (a station id from StagePlaces.h: "l2", "d1"),
         or empty for "not in the room". Only a picture: nothing about the sound, the mixes, the phones or recording
@@ -1168,8 +1168,6 @@ private:
     void updateMixer();
     void pushMainGain (Member&);         // hands the member's volume stage its Main mix gain for each side
     void rememberSend (const Member& owner, int channelId);
-    void placeAmp (Member&);             // finds a free spot in the backline for a guitar or bass amp
-    void updateBackline();               // gives every amp in use a spot, and frees the spots of amps no longer used
     int freeSlot() const;
     void updateStandby();
     void applyMute (Member&);

@@ -764,39 +764,6 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 }
 
 //==============================================================================
-namespace
-{
-Point<float> pickSpot (InstrumentType type, const OwnedArray<Member>& members)
-{
-    using P = Point<float>;
-    Array<P> spots;
-
-    switch (type)
-    {
-        case InstrumentType::drums:   spots = { P (0.50f, 0.60f), P (0.30f, 0.60f), P (0.70f, 0.60f) }; break;
-        case InstrumentType::guitar:  spots = { P (0.18f, 0.74f), P (0.66f, 0.84f), P (0.34f, 0.84f) }; break;
-        case InstrumentType::bass:    spots = { P (0.82f, 0.74f), P (0.18f, 0.74f) }; break;
-        case InstrumentType::keys:    spots = { P (0.30f, 0.60f), P (0.72f, 0.60f) }; break;
-        case InstrumentType::vocals:  spots = { P (0.56f, 0.84f), P (0.44f, 0.84f), P (0.50f, 0.86f) }; break;
-    }
-
-    for (auto s : spots)
-    {
-        auto taken = false;
-
-        for (auto* m : members)
-            taken = taken || m->pos.getDistanceFrom (s) < 0.09f;
-
-        if (! taken)
-            return s;
-    }
-
-    auto& r = Random::getSystemRandom();
-    return { 0.15f + 0.7f * r.nextFloat(), 0.6f + 0.3f * r.nextFloat() };
-}
-}
-
-//==============================================================================
 Engine::Engine()
 {
     const auto overrideDir = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
@@ -1116,7 +1083,7 @@ int Engine::pickPicture (InstrumentType type, bool acoustic) const
                 if (i != acousticModel)
                     candidates.add (i);
     }
-    else if (type == InstrumentType::bass)    candidates = { 0, 1, 2 };
+    else if (type == InstrumentType::bass)    candidates = { 0, 1 };   // (the two the rooms have)
     else if (type == InstrumentType::drums)   candidates = { 0, 1 };
     else                                      candidates = { 0 };
 
@@ -1180,7 +1147,6 @@ Member& Engine::addMember (InstrumentType type, bool acoustic)
     auto* m = new Member();
     m->id = nextId++;
     m->type = type;
-    m->pos = pickSpot (type, members);
 
     auto count = 1;
 
@@ -1308,8 +1274,6 @@ Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic, bool 
 {
     const auto ownerId = owner.id;
     const auto ownerName = owner.name;
-    const auto ownerPos = owner.pos;
-    const auto alreadyAttached = attachmentsOf (ownerId).size();
 
     ++seatingHeld;   // (it is not a player of its own for a moment: it must not take a place)
     auto& extra = addMember (type, acoustic);
@@ -1319,69 +1283,9 @@ Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic, bool 
     extra.name = ownerName + (extra.source ? " audio" : type == InstrumentType::vocals ? " mic" : " " + instrumentLabel (type).toLowerCase());
     extra.amp = 0;                                  // every guitar and bass brings its own amp
 
-    // Stand it beside them, on the side nearer the middle of the stage.
-    const auto side = ownerPos.x < 0.5f ? 1.0f : -1.0f;
-    extra.pos = ownerPos + Point<float> (side * 0.065f * (float) (alreadyAttached + 1), 0.02f);
-
     updateStandby();
     touch();
     return extra;
-}
-
-void Engine::updateBackline()
-{
-    // Each amp stands on the same side of the room as whoever plays through it, in the row of amps
-    // behind the band. It only moves when its owner crosses to the other side of the room.
-    for (auto* m : members)
-    {
-        if (! m->usesAmp())
-        {
-            m->ampX = -1.0f;        // an acoustic, or "No amp": its place in the row is free again
-            m->ampSide = 0;
-            continue;
-        }
-
-        auto* owner = m->ownerId != 0 ? find (m->ownerId) : m;
-        const auto x = owner != nullptr ? owner->pos.x : 0.5f;
-        const auto side = x < 0.49f ? -1 : x > 0.51f ? 1 : (m->type == InstrumentType::bass ? 1 : -1);
-
-        if (m->ampX < 0.0f || m->ampSide == 0)
-        {
-            m->ampSide = side;
-            placeAmp (*m);
-        }
-        else if (side != m->ampSide && std::abs (x - 0.5f) > 0.04f)   // clearly on the other side now
-        {
-            m->ampSide = side;
-            m->ampX = -1.0f;
-            placeAmp (*m);
-        }
-    }
-}
-
-void Engine::placeAmp (Member& m)
-{
-    // Spots work outwards from the drums on the amp's side of the room; if that side is full, the other.
-    const auto side = (float) (m.ampSide != 0 ? m.ampSide : -1);
-
-    auto isFree = [this, &m] (float x)
-    {
-        for (auto* other : members)
-            if (other != &m && other->ampX >= 0.0f && std::abs (other->ampX - x) < 0.07f)
-                return false;
-
-        return true;
-    };
-
-    for (auto direction : { side, -side })
-        for (auto step : { 0.21f, 0.31f, 0.41f })
-            if (const auto x = 0.5f + direction * step; isFree (x))
-            {
-                m.ampX = x;
-                return;
-            }
-
-    m.ampX = 0.5f + side * 0.46f;
 }
 
 //==============================================================================
@@ -1661,7 +1565,7 @@ bool Engine::setPicture (Member& instrument, int model)
         switch (instrument.type)
         {
             case InstrumentType::guitar:  return wanted >= 0 && wanted < guitarModels && wanted != acousticModel && ! instrument.isAcoustic();
-            case InstrumentType::bass:    return wanted >= 0 && wanted < 3;
+            case InstrumentType::bass:    return wanted >= 0 && wanted < 2;
             case InstrumentType::drums:   return wanted >= 0 && wanted < 2;
             default:                      return wanted == 0;
         }
@@ -1723,7 +1627,7 @@ bool Engine::setAmpShown (Member& instrument, bool shown)
     const auto from = AmpPicture::of (instrument);
     instrument.amp = shown ? 0 : noAmp;
     addAmpStep (instrument, from);
-    touch();           // (what a direct write of Member::amp was followed by: the older room's row of amps reads it, updateBackline)
+    touch();           // (what a direct write of Member::amp was always followed by; the band is marked changed and the Stage told)
     return true;
 }
 
@@ -2991,7 +2895,6 @@ void Engine::tapTempo()
 void Engine::touch()
 {
     seatEveryone();
-    updateBackline();
     updateMixer();
     dirty = true;
     sendChangeMessage();
@@ -3737,13 +3640,11 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         e->setAttribute ("label", m.label);
 
     e->setAttribute ("amp", m.amp);
-    e->setAttribute ("ampX", m.ampX);
     e->setAttribute ("toneKingColour", m.toneKingColour);
-    e->setAttribute ("ampSide", m.ampSide);
     e->setAttribute ("owner", m.ownerId);
     e->setAttribute ("active", m.activeId);
-    e->setAttribute ("x", m.pos.x);
-    e->setAttribute ("y", m.pos.y);
+    // (x, y, ampX and ampSide, where it and its amp stood in the first room, are no longer written:
+    //  docs/cleanup-old-stage.md step 7. A build from before places that opens this file stands everyone at one spot.)
 
     if (m.ownerId == 0)
         e->setAttribute ("station", m.station);   // (also when empty: not in the room. Its absence marks a band saved before places)
@@ -3946,14 +3847,15 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     }
 
     m.name = e.getStringAttribute ("name", defaultMemberName (type));
-    m.pos = { (float) e.getDoubleAttribute ("x", 0.5), (float) e.getDoubleAttribute ("y", 0.7) };
-    m.station = e.getStringAttribute ("station");
+    m.station = e.getStringAttribute ("station");   // (an older file's x, y and ampSide are passed over: the first room's, step 7)
     m.model = e.getIntAttribute ("model", 0);
+
+    if (type == InstrumentType::bass && m.model == 2)   // (a third bass picture that no room has: it was drawn as the
+        m.model = 0;                                    //  first, and is now read as the first. cleanup-old-stage.md 5.4)
+
     m.label = e.getStringAttribute ("label");
     m.amp = e.getIntAttribute ("amp", 0);
-    m.ampX = (float) e.getDoubleAttribute ("ampX", -1.0);
     m.toneKingColour = jlimit (0, 3, e.getIntAttribute ("toneKingColour", 3));
-    m.ampSide = e.getIntAttribute ("ampSide", 0);
     m.ownerId = e.getIntAttribute ("owner", 0);
     m.activeId = e.getIntAttribute ("active", 0);
     m.inputChannel = e.getIntAttribute ("input", 0);
@@ -4159,7 +4061,7 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
     mainOutput = band.getIntAttribute ("mainOutput", stereoOutput);
 
-    Array<int> wanted, unwanted;
+    Array<int> wanted, unwanted, noAmpSpot;   // noAmpSpot: whose saved form has no place for an amp in the first room's row (ampX)
 
     for (auto* e : band.getChildWithTagNameIterator ("Member"))
         wanted.add (e->getIntAttribute ("id"));
@@ -4196,6 +4098,9 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
         nextId = jmax (nextId, id + 1);
         readMember (*m, *e, band, withVelocityCurves);
+
+        if (e->getDoubleAttribute ("ampX", -1.0) < 0.0)   // (read for the rule below only: no Member holds it any more)
+            noAmpSpot.add (m->id);
     }
 
     if (keepPlaces)
@@ -4218,10 +4123,14 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
     --seatingHeld;
 
-    // Bands saved before amps had their own place in the room: give each guitar and bass an amp and a spot.
+    // Bands saved before amps had their own place in the room: give each guitar and bass an amp.
+    // (The mark of such a band is a second guitar or bass set to "no amp" with no ampX. ampX is no longer written
+    //  (docs/cleanup-old-stage.md step 7), so a file of this build reads as it always did here: the first room
+    //  cleared ampX for a hidden amp, so this has put the amp of a player's second guitar or bass back at every
+    //  load. Kept exactly as it was in step 7, and reported: it is a rule about what is shown, not this step's.)
     for (auto* m : members)
     {
-        if (m->ampX < 0.0f && m->ownerId != 0 && m->amp == noAmp
+        if (noAmpSpot.contains (m->id) && m->ownerId != 0 && m->amp == noAmp
             && (m->type == InstrumentType::guitar || m->type == InstrumentType::bass))
             m->amp = 0;
     }

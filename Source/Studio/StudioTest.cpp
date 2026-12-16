@@ -808,7 +808,6 @@ private:
                     o->setProperty ("notInRoom", Engine::notInRoom (*m));
                     o->setProperty ("kind", stage::kindName (engine.stationKind (*m)));
                     o->setProperty ("bassFirst", engine.bassFirst (*m));
-                    o->setProperty ("x", m->pos.x);
                     players.add (var (o));
                 }
 
