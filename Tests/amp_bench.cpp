@@ -9,9 +9,8 @@
 // period, sleeping in between, as a device asks for them (caches and the core's clock as they really are).
 //
 // On Windows (docs/windows-port-plan.md, step W3) the same program, with Windows' own calls where the Mac's stand:
-// every such place is inside `#if defined (_WIN32)`. One thing it does not do there yet: HEAP CALLS ARE NOT COUNTED
-// (the hook below is macOS's alone; which Windows way takes its place is step W5's, the plan's 6.3). Every
-// "heapCalls" it prints on Windows is -1, "not counted", and never 0.
+// every such place is inside `#if defined (_WIN32)`. Heap calls are counted there since step W5 (docs/windows-port-plan.md
+// 6.3) through the program's imports of the heap's three calls (Source/win/HeapCount.h).
 #if defined (_WIN32)
  #define _USE_MATH_DEFINES   // (M_PI, which Microsoft's <cmath> gives only when asked)
 #endif
@@ -50,12 +49,16 @@
 #include "NAM/slimmable.h"
 
 #if defined (_WIN32)
-// WINDOWS. Heap calls are not counted (see the top of this file): the marks the measuring loop sets are kept, so its
-// lines are the same on every system, and what is printed is -1.
-constexpr bool heapCounted = false;
-static std::atomic<void*> countingThread { nullptr };
+// WINDOWS. Heap calls are counted through Source/win/HeapCount.h (which gives malloc_logger and pthread_self as the Mac has them).
+#include "../Source/win/HeapCount.h"
+constexpr bool heapCounted = true;
+static std::atomic<pthread_t> countingThread { nullptr };
 static std::atomic<long> heapCalls { 0 };
-static void* pthread_self() { return nullptr; }
+static void countHeap (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t)
+{
+    if (countingThread.load (std::memory_order_relaxed) == pthread_self())
+        heapCalls.fetch_add (1, std::memory_order_relaxed);
+}
 
 // The scheduling an audio device's thread has on Windows: the multimedia service's "Pro Audio" task, which is what
 // Windows Audio's own thread is given (JUCE asks for the same) and what an ASIO driver's thread is commonly given.
@@ -245,6 +248,7 @@ int main (int argc, char** argv)
 {
    #if defined (_WIN32)
     asFastThread();
+    malloc_logger = countHeap;
    #else
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);   // (a performance core, as near to an audio thread as a plain program gets)
     malloc_logger = countHeap;

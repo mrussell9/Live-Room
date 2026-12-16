@@ -11,16 +11,30 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
-#include <pthread.h>
 #include <string>
+#include <vector>
+#if defined (_WIN32)
+ #include <malloc.h>
+ #include "../Source/win/HeapCount.h"   // (Windows: counts through the program's imports of the heap's three calls; docs/realtime-rules.md 9.3)
+#else
+ #include <pthread.h>
+#endif
 
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 #include "NAM/activations.h"
 
+#if ! defined (_WIN32)
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;
+#endif
+
+#if defined (_WIN32)
+static const char* const kSeparators = "/\\";
+#else
+static const char* const kSeparators = "/";
+#endif
 
 static std::atomic<pthread_t> countingThread { nullptr };
 static std::atomic<long> heapCalls { 0 };
@@ -31,16 +45,47 @@ static void countHeap (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uin
         heapCalls.fetch_add (1, std::memory_order_relaxed);
 }
 
+#if defined (_WIN32)
+// The count is only worth a 0 if it sees each way the program asks for memory. Each of these is counted on this thread and
+// must come to at least 1 (the rows of kind "control"); amp_heap.py refuses every 0 after a control that counted nothing.
+// `volatile` keeps the compiler from dropping a pair it can see through.
+static long counted (void (*body) ())
+{
+    heapCalls = 0;
+    countingThread = pthread_self();
+    body();
+    countingThread = nullptr;
+    return heapCalls.load();
+}
+
+static void* volatile sink;
+static void viaNew()            { sink = new char[4096]; delete[] (char*) sink; }
+static void viaMalloc()         { sink = std::malloc (4096); std::free (sink); }
+static void viaRealloc()        { void* p = std::malloc (64); p = std::realloc (p, 8192); sink = p; std::free (p); }
+static void viaAligned()        { sink = _aligned_malloc (4096, 32); _aligned_free (sink); }   // (what Eigen asks for under AVX2)
+static void viaVector()         { std::vector<float> v (1000); sink = v.data(); }
+static void viaAlignedNew()     { struct alignas (32) Wide { float f[8]; }; sink = new Wide; delete (Wide*) sink; }
+#endif
+
 int main (int argc, char** argv)
 {
     malloc_logger = countHeap;
+
+   #if defined (_WIN32)
+    {
+        const long n = counted (viaNew), m = counted (viaMalloc), r = counted (viaRealloc), a = counted (viaAligned), v = counted (viaVector), w = counted (viaAlignedNew);
+        std::printf ("{\"control\":\"new\",\"calls\":%ld}\n{\"control\":\"malloc and free\",\"calls\":%ld}\n{\"control\":\"realloc\",\"calls\":%ld}\n"
+                     "{\"control\":\"_aligned_malloc and _aligned_free (32)\",\"calls\":%ld}\n{\"control\":\"std::vector\",\"calls\":%ld}\n{\"control\":\"new of a 32-aligned type\",\"calls\":%ld}\n",
+                     n, m, r, a, v, w);
+    }
+   #endif
     nam::activations::Activation::enable_fast_tanh();   // (as Live Room's amp does)
 
     for (int a = 1; a < argc; ++a)
         for (const double size : { 1.0, 0.0 })   // (a sound that holds two sizes: both)
         {
             const std::string file = argv[a];
-            const auto name = file.substr (file.find_last_of ('/') + 1);
+            const auto name = file.substr (file.find_last_of (kSeparators) + 1);
 
             try
             {

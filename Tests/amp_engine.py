@@ -81,29 +81,33 @@ def check(what, ok, detail=''):
     if not ok: fails.append(what)
 def say(text=''): print(text); sys.stdout.flush()
 
-def heap_not_counted_windows(r):
-    """WINDOWS (docs/windows-port-plan.md 6.3, step W3): the app does not count heap calls there yet (step W5), and
-    says so with -1 in every heap figure (Source/AmpTest.cpp, NotCounted), or with less where it added several up. So
-    that the rest of each check can still be judged, every such figure is read as 0 here, every check that speaks of
-    the heap is marked as unproven in that part, and a heap figure that is 0 or more fails: it would be a count
-    nobody made. Nothing of this runs on a Mac."""
-    global check
-    seen, other = [0], []
+def heap_counted_windows(r):
+    """WINDOWS (docs/windows-port-plan.md 6.3, step W5): the app counts heap calls on Windows through its own imports of the
+    heap's three calls (Source/win/HeapCount.h) while `--test-amp` runs. A 0 is worth something only if the count sees each way
+    of asking for memory, so the app first makes each on purpose and reports how many it counted (`heapControl`); every one
+    must be 1 or more, and every figure must be 0 or more (-1 was step W3's "not counted"). Nothing of this runs on a Mac."""
+    if os.environ.get('LIVEROOM_ASAN'):   # (a copy built with the address sanitizer: its own allocator stands in front of the heap's calls, so nothing counts there. It is run for what the sanitizer finds, never for a heap figure or a time; step W5)
+        say('  --    heap figures are not counted in a copy built with the address sanitizer (LIVEROOM_ASAN): this run is judged for what the sanitizer says, not for these')
+        return r
+    c = r.get('heapControl', {})
+    ways = ('new', 'malloc', 'alignedMalloc32', 'vector', 'juceHeapBlock')
+    for k in ways:
+        check('the count sees %s (%s heap calls counted on purpose)' % (k, c.get(k)), isinstance(c.get(k), int) and c[k] >= 1)
+    if any(not (isinstance(c.get(k), int) and c[k] >= 1) for k in ways):
+        sys.exit('the count does not see every way of asking for memory: nothing below is judged by it')
+    seen, negative = [0], []
     def walk(v):
         if isinstance(v, dict):
             for k in v:
                 if 'heapcalls' in k.lower() and isinstance(v[k], (int, float)) and not isinstance(v[k], bool):
                     seen[0] += 1
-                    if v[k] >= 0: other.append((k, v[k]))
-                    v[k] = 0
+                    if v[k] < 0: negative.append((k, v[k]))
                 else: walk(v[k])
         elif isinstance(v, list):
             for x in v: walk(x)
     walk(r)
-    plain = check
-    def check(what, ok, detail=''): plain(what + (' [HEAP NOT COUNTED on Windows: that part is unproven here]' if 'heap' in what.lower() else ''), ok, detail)
-    say('  --    HEAP CALLS ARE NOT COUNTED on Windows yet (step W5): %d heap figures in the report, each "not counted"' % seen[0])
-    check('every heap figure the app gave on Windows says "not counted" (under 0), none pretends to a count', seen[0] > 0 and not other, other[:6])
+    say('  --    %d heap figures in the report, each a count (0 is the rule)' % seen[0])
+    check('every heap figure the app gave is a count, none is "not counted" (-1)', seen[0] > 0 and not negative, negative[:6])
     return r
 
 def heard(r, what, longest_ms, dip=None, click=1.6):
@@ -128,7 +132,7 @@ def main():
     check('the copy ran the amp and reported', 'AMP done' in out and os.path.exists(report), out.strip()[-400:])
     if not os.path.exists(report): return
     r = json.load(open(report, encoding='utf-8'))   # (the app writes UTF-8; said outright, because a PC's Python would read it in the PC's code page)
-    if sys.platform == 'win32': r = heap_not_counted_windows(r)
+    if sys.platform == 'win32': r = heap_counted_windows(r)
     check('the run reached its end', r.get('done') is True)
 
     say('\n1. Files a player adds')

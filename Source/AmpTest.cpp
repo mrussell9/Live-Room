@@ -2,6 +2,10 @@
 
 #if JUCE_WINDOWS
  #include "Platform.h"
+ #include "win/HeapCount.h"   // (step W5: Windows' way of counting heap calls, below)
+ #include <malloc.h>
+ #undef near   // (windows.h, which HeapCount.h includes, makes these two words nothing; this file uses "near" as a name)
+ #undef far
 #else
 #include <pthread.h>
 #include <pthread/qos.h>
@@ -13,7 +17,12 @@
 
     Heap calls: every malloc, realloc and free in the process passes `malloc_logger` when it is set (the hook the
     system's own allocation logging uses). They are counted only while this thread is inside processBlock, so a count
-    of 0 is "the audio thread would not have touched the heap here". */
+    of 0 is "the audio thread would not have touched the heap here".
+
+    On Windows (docs/windows-port-plan.md 6.3, step W5) the same lines count through Source/win/HeapCount.h: the program's
+    own imports of KERNEL32's HeapAlloc, HeapReAlloc and HeapFree are replaced, for the length of this aid only, by ones
+    that call the function below first; every malloc, free, realloc, aligned form, new and delete of the Release app
+    ends in one of those three. The app's allocator is not replaced. */
 #if ! JUCE_WINDOWS
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;
@@ -23,27 +32,6 @@ namespace amp
 {
 namespace
 {
-#if JUCE_WINDOWS
-/*  WINDOWS: HEAP CALLS ARE NOT COUNTED YET. The hook above is macOS's alone; which Windows way takes its place is
-    qa-tester's choice in step W5 (docs/windows-port-plan.md 6.3). Until then every "heapCalls" this file reports on
-    Windows is -1, "not counted", and never 0: a 0 would read as "the audio thread would not have touched the heap",
-    which nothing here has measured. Whatever is set, added or subtracted, the count stays -1. */
-struct NotCounted
-{
-    struct Value
-    {
-        operator int() const             { return -1; }
-        Value operator- (Value) const    { return {}; }
-    };
-
-    void operator= (long)                {}
-    Value load() const                   { return {}; }
-};
-
-NotCounted heapCalls;
-std::atomic<void*> countingThread { nullptr };   // (kept so that the lines which mark the processing thread are the same on every system)
-void* pthread_self()                     { return nullptr; }
-#else
 std::atomic<pthread_t> countingThread { nullptr };
 std::atomic<long> heapCalls { 0 };
 
@@ -52,7 +40,6 @@ void countHeap (uint32_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uint32_t)
     if (countingThread.load (std::memory_order_relaxed) == pthread_self())
         heapCalls.fetch_add (1, std::memory_order_relaxed);
 }
-#endif
 
 constexpr double rate = 48000.0;
 constexpr int tonePeriod = 200;   // 240 Hz at 48 kHz: a whole number of samples, so a steady tone repeats exactly
@@ -406,7 +393,9 @@ String runOfflineTests (const File& folder, const File& report)
 
     // (as the audio thread would run it: on the fast cores)
    #if JUCE_WINDOWS
-    const platform::MeasuringPriority asTheAudioThread;   // (raised and never throttled, Source/win/PlatformWin.cpp; no heap hook: see NotCounted above)
+    const platform::MeasuringPriority asTheAudioThread;   // (raised and never throttled, Source/win/PlatformWin.cpp)
+    malloc_logger = countHeap;   // (installs the counting imports; HeapCount.h says what they are)
+    const ScopeGuard restore { [] { malloc_logger = nullptr; } };
    #else
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);
     const auto previousLogger = malloc_logger;
@@ -416,6 +405,22 @@ String runOfflineTests (const File& folder, const File& report)
 
     auto root = new DynamicObject();
     const var keep (root);
+
+   #if JUCE_WINDOWS
+    {   // The count's own proof (docs/realtime-rules.md 9.3): each way of asking for memory, made on this thread on purpose, is
+        // counted at least once. A 0 below means something only if every one of these is 1 or more (Tests/amp_engine.py reads them).
+        static void* volatile sink;
+        const auto counted = [] (auto body) { heapCalls = 0; countingThread = pthread_self(); body(); countingThread = nullptr; return (int) heapCalls.load(); };
+        auto* c = new DynamicObject();
+        c->setProperty ("new", counted ([] { sink = new char[4096]; delete[] (char*) sink; }));
+        c->setProperty ("malloc", counted ([] { sink = std::malloc (4096); std::free (sink); }));
+        c->setProperty ("alignedMalloc32", counted ([] { sink = _aligned_malloc (4096, 32); _aligned_free (sink); }));
+        c->setProperty ("vector", counted ([] { std::vector<float> v (1000); sink = v.data(); }));
+        c->setProperty ("juceHeapBlock", counted ([] { HeapBlock<float> h (1000); sink = h.get(); }));
+        root->setProperty ("heapControl", var (c));
+    }
+   #endif
+
     Library library (folder.getChildFile ("library"));
     const auto made = folder.getChildFile ("made");
 

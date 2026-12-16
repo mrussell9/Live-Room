@@ -13,7 +13,7 @@
 # On Windows (docs/windows-port-plan.md 2.5 and 6.2, step W3) the same, with the compiler Live Room is built with
 # there (clang-cl, found by Tests/win_tools.py) and the options the app's own Release build gives Core, so the
 # program costs what the app's amp costs. Two things are other there:
-#   - heap calls are not counted yet (step W5): the heap column says -1, "not counted", and that is not a problem
+#   - heap calls are counted there since step W5, through Source/win/HeapCount.h: the heap column is a count, 0 is the rule
 #   - it is built for a processor with AVX2 (/arch:AVX2), as the whole app is there since the owner's decision of
 #     2026-12-15 (the plan's 2.5.1). `--plain` builds the same program without, into files of its own beside the
 #     others, for the comparison only: nothing a friend gets is built that way. `--asan` is not offered
@@ -111,10 +111,7 @@ if __name__ == '__main__':
                 r['file'], r['size'], r['kind'][-40:], r['loadMs'], r['resetMs'], r['supportsAnyRate'], r['expectedRate'], r['finite'], r['peak']))
     results = WORK + ('/results-plain.json' if WIN and '--plain' in sys.argv else '/results.json')
     json.dump(all_rows, open(results, 'w'), indent=1)
-    if WIN:   # (-1 in the heap column: not counted on Windows yet, which is not a heap call; anything else there is)
-        bad = [r for rows in all_rows.values() for r in rows if 'error' in r or not r['finite'] or r['heapCalls'] != -1]
-        print('\n%s (built %s; results in %s)' % ('every model ran, finite; HEAP CALLS NOT COUNTED on Windows yet (step W5)' if not bad else 'PROBLEMS: %d rows' % len(bad),
-              'PLAIN, without /arch:AVX2: not what the app is' if '--plain' in sys.argv else 'with /arch:AVX2, as the app is', results))
-        sys.exit(1 if bad else 0)
     bad = [r for rows in all_rows.values() for r in rows if 'error' in r or not r['finite'] or r['heapCalls']]
-    print('\n%s (results in %s)' % ('every model ran, finite, with no heap call while processing' if not bad else 'PROBLEMS: %d rows' % len(bad), WORK + '/results.json'))
+    print('\n%s (results in %s)' % ('every model ran, finite, with no heap call while processing' if not bad else 'PROBLEMS: %d rows' % len(bad), results)
+          + (' (built %s)' % ('PLAIN, without /arch:AVX2: not what the app is' if '--plain' in sys.argv else 'with /arch:AVX2, as the app is') if WIN else ''))
+    if WIN: sys.exit(1 if bad else 0)
