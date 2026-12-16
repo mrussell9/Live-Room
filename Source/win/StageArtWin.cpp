@@ -1,5 +1,5 @@
 #include "../StageArt.h"
-#include "../Amp.h"
+#include "../Looks.h"
 #include "../Platform.h"
 
 /*  THE ROOMS WITH NO PICTURES: Windows' body of everything Source/StageArt.h declares, until the rooms' pictures are
@@ -7,21 +7,31 @@
     composes with CoreGraphics and ImageIO and is not built here.
 
     Written in step W1 ("it compiles") and COMPILED AND LINKED ONLY: Live Room was not started in that step. That a
-    plain room draws and works for a player with the built-in amp is step W2's to see.
+    plain room draws and works for a player with the built-in amp is step W2's to see. Brought up to StageArt.h as it
+    stood after the merge of devel of 2026-12-15 (fa747c4: the room pedals, the old Stage taken out), again compiled
+    and linked only.
 
     What "plain" is. The app already draws both rooms without pictures when stage::artFolder answers no folder: the
-    Stage its older room (RoomComponent in MainComponent.cpp), the equipment room its plain blocks (GearRoom.cpp), the
-    sidebar its drawn shapes (GearSidebar.cpp). So here:
+    Stage its plain room, a dark room with a title and one line (RoomComponent in MainComponent.cpp: plainTitle and
+    plainText, whose Windows words say the room's picture is not in the Windows version yet; never an older picture,
+    the first room is gone since 666f758), the equipment room its plain blocks (GearRoom.cpp), the sidebar its drawn
+    shapes (GearSidebar.cpp). So here:
 
       artFolder                     no folder, for either room. Nothing then reads a catalogue or makes an Art.
       itemFor, ampItemFor,          THE REAL ANSWERS, because they are not about pictures: they say what an instrument
-      builtInAmpItem, boardItemFor, is, and the plain equipment room (GearRoom::pieces), the sidebar and Looks.cpp
-      everyItemAsked                (which amp and pedalboard an instrument shows) ask them with no catalogue at all.
-                                    COPIED from StageArt.cpp as it stood at 4e69daf, word for word. A copy drifts: it
+      boardItemFor,                 is, and the plain equipment room (GearRoom::pieces), the sidebar, Looks.cpp (which
+      everyItemAsked                amp and pedalboard an instrument shows) and Remote.cpp (which items a phone may
+                                    ask a picture of) ask them with no catalogue at all.
+                                    COPIED from StageArt.cpp as it stood at e657c26, word for word. A copy drifts: it
                                     goes when the plan's step S3 (on the Mac) splits StageArt.cpp into the catalogue,
-                                    which every system builds, and the pictures. Until then a change to those five
-                                    functions on the Mac has to be made here too.
-      Catalogue::read               refuses, with a sentence. Its small lookups (place, spot, layer, file) are whole.
+                                    which every system builds, and the pictures. Until then a change to those four
+                                    functions on the Mac has to be made here too. (builtInAmpItem, the fifth until
+                                    06dd2a0, is gone from the Mac and from here: looks::rigOf answers for the built-in
+                                    amp, and Looks.cpp is built on every system.)
+      Catalogue::read               refuses, with a sentence. Its small lookups (place, spot, layer, file) are whole,
+                                    COPIED likewise at e657c26 (file follows a layer's "shadow" and "hit").
+      tintPedal                     not here: Source/StageTint.cpp, plain C++ that every system builds. Nothing calls
+                                    it on Windows until W6 (the Mac's caller is Art::decodedLayer).
       layout, layoutEquipment,      empty or the least answer: they are only ever asked with a catalogue that was
       cropFor                       read, and none is.
       Art                           its empty form: no thread is started, nothing is decoded, no frame is ever made.
@@ -71,7 +81,16 @@ const Catalogue::Layer* Catalogue::layer (const String& spotId, const String& it
 
 File Catalogue::file (const String& spotId, const String& item, const String& suffix) const
 {
-    return dir.getChildFile ("layers").getChildFile (spotId).getChildFile (item + suffix);
+    const auto folder = dir.getChildFile ("layers").getChildFile (spotId);
+
+    // (a pedal's four bodies at a spot share one shadow and one hit mask: the layer names them, section 7)
+    if (auto* l = layer (spotId, item))
+    {
+        if (suffix == ".shadow.png" && l->shadowFile.isNotEmpty())   return folder.getChildFile (l->shadowFile);
+        if (suffix == ".hit.png" && l->hitFile.isNotEmpty())         return folder.getChildFile (l->hitFile);
+    }
+
+    return folder.getChildFile (item + suffix);
 }
 
 //==============================================================================
@@ -89,7 +108,7 @@ String itemFor (const Member& m)
     {
         case InstrumentType::drums:   return pick ({ "drums_blue", "drums_black" });
         case InstrumentType::guitar:  return pick ({ "strat", "lespaul", "es335", "acoustic" });
-        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (art::models' third bass, the 4001, is not in the room's catalogue)
+        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (a third bass, the 4001, is not in the room's catalogue)
         case InstrumentType::keys:    return "keys";
         case InstrumentType::vocals:  return "mic";
     }
@@ -119,28 +138,6 @@ String ampItemFor (const Member& m)
     return {};
 }
 
-String builtInAmpItem (const Member& m)
-{
-    if ((m.type != InstrumentType::guitar && m.type != InstrumentType::bass) || m.amp == noAmp)
-        return {};
-
-    const auto* builtIn = dynamic_cast<const amp::Processor*> (m.processor());
-
-    if (builtIn == nullptr)
-        return {};
-
-    // (the looks the band gave the files, as the Amp page shows them; none chosen, or a file gone: plain, 2x12)
-    const auto lookOf = [&] (const amp::Processor::Chosen& c, const StringArray& looks, const String& otherwise)
-    {
-        if (const auto s = builtIn->sounds().find (c.id); s && looks.contains (s->look))
-            return s->look;
-
-        return otherwise;
-    };
-
-    return "nam_" + lookOf (builtIn->ampSound(), amp::headLooks(), "plain") + "_" + lookOf (builtIn->cab(), amp::cabLooks(), "2x12");
-}
-
 String boardItemFor (const Member& m)
 {
     if (! m.usesAmp())   // (a hidden amp hides the whole rig; a plugin the app does not know has no board)
@@ -167,6 +164,10 @@ StringArray everyItemAsked()
 
     for (auto item : { "darkglass_2x10", "darkglass_8x10", "board_toneking", "board_nolly", "board_darkglass_b7k", "board_darkglass_vdu" })
         out.add (item);
+
+    // what looks::rigOf can ask for beyond the look-alikes: the generic stacks, the boards (the chains) and the pedal bodies
+    for (auto& item : looks::everyItem())
+        out.addIfNotAlreadyThere (item);
 
     // (and what the two functions above really give, for every model number and choice a member can hold)
     Member m;
@@ -275,7 +276,7 @@ void Art::run()
 
 // (the rest of Art's private work, so that nothing of the class is left without a body)
 std::shared_ptr<Art::Frame> Art::build (const Request&)                         { return {}; }
-Art::Decoded* Art::decodedLayer (const String&, const String&, Frame&)          { return nullptr; }
+Art::Decoded* Art::decodedLayer (const Piece&, Frame&)                          { return nullptr; }
 void Art::trimCache (int64)                                                     {}
 Image Art::pictureFor (int, int)                                                { return {}; }
 void Art::letGo()                                                               {}
