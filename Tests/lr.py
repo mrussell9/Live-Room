@@ -230,11 +230,12 @@ def running_test_copies(mine=()):
             if pid.isdigit() and '\\build-drums\\' in low and low.endswith('live room.exe') and int(pid) not in mine:
                 found.append(int(pid))
         return found
-    out = subprocess.run(['ps', '-axo', 'pid=,command='], capture_output=True, text=True).stdout
+    # (the program's own path, not the whole command line: a shell whose text names a build-drums copy is not one)
+    out = subprocess.run(['ps', '-axo', 'pid=,comm='], capture_output=True, text=True).stdout
     found = []
     for line in out.splitlines():
-        pid, _, command = line.strip().partition(' ')
-        if '/build-drums/' in command and 'MacOS/Live Room' in command and int(pid) not in mine:
+        pid, _, program = line.strip().partition(' ')
+        if '/build-drums/' in program and program.endswith('MacOS/Live Room') and int(pid) not in mine:
             found.append(int(pid))
     return found
 
