@@ -1938,7 +1938,7 @@ This also saves the art a toned picture per item.
 
 With no players the room shows its house gear at every place, and the band strip holds the empty state instead of entries, so the room is not covered:
 
-- The strip is 96 pt tall. At its left, aligned with the 8 pt padding: the title **No players yet**, one sentence, "Add each person in the band. Then choose the input they plug into and the sound they play through.", the button **Add player** (default style), and after it, in `--lr-text-3`, "or click a place in the room".
+- The strip is 96 pt tall. At its left, aligned with the 8 pt padding: the title **No players yet**, one sentence, "Add each person in the band. Then choose the input they plug into and the sound they play through.", the button **Add player** (default style), and after it, in `--lr-text-3`, "or click a place in the room" (not in the plain room, which has no places to click).
 - When the sound plays through the Mac's own speakers or nothing, the existing engine line follows on its own row, as now: "Sound plays through: MacBook Air Speakers. Change..." (orange text, the link opens Audio settings).
 - Pointing at a place in the room offers it (P4).
 - The toolbar's Add player is there too.

@@ -505,9 +505,51 @@ struct BandLook final : public LookAndFeel_V4
         if (shortcut.isNotEmpty())
         {
             g.setColour (isActive ? ui::text3 : ui::textOff);
+           #if JUCE_WINDOWS
+            g.drawText (windowsShortcut (shortcut), r, Justification::centredRight, true);
+           #else
             g.drawText (shortcut, r, Justification::centredRight, true);
+           #endif
         }
     }
+
+   #if JUCE_WINDOWS
+    /** JUCE writes a shortcut on Windows as "ctrl + shift + Z", "shortcut: 'R'" or "spacebar"; Windows' own menus
+        write "Ctrl+Shift+Z", "R" and "Space". (Only the words drawn change: the menu's width was measured on JUCE's,
+        which are never shorter.) */
+    static String windowsShortcut (const String& juce)
+    {
+        if (juce.startsWith ("shortcut: '") && juce.endsWithChar ('\''))
+            return juce.substring (11, juce.length() - 1).toUpperCase();
+
+        static const std::pair<const char*, const char*> modifiers[] { { "ctrl + ", "Ctrl+" }, { "shift + ", "Shift+" }, { "alt + ", "Alt+" } };
+        static const std::pair<const char*, const char*> keys[] { { "spacebar", "Space" }, { "return", "Enter" }, { "backspace", "Backspace" },
+                                                                   { "delete", "Delete" }, { "escape", "Esc" }, { "page up", "Page Up" },
+                                                                   { "page down", "Page Down" }, { "home", "Home" }, { "end", "End" },
+                                                                   { "tab", "Tab" }, { "cursor left", "Left" }, { "cursor right", "Right" },
+                                                                   { "cursor up", "Up" }, { "cursor down", "Down" } };
+        String out, rest = juce;
+
+        for (auto more = true; more;)
+        {
+            more = false;
+
+            for (const auto& [from, to] : modifiers)
+                if (rest.startsWith (from))
+                {
+                    out << to;
+                    rest = rest.substring ((int) std::strlen (from));
+                    more = true;
+                }
+        }
+
+        for (const auto& [from, to] : keys)
+            if (rest == from)
+                return out + to;
+
+        return out + (rest.length() == 1 ? rest.toUpperCase() : rest);
+    }
+   #endif
 
    #if JUCE_WINDOWS
     //==============================================================================
