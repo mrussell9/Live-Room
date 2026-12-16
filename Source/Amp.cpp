@@ -275,8 +275,16 @@ Loaded loadNamWith (Get&& get, bool lite)
 /*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. */
 Loaded loadNam (const File& file, bool lite)
 {
+   #if JUCE_WINDOWS
+    // (the path in Windows' own wide letters: narrow text is read there in the PC's code page, and a data folder
+    //  under a user name with an accent, or with letters that page has not, would load none of its sounds.
+    //  Tests/amp_wide_path.py)
+    return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
+                        { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toWideCharPointer()), data, options); }, lite);
+   #else
     return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
                         { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options); }, lite);
+   #endif
 }
 
 /*  THE REFERENCE WORK (docs/nam-plan.md 5d 15b, 1): what a file's time is kept beside. Two small models with their

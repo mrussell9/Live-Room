@@ -34,12 +34,45 @@
 # further than that from 1; LIVEROOM_AMP_COST_KEEP=<file> keeps every run's report as the app wrote it).
 #
 #   python3 Tests/amp_cost.py
+#
+# ON WINDOWS (docs/windows-port-plan.md 2.2 and 6.2, step W3) there is no `taskpolicy`, and what stands nearest to it
+# does another thing. "Held" is there Windows' own efficiency mode (what Task Manager's leaf switches on for a
+# program: it may be run at a lower clock and on the slow cores) together with the idle priority class, both asked
+# for this one copy alone, through Python; no setting of the PC is touched. But the amp's measurement takes its own
+# thread OUT of that (platform::MeasuringPriority, Source/win/PlatformWin.cpp: raised, and never throttled, which a
+# thread may say for itself whatever its program was told), where a Mac's `taskpolicy -b` holds it whatever it says.
+# So on Windows the held run is expected NOT to be slower, and part 1 asks:
+#   - as it comes, and as it comes again: the same checks as on a Mac
+#   - a plain program of Python's, started the same two ways, says whether "held" slows anything on this PC at all
+#   - held: what every file counts stays inside the Mac's bar (true whether the thread escapes or the reference
+#     carries it); and, only if the plain program was slowed by half or more, that the files' own figures were not
+# Part 2 (a computer that has only ever measured while slowed) is not run there: nothing on Windows holds the
+# measurement itself slow, so there is no such computer to make. Said, not passed.
 import json, os, shutil, subprocess, sys
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, amp_models
 
 FOLDER = lr.WORK + '/amp-cost'
+WIN = sys.platform == 'win32'   # (every Windows form below is behind this; the Mac's lines are as they were)
+
+def hold_windows(p):
+    """Windows: efficiency mode for that one process (SetProcessInformation, ProcessPowerThrottling: 'throttle its speed');
+    it was started in the idle priority class. Returns whether Windows accepted."""
+    import ctypes
+    from ctypes import wintypes
+    class State(ctypes.Structure): _fields_ = [('Version', wintypes.ULONG), ('ControlMask', wintypes.ULONG), ('StateMask', wintypes.ULONG)]
+    state = State(1, 1, 1)
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    return bool(kernel.SetProcessInformation(int(p._handle), 4, ctypes.byref(state), ctypes.sizeof(state)))
+
+def plain_program_windows(held):
+    """Windows: the quickest of twelve runs of a fixed sum in a Python of its own, started plainly or held as the copy is: seconds"""
+    busy = 'import time\nbest = 9e9\nfor r in range(12):\n t = time.perf_counter(); x = 0\n for i in range(3000000): x += i * i\n best = min(best, time.perf_counter() - t)\nprint(best)'
+    p = subprocess.Popen([sys.executable, '-c', busy], stdout=subprocess.PIPE, text=True, creationflags=subprocess.IDLE_PRIORITY_CLASS if held else 0)
+    if held: hold_windows(p)
+    return float(p.communicate(timeout=300)[0])
 PIECE_US = 64 / 48000 * 1e6 / 100   # (one percent of a piece of 64 at 48 kHz, in microseconds)
 # The bars (docs/nam-plan.md 5d 15c, 4): set from ten runs of both parts, five points outside the widest seen at each end.
 BAR_HELD = (0.81, 1.16)         # part 1: files known unslowed, measured held, against what they count unslowed
@@ -78,7 +111,11 @@ def run(folder, files, held=False, alone=False):
     env.pop('LIVEROOM_STUDIO_TEST', None); env.pop('LIVEROOM_AMP_MEASURE_ALONE', None)
     if alone: env['LIVEROOM_AMP_MEASURE_ALONE'] = '1'
     lr.refuse_if_another_copy()
-    p = subprocess.Popen((['/usr/sbin/taskpolicy', '-b'] if held else []) + [lr.APP, '--test-amp', folder, report], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if WIN:
+        p = subprocess.Popen([lr.APP, '--test-amp', folder, report], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, creationflags=subprocess.IDLE_PRIORITY_CLASS if held else 0)
+        if held: assert hold_windows(p), 'Windows refused efficiency mode for the copy'
+    else:
+        p = subprocess.Popen((['/usr/sbin/taskpolicy', '-b'] if held else []) + [lr.APP, '--test-amp', folder, report], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try: out = p.communicate(timeout=300)[0]
     except subprocess.TimeoutExpired:
         p.kill(); raise
@@ -118,31 +155,51 @@ def main():
     files = make(FOLDER + '/made')
     names = [n + '.nam' for n, _ in files]
 
-    say('== 1. As it comes, held to the slow cores, and as it comes again, on one data folder')
+    say('== 1. As it comes, held to the slow cores, and as it comes again, on one data folder' if not WIN else
+        '== 1. As it comes, held (Windows\' efficiency mode and the idle priority class), and as it comes again, on one data folder')
     one = FOLDER + '/one'; os.makedirs(one)
     plain = run(one, files); index_plain = open(one + '/library/index.xml', encoding='utf-8').read()
     held = run(one, files, held=True); index_held = open(one + '/library/index.xml', encoding='utf-8').read()
     again = run(one, files)
     kept = {'plain': plain, 'held': held, 'again': again}
-    table('as it comes', plain); table('held (taskpolicy -b)', held); table('as it comes again', again)
+    table('as it comes', plain); table('held (taskpolicy -b)' if not WIN else 'held (efficiency mode, idle priority)', held); table('as it comes again', again)
     P, H, A = ({f['file']: f for f in r['files']} for r in (plain, held, again))
     check('every file is measured and added, each time in a third of a second or less unslowed', all(P[n]['ok'] and P[n]['added'] and P[n]['seconds'] < 0.45 and A[n]['seconds'] < 0.45 for n in names),
           [(n, P[n]['error'], round(P[n]['seconds'], 2)) for n in names])
     ref = plain['reference']
-    check('the reference work costs 5 to 50 us a piece of 64 on this Mac (%.1f us)' % (ref * PIECE_US), 5.0 <= ref * PIECE_US <= 50.0, ref)
+    if WIN:   # (the Mac's bar is Apple silicon's. A PC of 2019 built plain, a Ryzen 5 3600X with SSE2, takes 82 us for the same work, measured in step W3: three times a Mac's)
+        check('the reference work costs 5 to 250 us a piece of 64 on this PC (%.1f us)' % (ref * PIECE_US), 5.0 <= ref * PIECE_US <= 250.0, ref)
+    else:
+      check('the reference work costs 5 to 50 us a piece of 64 on this Mac (%.1f us)' % (ref * PIECE_US), 5.0 <= ref * PIECE_US <= 50.0, ref)
     x = ET.fromstring(index_plain)
     check('the index is marked measured="3" with this Mac\'s model and reference, and each sound has its figure and the reference\'s beside it',
           x.get('measured') == '3' and x.get('mac') == plain['mac'] and abs(float(x.get('reference')) - held['referenceAtStart']) < 1e-9
           and len(x.findall('Sound')) == len(files) and all(float(e.get('cost')) > 0 and float(e.get('beside')) > 0 for e in x.findall('Sound')), x.attrib)
     slow = {n: H[n]['timed'] / P[n]['timed'] for n in names}
-    check('held, every file\'s own figure is at least twice what it was (%.1f to %.1f times)' % (min(slow.values()), max(slow.values())), min(slow.values()) >= 2.0,
+    if WIN:
+        # (the other way round from a Mac: the measurement is expected to get out of the hold. Whether the hold slows
+        #  anything on this PC is asked of a plain program first; without that the figures below show nothing)
+        a, b = plain_program_windows(False), plain_program_windows(True)
+        a = min(a, plain_program_windows(False))   # (plain before and after: the quicker; a first start has been seen a quarter slower)
+        say('    held, a plain program takes %.2f times as long on this PC (%.3f s against %.3f s)' % (b / a, b, a))
+        say('    held, every file\'s own figure is %.2f to %.2f times what it was' % (min(slow.values()), max(slow.values())))
+        if b / a >= 1.5:
+            check('held slows a plain program by half or more, and the measurement gets out of it: no file\'s own figure is more than 1.25 times what it was', max(slow.values()) <= 1.25,
+                  {n: round(v, 2) for n, v in slow.items()})
+        else:
+            say('  --    NOT SHOWN on this PC: held does not slow a plain program by half, so that the measurement gets out of the hold cannot be seen here')
+    else:
+      check('held, every file\'s own figure is at least twice what it was (%.1f to %.1f times)' % (min(slow.values()), max(slow.values())), min(slow.values()) >= 2.0,
           {n: round(v, 2) for n, v in slow.items()})
     counts = {n: H[n]['counts'] / P[n]['counts'] for n in names}
     check('held, what every file counts is %.2f to %.2f of what it was (%.3f to %.3f of it)' % (BAR_HELD + (min(counts.values()), max(counts.values()))), all(inside(v, BAR_HELD) for v in counts.values()),
           {n: round(v, 3) for n, v in counts.items()})
     tell_outside(counts, BAR_HELD, lambda n: [('as it comes', P[n]['windows']), ('held', H[n]['windows'])])
-    check('held, the reference is not moved and the index is not written: the same bytes', held['reference'] == held['referenceAtStart'] and index_held == index_plain, (held['referenceAtStart'], held['reference']))
-    check('held, the files already listed keep the counts they had', all(abs(H[n]['listedCounts'] - P[n]['listedCounts']) <= 0.02 * P[n]['listedCounts'] + 1e-9 for n in names),
+    if WIN:   # (a held run that is no slower may time the reference lower, and then rightly writes it down: not a Mac's held run)
+        say('  --    not asked on Windows: "held, the reference is not moved and the index is not written" (%.3f then, %.3f after the held run)' % (held['referenceAtStart'], held['reference']))
+    else:
+      check('held, the reference is not moved and the index is not written: the same bytes', held['reference'] == held['referenceAtStart'] and index_held == index_plain, (held['referenceAtStart'], held['reference']))
+      check('held, the files already listed keep the counts they had', all(abs(H[n]['listedCounts'] - P[n]['listedCounts']) <= 0.02 * P[n]['listedCounts'] + 1e-9 for n in names),
           [(n, P[n]['listedCounts'], H[n]['listedCounts']) for n in names])
     # (ten runs: 0.945 to 1.049, both ends the smallest LSTM, whose own figure stands at 0.164 or at 0.171 %
     #  through a whole measurement; every other file 0.97 to 1.01)
@@ -151,6 +208,10 @@ def main():
           {n: round(v, 3) for n, v in steady.items()})
     check('the reference only ever goes down: %.3f, %.3f, %.3f' % (plain['reference'], held['reference'], again['reference']), again['reference'] <= held['reference'] <= plain['reference'])
 
+    if WIN:
+        say('\n== 2. NOT RUN on Windows: a computer that has only ever measured while slowed cannot be made there (the measurement takes itself out of the hold)')
+        say('\n' + ('PART 1 PASSES, %d; part 2 not run' % ok_count() if not fails else 'FAILED: %d\n  ' % len(fails) + '\n  '.join(fails)))
+        return 1 if fails else 0
     say('\n== 2. A Mac that has only ever measured while slowed, then unslowed')
     two = FOLDER + '/two'; os.makedirs(two)
     first = run(two, files, held=True); table('held from the start', first)

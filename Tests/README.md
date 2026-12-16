@@ -22,8 +22,16 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     python3 Tests/mix_doubler.py              # the mix engine's rules for a doubled amp (docs/nam-plan.md 5e section 5): a mix on one output and the Main mix on one output hear the played take alone, the pan is not used and comes back; a band of its own, nothing of the real band read (no kit needed)
     python3 Tests/umc_six_amps.py --dry-run   # P7, the room check (docs/room-check-d8-p7.md): six amps, Superior Drummer, boards at the band's limit, every Doubler on, scenes and footswitches, ten minutes on the band's interface at 64 samples (no --dry-run), muted; --dry-run is 20 s on the Mac's own output at 512. Refuses while the installed app or another copy runs. Low Power Mode (optional): run it on battery with the mode turned on by the owner (never by a script) and `--label`
     python3 Tests/umc_guitar_doubler.py --dry-run   # D8, guided by the keyboard, unmuted on the interface: counts of the Doubler's attacks for each way of playing, which way to move the detector; only counts and notes are kept, no audio
+    python3 Tests/amp_wide_path.py            # the built-in amp reads its sounds from a folder named with letters beyond ASCII (on Windows a narrow path lost them: docs/windows-port-plan.md 2.2)
 
 Don't rebuild while a copy is running: relinking the app stops the copy.
+
+On Windows (docs/windows-port-plan.md section 6; `python Tests\<name>.py`, the work folder is `%TEMP%\liveroom-tests`): the
+built-in amp's own checks have a Windows form since step W3: `platform_seam.py`, `amp_wide_path.py`, `amp_bench.py`
+(`--avx2` builds it with /arch:AVX2 beside the plain one), `amp_cost.py`, `amp_doubler.py`, `amp_transpose.py`,
+`amp_hold.py`, `amp_engine.py`. Those that build a small program find the compiler through `Tests/win_tools.py` (Clang
+from Visual Studio's Build Tools; no prepared command prompt). Heap calls are not counted on Windows yet (step W5):
+each of these says so where a Mac counts them, and a check that speaks of the heap proves only its other parts there.
 
 Two sessions running checks at once must not share a work folder (one stops the other's copy): give each its own with
 `LIVEROOM_TEST_DIR="$TMPDIR/liveroom-tests-mine"` (and build `wk` into it).

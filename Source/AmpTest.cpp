@@ -406,7 +406,7 @@ String runOfflineTests (const File& folder, const File& report)
 
     // (as the audio thread would run it: on the fast cores)
    #if JUCE_WINDOWS
-    const platform::MeasuringPriority asTheAudioThread;   // (does nothing until step W3 writes it; no heap hook: see NotCounted above)
+    const platform::MeasuringPriority asTheAudioThread;   // (raised and never throttled, Source/win/PlatformWin.cpp; no heap hook: see NotCounted above)
    #else
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);
     const auto previousLogger = malloc_logger;

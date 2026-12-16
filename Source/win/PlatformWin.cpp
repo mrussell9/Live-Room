@@ -8,6 +8,7 @@
 #endif
 #include <windows.h>
 #include <bcrypt.h>
+#include <psapi.h>
 
 #include "../Platform.h"
 
@@ -16,7 +17,8 @@
     at the end, is Windows' alone (step W2: the data folder, and the test-build guard's question).
 
     Written on the Windows desktop in step W1 and COMPILED AND LINKED ONLY: Live Room was not started in that step,
-    so nothing below has run. Tests/platform_seam.py (`--test-platform`) is the first check of part (2), in step W2.
+    so nothing below had run. Tests/platform_seam.py (`--test-platform`) is the check of part (2): it passed on the
+    Windows desktop in step W3 (2026-12-15), which also wrote the measuring priority and the memory figure.
 
     Two kinds of body, and each says which it is:
       STUB     answers "not here" in the way Platform.h allows for (an empty picture, false, 0, nothing done), so
@@ -89,7 +91,7 @@ juce::File resourcesFolder()
     return juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("Resources");
 }
 
-// WRITTEN, not run (step W3 owns fingerprints; Tests/platform_seam.py holds the known answers and is its check).
+// WRITTEN (Tests/platform_seam.py holds the known answers and is its check: passed on Windows in step W3).
 // Windows' own SHA-256 (CNG, bcrypt.dll, in every Windows since Vista: nothing to install, and no JUCE module
 // added). In pieces, because it counts a piece's bytes in 32 bits. An empty answer if Windows refuses, which it has
 // no reason to: never a wrong fingerprint.
@@ -121,20 +123,82 @@ juce::String sha256Hex (const void* data, size_t bytes)
     return ok ? juce::String::toHexString (digest, (int) sizeof (digest), 0) : juce::String();
 }
 
-// STUB (step W3: "the measuring priority", the plan's 2.2: raise the thread and switch off power throttling for it,
-// ended on the same thread). Until then a sound's cost is measured at whatever the asking thread is run at, so on a
-// PC with fast and slow cores a sound may be counted dearer than the audio thread would pay for it. Nothing is
-// asked of the system here, and there is nothing to end.
+// WRITTEN (step W3; made and ended by Tests/platform_seam.py, and every figure of Tests/amp_cost.py is timed under
+// it). Two things, both for this thread alone and both put back when the last of them on the thread goes:
+//
+//   1. Its priority to THREAD_PRIORITY_HIGHEST. The amp's loader is a low priority thread (JUCE's Priority::low:
+//      below normal), which Windows puts behind everything else that wants a core and, on a processor with fast
+//      and slow cores, tends to keep on the slow ones. NOT time critical and not the audio service's "Pro Audio":
+//      a measurement is a third of a second of flat-out work, and it may be made while the band plays. At "highest"
+//      it is ahead of ordinary work and still behind every audio thread, Windows Audio's and an ASIO driver's alike,
+//      as the Mac's "user interactive" is behind its audio thread.
+//   2. Power throttling off (what Windows calls high quality of service). Left to itself Windows may throttle a
+//      thread it takes for background work: run it at a lower clock speed and on the slow cores (its "efficiency
+//      mode", which a person can also switch on for the whole program in Task Manager). A thread that has said
+//      "not me" is run at full speed whatever the program was told.
+//
+// Nothing else in Live Room or in JUCE speaks for a thread's throttling, so what a thread had before is always "the
+// system decides", and that is what is put back. One inside another on the same thread: the inner one finds the
+// thread raised and neither raises nor lowers it. Either call may be refused (an old Windows 10 does not know the
+// second); then that part is simply not done. What a program cannot ask is where the thread then ran: on a PC with
+// two kinds of core that is seen only in the figures (Tests/amp_cost.py), and it HAS NOT BEEN SEEN: the desktop
+// this was written on has six cores of one kind.
+namespace
+{
+thread_local int measuringOnThisThread = 0;   // (how many live on this thread: the first raises it, the last to go puts it back)
+thread_local const char* throttlingAsked = "system";   // (what Windows last took from this thread, for threadStanding: it has no call that says it back)
+
+constexpr intptr_t priorityNotSaid = 1, priorityKeptFrom = 1000;   // (the token: 1, or 1000 + what the thread was, which is -15 to 15)
+
+void throttlingOfThisThread (bool never)
+{
+    THREAD_POWER_THROTTLING_STATE state {};
+    state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+    state.ControlMask = never ? THREAD_POWER_THROTTLING_EXECUTION_SPEED : 0;   // (0: the system decides again)
+    state.StateMask = 0;
+
+    if (SetThreadInformation (GetCurrentThread(), ThreadPowerThrottling, &state, (DWORD) sizeof (state)))
+        throttlingAsked = never ? "never" : "system";
+    else
+        throttlingAsked = "refused";
+}
+}
+
+// (the priority is Windows' own answer. The throttling is not: Windows 11 refuses GetThreadInformation for it, tried
+//  in step W3, so this is what Windows last accepted from this thread, or that it refused)
+juce::String threadStanding()
+{
+    return juce::String (GetThreadPriority (GetCurrentThread())) + " " + throttlingAsked;
+}
+
 MeasuringPriority::MeasuringPriority()
 {
-    juce::ignoreUnused (token);
+    if (measuringOnThisThread++ > 0)
+        return;   // (inside another: the thread is raised already, and this one has nothing to end)
+
+    const auto before = GetThreadPriority (GetCurrentThread());
+    const auto raised = before != THREAD_PRIORITY_ERROR_RETURN
+                        && before < THREAD_PRIORITY_HIGHEST
+                        && SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+
+    token = (void*) (raised ? priorityKeptFrom + (intptr_t) before : priorityNotSaid);
+    throttlingOfThisThread (true);
 }
 
 MeasuringPriority::~MeasuringPriority()
 {
+    --measuringOnThisThread;
+
+    if (token == nullptr)
+        return;
+
+    throttlingOfThisThread (false);
+
+    if (const auto kept = (intptr_t) token; kept != priorityNotSaid)
+        SetThreadPriority (GetCurrentThread(), (int) (kept - priorityKeptFrom));
 }
 
-// WRITTEN, not run (step W3 sees it, with the amp's costs). The processor's name, as the plan's 2.2 says
+// WRITTEN (step W3 saw it, with the amp's costs: Tests/platform_seam.py, Tests/amp_cost.py). The processor's name, as the plan's 2.2 says
 // ("Intel(R) Core(TM) i7-..."): costs measured on one processor are measured again on another.
 juce::String computerModel()
 {
@@ -142,13 +206,33 @@ juce::String computerModel()
     return name.isNotEmpty() ? name : juce::String ("unknown");
 }
 
-// STUB (step W5 or W6, whichever first needs the tests' memory figures; `--test-platform` will say so in W2). 0 is
-// Platform.h's "it cannot be said". Left to its owner because there is a choice in it: Task Manager's "Memory" is
-// the private working set, which GetProcessMemoryInfo does not give under that name on every Windows 10, and the
-// rooms' budget (docs/architecture.md 4.2) should be counted as the system's own monitor counts it.
+// WRITTEN (step W3; Tests/platform_seam.py holds it to a plausible size and to the 64 MB the check writes to). The
+// PRIVATE WORKING SET: the memory that is this process's alone and is in the computer's memory now. Why this one:
+//
+//   - It is what Platform.h asks for, "as the system's own monitor counts it": Task Manager's Memory column is this
+//     figure, as Activity Monitor's is the Mac's.
+//   - It counts what the Mac's figure counts: memory the process has written to. A file that is only mapped (the
+//     rooms' pictures, docs/architecture.md 4.2) and memory asked for and never touched are in neither.
+//   - The other candidate, the commit charge (PrivateUsage, Task Manager's "Commit size"), counts memory from the
+//     moment it is asked for, touched or not, so it would show a picture's memory before a pixel is drawn and would
+//     read higher than the Mac does for the same work.
+//
+// Where the two systems part: a Mac goes on counting memory it has compressed or written to disk; Windows takes
+// such pages out of the working set. On a PC with memory to spare, which is where the tests' figures are taken, that
+// does not happen; on one that is short the figure can read low, and a budget measured there proves nothing.
+//
+// Windows gives the figure under this name from Windows 10 22H2 (as updated in 2023) and Windows 11 22H2 on. An
+// older Windows refuses the question, and the answer is then Platform.h's 0, "it cannot be said", not a figure of
+// another meaning.
 juce::int64 memoryFootprint()
 {
-    return 0;
+    PROCESS_MEMORY_COUNTERS_EX2 counters {};
+    counters.cb = (DWORD) sizeof (counters);
+
+    if (! GetProcessMemoryInfo (GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*> (&counters), (DWORD) sizeof (counters)))
+        return 0;
+
+    return (juce::int64) counters.PrivateWorkingSetSize;
 }
 } // namespace platform
 

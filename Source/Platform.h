@@ -135,6 +135,13 @@ juce::File dataFolder();
     undoes Windows' short names ("BUILD-~1" for build-drums) and any link or junction on the way. For Main.cpp's
     test-build guard. If the real path cannot be asked, the path as given decides. */
 bool standsInFolderNamed (const juce::String& program, const juce::String& folder);
+
+/** For `--test-platform` alone (Tests/platform_seam.py): how the asking thread stands now, as "<priority>
+    <throttling>": the priority as Windows says it (0 normal, -1 below normal, 2 highest), and what Windows last
+    took from this thread about throttling it: "never", "system" (Windows decides: also a thread that never asked),
+    or "refused". Windows has no call that says the second back. What a MeasuringPriority did and undid is read
+    from it. Any thread. */
+juce::String threadStanding();
 } // namespace platform
 
 #endif

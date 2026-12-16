@@ -16,6 +16,11 @@
 #
 #   python3 Tests/amp_hold.py [--changes 1000] [--amp <Amp.cpp>]
 #
+# On Windows (docs/windows-port-plan.md 6.2, step W3) build-drums is Visual Studio's build and not Ninja's, and it
+# keeps no list of its command lines. What Ninja would have said is read from build-drums/LiveRoom.vcxproj instead,
+# the project CMake wrote: the Release settings every source of the app is compiled with, the ones Amp.cpp has
+# beside them, and what the app is linked with (build_windows below). The rest is the same test.
+#
 # --amp: another copy of Amp.cpp in place of Source/Amp.cpp (to see that the test finds the defect in the amp as it was
 # before the change: `git show c12f89a:Source/Amp.cpp > /some/where/Amp.cpp`). Then the run is expected to fail.
 import os, re, shlex, shutil, subprocess, sys, tempfile
@@ -36,8 +41,62 @@ def ninja_command(target):
     out = subprocess.run(['ninja', '-C', BUILD, '-t', 'commands', target], capture_output=True, text=True).stdout.strip().splitlines()
     return out[-1] if out else ''
 
+def build_windows(amp_source):
+    """Windows: the program, in WORK, compiled by clang-cl as build-drums/LiveRoom.vcxproj says its Release build compiles
+    Amp.cpp, and linked with that build's objects of JUCE and Core and with Source/win/PlatformWin.cpp's (what the
+    amp asks of the system on Windows is in it); build-drums is read and not written"""
+    import win_tools
+    try: project = open(BUILD + '/LiveRoom.vcxproj', encoding='utf-8').read()
+    except OSError: return None, 'build-drums has not been configured', ''
+    release = re.search(r"<ItemDefinitionGroup Condition=\"'\$\(Configuration\)\|\$\(Platform\)'=='Release\|x64'\">(.*?)</ItemDefinitionGroup>", project, re.S)
+    amp = re.search(r'<ClCompile Include="[^"]*\\Source\\Amp\.cpp">(.*?)</ClCompile>', project, re.S)
+    if not release or not amp: return None, 'build-drums/LiveRoom.vcxproj is not as this test reads it (no Release settings, or no Amp.cpp)', ''
+    compiling = re.search(r'<ClCompile>(.*?)</ClCompile>', release.group(1), re.S).group(1)
+    linking = re.search(r'<Link>(.*?)</Link>', release.group(1), re.S).group(1)
+    unescape = lambda t: t.replace('&quot;', '"').replace('&lt;', '<').replace('&gt;', '>').replace('&amp;', '&')
+    def said(text, name, own=False):
+        """one setting's words; own: Amp.cpp's own, which the project gives once for each configuration"""
+        m = re.search((r"<%s Condition=\"[^\"]*Release\|x64'\">(.*?)</%s>" if own else r'<%s>(.*?)</%s>') % (name, name), text, re.S)
+        return unescape(m.group(1)).strip() if m else ''
+    # (the settings Visual Studio keeps as words, each as the option it stands for; a word not known here stops the
+    #  test: it may not compile the amp another way than the app does without saying so)
+    words = {'Optimization': {'Full': '/Ox', 'MaxSpeed': '/O2'}, 'InlineFunctionExpansion': {'AnySuitable': '/Ob2'}, 'RuntimeLibrary': {'MultiThreaded': '/MT'},
+             'ExceptionHandling': {'Sync': '/EHsc'}, 'LanguageStandard': {'stdcpp20': '/std:c++20'}, 'WarningLevel': {'Level4': '/W4'}}
+    options = ['/nologo']
+    for name, known in words.items():
+        if said(compiling, name) not in known: return None, 'build-drums compiles with %s "%s", which this test does not know' % (name, said(compiling, name)), ''
+        options.append(known[said(compiling, name)])
+    if '/arch:' in project and '/arch:' not in said(compiling, 'AdditionalOptions') + said(amp.group(1), 'AdditionalOptions', own=True): return None, 'build-drums gives some file an /arch: that this test does not read', ''
+    options += shlex.split(said(compiling, 'AdditionalOptions').replace('%(AdditionalOptions)', ''))
+    options += shlex.split(said(amp.group(1), 'AdditionalOptions', own=True).replace('%(AdditionalOptions)', '')) + ['/external:W0']
+    for d in (said(compiling, 'PreprocessorDefinitions') + ';' + said(amp.group(1), 'PreprocessorDefinitions', own=True)).split(';'):
+        if d and not d.startswith('%('): options.append('/D' + d)
+    for d in said(compiling, 'AdditionalIncludeDirectories').split(';'):
+        if d and not d.startswith('%('): options.append('/I' + d)
+    objects, warnings = [], ''
+    for source in (amp_source, ROOT + '/Tests/amp_hold.cpp'):
+        obj = WORK + '/' + os.path.basename(source) + '.obj'
+        done = subprocess.run([win_tools.clang_cl()] + options + ['/I' + ROOT + '/Source', '/c', source, '/Fo' + obj], cwd=BUILD, capture_output=True, text=True)
+        if done.returncode != 0: return None, source + ':\n' + (done.stderr + done.stdout)[-3000:], ''
+        warnings += (done.stderr + done.stdout).replace('\\', '/')
+        objects.append(obj)
+    # what the app links, without the app's own sources: JUCE's objects (every source of the project that stands under
+    # third_party), Core's, the one object of ours the amp calls into on Windows, and the project's libraries
+    kept = [BUILD + '/LiveRoom.dir/Release/' + os.path.splitext(os.path.basename(s))[0] + '.obj'
+            for s in re.findall(r'<ClCompile Include="([^"]*)"', project) if '\\third_party\\' in s or s.endswith('\\Source\\win\\PlatformWin.cpp')]
+    kept += sorted(BUILD + '/LiveRoomNam.dir/Release/' + f for f in (os.listdir(BUILD + '/LiveRoomNam.dir/Release') if os.path.isdir(BUILD + '/LiveRoomNam.dir/Release') else []) if f.endswith('.obj'))
+    missing = [o for o in kept if not os.path.exists(o)]
+    if missing or len(kept) < 20: return None, 'build-drums has not been built: %d objects are not there (%s ...)' % (len(missing), (missing or ['none listed'])[0]), ''
+    program = WORK + '/amp_hold.exe'
+    libraries = [l for l in said(linking, 'AdditionalDependencies').split(';') if l and not l.startswith('%(')]
+    folders = ['/LIBPATH:' + d.replace('$(Configuration)', 'Release') for d in said(linking, 'AdditionalLibraryDirectories').split(';') if d and not d.startswith('%(')]
+    done = subprocess.run([win_tools.clang_cl(), '/nologo', '/MT'] + objects + kept + libraries + ['/Fe' + program, '/link', '/SUBSYSTEM:CONSOLE'] + folders, cwd=BUILD, capture_output=True, text=True)
+    if done.returncode != 0: return None, 'link:\n' + (done.stderr + done.stdout)[-3000:], ''
+    return program, '', warnings
+
 def build(amp_source):
     """the program, in WORK; build-drums is read and not written"""
+    if sys.platform == 'win32': return build_windows(amp_source)
     compile_line = ninja_command('CMakeFiles/LiveRoom.dir/Source/Amp.cpp.o')
     app = next((l.split(':')[0][len('build '):].replace('$ ', ' ') for l in open(BUILD + '/build.ninja') if l.startswith('build LiveRoom_artefacts') and 'MacOS/Live$ Room:' in l), '')
     link_line = ninja_command(app)

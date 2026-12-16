@@ -66,6 +66,31 @@ def check(what, ok, detail=''):
     if not ok: fails.append(what)
 def say(text=''): print(text); sys.stdout.flush()
 
+def heap_not_counted_windows(r):
+    """WINDOWS (docs/windows-port-plan.md 6.3, step W3): the app does not count heap calls there yet (step W5), and
+    says so with -1 in every heap figure (Source/AmpTest.cpp, NotCounted), or with less where it added several up. So
+    that the rest of each check can still be judged, every such figure is read as 0 here, every check that speaks of
+    the heap is marked as unproven in that part, and a heap figure that is 0 or more fails: it would be a count
+    nobody made. Nothing of this runs on a Mac."""
+    global check
+    seen, other = [0], []
+    def walk(v):
+        if isinstance(v, dict):
+            for k in v:
+                if 'heapcalls' in k.lower() and isinstance(v[k], (int, float)) and not isinstance(v[k], bool):
+                    seen[0] += 1
+                    if v[k] >= 0: other.append((k, v[k]))
+                    v[k] = 0
+                else: walk(v[k])
+        elif isinstance(v, list):
+            for x in v: walk(x)
+    walk(r)
+    plain = check
+    def check(what, ok, detail=''): plain(what + (' [HEAP NOT COUNTED on Windows: that part is unproven here]' if 'heap' in what.lower() else ''), ok, detail)
+    say('  --    HEAP CALLS ARE NOT COUNTED on Windows yet (step W5): %d heap figures in the report, each "not counted"' % seen[0])
+    check('every heap figure the app gave on Windows says "not counted" (under 0), none pretends to a count', seen[0] > 0 and not other, other[:6])
+    return r
+
 def heard(r, what, longest_ms, dip=None, click=1.6):
     """one change made while a steady tone played (AmpTest.cpp: changeHeard)"""
     steady = max(r['stepBefore'], r['stepAfter'])
@@ -87,7 +112,8 @@ def main():
     out = lr.once(['--test-amp', FOLDER, report], timeout=600)
     check('the copy ran the amp and reported', 'AMP done' in out and os.path.exists(report), out.strip()[-400:])
     if not os.path.exists(report): return
-    r = json.load(open(report))
+    r = json.load(open(report, encoding='utf-8'))   # (the app writes UTF-8; said outright, because a PC's Python would read it in the PC's code page)
+    if sys.platform == 'win32': r = heap_not_counted_windows(r)
     check('the run reached its end', r.get('done') is True)
 
     say('\n1. Files a player adds')
@@ -446,7 +472,7 @@ def pedals(p):
     say('    the band\'s room')
     m = p['room']
     check('an amp with no amp sound counts nothing; an amp sound counts what it cost when it was added (%.2f); Transpose counts 1 while it is not 0' % m['ampSoundCost'],
-          m['empty'] == 0 and abs(m['ampSound'] - m['ampSoundCost']) < 1e-9 and m['ampSoundCost'] > 0 and m['transpose'] == 1.0, (m['empty'], m['ampSound'], m['transpose']))
+          m['empty'] == 0 and abs(m['ampSound'] - m['ampSoundCost']) < 1e-9 and m['ampSoundCost'] > 0 and abs(m['transpose'] - 1.0) < 1e-9, (m['empty'], m['ampSound'], m['transpose']))
     check('a pedal on a board counts its cost (%.2f), on or off' % m['pedalCost'], abs(m['pedal'] - m['pedalCost']) < 1e-9 and abs(m['offStillCounts'] - m['pedalCost']) < 1e-9 and m['pedalCost'] > 0, (m['pedal'], m['offStillCounts']))
     check('no room for one more, put on by a person: refused in a sentence that names it and says what to do, with what it needs (%.2f) and what is free (%.2f)' % (m['refusedNeeds'], m['refusedFree']),
           not m['refusedOk'] and m['refused'].startswith('No room for Red Fuzz:') and 'smaller version' in m['refused'] and m['refusedNeeds'] > m['refusedFree'] >= 0, m['refused'])
@@ -547,7 +573,11 @@ def pedals(p):
     say('          as timed %s; the reference beside it %s; this Mac\'s reference after them %.3f' % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), v['referenceAfterFive']))
     rt = v['referenceTimedOfOneFile']
     say('          the reference\'s own lowest window in each %s' % ', '.join('%.3f' % c for c in rt))
-    check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
+    if sys.platform == 'win32':   # (the Mac's bar is Apple silicon's: a Ryzen 5 3600X built plain takes 82 us for the same work, Tests/amp_cost.py)
+        check('the reference was timed beside each (5 to 250 us a piece of 64 on a PC: %.1f us), and this PC\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
+              len(rt) == 5 and 5.0 <= min(rt) * 13.3333 <= 250.0 and v['referenceAfterFive'] <= min(rt) + 1e-12, (rt, v['referenceAfterFive']))
+    else:
+      check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
           len(rt) == 5 and 5.0 <= min(rt) * 13.3333 <= 50.0 and v['referenceAfterFive'] <= min(rt) + 1e-12, (rt, v['referenceAfterFive']))
     # (5d 15c: the figure kept beside a file is the file's figure over the middle of the windows' ratios; unslowed
     #  and steady it is the reference's own figure, a little over its lowest window)

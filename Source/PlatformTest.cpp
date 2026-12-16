@@ -57,6 +57,30 @@ juce::String runTests (const juce::File& bytes, const juce::File& report)
 
     // the measuring priority: made and ended, one inside another, and then a second time (that it ends cleanly;
     // whether the system then runs the thread on its fast cores is not something a program can ask)
+   #if JUCE_WINDOWS
+    // (Windows will say how it runs a thread, so there the same making and ending is also read back at each step:
+    //  before, in one, in one inside it, with the inner one gone, after both, in a second, after it)
+    {
+        juce::StringArray standing;
+        standing.add (threadStanding());
+        {
+            const MeasuringPriority outer;
+            standing.add (threadStanding());
+            {
+                const MeasuringPriority inner;
+                standing.add (threadStanding());
+            }
+            standing.add (threadStanding());
+        }
+        standing.add (threadStanding());
+        {
+            const MeasuringPriority again;
+            standing.add (threadStanding());
+        }
+        standing.add (threadStanding());
+        root->setProperty ("priorityStanding", standing.joinIntoString ("|"));
+    }
+   #else
     {
         const MeasuringPriority outer;
         const MeasuringPriority inner;
@@ -64,6 +88,7 @@ juce::String runTests (const juce::File& bytes, const juce::File& report)
     {
         const MeasuringPriority again;
     }
+   #endif
     root->setProperty ("priority", "made and ended");
 
     return report.replaceWithText (juce::JSON::toString (keep)) ? juce::String() : juce::String ("the report could not be written");
