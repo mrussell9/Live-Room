@@ -163,7 +163,13 @@ def own_band(path=None, session=EMPTY):
     open(path + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
     if session is not None: open(path + '/session.xml', 'w', encoding='utf-8').write(session)
 
-def session_text(): return open(DATA + '/session.xml', encoding='utf-8').read()
+def session_text():
+    if WIN:   # (Windows: while the copy puts a newly saved band file in the old one's place, a reader is refused for a moment
+              #  ("Permission denied"; met in Tests/mixer_pan.py, 2026-12-15). Asked again for up to a second, then as below.)
+        for _ in range(20):
+            try: return open(DATA + '/session.xml', encoding='utf-8').read()
+            except PermissionError: time.sleep(0.05)
+    return open(DATA + '/session.xml', encoding='utf-8').read()
 def write_session(text): open(DATA + '/session.xml', 'w', encoding='utf-8').write(text)
 
 def _halt(pid):
