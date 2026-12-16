@@ -35,7 +35,7 @@ def launch(args):
             lr.BASE = 'http://127.0.0.1:%d' % int(m.group(1)); return began
     raise Exception('the test copy would not start')
 
-fresh_band()
+drum_band()
 try:
     drummer = re.search(r'<Member id="(\d+)" type="0"', session_text()).group(1)   # (selected, so the bottom bar shows the drums' row)
     began = launch(['--select', drummer, '--hat-pedal', '--hat-shot', shots + '/hat'])

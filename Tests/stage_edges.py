@@ -51,7 +51,7 @@ def overlap(a, b): return a['x'] < b['x'] + b['w'] and b['x'] < a['x'] + a['w'] 
 def inside(a, b): return a['x'] >= b['x'] and a['y'] >= b['y'] and a['x'] + a['w'] <= b['x'] + b['w'] and a['y'] + a['h'] <= b['y'] + b['h']
 def lane_ok(d): return not strip.problems(d)   # (the band strip's rule, P3)
 
-lr.fresh_band()
+lr.made_up_band()
 start_copy()
 pid = int(open(lr.WORK + '/pid').read())
 try:

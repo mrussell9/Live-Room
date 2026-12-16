@@ -69,6 +69,7 @@ public:
     void paint (Graphics&) override;
     void paintOverChildren (Graphics&) override;
     void resized() override;
+    void visibilityChanged() override;           // Gear left: Amp picture folds (nothing is remembered from one visit to the next)
     bool keyPressed (const KeyPress&) override;  // Up and Down in the plugin list
     var describe() const;                        // a test copy: every piece with its words, whether it can be pressed, and where it is
     String test (const StringArray& words);      // a test copy: "press <words of a piece>", "search <text>", "name <text>"
@@ -81,6 +82,10 @@ private:
     void layPlayer();
     void layPlugins();
     void layChanged (const Member&);             // "The sound changed: ...", and the way back
+    int layAmpPicture (const Member&, int top, bool draw);   // Amp picture (Design/03-stage.md V2 to V13): its height; laid only when draw
+    int wrapped (Rectangle<int> area, const String& before, const String& link, const String& after, Colour, bool draw,
+                 std::function<void (Item&)> press = {}, const String& linkHelp = {}, bool linkEnabled = true);   // grey words that wrap, one phrase a link: the lines used
+    void ampPictureChanged (bool changed);       // after a click in Amp picture: the line that only the picture changed
     String soundNow() const;
     void layAdd();
     void layBar();
@@ -113,6 +118,7 @@ private:
     String switchSaid;                           // "Yash now plays the acoustic. The electric is on standby."
     int switchBack = 0;                          // the instrument its link makes live again
     String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
+    int ampOpenFor = 0;                          // the instrument whose Amp picture is open (V3: folded again on Done, another instrument, or leaving Gear)
     int highlighted = -1;                        // in the plugin list, by the arrow keys
     Array<PluginDescription> listed;             // the list as it is shown
 

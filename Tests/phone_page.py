@@ -20,7 +20,9 @@
 #     its own switch and knobs; a board change while the page is open (a new `shape`): the page asks /params again
 #     and draws the new card; a pedal at its limit (dimmed, working), one whose file could not be read, and one not
 #     on this computer (name and reason only);
-#  8. a narrow phone (320 x 568): My mix opened and Levels, nothing wider than the screen.
+#  8. a narrow phone (320 x 568): My mix opened and Levels, nothing wider than the screen;
+#  9. the Tone King and Nolly Amp pages' pictures: the rooms' own, from /art/look/ (a stand-in description of each plugin,
+#     which a test copy does not have), arrived and on show.
 #
 # A band of the check's own (lr.own_band): three players made here; the pedals are made-up files (Tests/amp_models.py).
 # Silent test copy, its own data folder; never the real app.   python3 Tests/phone_page.py
@@ -365,6 +367,35 @@ r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'tou
     m, a = got.get('mix') or {}, got.get('amp') or {}
     check('nothing wider than a 320 px screen on My mix or Levels (%s, %s)' % (m.get('over'), a.get('over')), m.get('over') == 0 and a.get('over') == 0, (m.get('over'), a.get('over')))
     check('   and the one-output lines are still there', m.get('one', '').startswith('One output: pan is off.') and any(n.startswith('Not heard in your headphones') for n in a.get('notes', [])), (m.get('one'), a.get('notes')))
+
+    # ---- 9: the Tone King and Nolly Amp pages' pictures (docs/cleanup-old-stage.md 5.1 A: the rooms' own, from /art/look/)
+    # Those plugins are not in a test copy (made-up bands, no real plugins), so the page is handed a stand-in description
+    # of each, holding only the controls the picture follows, in place of /params and /values. The picture is Live Room's.
+    # (A picture just arrived is not painted in an off-screen WebKit until something asks for a paint: the first snapshot
+    # does, and is taken again half a second later, so the saved picture shows it. Seen 2026-12-15: one shot, a blank.)
+    def stand_in(plugin, params, v):
+        d = dict(id=G, plugin=plugin, params=[dict(i=i, group='Amp', unit='', default=0, **q) for i, q in enumerate(params)], v=v, t=[''] * len(v), count=len(v))
+        return js('const d = %s; const f = window.fetch; window.fetch = function (u, o) { const s = String(u);'
+                  ' if (s.startsWith("/params?") || s.startsWith("/values?")) return Promise.resolve(new Response(JSON.stringify(d), { headers: { "Content-Type": "application/json" } }));'
+                  ' return f.call(this, u, o); };' % json.dumps(d))
+    PICTURE = '''(() => { const i = document.querySelector(%s); if (!i) return null; const r = i.getBoundingClientRect();
+      return { src: i.getAttribute('src') || '', shown: i.style.display !== 'none' && r.width > 0, loaded: i.complete && i.naturalWidth > 0,
+               w: Math.round(r.width), h: Math.round(r.height), over: document.documentElement.scrollWidth - innerWidth }; })()'''
+    NOLLY = ['Clean', 'Crunch', 'Rhythm', 'Lead']
+    nolly = [dict(name='Amp Type', kind='choice', options=NOLLY), dict(name='Cab Type (Unlinked)', kind='choice', options=NOLLY), dict(name='Amp/Cab Linked', kind='switch')]
+    was = rigs()[G].get('amp'); colour = ['turquoise', 'red', 'brown', 'cream'][was if was in (0, 1, 2, 3) else 0]   # (the page's rule: AMP_COLOURS)
+    for label, steps, tag, want in (
+            ('Tone King Imperial: the amp page\'s picture', stand_in('Tone King Imperial MKII', [dict(name='Bypass', kind='switch')], [0]) + prelude(A) + open_amp('Amp') + wait(2.0)
+             + probe('pic', PICTURE % json.dumps('.amp-head img')) + shot('26-toneking-amp') + wait(0.5) + shot('26-toneking-amp'), 'toneking', '/art/look/toneking_%s.png' % colour),
+            ('Archetype Nolly, the Lead amp on the Rhythm cab (unlinked): the page\'s picture', stand_in('Archetype Nolly', nolly, [1.0, 2 / 3, 1.0]) + prelude(A) + open_amp('Amp') + wait(2.0)
+             + probe('pic', PICTURE % json.dumps('.namp-stage img')) + shot('27-nolly-lead-rhythm') + wait(0.5) + shot('27-nolly-lead-rhythm'), 'nolly', '/art/look/nolly_lead_rhythm.png'),
+            ('Archetype Nolly, Crunch on its own cab (linked): the page\'s picture', stand_in('Archetype Nolly', nolly, [1 / 3, 0.0, 0.0]) + prelude(A) + open_amp('Amp') + wait(2.0)
+             + probe('pic', PICTURE % json.dumps('.namp-stage img')) + shot('28-nolly-crunch-linked') + wait(0.5) + shot('28-nolly-crunch-linked'), 'nolly', '/art/look/nolly_crunch_crunch.png')):
+        got = page(label, steps)
+        pic = got.get('pic') or {}
+        check('   the picture is %s, it arrived and is on show, nothing wider than the screen (%s)' % (want, pic),
+              pic.get('src', '').split('?')[0] == want and pic.get('loaded') and pic.get('shown') and pic.get('over') == 0, pic)
+
     say('pictures: ' + pg.SHOTS)
 finally:
     lr.stop()

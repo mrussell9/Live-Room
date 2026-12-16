@@ -86,10 +86,10 @@ def one(live, eq, w, h):
         if not lr.running_test_copies(): break
         time.sleep(5)
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     shutil.rmtree(L.DRIVE, ignore_errors=True); os.makedirs(L.DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = L.DRIVE
-    os.environ['LIVEROOM_NO_STAGE_ART'] = '1'   # (the window's own room stays the plain one: only the two measured here hold pictures)
+    os.environ['LIVEROOM_NO_STAGE_ART'] = '1'   # (the window's own room is the plain room, with no pictures: only the two measured here hold them)
     lr.start(wait_for_kit=False)
     try:
         time.sleep(2)

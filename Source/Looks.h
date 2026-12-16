@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 struct Member;
+namespace amp { struct PedalLook; }
 
 /*  WHAT AMP AND WHAT PEDALBOARD AN INSTRUMENT SHOWS IN THE ROOMS (docs/amp-looks-plan.md sections 3 to 6, Phase 1;
     Design/03-stage.md revision V).
@@ -16,11 +17,34 @@ struct Member;
     Darkglass Ultimate (stage::ampItemFor, stage::boardItemFor: unchanged in Phase 1, and the one seam to Phase 2, which
     changes only where Asked::own and ownBoard come from).
 
+    The pedals on the floor (docs/room-pedals-plan.md sections 3 and 8, and the owner's answers in its section 15): beside
+    the board's item the rule says which pedals lie there, spot 1 first, each as a body picture ("nam_pedal_<knobs>") and
+    a paint (an id of amp::paints()). The built-in amp: the player's own pedals, in their Pedals page's order, with their
+    knobs and paints. Any other plugin: one to four pedals that are only a picture, each in a paint of its own, drawn by
+    lot from the paints and always the same for the same instrument. Every pedal in the rooms has the metal caps, so
+    nothing is said about caps. The board's item stays "nam_board_<how many>": with pedals said, it is the picture of
+    their leads.
+
     Only a picture: nothing about the sound, the mixes or a take depends on any of it. Message thread only; nothing here
     is read by the audio thread, and nothing here writes anything.
 */
 namespace looks
 {
+/** How many pedals the floor has room for at one place (plan section 1, the owner's six spots). More on a board than
+    this: the first six, in order, are drawn. Never fewer than the built-in amp can hold (held where it is defined). */
+inline constexpr int floorSpots = 6;
+
+/** One pedal as it lies on the floor of the rooms. */
+struct FloorPedal
+{
+    String body;                    // which picture: "nam_pedal_1" to "nam_pedal_4", by how many knobs it has
+    String paint;                   // its paint, by id (amp::paints(): "slate", "olive"); one the table has, unless the
+                                    //   app has no table at all
+
+    bool operator== (const FloorPedal& o) const   { return body == o.body && paint == o.paint; }
+    bool operator!= (const FloorPedal& o) const   { return ! operator== (o); }
+};
+
 /** Everything the rule needs to know about one instrument, as plain values. */
 struct Asked
 {
@@ -33,7 +57,14 @@ struct Asked
                                     //   instrument set to No amp too (what would stand there, shown)
     bool builtIn = false;           // the plugin is Neural Amp Modeler
     String soundHead, soundCab;     // ...the looks of its amp sound and impulse response; empty: none (or still loading)
-    int pedals = 0;                 // ...how many pedals are on its board (the Boost counts)
+    Array<FloorPedal> floor;        // ...the pedals on its board, in the board's order (the Boost is one of them), each
+                                    //   as the floor shows it (floorPedal). Not cut to floorSpots: the rule does that
+    int pedals = 0;                 // ...how many that is (floor.size(); kept for a caller that wants only the number.
+                                    //   The rule reads `floor`)
+    String seed;                    // what the picture-only pedals' paints are drawn by: Member::uid, which stays with
+                                    //   the instrument through a quit, a redraw and a saved player's return
+    StringArray paints;             // the paints there are, by id, in the table's order (amp::paints()): what the
+                                    //   picture-only pedals are drawn from
 };
 
 /** What the rooms draw for it. */
@@ -50,8 +81,12 @@ struct Rig
                                     //   one to four pedals are offered), "real" (the built-in amp's own pedals, as many
                                     //   as its board has), "own" (a look-alike's); empty: no amp, so no board.
                                     //   Not changed by a board set to "none" (the row that turns it on again needs it)
+    Array<FloorPedal> pedals;       // the pedals that lie on the floor, spot 1 first, never more than floorSpots. "real":
+                                    //   the player's own; "picture": the picture-only set. Empty: no board, or a
+                                    //   look-alike's own board picture ("own"). When it is not empty, `board` is
+                                    //   "nam_board_<pedals.size()>"
 
-    bool operator== (const Rig& o) const   { return amp == o.amp && board == o.board && boardIsPicture == o.boardIsPicture && generic == o.generic && follows == o.follows && boardKind == o.boardKind; }
+    bool operator== (const Rig& o) const   { return amp == o.amp && board == o.board && boardIsPicture == o.boardIsPicture && generic == o.generic && follows == o.follows && boardKind == o.boardKind && pedals == o.pedals; }
     bool operator!= (const Rig& o) const   { return ! operator== (o); }
 };
 
@@ -65,9 +100,27 @@ Asked askedFor (const Member&);
     4. the built-in amp: "nam_<soundHead>_<soundCab>", a part that is empty plain / 2x12;
     5. any other plugin: "nam_plain_2x12", a bass "nam_bass_4x10".
     The board belongs to the look that is shown: a look-alike's own board; with a generic amp on the built-in amp
-    "nam_board_<pedals>" (none when its board is empty); with a generic amp on anything else "nam_board_<board>", three
-    when not chosen, a picture only. `board` "none": no board, whatever the amp. No amp: no board. */
+    "nam_board_<pedals>" (none when its board is empty; the first six when it holds more); with a generic amp on
+    anything else "nam_board_<board>", three when not chosen, a picture only. `board` "none": no board, whatever the
+    amp. No amp: no board.
+    The pedals (docs/room-pedals-plan.md section 3): on the built-in amp the first floorSpots of `floor`, as they are;
+    on anything else pictureOnlyPedals; none with a look-alike's own board, with no board and with no amp. */
 Rig rigFor (const Asked&);
+
+/** One pedal of the built-in amp's board as the floor shows it (docs/room-pedals-plan.md section 3's table), which is
+    always as the Pedals page draws it. The Boost: two knobs in Slate. A pedal of the band's: one knob for Level and one
+    more for each of drive, tone and blend it has, in its paint; a paint that `paints` does not have, or none: Cream, as
+    the page (a table with no Cream: its first paint). A pedal whose file is not on this Mac has no look of its own:
+    askedFor gives the knobs its settings hold and no paint, so those knobs in Cream. `look` null: Level alone in Cream. */
+FloorPedal floorPedal (bool boost, const amp::PedalLook* look, const StringArray& paints);
+
+/** The pedals drawn for any plugin that is not the built-in amp, whose own pedals Live Room cannot see: the first `n`
+    (1 to 4) of a set of four with two, three, four and one knob. Each has a paint of its own from `paints`, drawn by lot
+    from `seed` alone: the same seed and paints give the same four on every call, in every run and on every computer, and
+    a smaller `n` is the start of a larger one. The lot picks by a paint's place in `paints`: a paint added to the table,
+    or the table put in another order, gives every instrument other paints, once. No paint comes twice while there are paints left (so with the twelve, all
+    four differ), and two neighbours are never alike while there are two paints. No paints at all: Slate. */
+Array<FloorPedal> pictureOnlyPedals (int n, const String& seed, const StringArray& paints);
 
 /** Both halves at once: what the rooms draw for this instrument now. */
 Rig rigOf (const Member&);
@@ -82,15 +135,22 @@ StringArray boardChoices();
 /** Whether these three words can be stored on an instrument: each empty (not chosen) or one of amp::headLooks(),
     amp::cabLooks(), boardChoices(). Engine::setAmpLook and Engine::readMember ask it. */
 bool known (const String& head, const String& cab, const String& board);
-/** Every item the rule can ask a catalogue for beyond the look-alikes: the sixteen stacks and the four boards. */
+/** The pedals' body pictures: "nam_pedal_1" to "nam_pedal_4". */
+StringArray pedalBodies();
+/** Every item the rule can ask a catalogue for beyond the look-alikes: the sixteen stacks, the boards "nam_board_1" to
+    "nam_board_6" (five and six unused until the amp holds that many) and the four pedal bodies. */
 StringArray everyItem();
 
-/** A rig as the tests and the phones read it: { amp: [...], board, boardIsPicture, generic, follows, boardKind }. */
+/** A rig as the tests and the phones read it: { amp: [...], board, boardIsPicture, generic, follows, boardKind,
+    pedals: [ { body, paint } ] }. */
 var describe (const Rig&);
 
 /** `--test-looks <cases.json> <answers.json>`: the rule by table, with no window and no band (Tests/amp_looks.py).
-    cases.json: { rigs: [ an Asked, by its fields' names ], words: [ [head, cab, board] ] }. answers.json: { rigs: [ a
-    Rig, as describe gives it ], known: [ true / false ], heads, cabs, boards, items }. Returns what went wrong, or
-    nothing. */
+    cases.json: { rigs: [ an Asked, by its fields' names; floor: [ { body, paint } ]; `paints` left out: the app's own ],
+    words: [ [head, cab, board] ], floor: [ { boost } or { look: { drive, tone, blend, paint } } or {} for a pedal with
+    no look ], picture: [ { n, seed, paints (left out: the app's own) } ] }. answers.json: { rigs: [ a Rig, as describe
+    gives it ], known: [ true / false ], floor: [ { body, paint } ], picture: [ [ { body, paint } ] ], heads, cabs,
+    boards, items, bodies, paints: [ { id, name, hex, sheen } ] (amp::paints()), floorSpots, ampHolds (how many pedals
+    the built-in amp's board can hold) }. Returns what went wrong, or nothing. */
 String runTableTests (const File& cases, const File& answers);
 }

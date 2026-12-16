@@ -11,7 +11,7 @@ def check(what, ok, detail=''):
 def mine(): return {k['name']: (k['box'], k['place']) for k in drummap()['myKit']}
 def label(n): return next(p['label'] for p in drummap()['pieces'] if p['box'] == n)
 
-fresh_band()
+drum_band()
 try:
     start(); quiet_band()
     presets = get('/params?id=%d' % lr.DRUMS)['presets']

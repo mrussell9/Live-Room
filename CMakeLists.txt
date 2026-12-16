@@ -63,7 +63,6 @@ endif()
 target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
-    Source/PluginPedals.cpp
     Source/PluginEditors.cpp
     ${LIVEROOM_EMBED_TRIAL}       # EMBED TRIAL (with the .mm below)
     Source/MainComponent.cpp
@@ -78,6 +77,7 @@ target_sources(LiveRoom PRIVATE
     ${LIVEROOM_PLUGIN_SCREEN}
     Source/StagePlaces.cpp
     ${LIVEROOM_STAGE_ART}
+    Source/StageTint.cpp          # (a pedal's paint, docs/room-pedals-plan.md section 6: shared, plain C++)
     Source/StageRoom.cpp
     Source/Credits.cpp
     Source/InspectorList.cpp
@@ -140,35 +140,7 @@ add_custom_command(TARGET LiveRoom POST_BUILD
     COMMENT "The Stage's pictures in the bundle made the same as Assets/stage")
 
 juce_add_binary_data(LiveRoomAssets SOURCES
-    Assets/room.jpg
     Assets/appicon.png
-    Assets/drums_blue.png
-    Assets/drums_black.png
-    Assets/toneking_turquoise.png
-    Assets/toneking_red.png
-    Assets/toneking_brown.png
-    Assets/toneking_cream.png
-    Assets/nolly_head_clean.png
-    Assets/nolly_cab_clean.png
-    Assets/nolly_head_crunch.png
-    Assets/nolly_cab_crunch.png
-    Assets/nolly_head_rhythm.png
-    Assets/nolly_cab_rhythm.png
-    Assets/nolly_head_lead.png
-    Assets/nolly_cab_lead.png
-    Assets/darkglass_cab_2x10.png
-    Assets/darkglass_cab_8x10.png
-    Assets/darkglass_pedal_b7k.png
-    Assets/darkglass_pedal_vdu.png
-    Assets/guitar_strat.png
-    Assets/guitar_lespaul.png
-    Assets/guitar_es335.png
-    Assets/guitar_acoustic.png
-    Assets/bass_pbass.png
-    Assets/bass_pjbass.png
-    Assets/bass_ric4001.png
-    Assets/keys.png
-    Assets/vocals.png
     Assets/remote.html
     Assets/stage/credits.json
     Assets/software_credits.json)
@@ -218,33 +190,6 @@ target_compile_options(LiveRoomNam PRIVATE ${LIVEROOM_NO_WARNINGS})
 set_source_files_properties(Source/Amp.cpp PROPERTIES
     COMPILE_DEFINITIONS "NAM_SAMPLE_FLOAT;NAM_ENABLE_A2_FAST"
     COMPILE_OPTIONS "${LIVEROOM_AMP_SEES}")
-
-# The live 3D room (docs/stage-photoreal-plan.md section 9; phase L0, a prototype). OFF unless asked for: the installed
-# app is built without it. ON needs Filament unpacked in third_party/filament (not in git), and even then the room
-# shows only in a test copy started with LIVEROOM_STAGE_LIVE=<folder>. Only Source/StageLive.mm sees the engine.
-option(LIVEROOM_STAGE_LIVE "Build the prototype of the live 3D room (needs third_party/filament)" OFF)
-if(LIVEROOM_STAGE_LIVE AND NOT APPLE)
-    message(FATAL_ERROR "LIVEROOM_STAGE_LIVE is the Mac's only: the live 3D room is written for Metal and was dropped (docs/windows-port-plan.md 2.1)")
-endif()
-if(LIVEROOM_STAGE_LIVE)
-    set(LIVEROOM_FILAMENT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/filament/v1.81.1/filament")
-    if(NOT EXISTS "${LIVEROOM_FILAMENT}/lib/arm64/libfilament.a")
-        message(FATAL_ERROR "LIVEROOM_STAGE_LIVE is ON but Filament is not in ${LIVEROOM_FILAMENT}")
-    endif()
-    target_sources(LiveRoom PRIVATE Source/StageLive.mm Source/StageLiveView.cpp)
-    # Filament is built without run-time type information, and its tone curve is subclassed in StageLive.mm
-    set_source_files_properties(Source/StageLive.mm PROPERTIES
-        COMPILE_OPTIONS "-fno-rtti"
-        INCLUDE_DIRECTORIES "${LIVEROOM_FILAMENT}/include")
-    target_compile_definitions(LiveRoom PRIVATE LIVEROOM_STAGE_LIVE=1)
-    file(STRINGS Tests/stage_live_libs.txt LIVEROOM_FILAMENT_LIBS)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS Tests/stage_live_libs.txt)
-    separate_arguments(LIVEROOM_FILAMENT_LIBS)
-    target_link_directories(LiveRoom PRIVATE "${LIVEROOM_FILAMENT}/lib/arm64")
-    target_link_libraries(LiveRoom PRIVATE ${LIVEROOM_FILAMENT_LIBS}
-        "-framework Metal" "-framework QuartzCore" "-framework CoreVideo" "-framework IOKit"
-        "-framework UniformTypeIdentifiers" "-framework OpenGL" "-framework IOSurface")
-endif()
 
 # Mac: Audio Units for the Studio's track effects. Windows: VST3 only there; ASIO beside Windows Audio, and no
 # DirectSound (the plan's section 3.1). ASIO's headers are inside JUCE 9.0.5; a build with ASIO is not given to anyone

@@ -28,7 +28,7 @@ def stops(pid, since, until):
     return [l.split()[1] for l in text.splitlines() if 'ending the transport' in l]
 def rigs(): return [r for m in lr.get('/state')['members'] for r in m['rig'] if r['live'] and r.get('plugin')]
 
-lr.fresh_band()
+lr.plugin_band()   # (every player on a real plugin: Superior Drummer, Tone King, Darkglass)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)

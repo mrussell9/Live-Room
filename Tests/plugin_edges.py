@@ -129,7 +129,7 @@ def name_of(rig_id): return next(m['name'] for m in members() if any(r['id'] == 
 def begin(band=True):
     """a new copy with the empty band (or none), the driver on, the window at 1440 x 900"""
     f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f, 'w', encoding='utf-8').write(EMPTY)
-    lr.fixture_band(f)
+    lr.fixture_band(f, real_plugins=True)
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
     os.environ.pop('LIVEROOM_EMBED_TRIAL', None); os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)

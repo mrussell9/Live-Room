@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "StageArt.h"
+#include "Looks.h"
 
 /*  THE PHOTOREAL ROOM's drawing and pointing: RoomComponent in art mode (MainComponent.h; Design/03-stage.md
     revision P, P1, P2, P4, P6, P13). The composite comes from stage::Art's thread; here it is drawn, then the floor
@@ -383,6 +384,11 @@ void RoomComponent::pointAt (Point<float> p)
         {
             name = o->name + "'s amp.";   // (the help line sets name and words apart: the name is a sentence of its own)
             text = "For their " + engine.instrumentName (*m).toLowerCase() + (m->standby ? ", on standby." : ", the live one.") + dot + clickHint + dot + dragHint;
+        }
+        else if (piece != nullptr && piece->group.isNotEmpty() && m != nullptr && looks::rigOf (*m).boardIsPicture)   // (the board, or any of its loose pedals)
+        {
+            name = o->name + "'s pedals (just a picture).";   // (Design/03-stage.md V11: part of the player, as any of their gear)
+            text = "Stands at " + place + "." + dot + clickHint + dot + dragHint;
         }
         else if (m != nullptr)
         {
@@ -943,6 +949,13 @@ var RoomComponent::describe() const
         x->setProperty ("owner", p.ownerId);
         x->setProperty ("member", p.memberId);
         x->setProperty ("house", p.house);
+
+        if (p.group.isNotEmpty())   // (a board and its loose pedals, and a pedal's paint: docs/room-pedals-plan.md section 8)
+            x->setProperty ("group", p.group);
+
+        if (! p.paint.isTransparent())
+            x->setProperty ("paint", "#" + p.paint.toDisplayString (false));
+
         x->setProperty ("news", newsStarted > 0.0 && std::find (news.begin(), news.end(), p) != news.end());
 
         if (p.wanted.isNotEmpty())
@@ -1101,8 +1114,12 @@ Point<float> RoomComponent::standPoint (int ownerId) const
         return { 1.0e6f, 0.0f };
     }
 
-    const auto mat = matOf (ownerId);
-    return mat.isEmpty() ? Point<float> ((float) getWidth() * 0.5f, 0.0f) : Point<float> (mat.getCentreX(), mat.getBottom());
+    // the plain room: the order the players were added
+    for (int i = 0; i < engine.members.size(); ++i)
+        if (engine.members[i]->id == ownerId)
+            return { (float) i, 0.0f };
+
+    return { 1.0e6f, 0.0f };
 }
 
 Point<int> RoomComponent::bareFloor() const

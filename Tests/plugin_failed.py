@@ -66,7 +66,7 @@ try:
     import shutil
     shutil.rmtree(lr.WORK + '/failed', ignore_errors=True); os.makedirs(BROKEN)
     f = lr.WORK + '/empty_session.xml'; open(f, 'w', encoding='utf-8').write(EMPTY)
-    lr.fixture_band(f)
+    lr.fixture_band(f, real_plugins=True)
     pid = start_when_free(); time.sleep(2); ids = {}
     for kind, plugin in (('Guitar', TONEKING), ('Drums', SUPERIOR)):
         had = set(rigs())

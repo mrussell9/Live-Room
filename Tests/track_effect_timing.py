@@ -22,7 +22,7 @@ def take(seconds, always=False):
 def onset(samples): return next((i for i, x in enumerate(samples) if abs(x) > 2e-5), -1)
 def db(samples): return 10 * math.log10(sum(x * x for x in samples) / max(1, len(samples)) + 1e-18)
 
-fresh_band(); start(); quiet_band()
+made_up_band(real_plugins=True); start(); quiet_band()   # (the Mac's Audio Units, from the tests' own scan)
 try:
     tone = lr.WORK + '/tone.wav'; w = wave.open(tone, 'wb'); w.setnchannels(1); w.setsampwidth(3); w.setframerate(SR)
     w.writeframes(b''.join(struct.pack('<i', int(8388607 * 10 ** (-80 / 20) * math.sin(2 * math.pi * 1000 * i / SR)))[:3] for i in range(SR))); w.close()

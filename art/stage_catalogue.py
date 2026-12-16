@@ -126,6 +126,8 @@ APP_ID = {art: app for app, _, art in APP_PLACES}
 def lead_for(amp):
     """The lead picture that belongs to an amp picture (stage.json "leads"): the amps' input sockets differ."""
     a = amp.split("_")
+    if a[0] == "nam" and len(a) == 3:      # the built-in amp's stacks: the bass head is deeper, so its input stands further forward
+        return "lead_nam_" + ("bass_" if a[1] == "bass" else "") + a[2]
     return {"toneking": "lead_toneking", "nolly": "lead_nolly_" + a[1], "darkglass": "lead_darkglass_" + a[1]}.get(a[0])
 
 
@@ -234,11 +236,15 @@ def place_item(spot, item, whole=False):
     cutters = []
     if kind in ("board", "lead"):
         amp = {"board_toneking": "toneking_cream", "board_nolly": "nolly_crunch_crunch", "lead_toneking": "toneking_cream"}.get(item)
-        if amp is None:
-            amp = "nolly_%s_crunch" % item.split("_")[2] if item.startswith("lead_nolly") else "darkglass_" + (item.split("_")[2] if kind == "lead" else "2x10")
-        plugin = amp.split("_")[0]
-        if plugin == "darkglass":
-            plugin += ":" + (item.split("_")[2] if kind == "board" else "b7k")
+        if item.startswith(("nam_board_", "lead_nam_")):        # the built-in amp's loose pedals: one lead whatever the count (art/nam_board.py)
+            amp = "nam_plain_2x12" if kind == "board" else "nam_%s_%s" % ("bass" if "_bass_" in item else "plain", item.split("_")[-1])
+            plugin = "nam:" + (item.split("_")[-1] if kind == "board" else "4")
+        else:
+            if amp is None:
+                amp = "nolly_%s_crunch" % item.split("_")[2] if item.startswith("lead_nolly") else "darkglass_" + (item.split("_")[2] if kind == "lead" else "2x10")
+            plugin = amp.split("_")[0]
+            if plugin == "darkglass":
+                plugin += ":" + (item.split("_")[2] if kind == "board" else "b7k")
         amp_top = build_rig(place + ".amp", amp)
         amp_parts = [o for o in amp_top.children_recursive if o.type in ("MESH", "CURVE")]
         build_chain(place, plugin, amp_top, kind)

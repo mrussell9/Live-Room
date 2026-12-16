@@ -7,8 +7,6 @@
 #include "Studio/Project.h"
 #include "PluginParameters.h"
 #include "Presets.h"
-#include "Art.h"
-#include "StageLiveView.h"
 
 /*  THE STAGE TAB. See StagePanel.h for how it is driven, and docs/stage3-plan.md for what is built in this stage
     and what is left out because the engine cannot back it yet.
@@ -113,6 +111,7 @@ String backHelp (const String& back, bool toGear, bool toStudio)
 }
 const String recordsHere = "Superior Drummer's own record button does not record the band. To record the band: Record take, top right";
 const String openHelp = "Click a player: their gear. Double-click: their sound. Drag a player to move them.";
+const String openHelpPlain = "Click a player: their gear. Double-click: their sound.";   // (the plain room: no places to drag to)
 const String thenRight = "Click: their sound, where it can be loaded again";
 const String loadingHelp = "The plugin is being loaded; it sounds as soon as it is ready.";
 String failedHelp (const String& why)        { return why + dot + fixIt; }
@@ -1319,15 +1318,10 @@ public:
             g.fillRoundedRectangle (area.toFloat(), ui::corner);
             g.setColour (on ? ui::sel : ui::line);
             g.drawRoundedRectangle (area.toFloat().reduced (0.5f), ui::corner, on ? 1.5f : 1.0f);
-            const auto& t = tiles[(size_t) i];
-            const auto& picture = art::sprite (t.type, t.acoustic ? acousticModel : 0).image;
-
-            if (picture.isValid())
-                g.drawImage (picture, area.reduced (10, 6).withTrimmedBottom (18).toFloat(), RectanglePlacement::centred);
-
+            const auto& t = tiles[(size_t) i];   // (label only: the first room's pictures are gone; this sheet goes in step 6)
             g.setColour (on ? ui::text1 : ui::text2);
             g.setFont (ui::small());
-            g.drawText (t.label, area.withTrimmedTop (area.getHeight() - 20), Justification::centred);
+            g.drawText (t.label, area, Justification::centred);
         }
 
         // the captions over the fields
@@ -2203,13 +2197,6 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
 {
     setWantsKeyboardFocus (true);
     addAndMakeVisible (room);
-   #if LIVEROOM_STAGE_LIVE
-    if (const auto folder = StageLiveView::folderFromEnvironment(); folder != File())   // (a test copy that asked for it; plan 9, L0)
-    {
-        liveView = std::make_unique<StageLiveView> (engine, folder);
-        room.addAndMakeVisible (*liveView);
-    }
-   #endif
     screens = ! PluginEmbedTrial::wanted();
     inspector = std::make_unique<Inspector> (*this);
     addChildComponent (*inspector);
@@ -2629,7 +2616,7 @@ void StagePanel::joinSidebar()
     s.onMidiMonitor = [this] (Component& from) { if (onMidiMonitor != nullptr) onMidiMonitor (&from); };
     s.onState = [this] (int id, bool live) { setState (id, live); };
     s.onInputMenu = [this] (int id, Rectangle<int> at) { showInputMenu (id, at); };
-    s.onAmpMenu = [this] (int id, Rectangle<int> at) { showAmpMenu (id, at); };
+    s.onAmpMenu = [this] (int id, Rectangle<int> at) { showAmpMenu (id, at, true); };
     s.onPresetMenu = [this] (int, Rectangle<int> at) { screen->showPresetMenu (at); };
     s.onEditedBack = [this] (int) { screen->putEditedBack(); };
     s.onPresetStep = [this] (int, int step) { screen->stepPreset (step); };
@@ -2655,7 +2642,7 @@ void StagePanel::joinSidebar()
     s.standsAtText = [this] (const Member& p) { return standsAtText (p); };
     s.standsAtNote = [this] (const Member& p) { return notInRoomNote (p); };
     s.notShownNote = [this] (const Member& m) { const auto why = notShownReason (m); return why.isEmpty() ? String() : words::notShown (why, m.standby); };
-    s.ampText = [] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsPlugin() ? ampNames (m)[ampChoice (m)] : String(); };
+    s.ampText = [] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsToneKing() ? ampNames (m)[jlimit (0, 3, m.toneKingColour)] : String(); };
     s.presetOf = [this] (const Member& m) { return screen->presetOf (m); };
 }
 
@@ -2719,7 +2706,7 @@ String StagePanel::idleHelp() const
         return m->processor() != nullptr && isSuperior (*m) && screen->soundShows() ? words::recordsHere   // (Superior Drummer keeps Escape: its own line)
              : words::backHelp (screen->backText(), screen->soundShows(), fromStudio);
 
-    return words::openHelp;
+    return roomShowsPlaces() ? words::openHelp : words::openHelpPlain;
 }
 
 bool StagePanel::pluginMayShow() const   { return screens && isVisible() && screen->isVisible(); }
@@ -3056,18 +3043,18 @@ int StagePanel::ampChoice (const Member& m)
     return m.followsPlugin() && m.amp != noAmp ? 0 : ampNames (m).size() - 1;
 }
 
-void StagePanel::showAmpMenu (int memberId, Rectangle<int> screenArea)
+void StagePanel::showAmpMenu (int memberId, Rectangle<int> screenArea, bool coloursOnly)
 {
     auto* m = engine.find (memberId);
 
-    if (m == nullptr)
+    if (m == nullptr || (coloursOnly && ! m->followsToneKing()))
         return;
 
     PopupMenu menu;
     const auto names = ampNames (*m);
 
-    for (int i = 0; i < names.size(); ++i)
-        menu.addItem (i + 1, names[i], true, i == ampChoice (*m));
+    for (int i = 0; i < (coloursOnly ? 4 : names.size()); ++i)   // (Gear's Amp colour: the colours, ticked whether or not the amp is hidden)
+        menu.addItem (i + 1, names[i], true, i == (coloursOnly ? jlimit (0, 3, m->toneKingColour) : ampChoice (*m)));
 
     menu.showMenuAsync (PopupMenu::Options().withTargetScreenArea (screenArea), [safe = SafePointer<StagePanel> (this), memberId] (int chosen)
     {
@@ -3080,19 +3067,23 @@ void StagePanel::setAmp (int memberId, int choice)
 {
     if (auto* m = engine.find (memberId))
     {
+        // No amp, or an amp again, through the engine (its take rule and its undo step: docs/amp-looks-plan.md section 4).
+        // setAmpShown answers false when nothing changed (the amp already shown): a colour is written all the same
         if (m->followsToneKing())   // its menu is the four colours, then "No amp"
         {
-            m->amp = choice < 4 ? 0 : noAmp;
+            if (choice < 4 && engine.pluginChangesAllowed() && m->toneKingColour != choice)
+            {
+                m->toneKingColour = choice;   // (Phase 1 keeps the colour's own code: plan section 8)
+                engine.touch();
+            }
 
-            if (choice < 4)
-                m->toneKingColour = choice;
+            engine.setAmpShown (*m, choice < 4);
         }
         else
         {
-            m->amp = choice == 0 ? 0 : noAmp;
+            engine.setAmpShown (*m, choice == 0);
         }
 
-        engine.touch();
         refresh();
     }
 }
@@ -4078,10 +4069,6 @@ String StagePanel::notShownReason (const Member& m) const
 
 bool StagePanel::roomShowsPlaces() const
 {
-   #if LIVEROOM_STAGE_LIVE
-    if (liveView != nullptr)
-        return true;
-   #endif
     return room.photoreal();
 }
 
@@ -4518,9 +4505,6 @@ void StagePanel::resized()
 
     strip->setBounds (area.removeFromBottom (jmin (stripHeight, (int) (area.getHeight() * 0.4f))));
     room.setBounds (area);
-   #if LIVEROOM_STAGE_LIVE
-    if (liveView != nullptr) liveView->setBounds (room.getLocalBounds());
-   #endif
     emptyCard->setVisible (engine.members.isEmpty());
     emptyCard->setBounds (strip->getLocalBounds());
 
@@ -4806,13 +4790,6 @@ String StagePanel::test (const StringArray& w)
     {
         select (w[1] == "none" ? 0 : w[1].getIntValue());
     }
-   #if LIVEROOM_STAGE_LIVE
-    else if (verb == "liveroom")   // the live 3D room's own (StageLiveView::test)
-    {
-        if (const auto said = liveView != nullptr ? liveView->test (w) : String ("no live room: set LIVEROOM_STAGE_LIVE in a test copy"); said.isNotEmpty())
-            return said;
-    }
-   #endif
     else if (verb == "room")   // room point x y | cache MB | again: the photoreal room's own (RoomComponent::artTest)
     {
         if (const auto said = room.artTest (w); said.isNotEmpty())
@@ -4820,25 +4797,14 @@ String StagePanel::test (const StringArray& w)
     }
     else if (verb == "floor")
     {
-        // floor: a click on empty floor, as the mouse would (on the room itself, clear of gear, amps and markers)
+        // floor: a click on empty floor, as the mouse would (on the room itself, clear of gear, tags and free places;
+        // the plain room is all empty floor: a point below its words)
         auto at = Point<int> (-1, -1);
-        const auto top = room.getHeight() / 3;
 
         if (room.photoreal())
             at = room.bareFloor();
-
-        for (int y = room.getHeight() - 4; y > top && at.x < 0 && ! room.photoreal(); y -= 7)
-            for (int x = 20; x < room.getWidth() - 20 && at.x < 0; x += 9)
-                if (room.getComponentAt (x, y) == &room)
-                {
-                    auto clear = true;
-
-                    for (auto* m : engine.members)
-                        clear = clear && ! room.matOf (m->id).expanded (6.0f).contains ((float) x, (float) y);
-
-                    if (clear)
-                        at = { x, y };
-                }
+        else if (! room.getLocalBounds().isEmpty())
+            at = { room.getWidth() / 2, room.getHeight() - jmax (4, room.getHeight() / 6) };
 
         if (at.x < 0)
             return "no empty floor found\n";
@@ -5217,26 +5183,6 @@ String StagePanel::test (const StringArray& w)
         // state <id> live|standby: Player settings' State, as its menu would
         setState (w[1].getIntValue(), w[2] == "live");
     }
-    else if (verb == "drag")
-    {
-        // drag <player id> <dx> <dy>: the player's gear dragged by that many pixels, as by hand
-        for (auto* c : room.getChildren())
-            if (auto* mc = dynamic_cast<MemberComponent*> (c); mc != nullptr && mc->memberId == w[1].getIntValue())
-            {
-                const auto p = mc->spriteArea.getCentre();
-                const auto to = p + Point<float> (w[2].getFloatValue(), w[3].getFloatValue());
-                mc->mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                           mc, mc, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, false));
-                // (the drag reads screen positions: move the event's source as far)
-                mc->mouseDrag (MouseEvent (Desktop::getInstance().getMainMouseSource(), to, ModifierKeys (ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                           mc, mc, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, true));
-                mc->mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), to, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-                                         mc, mc, Time::getCurrentTime(), p, Time::getCurrentTime(), 1, true));
-                return {};
-            }
-
-        return "no such player in the room: " + w[1] + "\n";
-    }
     else if (verb == "key")
     {
         const auto key = KeyPress::createFromDescription (w.joinIntoString (" ", 1));
@@ -5463,12 +5409,6 @@ String StagePanel::test (const StringArray& w)
             o->setProperty ("hearsHelp", mk->hearsNothing ? mk->hearsHelp : String());
             o->setProperty ("nameWidth", GlyphArrangement::getStringWidthInt (ui::heading(), mk->name));
 
-            if (auto* owner = engine.find (mk->ownerId))
-            {
-                o->setProperty ("posX", owner->pos.x);
-                o->setProperty ("posY", owner->pos.y);
-            }
-
             o->setProperty ("rect", rectIn (*mk, mk->getLocalBounds(), *window));
             o->setProperty ("outside", mk->outside ? words::notInRoom : String());
             o->setProperty ("outsideRect", rectIn (*mk, mk->outsideArea, *window));
@@ -5477,15 +5417,6 @@ String StagePanel::test (const StringArray& w)
 
             if (auto* owner = engine.find (mk->ownerId))
                 o->setProperty ("station", owner->station);
-            o->setProperty ("mat", rectIn (room, room.matOf (mk->ownerId).getSmallestIntegerContainer(), *window));
-            Array<var> gear;   // (every piece of the player's gear drawn in the room)
-
-            for (auto* c : room.getChildren())
-                if (auto* mc = dynamic_cast<MemberComponent*> (c))
-                    if (auto* gm = engine.find (mc->memberId); gm != nullptr && (gm->id == mk->ownerId || gm->ownerId == mk->ownerId))
-                        gear.add (rectIn (*mc, mc->spriteArea.getSmallestIntegerContainer(), *window));
-
-            o->setProperty ("gear", gear);
             Array<var> rows;
 
             for (auto& r : mk->rows)
@@ -5552,6 +5483,15 @@ String StagePanel::test (const StringArray& w)
             root->setProperty ("strip", var (so));
         }
         root->setProperty ("photoreal", room.photoreal());
+
+        if (! room.photoreal())   // the plain room's words (docs/cleanup-old-stage.md 2)
+        {
+            auto* plain = new DynamicObject();
+            plain->setProperty ("title", RoomComponent::plainTitle());
+            plain->setProperty ("text", RoomComponent::plainText());
+            root->setProperty ("roomPlain", var (plain));
+        }
+
         root->setProperty ("artFolder", stage::artFolder().getFullPathName());
         root->setProperty ("roomView", room.describe());
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));

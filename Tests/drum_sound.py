@@ -11,7 +11,7 @@ def drums(): return next(r for m in get('/state')['members'] for r in m['rig'] i
 SEG = "[...document.querySelectorAll('.card .seg')].find(s => /USB/.test(s.textContent))"
 def seg(label): return say(label, "(s => s && s.offsetParent ? [...s.querySelectorAll('button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '') + (b.disabled ? ' (off)' : '')).join(' | ') : 'hidden')(%s)" % SEG)
 
-fresh_band(); start(); quiet_band()
+drum_band(); start(); quiet_band()
 try:
     owner = next(m['id'] for m in get('/state')['members'] if any(r['id'] == lr.DRUMS for r in m['rig']))
     me = js("me = %d; shape = ''; render();" % owner) + wait(1.5)

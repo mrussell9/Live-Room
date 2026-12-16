@@ -9,7 +9,10 @@
 #undef Component
 
 #include "StageArt.h"
+#include "Platform.h"
 #include "Amp.h"
+#include "AmpPage.h"   // (amp::findPaint: a pedal's paint, as plain values for the art's thread)
+#include "Looks.h"
 
 // JUCE's own description of what its CoreGraphics drawing asks an image for (the CGImage to draw), and the pointer
 // type it is written with. Neither is among the headers JUCE hands out to plain C++, and the JUCE in third_party/ is
@@ -33,6 +36,14 @@ Rectangle<int> rectOf (const var& v)
         return {};
 
     return { (int) v[0], (int) v[1], (int) v[2], (int) v[3] };
+}
+
+std::array<float, 3> threeOf (const var& v, std::array<float, 3> otherwise)
+{
+    if (! v.isArray() || v.size() < 3)
+        return otherwise;
+
+    return { (float) v[0], (float) v[1], (float) v[2] };
 }
 
 Kind kindOf (const String& s)
@@ -128,8 +139,57 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room
         for (auto& spot : spots->getProperties())
             if (auto* items = spot.value.getDynamicObject())
                 for (auto& item : items->getProperties())
-                    c->layers[spot.name.toString()][item.name.toString()] = { rectOf (item.value["box"]), rectOf (item.value["shadowBox"]),
-                                                                              item.value.hasProperty ("hitScale") ? (int) item.value["hitScale"] : 4 };
+                {
+                    const auto& v = item.value;
+                    Layer l;
+                    l.box = rectOf (v["box"]);
+                    l.shadowBox = rectOf (v["shadowBox"]);
+                    l.hitBox = v["hitBox"].isArray() ? rectOf (v["hitBox"]) : l.box;
+                    l.hitScale = v.hasProperty ("hitScale") ? jmax (1, (int) v["hitScale"]) : 4;
+                    // (docs/room-pedals-plan.md section 7: three words a pedal's body may have, and the paint's colours)
+                    l.paint = (bool) v["paint"];
+                    l.shadowFile = v["shadow"].toString();
+                    l.hitFile = v["hit"].toString();
+                    l.lightColour = threeOf (v["lightColour"], l.lightColour);
+                    l.sheenColour = threeOf (v["sheenColour"], l.sheenColour);
+                    c->layers[spot.name.toString()][item.name.toString()] = l;
+                }
+
+    // the pedals block: a rig's pedals lie loose on the "pedal" spots, and nam_board_<n> is their leads (Catalogue::pedals)
+    if (const auto& block = json["pedals"]; block.isObject())
+    {
+        c->pedals = true;
+
+        const auto& t = block["tint"];
+        auto& tint = c->tint;
+
+        if (t.hasProperty ("headroom"))   tint.headroom = (float) t["headroom"];
+        if (t.hasProperty ("lift"))       tint.lift = (float) t["lift"];
+        if (t["curve"].hasProperty ("max"))   tint.curveMax = (float) t["curve"]["max"];
+
+        if (auto* values = t["curve"]["values"].getArray())
+            for (auto& v : *values)
+                tint.curve.push_back ((float) v);
+
+        if (const auto& grade = t["grade"]; grade.isObject())   // (the trial's form: the grade on the curve's display values)
+        {
+            tint.graded = true;
+            tint.gain = threeOf (grade["gain"], tint.gain);
+
+            if (grade["fade"].isArray() && grade["fade"].size() >= 2)
+            {
+                tint.fadeFrom = (float) grade["fade"][0];
+                tint.fadeTo = (float) grade["fade"][1];
+            }
+
+            if (grade.hasProperty ("high"))   tint.high = (float) grade["high"];
+        }
+
+        // A block whose tint cannot be used: the catalogue is still read (the room, the amps, the instruments), and the
+        // rigs that have pedals are drawn without pedals, chain or leads (layout's all or nothing), never untinted
+        if (! tint.ok())
+            Logger::writeToLog ("stage.json: its pedals block has no tint that can be used; no rig's pedals are drawn");
+    }
 
     std::stable_sort (c->spots.begin(), c->spots.end(), [] (const Spot& a, const Spot& b) { return a.order < b.order; });
 
@@ -158,8 +218,8 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room
     }
 
     // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused (ids and
-    // names in order, and the orders of preference). The pictures made for the older room of 14 places are, since
-    // 2026-12-10: the Stage then keeps its older room picture (RoomComponent without art)
+    // names in order, and the orders of preference). The pictures made for the earlier room of 14 places are, since
+    // 2026-12-10: the Stage then draws the plain room (RoomComponent without art)
     const auto& table = plan();
     auto same = table.stations.size() == c->places.size();
 
@@ -218,7 +278,16 @@ const Catalogue::Layer* Catalogue::layer (const String& spotId, const String& it
 
 File Catalogue::file (const String& spotId, const String& item, const String& suffix) const
 {
-    return dir.getChildFile ("layers").getChildFile (spotId).getChildFile (item + suffix);
+    const auto folder = dir.getChildFile ("layers").getChildFile (spotId);
+
+    // (a pedal's four bodies at a spot share one shadow and one hit mask: the layer names them, section 7)
+    if (auto* l = layer (spotId, item))
+    {
+        if (suffix == ".shadow.png" && l->shadowFile.isNotEmpty())   return folder.getChildFile (l->shadowFile);
+        if (suffix == ".hit.png" && l->hitFile.isNotEmpty())         return folder.getChildFile (l->hitFile);
+    }
+
+    return folder.getChildFile (item + suffix);
 }
 
 //==============================================================================
@@ -236,7 +305,7 @@ String itemFor (const Member& m)
     {
         case InstrumentType::drums:   return pick ({ "drums_blue", "drums_black" });
         case InstrumentType::guitar:  return pick ({ "strat", "lespaul", "es335", "acoustic" });
-        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (art::models' third bass, the 4001, is not in the room's catalogue)
+        case InstrumentType::bass:    return m.model == 1 ? "pjbass" : "pbass";   // (a third bass, the 4001, is not in the room's catalogue)
         case InstrumentType::keys:    return "keys";
         case InstrumentType::vocals:  return "mic";
     }
@@ -266,28 +335,6 @@ String ampItemFor (const Member& m)
     return {};
 }
 
-String builtInAmpItem (const Member& m)
-{
-    if ((m.type != InstrumentType::guitar && m.type != InstrumentType::bass) || m.amp == noAmp)
-        return {};
-
-    const auto* builtIn = dynamic_cast<const amp::Processor*> (m.processor());
-
-    if (builtIn == nullptr)
-        return {};
-
-    // (the looks the band gave the files, as the Amp page shows them; none chosen, or a file gone: plain, 2x12)
-    const auto lookOf = [&] (const amp::Processor::Chosen& c, const StringArray& looks, const String& otherwise)
-    {
-        if (const auto s = builtIn->sounds().find (c.id); s && looks.contains (s->look))
-            return s->look;
-
-        return otherwise;
-    };
-
-    return "nam_" + lookOf (builtIn->ampSound(), amp::headLooks(), "plain") + "_" + lookOf (builtIn->cab(), amp::cabLooks(), "2x12");
-}
-
 String boardItemFor (const Member& m)
 {
     if (! m.usesAmp())   // (a hidden amp hides the whole rig; a plugin the app does not know has no board)
@@ -314,6 +361,10 @@ StringArray everyItemAsked()
 
     for (auto item : { "darkglass_2x10", "darkglass_8x10", "board_toneking", "board_nolly", "board_darkglass_b7k", "board_darkglass_vdu" })
         out.add (item);
+
+    // what looks::rigOf can ask for beyond the look-alikes: the generic stacks, the boards (the chains) and the pedal bodies
+    for (auto& item : looks::everyItem())
+        out.addIfNotAlreadyThere (item);
 
     // (and what the two functions above really give, for every model number and choice a member can hold)
     Member m;
@@ -356,47 +407,57 @@ Shown shownIn (const Catalogue& c, const Catalogue::Spot& s, const String& item)
 
 bool stringedType (const Member& m)   { return m.type == InstrumentType::guitar || m.type == InstrumentType::bass; }
 
-// The amp item for an instrument, and whether it is the plugin's own (false: the catalogue's plain amp for a guitar or
-// bass through a plugin the app does not know, plan 10.4; an empty item: no amp).
-struct AmpAsked { String item; bool own = false; };
+// The amp a spot draws for an instrument and the board that goes with it (Design/03-stage.md V11; docs/amp-looks-plan.md
+// sections 5 and 6): the first of its rig's items (looks::rigOf) that this spot has a picture of; else the catalogue's plain
+// amp (the live room has no generic stacks until step 1d's renders, and there the plain amp stands as before rather than
+// nothing: the owner, 2026-12-14); else the rig's first item, which puts the room's own amp there, or nothing. The board
+// goes with the rig's FIRST item only: a generic amp standing in for a look-alike does not take the look-alike's board,
+// and the plain amp takes none. `picture`: that board is a picture only (no outline or click of its own: V11).
+struct AmpAsked { String item, board; bool picture = false; Array<looks::FloorPedal> pedals; };
 
-AmpAsked ampAskedFor (const Catalogue& c, const Member& m)
+AmpAsked ampAskedFor (const Catalogue& c, const Catalogue::Spot* s, const Member& m)
 {
-    if (m.usesAmp())
-        return { ampItemFor (m), true };
+    const auto rig = looks::rigOf (m);
 
-    // the built-in amp: its own stack, in the looks the band chose (no board or leads of its own: none are named for it)
-    // (only where this room has its pictures: the equipment room has them, the live room not yet, and there the plain
-    //  amp below stands as before rather than nothing: the owner, 2026-12-14)
-    if (const auto builtIn = builtInAmpItem (m); builtIn.isNotEmpty())
-        for (const auto& [spot, items] : c.layers)
-            if (spot.endsWith (".amp") && items.count (builtIn) > 0)
-                return { builtIn, true };
+    if (rig.amp.isEmpty())
+        return {};
 
-    if (stringedType (m) && m.plugin.has_value() && m.amp != noAmp && ! m.followsPlugin())
-        if (const auto plain = c.plain.find (m.type == InstrumentType::bass ? "bassAmp" : "amp"); plain != c.plain.end())
-            return { plain->second, false };
+    if (s != nullptr)
+        for (int i = 0; i < rig.amp.size(); ++i)
+            if (const auto shown = shownIn (c, *s, rig.amp[i]); shown.item.isNotEmpty() && ! shown.house)
+                return { rig.amp[i], i == 0 ? rig.board : String(), i == 0 && rig.boardIsPicture, i == 0 ? rig.pedals : Array<looks::FloorPedal>() };
 
-    return {};
+    if (const auto plain = c.plain.find (m.type == InstrumentType::bass ? "bassAmp" : "amp"); plain != c.plain.end())
+        return { plain->second, {}, false, {} };
+
+    return { rig.amp[0], {}, false, {} };
 }
 
 // The pedalboard and the leads that go with an amp as it is drawn: both or neither (see layout in the header). Empty
-// unless the amp drawn is the plugin's own, an instrument is drawn on the stand, the board's picture is there and the
-// catalogue names a picture of the leads for that amp (with that board first) which is there too.
-struct BoardAndLeads { String board, leads; };
+// unless the rig has a board for the amp drawn (ampAskedFor), an instrument is drawn on the stand, the board's picture is
+// there and the catalogue names a picture of the leads for that amp (with that board first) which is there too. With the
+// catalogue's pedals block and a rig that has pedals: every pedal's body at its spot too (<place>.pedal<k>, k from 1), and
+// a tint to paint them with; else nothing (docs/room-pedals-plan.md section 3, "the rules that stand").
+struct BoardAndLeads
+{
+    String board, leads;
+    const Catalogue::Spot* boardSpot = nullptr;
+    const Catalogue::Spot* leadSpot = nullptr;
+    std::vector<std::pair<const Catalogue::Spot*, looks::FloorPedal>> pedals;   // spot 1 first; empty: the board is the whole picture
+};
 
-BoardAndLeads boardAndLeads (const Catalogue& c, const Member& rig, const Shown& amp, const Shown& stand,
+BoardAndLeads boardAndLeads (const Catalogue& c, const AmpAsked& asked, const Shown& amp, const Shown& stand,
                              const Catalogue::Spot* boardSpot, const Catalogue::Spot* leadSpot)
 {
-    if (boardSpot == nullptr || leadSpot == nullptr || ! rig.usesAmp())
+    const auto& board = asked.board;
+
+    if (boardSpot == nullptr || leadSpot == nullptr || board.isEmpty())
         return {};
 
     if (amp.item.isEmpty() || amp.house || stand.item.isEmpty() || stand.house)
         return {};   // (the amp or the instrument has no picture here: the leads would run to nothing)
 
-    const auto board = boardItemFor (rig);
-
-    if (board.isEmpty() || c.layer (boardSpot->id, board) == nullptr)
+    if (c.layer (boardSpot->id, board) == nullptr)
         return {};
 
     auto leads = c.leads.find (amp.item + "+" + board);
@@ -407,7 +468,79 @@ BoardAndLeads boardAndLeads (const Catalogue& c, const Member& rig, const Shown&
     if (leads == c.leads.end() || c.layer (leadSpot->id, leads->second) == nullptr)
         return {};
 
-    return { board, leads->second };
+    BoardAndLeads out { board, leads->second, boardSpot, leadSpot, {} };
+
+    // the pedals lie beside the board's spot, from spot 1, no gaps: "g1.board" -> "g1.pedal1" ... (a catalogue without the
+    // block keeps its whole board pictures, and the rig's pedals are not looked for)
+    if (c.pedals && ! asked.pedals.isEmpty())
+    {
+        if (! c.tint.ok())
+            return {};
+
+        const auto place = boardSpot->id.upToLastOccurrenceOf (".", false, false);
+
+        for (int k = 0; k < asked.pedals.size(); ++k)
+        {
+            const auto& pedal = asked.pedals.getReference (k);
+            auto* s = c.spot (place + ".pedal" + String (k + 1));
+
+            if (s == nullptr || s->kind != "pedal" || c.layer (s->id, pedal.body) == nullptr || ! c.layer (s->id, pedal.body)->paint)
+                return {};
+
+            out.pedals.push_back ({ s, pedal });
+        }
+    }
+
+    return out;
+}
+
+// A pedal's paint as plain values, read here on the message thread (amp::findPaint) so the art's thread is handed
+// numbers and asks nothing. A paint the table does not have (none can come from looks::rigOf while there is a table):
+// the table's first; no table at all (no page art): a mid grey.
+void paintOf (Piece& piece, const String& paintId)
+{
+    if (auto* p = amp::findPaint (paintId))
+    {
+        piece.paint = p->colour;
+        piece.sheen = p->sheen;
+    }
+    else if (! amp::paints().isEmpty())
+    {
+        piece.paint = amp::paints().getReference (0).colour;
+        piece.sheen = amp::paints().getReference (0).sheen;
+    }
+    else
+    {
+        piece.paint = Colour (0xff808080);
+        piece.sheen = 1.0f;
+    }
+}
+
+// The pieces of one rig's board as boardAndLeads found them: its pedals, the board (or their chain) and the leads, all
+// with the board's spot as their group. The chain and the leads belong to no instrument (nothing to point at); the
+// board as one picture is the instrument's, as before. `fade`: drawn faded with the instrument (the equipment room).
+void addRig (std::vector<Piece>& out, const BoardAndLeads& both, const String& station, int ownerId, const Member& m, bool fade)
+{
+    const auto group = both.boardSpot->id;
+    const auto chain = ! both.pedals.empty();
+
+    for (auto& [s, pedal] : both.pedals)
+    {
+        Piece p { s->id, pedal.body, station, s->order, ownerId, m.id, false, {} };
+        p.group = group;
+        p.faded = fade && m.standby;
+        paintOf (p, pedal.paint);
+        out.push_back (p);
+    }
+
+    Piece board { both.boardSpot->id, both.board, station, both.boardSpot->order, ownerId, chain ? 0 : m.id, false, {} };
+    board.group = group;
+    board.faded = fade && m.standby;
+    out.push_back (board);
+
+    Piece leads { both.leadSpot->id, both.leads, station, both.leadSpot->order, ownerId, 0, false, {} };   // (the player's, no instrument's)
+    leads.faded = fade && m.standby;   // (they fade with their instrument)
+    out.push_back (leads);
 }
 }
 
@@ -462,7 +595,6 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
 
         // Only what the player has live is drawn: the live instrument, with its amp, and their microphone beside it (the
         // owner's word of 2026-12-11: standby instruments are not shown in the live room; a microphone is always live).
-        const auto rig = live != nullptr && live->usesAmp() ? live : nullptr;
         const auto liveIs = [live] (std::function<bool (const Member&)> kind) -> const Member* { return live != nullptr && kind (*live) ? live : nullptr; };
 
         if (s.kind == "kit")
@@ -480,16 +612,12 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         }
         else if (s.kind == "amp")
         {
-            chosen = rig;
-            item = chosen != nullptr ? ampItemFor (*chosen) : String();
-
-            // a live guitar or bass through a plugin the app does not know: the catalogue's plain amp, if it has one (plan 10.4)
-            if (chosen == nullptr)
-                if (auto* other = liveIs ([&c] (const Member& m) { return ampAskedFor (c, m).item.isNotEmpty(); }))
-                {
-                    chosen = other;
-                    item = ampAskedFor (c, *other).item;
-                }
+            // the live guitar or bass's rig (looks::rigOf): the first of its amps this spot has, else the plain amp
+            if (live != nullptr && live->showsAmp())
+            {
+                chosen = live;
+                item = ampAskedFor (c, &s, *live).item;
+            }
         }
         else if (s.kind == "mic")
         {
@@ -508,7 +636,7 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
     const auto leftOut = [&] (const Catalogue::Spot& s, const Member& player)
     {
         const auto forKeys = s.kind == "keys";
-        const auto forStringed = s.kind == "stand" || s.kind == "amp" || s.kind == "board" || s.kind == "lead";
+        const auto forStringed = s.kind == "stand" || s.kind == "amp" || s.kind == "board" || s.kind == "lead" || s.kind == "pedal";
 
         if (! forKeys && ! forStringed)
             return false;
@@ -535,8 +663,9 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         return (decides->type == InstrumentType::keys) != forKeys;
     };
 
-    // The pedalboard and the leads of a place: all or nothing, and never without the amp they belong to (see the header).
-    struct Rig { const Member* member = nullptr; String board, leads; };
+    // The pedalboard (or its pedals), and the leads of a place: all or nothing, and never without the amp they belong to
+    // (see the header).
+    struct Rig { const Member* member = nullptr; BoardAndLeads both; };
 
     const auto rigAt = [&] (const String& station, const Member& player) -> Rig
     {
@@ -552,14 +681,14 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
             return {};
 
         const auto stand = wantedAt (*standSpot, player);
-        const auto both = boardAndLeads (c, *amp.member, resolve (*ampSpot, amp.item),
-                                         stand.member != nullptr ? resolve (*standSpot, stand.item) : Shown(),
-                                         spotOf (station, "board"), spotOf (station, "lead"));
+        auto both = boardAndLeads (c, ampAskedFor (c, ampSpot, *amp.member), resolve (*ampSpot, amp.item),
+                                   stand.member != nullptr ? resolve (*standSpot, stand.item) : Shown(),
+                                   spotOf (station, "board"), spotOf (station, "lead"));
 
         if (both.board.isEmpty())
             return {};
 
-        return { amp.member, both.board, both.leads };
+        return { amp.member, std::move (both) };
     };
 
     for (auto& s : c.spots)
@@ -587,15 +716,12 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         if (leftOut (s, player))
             continue;
 
-        if (s.kind == "board" || s.kind == "lead")
+        // the board, its pedals and the leads, laid out together at the board's spot (and put in their own order below)
+        if (s.kind == "board" || s.kind == "lead" || s.kind == "pedal")
         {
-            if (const auto rig = rigAt (s.station, player); rig.member != nullptr)
-            {
-                if (s.kind == "board")
-                    out.push_back ({ s.id, rig.board, s.station, s.order, player.id, rig.member->id, false, {} });
-                else   // (the leads are the player's, and no instrument's: nothing to point at)
-                    out.push_back ({ s.id, rig.leads, s.station, s.order, player.id, 0, false, {} });
-            }
+            if (s.kind == "board")
+                if (const auto rig = rigAt (s.station, player); rig.member != nullptr)
+                    addRig (out, rig.both, s.station, player.id, *rig.member, false);
 
             continue;
         }
@@ -604,7 +730,9 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         put (s, wanted.item, player.id, wanted.member != nullptr ? wanted.member->id : 0);
     }
 
-    return out;   // (far to near: the spots are sorted by order)
+    // far to near: the spots are sorted by order, and a rig's pedals and leads go to theirs
+    std::stable_sort (out.begin(), out.end(), [] (const Piece& a, const Piece& b) { return a.order < b.order; });
+    return out;
 }
 
 std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, int playerId, int shownInstrumentId)
@@ -665,15 +793,11 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
             else if (stringedType (*m))
             {
                 const auto stand = put (at + ".stand", itemFor (*m), *m, m->id);
-                const auto asked = ampAskedFor (c, *m);
+                const auto asked = ampAskedFor (c, c.spot (at + ".amp"), *m);
                 const auto amp = asked.item.isNotEmpty() ? put (at + ".amp", asked.item, *m, m->id) : Shown();
 
-                if (asked.own)
-                    if (const auto both = boardAndLeads (c, *m, amp, stand, c.spot (at + ".board"), c.spot (at + ".lead")); both.board.isNotEmpty())
-                    {
-                        put (at + ".board", both.board, *m, m->id);
-                        put (at + ".lead", both.leads, *m, 0);   // (the leads fade with their instrument; nothing to point at)
-                    }
+                if (const auto both = boardAndLeads (c, asked, amp, stand, c.spot (at + ".board"), c.spot (at + ".lead")); both.board.isNotEmpty())
+                    addRig (out, both, place, player->id, *m, true);   // (the board, its pedals and the leads fade with their instrument)
             }
             else
             {
@@ -725,21 +849,11 @@ std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, in
     if (stringedType (*centre))
     {
         const auto stand = put ("eq.stand", itemFor (*centre), *centre);
-        const auto asked = ampAskedFor (c, *centre);
+        const auto asked = ampAskedFor (c, c.spot ("eq.amp"), *centre);
         const auto amp = asked.item.isNotEmpty() ? put ("eq.amp", asked.item, *centre) : Shown();
 
-        if (asked.own)
-            if (const auto both = boardAndLeads (c, *centre, amp, stand, c.spot ("eq.board"), c.spot ("eq.lead")); both.board.isNotEmpty())
-            {
-                put ("eq.board", both.board, *centre);
-
-                if (auto* s = c.spot ("eq.lead"))   // (the leads are the player's, and no instrument's: nothing to point at)
-                {
-                    Piece leads { s->id, both.leads, place, s->order, player->id, 0, false, {} };
-                    leads.faded = centre->standby;   // (they fade with their instrument)
-                    out.push_back (leads);
-                }
-            }
+        if (const auto both = boardAndLeads (c, asked, amp, stand, c.spot ("eq.board"), c.spot ("eq.lead")); both.board.isNotEmpty())
+            addRig (out, both, place, player->id, *centre, true);
     }
     else if (centre->type == InstrumentType::drums)   put ("eq.kit", itemFor (*centre), *centre);
     else if (centre->type == InstrumentType::keys)    put ("eq.keys", itemFor (*centre), *centre);
@@ -780,7 +894,7 @@ File artFolder (Room room)
     // folder of their own.
     const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty();
 
-    if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for the older room)
+    if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for no pictures: the plain room)
         return {};
 
     // LIVEROOM_STAGE_ART, LIVEROOM_EQUIPMENT_ART: another catalogue folder (the stage-artist's builds)
@@ -789,8 +903,8 @@ File artFolder (Room room)
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
 
-    const auto bundled = File::getSpecialLocation (File::currentApplicationFile)
-                             .getChildFile (room == Room::live ? "Contents/Resources/stage" : "Contents/Resources/stage-equipment");
+    // (platform::resourcesFolder: the Mac's bundle, Windows' Resources beside Live Room.exe; step S4, the owner, 2026-12-15)
+    const auto bundled = platform::resourcesFolder().getChildFile (room == Room::live ? "stage" : "stage-equipment");
     return bundled.getChildFile ("stage.json").existsAsFile() ? bundled : File();
 }
 
@@ -822,7 +936,9 @@ template <typename T> struct CF
     operator T() const          { return ref; }
 };
 
-/** Decoded pixels, tight rows: one channel (grey), or four (premultiplied B, G, R, A as JUCE and CoreGraphics keep them). */
+/** Decoded pixels, tight rows: one channel (grey), or four (premultiplied B, G, R, A as JUCE and CoreGraphics keep them;
+    asked for `straight`: R, G, B, A as the file holds them, not premultiplied: a pedal's paint layer, whose R and G are
+    numbers and not a colour). */
 struct Pixels
 {
     int w = 0, h = 0, channels = 1;
@@ -830,7 +946,7 @@ struct Pixels
     int64 bytes() const   { return (int64) data.size(); }
 };
 
-bool decode (const File& file, int channels, Pixels& out, int subsample = 1)
+bool decode (const File& file, int channels, Pixels& out, int subsample = 1, bool straight = false)
 {
     MemoryBlock bytes;
 
@@ -913,6 +1029,19 @@ bool decode (const File& file, int channels, Pixels& out, int subsample = 1)
                 const int av = a >= 0 ? row[a] : 255;
                 int rv = row[r], gv = row[g], bv = row[b];
 
+                if (straight)
+                {
+                    if (premultiplied && av > 0 && av < 255)
+                    {
+                        rv = jmin (255, (rv * 255 + av / 2) / av);
+                        gv = jmin (255, (gv * 255 + av / 2) / av);
+                        bv = jmin (255, (bv * 255 + av / 2) / av);
+                    }
+
+                    to[0] = (uint8) rv; to[1] = (uint8) gv; to[2] = (uint8) bv; to[3] = (uint8) av;
+                    continue;
+                }
+
                 if (! premultiplied && av < 255)
                 {
                     rv = (rv * av + 127) / 255;
@@ -936,6 +1065,16 @@ bool decode (const File& file, int channels, Pixels& out, int subsample = 1)
         return false;
 
     CGContextDrawImage (context, CGRectMake (0, 0, w, h), image);
+
+    if (straight && channels == 4)   // (drawn premultiplied B, G, R, A: back to R, G, B, A as the file has them, near enough)
+        for (size_t i = 0; i < out.data.size(); i += 4)
+        {
+            auto* px = out.data.data() + i;
+            const int av = px[3], bv = px[0], gv = px[1], rv = px[2];
+            const auto un = [av] (int v) { return (uint8) (av > 0 ? jmin (255, (v * 255 + av / 2) / av) : 0); };
+            px[0] = un (rv); px[1] = un (gv); px[2] = un (bv); px[3] = (uint8) av;
+        }
+
     return true;
 }
 
@@ -1441,9 +1580,25 @@ void Art::run()
     }
 }
 
-Art::Decoded* Art::decodedLayer (const String& spotId, const String& item, Frame& f)
+namespace
 {
-    const auto key = spotId + "/" + item;
+/** A layer as it is kept, decoded and scaled: its spot and item, and for a pedal's body its paint too. */
+String layerKey (const Catalogue& cat, const Piece& piece)
+{
+    auto key = piece.spot + "/" + piece.item;
+
+    if (auto* info = cat.layer (piece.spot, piece.item); info != nullptr && info->paint)
+        key << "@" << piece.paint.toDisplayString (false) << "/" << String (piece.sheen, 3);
+
+    return key;
+}
+}
+
+Art::Decoded* Art::decodedLayer (const Piece& piece, Frame& f)
+{
+    const auto& spotId = piece.spot;
+    const auto& item = piece.item;
+    const auto key = layerKey (*cat, piece);
 
     if (auto found = cache.find (key); found != cache.end())
     {
@@ -1455,11 +1610,30 @@ Art::Decoded* Art::decodedLayer (const String& spotId, const String& item, Frame
 
     if (! decode (cat->file (spotId, item, ".png"), 4, beauty))
     {
-        f.missing.add (key);
+        f.missing.add (spotId + "/" + item);
         return nullptr;
     }
 
     ++f.decoded;
+
+    // a pedal's body: its paint layer tinted in the piece's paint, its other parts over it (section 6), and from here on
+    // an ordinary beauty. The paint layer is held only while this is made.
+    if (auto* info = cat->layer (spotId, item); info != nullptr && info->paint)
+    {
+        Pixels paint;
+
+        if (! decode (cat->file (spotId, item, ".paint.png"), 4, paint, 1, true) || paint.w != beauty.w || paint.h != beauty.h)
+        {
+            f.missing.add (spotId + "/" + item + ".paint");
+            return nullptr;
+        }
+
+        ++f.decoded;
+        std::vector<uint8> tinted (beauty.data.size());
+        tintPedal (cat->tint, *info, piece.paint, piece.sheen, paint.data.data(), beauty.data.data(), tinted.data(), beauty.w * beauty.h);
+        beauty.data = std::move (tinted);
+    }
+
     auto d = std::make_unique<Decoded>();
     d->bytes = beauty.bytes();
     d->beauty = makeImage (std::move (beauty));
@@ -1642,7 +1816,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
     std::vector<Decoded*> layers;
 
     for (auto& piece : rq.pieces)
-        layers.push_back (decodedLayer (piece.spot, piece.item, *f));
+        layers.push_back (decodedLayer (piece, *f));
 
     // each layer at the picture's size, made once per size and crop (resampling 40 big layers each time cost ~0.4 s)
     std::vector<const Scaled*> drawn (rq.pieces.size(), nullptr);
@@ -1655,7 +1829,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
         if (d == nullptr || info == nullptr)
             continue;
 
-        const auto key = rq.pieces[i].spot + "/" + rq.pieces[i].item;
+        const auto key = layerKey (*cat, rq.pieces[i]);   // (a pedal repainted is another layer)
         auto& slot = base->scaled[key];
 
         if (slot == nullptr)
@@ -1808,7 +1982,7 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
             if (decode (cat->file (rq.pieces[i].spot, rq.pieces[i].item, ".hit.png"), 1, px))
             {
                 auto m = std::make_shared<Mask>();
-                m->box = info->box;
+                m->box = info->hitBox;   // (box, unless the layer says otherwise)
                 m->scale = info->hitScale;
                 m->w = px.w;
                 m->h = px.h;

@@ -15,13 +15,13 @@
 #     Also: the backup that cannot be made (session.xml is then left alone, also at quit); saved players from before places.
 #  3. Stands at in a player's gear (its one list in strip order, choosing one, the "Every place is taken..." line) and where
 #     a new player stands, read through `do stagetab ...`.
-#  4. The real band's own session, as Tests/lr.py copies it (fresh_band; the real folder is only read): migrated with everyone at a
-#     place that takes them, nobody twice, the backup made. What it gives is printed for the owner to see.
+#  4. A band saved before places, the made-up three-player band (lr.made_up_band; the real band's folder is never read): migrated
+#     with everyone at a place that takes them, nobody twice, the backup made. What it gives is printed for the owner to see.
 #
 # Silent test copy, its own data folder (Tests/lr.py); never the real app, never port 8750.
 #   python3 Tests/stage_places.py              (everything)
 #   python3 Tests/stage_places.py tables       (part 1 only: no window, no band)
-import json, os, shutil, subprocess, sys, time
+import json, os, shutil, sys, time
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, sidebar
@@ -126,8 +126,6 @@ def against(cases, answers):
         check(name, ok, json.dumps(got))
 
 def run_tables(src, out):
-    runner = os.environ.get('LIVEROOM_SCENE_RUNNER')      # (a small program with the same arguments instead of the app; Tests/stage_scene.py)
-    if runner: return subprocess.run([runner, '--test-places', src, out], capture_output=True, text=True).stdout
     return lr.once(['--test-places', src, out], timeout=60)
 
 # ---------------------------------------------------------------------------------------------------------------------------
@@ -465,7 +463,7 @@ def stage_tests():
         run('do stagetab windowdump ' + f)
         undo = json.load(open(f))['undo']
         check('on the Stage, Edit > Undo reads "Undo move Yash", with help about the Stage, not the song',
-              undo['name'] == 'Undo move Yash' and undo['active'] and 'song' not in undo['help'].lower() and 'place' in undo['help'] and 'knob' in undo['help'], undo)
+              undo['name'] == 'Undo move Yash' and undo['active'] and 'song' not in undo['help'].lower() and 'place' in undo['help'] and 'picture' in undo['help'] and 'knob' not in undo['help'] and 'pedal' not in undo['help'], undo)
         run('do stagetab windowkey command + Z')
         check('Cmd Z puts Yash back at Front left', stations(places())['Yash'] == 'l2')
         run('do stagetab windowdump ' + f)
@@ -515,8 +513,8 @@ def stage_tests():
         lr.stop(); time.sleep(1.0)
 
 def real_band_test():
-    print('-- the real band\'s session (lr.fresh_band copy; the real folder is only read)')
-    lr.fresh_band()
+    print('-- the made-up band (lr.made_up_band, Tests/fixtures/made_up_band.xml): saved before places, migrated as a real band would be')
+    lr.made_up_band()
     root = ET.parse(lr.DATA + '/session.xml').getroot()
     saved_for = root.get('stageRoom')
     backup = None if saved_for == 'woodroom-b' else lr.DATA + ('/session.xml.before-stations' if saved_for is None else '/session.xml.before-woodroom-b')
@@ -526,14 +524,14 @@ def real_band_test():
         d = places()
         for p in d['players']:
             print('   %-12s %-9s x=%.2f -> %s %s' % (p['name'], p['kind'], p['x'], p['station'] or '(not in the room)', p['place']))
-        check('the real band: everyone at a place that takes them', all(not p['station'] or (p['station'] == 'd1') == (p['kind'] == 'drum') for p in d['players']))
-        check('the real band: nobody left out while a place is free', len(d['players']) > 8 or all(p['station'] for p in d['players'] if p['kind'] != 'drum'))
+        check('the made-up band: everyone at a place that takes them', all(not p['station'] or (p['station'] == 'd1') == (p['kind'] == 'drum') for p in d['players']))
+        check('the made-up band: nobody left out while a place is free', len(d['players']) > 8 or all(p['station'] for p in d['players'] if p['kind'] != 'drum'))
         held = [p['station'] for p in d['players'] if p['station']]
-        check('the real band: nobody twice', len(held) == len(set(held)))
+        check('the made-up band: nobody twice', len(held) == len(set(held)))
         for _ in range(40):
             if backup is None or os.path.exists(backup): break
             time.sleep(0.5)
-        check('the real band\'s copy got its one-time backup', backup is None or os.path.exists(backup), backup)
+        check('the made-up band\'s copy got its one-time backup', backup is None or os.path.exists(backup), backup)
     finally:
         lr.stop(); time.sleep(1.0)
 

@@ -280,31 +280,6 @@ class StagePanel;
 namespace studio { class StudioView; }
 
 //==============================================================================
-/** One band member standing in the room: draggable, selectable, double-click to open the plugin. */
-class MemberComponent final : public Component
-{
-public:
-    MemberComponent (RoomComponent&, int memberId);
-
-    void paint (Graphics&) override;
-    bool hitTest (int x, int y) override;
-    void mouseDown (const MouseEvent&) override;
-    void mouseDrag (const MouseEvent&) override;
-    void mouseUp (const MouseEvent&) override;
-    void mouseDoubleClick (const MouseEvent&) override;
-
-    const int memberId;
-    Rectangle<float> spriteArea;                       // set by the room when it lays members out
-    float floorY = 0.0f;                               // where it stands, for drawing front-most things on top
-
-private:
-    RoomComponent& room;
-    Point<float> posAtDragStart;
-    int stationId = 0;                                 // the member this belongs to (itself, or its owner)
-    bool dragged = false;
-};
-
-//==============================================================================
 class RoomComponent final : public Component,
                             private Timer
 {
@@ -322,18 +297,12 @@ public:
     void mouseUp (const MouseEvent&) override;
     void mouseDoubleClick (const MouseEvent&) override;
 
-    void sync();                      // match the member components to the engine's band
+    void sync();                      // match the room to the engine's band
     void layoutMembers();
     void select (int memberId);
     void pick (int memberId);         // something of a member's was clicked: an instrument, its amp, its mat (0: bare floor)
-    Rectangle<float> matOf (int ownerId) const;     // the patch of floor a player's gear stands on (empty if none)
-    Rectangle<float> imageArea() const;             // where the room picture is drawn
-    Point<float> constrain (Point<float> pos) const;
-    /** The Stage's marker lane starts at this y (the room's own): gear is drawn no lower than 12 px above it. The
-        stored positions are not changed. -1: no lane. True if it changed (the band was laid out again). */
-    bool setFloorLimit (float y);
     void setHover (int ownerId)       { if (hoverId != ownerId || (art != nullptr && hoverOwner != ownerId)) { hoverId = ownerId; hoverOwner = art != nullptr ? ownerId : hoverOwner; repaint(); } }   // a player's entry is pointed at: their gear is outlined
-    Point<float> standPoint (int ownerId) const;    // where a player stands across the picture (their tag; the old room: their mat), for the strip's order
+    Point<float> standPoint (int ownerId) const;    // where a player stands across the picture (their tag; the plain room: the order they were added), for the strip's order
 
     Engine& engine;
     int selectedId = 0, hoverId = 0;
@@ -347,6 +316,13 @@ public:
         components, no mats, no backline. Players stand at places; their gear is outlined from its own shape; name tags
         mark who stands where; a free place is offered under the pointer; a player is moved by dragging to a place. */
     bool photoreal() const            { return art != nullptr; }
+
+    /*  THE PLAIN ROOM (docs/cleanup-old-stage.md section 2; the owner, 2026-12-15): when the live room's pictures cannot be
+        used (no catalogue, or one Catalogue::read refuses), the room is ui::bg0 with a title and one line in its middle.
+        Never an older picture, never drawn stand-ins for gear. A click on it selects nobody; the band strip, players'
+        screens and Add player work as ever. */
+    static String plainTitle();
+    static String plainText();
     std::function<void (const String& place)> onOffer;                 // a free place clicked: Add player, for that place
     std::function<void (int ownerId, const String& place)> onMoveTo;   // a drop on a place that takes them (a move or a swap)
     std::function<void (int ownerId)> onPoint;                         // the pointer is over a player's gear or tag (0: nobody): the strip lights their entry
@@ -391,18 +367,6 @@ public:
 
 
 private:
-    struct Mat { int ownerId; Rectangle<float> area; bool visible; };
-
-    float floorLimit = -1.0f;
-    OwnedArray<MemberComponent> components;
-    Array<Mat> mats;                  // the patch of floor each member's gear stands on
-
-    struct BackAmp { int memberId, ownerId; Image image; Rectangle<float> area; bool standby; Image head; Rectangle<float> headArea; };
-    Array<BackAmp> backAmps;          // the backline: every amp, against the back wall, drawn behind everyone
-    int draggedAmp = 0;               // the instrument whose amp is being dragged along the wall, if any
-    float ampStartX = 0.0f;
-    bool ampMoved = false;
-
     // the photoreal room (StageRoom.cpp)
     std::unique_ptr<stage::Art> art;
     std::vector<stage::Piece> pieces;                 // the band on the spots, as last asked for

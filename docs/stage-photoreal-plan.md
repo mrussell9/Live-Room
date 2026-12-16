@@ -1803,7 +1803,7 @@ The amps and pedals are the rebuilt ones (`art/amp_shapes.py`, `art/pedal_shapes
 | | architect | Reviews the memory change (10.3, steps 1 to 4) before it is built by ux-designer | |
 | **3. The full catalogue** | stage-artist | All 255, one night, the build checks | Checks pass |
 | **4. The plugin window** | plugin-host, ux-designer | The real embedding in place of the trial | The owner can click a player and use their plugin |
-| **5. Proof** | qa-tester | `Tests/stage_photo.py` on the new room; memory by 9.6's method at 1440 x 900 and the largest screen to hand; late blocks with six plugins while the band changes and the window is resized; `Tests/stage_places.py` part 4 on a copy of the band's session | Figures in this plan |
+| **5. Proof** | qa-tester | `Tests/stage_photo.py` on the new room (that test was removed on 2026-12-15, 10.7: `Tests/stage_still.py`, `stage_rooms.py` and `stage_plain.py` are the still room's); memory by 9.6's method at 1440 x 900 and the largest screen to hand; late blocks with six plugins while the band changes and the window is resized; `Tests/stage_places.py` part 4 on a copy of the band's session | Figures in this plan |
 | | beginner-advocate | Final pass | |
 | **6. Taking out** | 10.7 | May start as soon as step 0's tag is made; it blocks nothing | |
 | **7. Install** | owner | Only on the owner's yes to `./deploy.sh`. 8.1's rule stands: no build with the 14-place table is ever installed | |
@@ -1812,7 +1812,24 @@ The amps and pedals are the rebuilt ones (`art/amp_shapes.py`, `art/pedal_shapes
 
 **Keep it as a tag, not a branch.** `git tag -a live-room-prototype` on the last commit that still has everything, before the first removal. A tag cannot drift and nobody will work on it; `git checkout live-room-prototype` brings every file back. Local unless the owner asks for it pushed. What a tag does **not** keep, because neither is in git: `third_party/filament` (174 MB; the same `filament-v1.81.1-mac.tgz` would be a new download needing the owner's yes) and `build-art/live` (262 MB; hours of export). Recommended: leave those two folders on the disk until the still room is installed, then delete them with the owner's yes.
 
-**Nothing is deleted before the coordinator agrees.** The list, by owner:
+**Nothing is deleted before the coordinator agrees.** The list, by owner, is below as it was written on 2026-12-10.
+
+**Where it stands (2026-12-15).** The owner asked for all of the old Stage to go, the first room included; the fuller plan, with its own steps, is `docs/cleanup-old-stage.md`. Against this section's table:
+
+| Row | State |
+|---|---|
+| The tag | **Done.** `live-room-prototype`, an annotated tag on `5d69478`, the last commit with everything in it. Local |
+| The live room's engine and its tests | **Done, `85c396e`.** `build-drums` was configured with the option OFF and built first. The six-plugin late-block count moved into `Tests/stage_still.py` (`--amps`, counted with `--sound`) before `Tests/stage_live.py` went |
+| The camera and scene code | **Done, `85c396e`:** `StageCamera.*`, `StageScene.*`, `StageSceneTest.cpp`, `StageLabels.*`, `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json`. `eightPlaces()` went too (this table said it stays; it was only another name for `plan()`, kept for them) |
+| The pedals in the room | **Done, `762ffcf`.** `clearPlugin` has no `dropPedals` line; `editors.release` is still first and `graph.removeNode` after. The phone's `param` was checked on the three plugins' pages before and after. Reviewed by the architect by reading: `docs/realtime-rules.md` 3.3 |
+| "Stays": `Tests/stage_photo.py` | **Went, `85c396e`.** It had printed "skipped" since the eight places; what it alone checked of the still room (a set for other places is refused, and the log says why) is in `Tests/stage_plain.py`. The rest of that row stays |
+| Not in this table: the first room | **Done, `666f758` and `29d940f`:** the plain room in its place, `Source/Art.h`, `SpriteMetrics.h` and the 27 pictures out of the program (`docs/architecture.md` 4.2) |
+| The art export | **Not yet done** (stage-artist's call, file by file, with one catalogue item rendered before and after). `third_party/filament`, `build-art/live`, `build-art/live-test` and `build-art/rig-mockup` are no longer on this Mac's disk (looked for on 2026-12-15; none was in git) |
+| The embed trial | **Not yet done.** The real embedding (`Source/PluginScreen.*`) has replaced it; the trial and the old Stage it keeps reachable go in `docs/cleanup-old-stage.md` step 6, after `windows` is next merged into `devel` |
+| Design | Not checked here (ux-designer's) |
+| Docs | **Done 2026-12-15:** `docs/architecture.md` 4.1, 4.2, 9 and 10, `docs/realtime-rules.md` 3.3, and the others `docs/cleanup-old-stage.md` section 8 lists |
+
+The table as written:
 
 | What | Files | How |
 |---|---|---|
@@ -1826,7 +1843,7 @@ The amps and pedals are the rebuilt ones (`art/amp_shapes.py`, `art/pedal_shapes
 | Stays | `docs/plugin-pedals.md` (what was learned about the three plugins' parameters, the tempo finding included: the phone's pages lean on it); `Source/StageArt.*`, `StagePlaces.*`, `StageRoom.cpp`, `StagePanel.*`; `Tests/stage_photo.py`, `stage_still.py`, `stage_places.py` | |
 | Docs (architect) | Section 9 here and `docs/realtime-rules.md` 3.3 stay as the record, marked superseded; `docs/architecture.md` 4.1 is rewritten for the still room when step 2 is built | With the removal commit |
 
-After the removal: `Tests/stage_photo.py`, `stage_places.py` and `stage_tab.py` pass on a `build-drums` configured without the option, and `git grep -i "stagelive\|filament"` finds only docs and credits.
+After the removal: `Tests/stage_photo.py`, `stage_places.py` and `stage_tab.py` pass on a `build-drums` configured without the option, and `git grep -i "stagelive\|filament"` finds only docs and credits. (As run for `85c396e`: the build, `stage_places` 129 of 129, `stage_tab` 169 ok with 1 failure known from before, the sidebar's amp wording. `stage_photo.py` is gone. The `git grep`, with `stage::scene` added, run at `762ffcf` on 2026-12-15: docs, `art/live_export.py` (the art export, not yet removed) and a font's licence text; nothing in `Source`, `Tests` or `CMakeLists.txt`.)
 
 ### 10.8 Not checked
 

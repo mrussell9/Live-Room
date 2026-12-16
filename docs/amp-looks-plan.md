@@ -4,6 +4,13 @@ Written by the architect on 2026-12-14, from the owner's decisions of that day, 
 
 Words used here: a **look** is which picture stands for an amp in the rooms (a head and a cab). A **generic** look is one of Live Room's own unbranded pictures, made for Neural Amp Modeler: heads `plain`, `bright`, `dark`, `bass`; cabs `1x12`, `2x12`, `4x12`, `4x10`; item `nam_<head>_<cab>`. A **look-alike** is one of the pictures made to resemble the owner's three Neural DSP plugins (items beginning `toneking_`, `nolly_`, `darkglass_`, their boards and leads). **The three** are those plugins: Archetype Nolly, Tone King Imperial, Darkglass Ultimate. The **local pack** is the folder on the owner's Mac that holds the look-alikes once they have left the repository (Phase 2).
 
+**Changed under this plan on 2026-12-15 (architect; `docs/cleanup-old-stage.md` steps 1 to 5).** The old Stage was taken out, which does part of Phase 2's work early and changes some of what section 2 counts. The plan's sections are left as written on 2026-12-14 except 11.8 and the rows marked below; read them with this list:
+
+- **The older drawn room is gone** (`666f758`, `29d940f`): `Source/Art.h`, `Source/SpriteMetrics.h`, its code in `Source/MainComponent.cpp`, and its 16 look-alike pictures in `Assets/*.png` with their 16 lines in `juce_add_binary_data`. So the look-alike count in git is **926, not 942** (all under `Assets/stage/`), and the rows that give Phase 2 this work (sections 2, 6, 11.4, 11.7, 13, step 2c and 2e) have nothing left to do for it. `main` and `v0.1.0` still hold all 942.
+- **The phone's two pictures changed source** (`29d940f`, the owner's answer A): the Tone King and Nolly pages ask `/art/look/toneking_<colour>.png` and `/art/look/nolly_<amp>_<cab>.png`, served from the equipment room's pictures in the app, where they asked `/art/toneking_<colour>.png` and `/art/nolly_head_<name>.png` from the program's own. `/art/look/` now serves any item the rooms can ask for (`stage::everyItemAsked`), not only `nam_` names (`docs/protocol.md`). **11.5's last row and 11.2's `phone` folder were written for the old addresses and must be read again before Phase 2 is built:** once the look-alikes leave `Assets/stage/`, `/art/look/` has to find them in the pack, or those two pages show no picture (they already hide a picture that does not arrive).
+- **`Source/StageScene.*` is gone** (`85c396e`, with the rest of the stopped live 3D room).
+- **`Source/PluginPedals.*` is gone** (`762ffcf`): 11.8 and step 2f are done.
+
 ## The two phases
 
 | | Phase 1: what friends need to test | Phase 2: the look-alikes leave |
@@ -49,7 +56,7 @@ Nothing in either phase runs on the audio thread (section 15).
 
 | Where | Files | What |
 |---|---|---|
-| `Assets/*.png` | 16 | The older drawn room's amps, compiled into the program (`juce_add_binary_data` in `CMakeLists.txt`; `Source/Art.h`, `Source/SpriteMetrics.h`). The phone page asks for some of them at `/art/<name>.png` |
+| `Assets/*.png` | 16 | The older drawn room's amps, compiled into the program (`juce_add_binary_data` in `CMakeLists.txt`; `Source/Art.h`, `Source/SpriteMetrics.h`). The phone page asks for some of them at `/art/<name>.png`. **Gone, `29d940f`** (the note at the top) |
 | `Assets/stage/catalogue/layers/<place>.amp`, `.board`, `.lead` | 644 | The live room: 7 floor places x (66 + 12 + 14) |
 | `Assets/stage/equipment/layers/eq1..3.amp`, `.board`, `.lead` | 276 | The equipment room: 3 places x 92 |
 | `Assets/stage/equipment/cutouts` | 6 | The sidebar's small pictures |
@@ -68,9 +75,9 @@ Both `stage.json` files also name them in `standIn` and `leads`.
 | `Source/GearRoom.cpp`, `Source/GearSidebar.cpp` | `pieces` (the room without pictures), `gear::itemForPlugin` (a picture by name), `itemForSound`, the "Amp colour" / "Amp shown" row |
 | `Source/StagePanel.cpp` | `fillAmpRow`, `ampNames`, `ampChoice`, `showAmpMenu`, `setAmp` (Tone King's four colours, "Matches the plugin", "No amp") |
 | `Source/Remote.cpp`, `Assets/remote.html` | `/state`'s `ampKind` and `amp`, the `amp` command, the phone's **Amp** chooser, `/art/toneking_<colour>.png` and `/art/nolly_head_<name>.png` on the plugins' pages |
-| `Source/Art.h`, `Source/MainComponent.cpp` | The older drawn room's amp and head sprites |
-| `Source/StageScene.*` | `boardFor` by item name. Part of the stopped live 3D room (`docs/stage-photoreal-plan.md` 10.7) |
-| `Source/PluginPedals.*` | The three's pedal switches and knobs by parameter name. Built for the stopped 3D room's close-up; nothing in the still rooms draws from it. Already on 10.7's list to go |
+| `Source/Art.h`, `Source/MainComponent.cpp` | The older drawn room's amp and head sprites. **Gone, `666f758` and `29d940f`** |
+| `Source/StageScene.*` | `boardFor` by item name. Part of the stopped live 3D room (`docs/stage-photoreal-plan.md` 10.7). **Gone, `85c396e`** |
+| `Source/PluginPedals.*` | The three's pedal switches and knobs by parameter name. Built for the stopped 3D room's close-up; nothing in the still rooms draws from it. Already on 10.7's list to go. **Gone, `762ffcf`** |
 | `Source/Main.cpp` 1771 | Two plugin names as sample text in a drawing self-test |
 
 **Code that names the plugins for what they do, not how they look.** `pluginsFor` (which plugins are offered first), `Source/Presets.*` (their preset folders, which page of their window is shown, their "changed" mark), Superior Drummer's and Mantra's handling. Neither phase touches it: it is how Live Room works with those plugins, and a release user who owns them gets the same. Listed for the owner in section 16.
@@ -404,7 +411,9 @@ One commit on `devel` (the stage-artist's files, the architect checks the list):
 
 ### 11.8 `PluginPedals`
 
-`Source/PluginPedals.*`, `followPluginPedals` and its line in `MainComponent.cpp` are already decided to go (`docs/stage-photoreal-plan.md` 10.7: "it goes, after the tag"). They draw nothing in the still rooms, and they are the last code that asks `followsNolly`. The removal waits for the tag `live-room-prototype`, which has not been made, and the coordinator's yes. If that does not come in time for Phase 2, `PluginPedals.cpp` keeps a name test of its own inside the file so that `Member` can still lose its three. `Tests/stage_pedals.py` and `plugin_pedals.py` go with it; `docs/plugin-pedals.md` stays unless the owner says otherwise.
+**Done on 2026-12-15, ahead of Phase 2 (`762ffcf`; `docs/cleanup-old-stage.md` step 5).** The tag `live-room-prototype` was made first (on `5d69478`) and the coordinator said yes. Gone: `Source/PluginPedals.h/.cpp`, `followPluginPedals` and its line in `MainComponent.cpp`, `dropPedals` in `clearPlugin`, the pedal book, the pedal half of Edit > Undo on the Stage, the two test aids in `Remote.cpp`, `Tests/stage_pedals.py` and `Tests/plugin_pedals.py`. `docs/plugin-pedals.md` stays, marked. The phone's `param` was checked on the three plugins' pages before and after.
+
+What that leaves for Phase 2: this section called `PluginPedals.cpp` the last code that would ask `followsNolly` once the rest of Phase 2 was done, and kept a fallback for it (a name test of its own inside the file). With the file gone the fallback is needed by nobody, and `Member` can lose its three as soon as 11.4's and 11.5's own changes are made. Who asks `followsNolly`, `followsToneKing` or `followsDarkglass` today (read on 2026-12-15): `Engine::followPluginAmps`, `stage::ampItemFor` and `boardItemFor` (`StageArt.cpp`), `GearSidebar.cpp`, `StagePanel.cpp`'s amp menu, and `Remote.cpp` (`ampKind`, `amp`). All of them are already on 11.4's and 11.5's lists.
 
 ## 12. What stays in git history and in the v0.1.0 download
 
@@ -435,10 +444,10 @@ Not looked at for look-alikes: the 33 pictures under `Design/` and five of the s
 | `Source/GearRoom.cpp`, `Source/GearSidebar.*` | `pieces`, `itemForSound`; the picker in place of the amp row; a picture-only board takes no outline and no click of its own | `itemForPlugin`'s names go; the colour row from the pack's rule |
 | `Source/StagePanel.cpp` | `setAmp` goes through `setAmpShown`; the menu kept for Tone King's colours | `fillAmpRow`, `ampNames`, `ampChoice`, `showAmpMenu`, `setAmp`, `ampText`'s lambda go |
 | `Source/Remote.cpp`, `Assets/remote.html` | Section 9 | 11.5 |
-| `Source/Art.h`, `Source/SpriteMetrics.h`, `Source/MainComponent.cpp`, `CMakeLists.txt` | Nothing | The older room's amps and their 16 pictures |
+| `Source/Art.h`, `Source/SpriteMetrics.h`, `Source/MainComponent.cpp`, `CMakeLists.txt` | Nothing | The older room's amps and their 16 pictures. **Gone, `666f758` and `29d940f`** |
 | `Source/Main.cpp` 1771 | Nothing | Two made-up names in the sample text |
-| `Source/PluginPedals.*` | Nothing | 11.8 |
-| `Source/StageScene.*` | Nothing | Nothing: goes with the stopped live room (10.7) |
+| `Source/PluginPedals.*` | Nothing | 11.8. **Gone, `762ffcf`** |
+| `Source/StageScene.*` | Nothing | Nothing: goes with the stopped live room (10.7). **Gone, `85c396e`** |
 | `Source/Presets.*`, `pluginsFor` | Nothing | Nothing (section 2) |
 
 ## 14. Steps, owners and order
@@ -471,7 +480,7 @@ Not looked at for look-alikes: the 33 pictures under `Design/` and five of the s
 | **2c** | ux-designer | `Catalogue::read` adds a pack's part; the colour row from the rule; `StagePanel`'s amp menu, `itemForPlugin`'s names and the older room's amps go | 2b |
 | **2d** | companion-sync, mobile-app | 11.5 | 2b |
 | **2e** | stage-artist; architect checks the list | 11.7: the 942 files out of git, `stage.json`'s lines, `.gitignore`, the 16 lines in `CMakeLists.txt` | 2a to 2d built, in the same piece of work (11.6) |
-| **2f** | plugin-host | `PluginPedals` out (11.8) | The tag `live-room-prototype` and the coordinator's yes |
+| **2f** | plugin-host | `PluginPedals` out (11.8). **Done 2026-12-15, `762ffcf`**, ahead of the rest of Phase 2; the architect's review of its `clearPlugin` change: safe (`docs/realtime-rules.md` 3.3) | The tag `live-room-prototype` (made, on `5d69478`) and the coordinator's yes (given) |
 | **2g** | qa-tester; ux-designer for the pictures | Phase 2's tests (section 18), `Tests/release_clean.py`; `docs/images` and `Design/` pictures looked at, those on `main` taken again in a copy with no pack | 2c, 2d, 2e |
 | **2h** | architect | The docs again; a read of 2b and the timer change | As each lands |
 | **2i** | the owner's yes | The pack copied to the data folder, and the deploy, together (11.6) | Everything above |
@@ -542,7 +551,7 @@ Noted so they are not lost. None is planned, sized or assigned.
 | `Tests/stage_rooms.py`, `Tests/stage_still.py` | The same budgets, measured again with generic rigs, at the milestone | Again with the pack |
 | `Tests/local_looks.py` (new) | | A made-up pack written by the test (tiny pictures; a rule on "Neural Amp Modeler" reading one of its own parameters, so no third-party plugin is needed): present, its item is drawn and follows the parameter; a picture missing, the generic amp; another `roomVersion`, the pack refused; absent, nothing of it; `/art` from its `phone` folder and 404 without |
 | `Tests/release_clean.py` (new) | | 11.7 |
-| `Tests/stage_pedals.py`, `Tests/plugin_pedals.py` | Unchanged | Go with 2f |
+| `Tests/stage_pedals.py`, `Tests/plugin_pedals.py` | Unchanged | Go with 2f. **Gone, `762ffcf`** |
 | `Tests/plugin_page.py`, `plugin_screen.py`, `stage_fold.py` and the others that load the three for what they do, not how they look | Unchanged | Unchanged |
 
 `Tests/stage_scene.py` and `stage_live*.py` are the stopped live room's and untouched here; `Tests/stage_photo.py` is already out of use.

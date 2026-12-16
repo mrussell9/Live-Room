@@ -29,7 +29,7 @@ if __name__ == '__main__':
     for _ in range(240):   # (another check's copy is waited for, never stopped; and its data folder is not touched meanwhile)
         if not lr.running_test_copies(): break
         time.sleep(5)
-    lr.fresh_band()
+    lr.drum_band()
     lr.start()
     try:
         time.sleep(3)

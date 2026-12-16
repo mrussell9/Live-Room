@@ -49,7 +49,7 @@ B = [[0, 0.1], [0.3, 0.6], [0.7, 0.9], [1, 1]]
 STRAIGHT = [[0, 0], [1, 1]]
 kits = None
 
-fresh_band()
+drum_band()
 try:
     start(); quiet_band()
     kits = [x['name'] for x in get('/params?id=%d' % lr.DRUMS)['presets']]

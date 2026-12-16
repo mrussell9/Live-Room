@@ -25,7 +25,7 @@ def ring(messages, label):
     print('%-40s 1st hit rings on %6.1f dB | 2nd hit: first 0.3 s %6.1f dB, 1.0-2.5 s after %6.1f dB'
           % (label, rms(0.8, 1.4), rms(1.5, 1.8), rms(2.5, 4.0)))
 
-lr.fresh_band(); lr.start(); lr.quiet_band()
+lr.drum_band(); lr.start(); lr.quiet_band()
 ring([], 'no grab')
 ring([(0.45, [0xA0, AT, 48])], 'grab as the EFNOTE sends it (48)')
 ring([(0.45, [0xA0, AT, 48]), (1.95, [0xA0, AT, 48])], 'grabbed again after the 2nd hit')

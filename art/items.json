@@ -468,6 +468,114 @@
    "what": "Amp: the built-in amp (Neural Amp Modeler) as its Amp page draws it, the bass head on the 4x10 cab (art/amp_page.py, art/nam_amp.py)"
   },
   {
+   "id": "nam_board_1",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedal leads: the chain of the built-in amp's pedals lying loose on the floor, and of the picture-only pedals for any other amp plugin, for 1 pedal: the patch leads, every plug in a pedal's jack and the amp lead to its meeting point. The pedals themselves are nam_pedal_1 to nam_pedal_4 at the place's pedal spots (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_board_2",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedal leads: the chain of the built-in amp's pedals lying loose on the floor, and of the picture-only pedals for any other amp plugin, for 2 pedals: the patch leads, every plug in a pedal's jack and the amp lead to its meeting point. The pedals themselves are nam_pedal_1 to nam_pedal_4 at the place's pedal spots (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_board_3",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedal leads: the chain of the built-in amp's pedals lying loose on the floor, and of the picture-only pedals for any other amp plugin, for 3 pedals: the patch leads, every plug in a pedal's jack and the amp lead to its meeting point. The pedals themselves are nam_pedal_1 to nam_pedal_4 at the place's pedal spots (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_board_4",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedal leads: the chain of the built-in amp's pedals lying loose on the floor, and of the picture-only pedals for any other amp plugin, for 4 pedals: the patch leads, every plug in a pedal's jack and the amp lead to its meeting point. The pedals themselves are nam_pedal_1 to nam_pedal_4 at the place's pedal spots (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_board_5",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedal leads: the chain of the built-in amp's pedals lying loose on the floor, and of the picture-only pedals for any other amp plugin, for 5 pedals: the patch leads, every plug in a pedal's jack and the amp lead to its meeting point. The pedals themselves are nam_pedal_1 to nam_pedal_4 at the place's pedal spots (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_board_6",
+   "kind": "board",
+   "source": "own",
+   "what": "Pedal leads: the chain of the built-in amp's pedals lying loose on the floor, and of the picture-only pedals for any other amp plugin, for 6 pedals: the patch leads, every plug in a pedal's jack and the amp lead to its meeting point. The pedals themselves are nam_pedal_1 to nam_pedal_4 at the place's pedal spots (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_pedal_1",
+   "kind": "pedal",
+   "source": "own",
+   "what": "Pedal: one of our own unbranded pedals with 1 knob (metal caps), one enclosure and jacks for every body; the app paints it in the player's paint from its paint layer (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_pedal_2",
+   "kind": "pedal",
+   "source": "own",
+   "what": "Pedal: one of our own unbranded pedals with 2 knobs (metal caps), one enclosure and jacks for every body; the app paints it in the player's paint from its paint layer (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_pedal_3",
+   "kind": "pedal",
+   "source": "own",
+   "what": "Pedal: one of our own unbranded pedals with 3 knobs (metal caps), one enclosure and jacks for every body; the app paints it in the player's paint from its paint layer (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "nam_pedal_4",
+   "kind": "pedal",
+   "source": "own",
+   "what": "Pedal: one of our own unbranded pedals with 4 knobs (metal caps), one enclosure and jacks for every body; the app paints it in the player's paint from its paint layer (art/nam_board.py, art/floor_pedals.py)"
+  },
+  {
+   "id": "lead_nam_1x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 1x12 cab"
+  },
+  {
+   "id": "lead_nam_2x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 2x12 cab"
+  },
+  {
+   "id": "lead_nam_4x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 4x12 cab"
+  },
+  {
+   "id": "lead_nam_4x10",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to a plain, bright or dark head on the 4x10 cab"
+  },
+  {
+   "id": "lead_nam_bass_1x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 1x12 cab (its input stands further forward)"
+  },
+  {
+   "id": "lead_nam_bass_2x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 2x12 cab (its input stands further forward)"
+  },
+  {
+   "id": "lead_nam_bass_4x12",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 4x12 cab (its input stands further forward)"
+  },
+  {
+   "id": "lead_nam_bass_4x10",
+   "kind": "lead",
+   "source": "own",
+   "what": "Leads: instrument to the built-in amp's pedalboard to the bass head on the 4x10 cab (its input stands further forward)"
+  },
+  {
    "id": "board_toneking",
    "kind": "board",
    "source": "own",

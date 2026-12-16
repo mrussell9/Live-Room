@@ -2,14 +2,16 @@
 # whether building its pictures disturbs the audio thread. A full band in the room at one window size, in a test copy:
 #   1. memory: the copy's footprint (vmmap -summary: now, the highest it reached, and by kind) once the band is in the
 #      room, after use (the band composited again and again, Player settings opened and closed, the window made larger
-#      and smaller) and after a rest; the same band and the same steps without the art; the difference, the middle of
+#      and smaller) and after a rest; the same band and the same steps without the art (the plain room); the difference, the middle of
 #      --runs runs. The footprint differs between runs: one run is not a figure.
 #   2. --sound: the band's amp plugins are loaded either way; with this the same number of seconds at rest and in use
 #      are compared for late blocks, the device's own count and the slowest block (nothing is heard: no inputs, and
 #      the helpers mute a test copy).
 #   3. --picture <file.png>: the composite in view written out, to hold one build's picture against another's.
 #   python3 Tests/stage_still.py [catalogue folder] [--runs N] [--size W H] [--players N] [--sound] [--amps] [--only art|plain] [--picture file]
-#   --amps: five amp plugins in the band instead of three (the memory figures are then of another band: compare like with like)
+#   --amps: six amp plugins in the band instead of three, two each of Tone King, Nolly and Darkglass: the six-plugin late-block
+#           count that Tests/stage_live.py made for the dropped 3D room, kept here (plan 10.7). The memory figures are then of
+#           another band: compare like with like
 # The figures in the plan (10.3) under "the earlier room" are of woodroom-a (fourteen places, twelve players), measured
 # before the app's places became the eight of woodroom-b. Give the folder of a catalogue that fits the app's eight places
 # (the stage-artist's build-art/still-catalogue until it is in Assets/stage); with one that does not fit, the app refuses
@@ -48,8 +50,9 @@ BAND = [('Guitar', 'Tone King', False), ('Bass', 'Darkglass', False), ('Drums', 
         ('Vocals', None, False), ('Guitar', 'Nolly', False), ('Vocals', None, False), ('Guitar', None, True),
         ('Bass', 'Darkglass', False), ('Keys', None, False), ('Vocals', None, False), ('Drums', None, False)]
 
-# --amps: five of the eight play through an amp plugin, for the audio count
+# --amps: six of the eight play through an amp plugin, for the audio count (with --sound: late blocks in use and at rest)
 if AMPS:
+    BAND[4] = ('Guitar', 'Nolly', False)
     BAND[6] = ('Guitar', 'Tone King', False)
     BAND[7] = ('Bass', 'Darkglass', False)
 
@@ -122,7 +125,7 @@ def use(art, d):
 
 def one(art, n):
     shutil.rmtree(lr.DATA, ignore_errors=True); os.makedirs(lr.DATA)
-    if os.path.exists(lr.REAL + '/plugins.xml'): shutil.copy(lr.REAL + '/plugins.xml', lr.DATA + '/plugins.xml')
+    lr.plugins_into(lr.DATA, real=True)   # (the tests' own scan of this Mac's plugins; skipped without it)
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
     if art and ART != BUNDLED: os.environ['LIVEROOM_STAGE_ART'] = ART
@@ -150,7 +153,7 @@ def one(art, n):
             # (the app's places are the eight of woodroom-b: a catalogue of another room's places is refused)
             print('skipped: this copy has no catalogue that fits its places (%s)' % ART); lr.stop(); sys.exit(0)
         if n == 0:
-            check('%s: the Stage is %s' % ('art' if art else 'plain', 'the photoreal room' if art else 'the older room'), bool(d.get('photoreal')) == art)
+            check('%s: the Stage is %s' % ('art' if art else 'plain', 'the photoreal room' if art else 'the plain room (no pictures)'), bool(d.get('photoreal')) == art)
             if art:
                 f = d['roomView']['frame']
                 print('        composite %dx%d in %.0f ms (plate %.0f ms); held: picture %.1f, plate at this size %.1f, decoded layers %.1f, layers at this size %.1f, outlines and patches %.1f, masks %.2f MB'

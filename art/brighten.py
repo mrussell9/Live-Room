@@ -17,6 +17,8 @@ What changes, file by file:
     truth/                    f of each whole-room render, beside the lifted layers put together the app's way, and the
                               difference: the check that the lift and the compositing still agree
     hit masks, floor patches, stage.json, credits.json: copied unchanged (stage.json gains "exposure": stops)
+    *.paint.png               the floor pedals' paint layers (art/floor_pedals.py): copied unchanged, the app lifts them
+                              with stage.json "pedals" tint (docs/room-pedals-plan.md section 6)
 The input catalogue is not touched: it stays the master that new layers are rendered against (its bare room and plate).
 """
 import bpy, sys, os, json, shutil
@@ -150,6 +152,7 @@ pngio.write(os.path.join(OUT, "plate@75.png"), u8(smaller(FP, W * 3 // 4, H * 3 
 print("PLATE lifted: mean %.1f -> %.1f (0-255)" % (P.mean() * 255, FP.mean() * 255), flush=True)
 
 count = 0
+SHADOWS_DONE = set()
 for spot, items in L.items():
     os.makedirs(os.path.join(OUT, "layers", spot), exist_ok=True)
     for item, v in items.items():
@@ -157,13 +160,19 @@ for spot, items in L.items():
         b = pngio.read(base_in + ".png")
         b[..., :3] = u8(LUT8[b[..., :3]])
         pngio.write(base_out + ".png", b)
-        s = pngio.read(base_in + ".shadow.png").astype(np.float32) / 255
-        x, y, w, h = v["shadowBox"]
-        under = P[y:y + h, x:x + w]
-        new = 1.0 - lum(f(under * (1.0 - s)[..., None])) / np.maximum(lum(FP[y:y + h, x:x + w]), 1e-5)
-        pngio.write(base_out + ".shadow.png", u8(np.clip(new, 0, 1)))
-        if os.path.exists(base_in + ".hit.png"):
-            shutil.copy(base_in + ".hit.png", base_out + ".hit.png")
+        if v.get("paint"):                              # a floor pedal's paint layer: linear light, tinted and curved by the
+            shutil.copy(base_in + ".paint.png", base_out + ".paint.png")    # app with stage.json "pedals" (not lifted here)
+        sname = v.get("shadow", item + ".shadow.png")   # (a pedal spot's four bodies share one shadow and one hit mask)
+        if (spot, sname) not in SHADOWS_DONE:
+            SHADOWS_DONE.add((spot, sname))
+            s = pngio.read(os.path.join(SRC, "layers", spot, sname)).astype(np.float32) / 255
+            x, y, w, h = v["shadowBox"]
+            under = P[y:y + h, x:x + w]
+            new = 1.0 - lum(f(under * (1.0 - s)[..., None])) / np.maximum(lum(FP[y:y + h, x:x + w]), 1e-5)
+            pngio.write(os.path.join(OUT, "layers", spot, sname), u8(np.clip(new, 0, 1)))
+        hname = v.get("hit", item + ".hit.png")
+        if os.path.exists(os.path.join(SRC, "layers", spot, hname)):
+            shutil.copy(os.path.join(SRC, "layers", spot, hname), os.path.join(OUT, "layers", spot, hname))
         count += 1
 print("LAYERS lifted: %d" % count, flush=True)
 

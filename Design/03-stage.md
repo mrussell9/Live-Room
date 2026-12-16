@@ -2,7 +2,7 @@
 
 Mockups: `Design/mockups/rig-screen.html` (revision S: the still room and a player's real plugin; built by `Design/mockups/src/build_rig_screen.py`), `Design/mockups/stage-views.html` (revision R, stopped: the live room, a player's place, the pedal close-up, the move, the safe area; built by `Design/mockups/src/build_stage_views.py`) and `Design/mockups/stage.html` (revision P, the 14-place room; built by `Design/mockups/src/build_stage.py`). Revision P's frames: a, a four-piece at 1440 with a free place offered; b, eight players at 1240; c, twelve players with two not in the room and Stands at open; d, dragging; e, the empty band; f, details. The stage 3b screens (lanes, leaders) are in git history (commit 69df6a3 and later). Rules this follows: `Design/02-direction.md`, above all **one home per setting** (section 2 there). Words are the glossary's: player, instrument, channel, scene, setlist, song, take, live / standby, Player settings, place, Stands at, not in the room, Live room.
 
-**Read revision V first for the amp in the rooms, the pedals and the plugin list** (2026-12-14, proposed: amp looks for any plugin, `docs/amp-looks-plan.md` Phase 1; mockup `Design/mockups/amp-looks.html`). **Then revision U** (2026-12-11: the owner's changes after trying the test copy; where they and T or S disagree, U wins), then revision T (2026-12-10, proposed: the equipment room, where a player's gear is chosen; mockup `Design/mockups/equipment-room.html`), then revision S, which it builds on.
+**Read revision V first for the amp in the rooms, the pedals and the plugin list** (2026-12-14, proposed: amp looks for any plugin, `docs/amp-looks-plan.md` Phase 1; mockup `Design/mockups/amp-looks.html`; V22, 2026-12-15: the loose pedals on the floor pointed at and clicked as one). **Then revision U** (2026-12-11: the owner's changes after trying the test copy; where they and T or S disagree, U wins), then revision T (2026-12-10, proposed: the equipment room, where a player's gear is chosen; mockup `Design/mockups/equipment-room.html`), then revision S, which it builds on.
 
 **Revision S** (2026-12-10: the room is a still picture, and a player's real plugin slides in over it; mockup `Design/mockups/rig-screen.html`). It replaces revision R and the views of revision Q; S11 says what still holds. Before it: **revision R** (2026-12-10: the live 3D room, the entire rig in a player's view, and turning a pedal's real knobs), then revision Q (2026-12-09: a small room, the live room and a view for each player). Where R and Q disagree, R wins (R15). Where Q and revision P disagree, Q wins; Q15 and Q16 say what P loses and keeps. Revision P was approved by the owner on 2026-12-08 (P15); where it and an older section disagree, P wins over the older section.
 
@@ -272,6 +272,21 @@ Reviewed 2026-12-14; their points are in V21. Still to look at in the built pick
 7. **Hide amp** (was No amp) as the button; "No amp in the room" in the empty well; the folded row keeps **No amp** (V8).
 8. The take rule stays; a release-notes line says the phone can no longer hide the amp during a take (V10).
 9. A followed look-alike reads **Matches the plugin (Nolly)** folded; Direct reads **Amp picture: none (no amp in this sound)**; with a look-alike shown, the picker says what is drawn (V5).
+
+### V22. Loose pedals: pointed at and clicked as one (2026-12-15, `docs/room-pedals-plan.md` sections 3 and 8)
+
+**Revision note by the ux-designer, for the beginner-advocate.** With the catalogues' pedals block the built-in amp's board is no longer one picture: each of the player's pedals lies loose on the floor, in the Pedals page's order, in its own paint, with the short leads between them drawn as one picture (the chain). No new control and no new words: V11's table stands, with "the board" now meaning **the pedals of one rig together**.
+
+| Where | Pointing at any one of the pedals | A click on any one of them |
+|---|---|---|
+| **The equipment room, the built-in amp's pedals** | Every pedal of that rig takes its own 1 point outline, all lit together (each from its own shape, where seen, U1). The leads between them take none. Help line as V11's board: **Yash's pedals.** "The pedals on their board. · Click: open the Pedals page" | The plugin on its Pedals page, as a click on the board today |
+| **The equipment room, picture-only pedals** (any other plugin) | No outline of their own: the amp lights, as V11 | What a click on the amp does, as V11 |
+| **The live room** | As any of the player's gear: the whole player is outlined (each pedal its own outline, the leads none). Help line as V11's board, **Yash's pedals (just a picture).** for the picture-only ones | Selects the player, as any of their gear |
+
+- **Why all of them light.** The pedals are one thing to the player (their board, as on the Pedals page) and a click on any of them does the same. One pedal lit alone would say "this pedal", and the click would not open that pedal but the page with all of them.
+- **Why the leads take no outline.** They are nothing to point at (as the instrument's and amp's leads already are), and a lit line between the pedals would read as a control.
+- On standby, in the equipment room, the pedals and their leads are drawn faded with their instrument, as the board was. Never lit, any of them (the standing rule).
+- In code: `stage::Piece::group` (the board's spot, the same for the chain and every pedal) is what the rooms ask instead of a spot ending in `.board`; `GearRoom::ringed` gives every spot of the group.
 
 ---
 
@@ -800,21 +815,25 @@ Words no longer used: Pedals (the tag), Show pedals, Yash's place (as a view), H
 | **0001** | The eight places in `StagePlaces`, `Engine`, Stands at, the Add player sheet, the words and refusals; the copy of the band made before it is re-seated; `placeTags` and its rule, moved to `StagePlaces`; `Tests/stage_places.py`, the docs' words | `StageCamera`, `StageScene`, `StageLabels`, `StageSceneTest` in the build; `--test-stage-scene`; its changes to revision R's text |
 | **0002** | As behaviour: offer pills on every free place, a drop that does not select, a right-click that does not select, help lines, Tab and Return, VoiceOver's words; `callOut` (its condition becomes "a plugin is showing"); the checks of `Tests/stage_room.py` | `FloatOver` and everything that kept our interface above the engine's view; pointing by rays; every line that speaks to `StageLiveView` |
 
+(2026-12-15: the files in the "Goes" column are out of the repository, `85c396e`: `StageCamera`, `StageScene`, `StageLabels`, `StageSceneTest`, `StageLiveView`. See S12.)
+
 **Recommended for the build:** put 0002's behaviour into `StageRoom`, which already draws a still picture with tags, outlines, dragging and swaps and is tested, rather than finish `StageRoomView`, which exists to lie over a moving engine. `StageArt` (gear layers on one picture, hit masks) is then the room's painter again, with a new set of pictures. The architect decides.
 
 ### S12. Dropped, by name
 
 So that the code can be cleaned up. **Nothing is to be deleted before the owner of each file agrees;** git keeps it all.
 
-| What | Files |
-|---|---|
-| The live 3D room | `Source/StageLive.h`, `.mm`, `StageLivePath.h`, `StageLiveView.h`, `.cpp`; `LIVEROOM_STAGE_LIVE` and Filament in `CMakeLists.txt`; `third_party/filament` (not in git); `Tests/stage_live*` |
-| Camera, pointing by rays, pedal labels | `Source/StageCamera.*`, `StageScene.*`, `StageLabels.*`, `StageSceneTest.cpp`; `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json` |
-| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage, the app's lamp timer and the tests call them today. The architect's plan (`docs/stage-photoreal-plan.md` section 10) keeps them for the phones, which do not use them yet: **keep until plugin-host and companion-sync have said** |
-| The drawn pedals and turning knobs | `art/rig_pictures.py`, `room_file.py`, `live_export.py`, `export_probe.py`; `build-art/live`, `rig-mockup`. **Not** `art/pedals.py`, `pedal_shapes.py`, `amps.py`, `amp_shapes.py`: the gear in the room picture is made with them (`lookdev.py` imports them) |
-| Players' views | The per-place cameras in `art/stage_views.py` and `art/stage/study.json`, all but the home view |
-| The trial | `Source/PluginEmbedTrial.*`, every line marked EMBED TRIAL, once the real thing replaces it. `Tests/plugin_embed.py` becomes its test |
-| Mockups | `Design/mockups/stage-views.html` and its builder stay as history; the drawn pedals of `rig-screen.html` are in git at e34f51c |
+**Where it stands, 2026-12-15** (the architect; the owner asked for all of the old Stage to go, `docs/cleanup-old-stage.md`). Everything removed is in git under the tag `live-room-prototype`. The third column says what has gone; a row without a commit is not yet done.
+
+| What | Files | State, 2026-12-15 |
+|---|---|---|
+| The live 3D room | `Source/StageLive.h`, `.mm`, `StageLivePath.h`, `StageLiveView.h`, `.cpp`; `LIVEROOM_STAGE_LIVE` and Filament in `CMakeLists.txt`; `third_party/filament` (not in git); `Tests/stage_live*` | **Removed, `85c396e`.** `Tests/stage_live_instruments.py` stays: it tests the still live room. `third_party/filament` is no longer on the Mac's disk |
+| Camera, pointing by rays, pedal labels | `Source/StageCamera.*`, `StageScene.*`, `StageLabels.*`, `StageSceneTest.cpp`; `Tests/stage_scene.py`, `Tests/fixtures/stage_pedal_words.json` | **Removed, `85c396e`** |
+| The Stage's knob and lamp calls | `beginControl` to `pedalLamp` in `Engine.h`, `Source/PluginPedals.*`, `Tests/stage_pedals.py`, `Tests/plugin_pedals.py`. Only the Stage, the app's lamp timer and the tests call them today. The architect's plan (`docs/stage-photoreal-plan.md` section 10) keeps them for the phones, which do not use them yet: **keep until plugin-host and companion-sync have said** | **Removed, `762ffcf`.** Plugin-host confirmed first that nothing built since 2026-12-10 calls them; the phone's pages set a plugin with `param` and never used them (checked on the three plugins' pages before and after). Edit > Undo on the Stage now takes back a move to another place or a change of an instrument's picture or amp picture, and its help line no longer names a pedal's knob. `docs/plugin-pedals.md` stays |
+| The drawn pedals and turning knobs | `art/rig_pictures.py`, `room_file.py`, `live_export.py`, `export_probe.py`; `build-art/live`, `rig-mockup`. **Not** `art/pedals.py`, `pedal_shapes.py`, `amps.py`, `amp_shapes.py`: the gear in the room picture is made with them (`lookdev.py` imports them) | **Not yet done** (stage-artist's, file by file). `build-art/live` and `rig-mockup` are no longer on the Mac's disk |
+| Players' views | The per-place cameras in `art/stage_views.py` and `art/stage/study.json`, all but the home view | **Not yet done** (stage-artist's) |
+| The trial | `Source/PluginEmbedTrial.*`, every line marked EMBED TRIAL, once the real thing replaces it. `Tests/plugin_embed.py` becomes its test | **Not yet done.** The real thing (`Source/PluginScreen.*`) has replaced it; the trial, its test and the Stage from before revision S that only the trial keeps reachable (the old Add player sheet, the always-open Player settings) go in `docs/cleanup-old-stage.md` step 6 |
+| Mockups | `Design/mockups/stage-views.html` and its builder stay as history; the drawn pedals of `rig-screen.html` are in git at e34f51c | Kept as history |
 
 `docs/plugin-pedals.md` stays: it is what is known of these plugins, and the phone uses it.
 

@@ -57,7 +57,7 @@ def amp_of(member):   # the spot of that instrument's amp in the equipment room 
     return next((p['spot'] for p in screen()['room']['pieces'] if p['spot'].endswith('.amp') and p['member'] == member), 'eq.amp')
 
 os.makedirs(SHOTS, exist_ok=True)
-lr.fresh_band()
+lr.plugin_band()   # (plugins with presets and controls, and others to change to, as the real band had)
 session = open(lr.DATA + '/session.xml').read()   # (the amp in the one colour that has a picture so far, so that the room has something new to outline)
 open(lr.DATA + '/session.xml', 'w').write(re.sub('toneKingColour="\\d"', 'toneKingColour="3"', session))
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)

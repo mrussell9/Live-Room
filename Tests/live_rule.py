@@ -32,7 +32,7 @@ def rigs(): return {r['id']: r for m in state()['members'] for r in m['rig']}
 def levels(): return {i: (r['db'], r['muted']) for i, r in rigs().items()}
 def recording(): return lr.get('/state')['band'].get('recordingBand') is True
 
-lr.fresh_band()
+lr.made_up_band()
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'

@@ -22,7 +22,7 @@ def ring(messages, label):
         return 10 * math.log10(sum(x * x for x in seg) / max(1, len(seg)) + 1e-12)
     print('%-44s first 0.3 s %6.1f dB   1.0-2.5 s after %6.1f dB' % (label, rms(0, 0.3), rms(1.0, 2.5)))
 
-lr.fresh_band(); lr.start(); lr.quiet_band()
+lr.drum_band(); lr.start(); lr.quiet_band()
 for p in lr.drummap()['pieces']:
     if p.get('empty'): continue
     for a in p['pads']:

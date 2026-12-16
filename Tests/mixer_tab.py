@@ -70,7 +70,7 @@ def near(a, b, t=0.06): return a is not None and b is not None and abs(a - b) < 
 def pid_of_copy():
     return int(open(lr.WORK + '/pid').read())
 
-lr.fresh_band()
+lr.made_up_band()
 start_copy()
 pid = pid_of_copy()
 try:

@@ -99,7 +99,7 @@ private:
     void fillAmpRow (InspectorList&, Member& instrument);
     static StringArray ampNames (const Member&);
     static int ampChoice (const Member&);
-    void showAmpMenu (int memberId, Rectangle<int> screenArea);
+    void showAmpMenu (int memberId, Rectangle<int> screenArea, bool coloursOnly = false);   // coloursOnly: Gear's Amp colour (Tone King's four)
     void setAmp (int memberId, int choice);
     String stateWords (const Member&) const;               // "live", "standby", or nothing (a microphone is always on)
     String listStateWords (const Member&) const;           // Player settings' list: "live" or "standby" on every row (a microphone: "live")
@@ -148,7 +148,7 @@ private:
     String standsAtText (const Member& player) const;     // "Front left", or "Not in the room"
     String notInRoomNote (const Member& player) const;    // under it while they are not in the room; else nothing
     String playsWords (const Member& player) const;       // "plays drums", "plays bass", "sings"
-    bool roomShowsPlaces() const;                        // the room draws each player at their place (not the older free-standing picture)
+    bool roomShowsPlaces() const;                        // the room draws each player at their place (not the plain room, which has no pictures)
     String notShownReason (const Member& instrument) const;   // why the room cannot show it (P7: its place has no spot for it); empty: shown
     Colour colourOf (const Member&) const;
     void loadViewSettings();
@@ -164,9 +164,6 @@ private:
 
     Engine& engine;
     std::unique_ptr<Inspector> inspector;
-   #if LIVEROOM_STAGE_LIVE
-    std::unique_ptr<class StageLiveView> liveView;      // the live 3D room over the room (a prototype; StageLiveView.h)
-   #endif
     std::unique_ptr<PlayerScreen> screen;               // over the room while somebody is selected
     std::unique_ptr<ThinStrip> thin;                    // under it: the band in one row
     int shownOwner = 0;                                 // whose screen it is, kept for when their instrument or they go

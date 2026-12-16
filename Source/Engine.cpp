@@ -868,6 +868,13 @@ Engine::Engine()
         host.inputName = [this, memberOf] (amp::Processor& p) { auto* m = memberOf (p); return m != nullptr && m->inputChannel >= 0 ? inputName (m->inputChannel) : String ("your input"); };
         host.recording = [this] { return ! pluginChangesAllowed(); };
         host.changed = [this] (amp::Processor&) { touch(); };
+        host.gearLook = [this, memberOf] (amp::Processor& p)
+        {
+            auto* m = memberOf (p);
+            auto* owner = m != nullptr ? (m->ownerId != 0 ? find (m->ownerId) : m) : nullptr;
+            return m != nullptr && owner != nullptr && (m->ampHead.isNotEmpty() || m->ampCab.isNotEmpty())
+                 ? owner->name + "'s amp picture is chosen in Gear, so the room shows that." : String();
+        };
     }
 
     auto format = std::make_unique<VST3PluginFormat>();
@@ -1514,7 +1521,7 @@ stage::Move Engine::setStation (Member& player, const String& station)
     if (result != stage::Move::ok)
         return result;
 
-    moveUndo.push_back ({ player.uid, other != nullptr ? other->uid : String(), player.station, station, ++stageUndoSerial });
+    moveUndo.push_back ({ player.uid, other != nullptr ? other->uid : String(), player.station, station });
 
     if (moveUndo.size() > 50)
         moveUndo.erase (moveUndo.begin());
@@ -1532,7 +1539,7 @@ stage::Move Engine::setStation (Member& player, const String& station)
 
 bool Engine::canUndoMove() const
 {
-    if (moveUndo.empty() || stageUndoIsControl())   // (a pedal's knob was turned since: that is what Undo takes back first)
+    if (moveUndo.empty())
         return false;
 
     const auto& last = moveUndo.back();
@@ -1588,7 +1595,7 @@ bool Engine::undoMove()
 {
     if (! canUndoMove())
     {
-        if (! moveUndo.empty() && ! stageUndoIsControl())
+        if (! moveUndo.empty())
             moveUndo.pop_back();   // (the room has changed since: that move cannot be taken back)
 
         return false;
@@ -1663,7 +1670,7 @@ bool Engine::setPicture (Member& instrument, int model)
     if (! has (model) || model == instrument.model || ! pluginChangesAllowed())
         return false;
 
-    moveUndo.push_back ({ instrument.uid, String(), String(), String(), ++stageUndoSerial, instrument.model, model });
+    moveUndo.push_back ({ instrument.uid, String(), String(), String(), instrument.model, model });
 
     if (moveUndo.size() > 50)
         moveUndo.erase (moveUndo.begin());
@@ -1678,7 +1685,6 @@ void Engine::addAmpStep (const Member& instrument, const AmpPicture& from)
 {
     StationMove step;
     step.uid = instrument.uid;
-    step.serial = ++stageUndoSerial;
     step.ampStep = true;
     step.ampFrom = from;
     step.ampTo = AmpPicture::of (instrument);
@@ -2410,9 +2416,6 @@ void Engine::clearPlugin (Member& m)
     m.arrivedState.reset();
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
-    // This must stay before graph.removeNode below: dropPedals ends a gesture on the plugin's parameter and forgets
-    // the parameters it had found by name, and both need the plugin still alive (architect's review of 2645f5d).
-    dropPedals (m);            // a knob being turned on the Stage is let go of first (PluginPedals.cpp)
     m.nollySource = nullptr;   // its parameters are about to go away
     m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
     m.darkglassPedalParam = m.darkglassCabParam = nullptr;

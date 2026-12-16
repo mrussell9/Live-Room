@@ -49,7 +49,7 @@ def fits(what, s):
     check('%s: the header fits (%d wide)' % (what, s['bounds']['w']), s['overflow'] == 0 and not over and items[-1][1] <= s['bounds']['w'], (s['overflow'], over))
 
 os.makedirs(SHOTS, exist_ok=True)
-lr.fresh_band()
+lr.plugin_band()   # (Mason's kit on Superior Drummer, Yash's electric on Tone King, John's bass on Darkglass: Sound views and a broken plugin file are checked)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'   # (the real plugin views have a test of their own)

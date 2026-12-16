@@ -3,6 +3,7 @@
 #include "PluginParameters.h"
 #include "Studio/Studio.h"
 #include "AmpPage.h"
+#include "Looks.h"
 
 namespace
 {
@@ -52,11 +53,10 @@ String itemForSound (const Member& m)
     if (! m.plugin)
         return "unit";
 
-    if (const auto builtIn = stage::builtInAmpItem (m); builtIn.isNotEmpty())   // (the built-in amp, in its looks)
-        return builtIn;
-
-    if (const auto amp = stage::ampItemFor (m); amp.isNotEmpty())   // (its colour, its head and its cabinet, as it stands in the room)
-        return amp;
+    // its amp as the room draws it (looks::rigOf: the player's amp picture, a look-alike's colour, head and cabinet, the
+    // built-in amp's looks, a generic stack for any other plugin); with none (No amp, keys, drums), by the plugin's name
+    if (const auto rig = looks::rigOf (m); ! rig.amp.isEmpty())
+        return rig.amp[0];
 
     return itemForPlugin (m.plugin->name, m.type);
 }
@@ -345,6 +345,9 @@ void GearSidebar::show (int instrumentId)
         lookSaid.clear();
         changedId = 0;
     }
+
+    if (ampOpenFor != shownId)   // (Amp picture folds when another instrument is chosen: V3)
+        ampOpenFor = 0;
 
     if (auto* now = player(); before != now)
         switchSaid.clear();
@@ -1009,6 +1012,435 @@ void GearSidebar::layChanged (const Member& m)
     }
 }
 
+//==============================================================================
+// AMP PICTURE (Design/03-stage.md revision V, V2 to V13; mockup Design/mockups/amp-looks.html frames A to F): which amp and
+// pedals stand in the room for a guitar or bass. Only a picture. It sets nothing but Engine::setAmpLook and setAmpShown
+// (and Tone King's colour, through the Stage's own menu, unchanged); every word in it is what the room draws now.
+namespace
+{
+/** "nam_<head>_<cab>" read back into its two words; both empty for anything else. */
+std::pair<String, String> stackWords (const looks::Rig& rig)
+{
+    for (const auto& item : rig.amp)
+        if (item.startsWith ("nam_"))
+        {
+            const auto rest = item.fromFirstOccurrenceOf ("nam_", false, false);
+            return { rest.upToFirstOccurrenceOf ("_", false, false), rest.fromFirstOccurrenceOf ("_", false, false) };
+        }
+
+    return {};
+}
+
+String pedalWords (int n)   { return n <= 0 ? String ("no pedals") : n == 1 ? String ("1 pedal") : String (n) + " pedals"; }
+
+/** The short name of a look-alike's plugin, as the folded row says it ("Matches the plugin (Tone King)"). */
+String shortPluginName (const Member& m)
+{
+    return m.followsToneKing() ? String ("Tone King") : m.followsNolly() ? String ("Nolly") : m.followsDarkglass() ? String ("Darkglass")
+         : m.plugin ? m.plugin->name : String();
+}
+
+/** One button of a row of them (.lr-btngroup of .lr-btn): lit is what the room draws (V5). Grey: the amp is hidden (V8). */
+std::function<void (Graphics&, Rectangle<int>, bool)> segment (const String& text, bool on, bool grey, bool enabled)
+{
+    return [text, on, grey, enabled] (Graphics& g, Rectangle<int> r, bool over)
+    {
+        const auto live = enabled && ! grey;
+        const auto b = r.toFloat();
+        g.setColour (on ? (live ? (over ? ui::litHover : ui::lit) : ui::bg5) : ! live ? ui::bg3 : over ? ui::bg5 : ui::bg4);   // (grey and lit: still read as the one drawn)
+        g.fillRect (b);
+        g.setColour (ui::lineCtl);
+        g.drawRect (b, 1.0f);
+        g.setFont (on ? ui::strong() : ui::small());
+        g.setColour (on ? (live ? ui::textOnLit : ui::text2) : live ? ui::text1 : ui::textOff);
+        g.drawText (text, r.reduced (2, 0), Justification::centred, true);
+    };
+}
+}
+
+int GearSidebar::wrapped (Rectangle<int> area, const String& before, const String& link, const String& after, Colour colour, bool draw,
+                          std::function<void (Item&)> press, const String& linkHelp, bool linkEnabled)
+{
+    // greedy, word by word; the link is one piece that is never broken, with what follows it ("." ) kept on its line
+    const auto font = ui::small();
+    const auto lineHeight = 16, space = widthOf (" ", font);
+    struct Piece { String text; bool link = false; };
+    std::vector<Piece> pieces;
+
+    for (const auto& w : StringArray::fromTokens (before, " ", ""))
+        if (w.isNotEmpty())
+            pieces.push_back ({ w, false });
+
+    if (link.isNotEmpty())
+        pieces.push_back ({ link, true });
+
+    struct Placed { String text; bool link; int line, x; };
+    std::vector<Placed> placed;
+    auto line = 0, x = 0;
+
+    for (size_t i = 0; i < pieces.size(); ++i)
+    {
+        const auto w = widthOf (pieces[i].text, font) + (pieces[i].link ? widthOf (after, font) : 0);
+
+        if (x > 0 && x + space + w > area.getWidth())
+        {
+            ++line;
+            x = 0;
+        }
+
+        placed.push_back ({ pieces[i].text, pieces[i].link, line, x + (x > 0 ? space : 0) });
+        x += (x > 0 ? space : 0) + w;
+    }
+
+    if (link.isEmpty() && after.isNotEmpty() && ! placed.empty())
+        placed.back().text << after;
+
+    if (draw)
+    {
+        // the words of each line in one run, up to the link
+        for (int l = 0; l <= line; ++l)
+        {
+            String run;
+            auto from = -1;
+
+            for (auto& p : placed)
+                if (p.line == l && ! p.link)
+                {
+                    if (from < 0)
+                        from = p.x;
+
+                    run << (run.isEmpty() ? "" : " ") << p.text;
+                }
+
+            if (run.isNotEmpty())
+                words ({ area.getX() + from, area.getY() + l * lineHeight, area.getWidth() - from, lineHeight }, run, font, colour);
+        }
+
+        for (auto& p : placed)
+            if (p.link)
+            {
+                Look look;
+                look.link = true;
+                look.enabled = linkEnabled;
+                // (18 high, as every link here: its underline is drawn 8 under the middle)
+                auto& i = item (p.text, { area.getX() + p.x, area.getY() + p.line * lineHeight - 1, widthOf (p.text, font), 18 }, p.text, look, std::move (press), linkHelp);
+                i.font = font;
+                words ({ area.getX() + p.x + widthOf (p.text, font) - 1, area.getY() + p.line * lineHeight, widthOf (after, font) + 2, lineHeight }, after, font, colour);
+            }
+    }
+
+    return placed.empty() ? 0 : line + 1;
+}
+
+void GearSidebar::ampPictureChanged (bool changed)
+{
+    if (! changed)
+        return;   // (refused: during a take the row is grey and says why)
+
+    lookSaid = "Only the picture changed. The sound is the same.";
+    lookSaidFor = soundNow();
+    changedId = 0;
+    lay();
+}
+
+int GearSidebar::layAmpPicture (const Member& c, int top, bool draw)
+{
+    if (c.type != InstrumentType::guitar && c.type != InstrumentType::bass)
+        return 0;   // (keys, drums, a microphone, an audio source: nothing, as before: V2)
+
+    const auto x0 = margin + 4, w = inner - 8;
+    const auto cid = c.id;
+    const auto free = ! recording();
+    auto yy = top;
+
+    // --- Direct: no amp in this sound, said in grey, not a control (V2)
+    if (! c.plugin)
+    {
+        if (draw)
+        {
+            words ({ x0, yy, 80, ui::controlHeight }, "Amp picture", ui::body(), ui::text2);
+            const String none = "none (no amp in this sound)";
+            Look look;
+            auto& i = item ("amp picture", { x0 + 84, yy, w - 84, ui::controlHeight }, none, look, nullptr, "This sound has no amp, so no amp stands at this place.");
+            i.paintIt = [none] (Graphics& g, Rectangle<int> r, bool) { g.setFont (ui::small()); g.setColour (ui::text3); g.drawText (none, r, Justification::centredLeft, true); };
+            i.setMouseCursor (MouseCursor::NormalCursor);
+            ui::setHelp (i, "Amp picture: none.", "This sound has no amp, so no amp stands at this place.");
+        }
+
+        return ui::controlHeight + 2;
+    }
+
+    const auto shown = c.amp != noAmp;
+    const auto rig = looks::rigIfShown (c);   // (what the room draws; hidden: what Hide amp would bring back, shown grey: V8)
+    const auto asked = looks::askedFor (c);
+    const auto stack = stackWords (rig);
+    const auto headNow = stack.first, cabNow = stack.second;
+    const auto following = c.ampHead.isEmpty() && c.ampCab.isEmpty();
+    const auto open = ampOpenFor == cid;
+    const auto whose = needs::possessive (engine, c);
+    auto* owner = c.ownerId != 0 ? engine.find (c.ownerId) : &c;
+    const auto ownerName = owner != nullptr ? owner->name : String ("Their");
+    const auto pluginName = c.plugin->name;
+    const auto builtIn = rig.boardKind == "real";
+    const auto pedalsNow = c.ampBoard == "none" ? 0 : builtIn ? asked.pedals : rig.board.startsWith ("nam_board_") ? rig.board.getTrailingIntValue() : 0;
+    const auto drawn = shown && ! rig.amp.isEmpty() ? rig.amp[0] : String();
+    const auto summary = ! shown ? String ("No amp")
+                       : ! rig.generic ? "Matches the plugin (" + shortPluginName (c) + ")"
+                       : amp::lookWords (headNow) + dot + amp::lookWords (cabNow) + dot + pedalWords (pedalsNow);
+    const String hiddenWords = "The amp is hidden. Click Hide amp to show it again.";
+
+    // --- folded: the caption over one field, the stack's cut-out, what the room draws in words, and Change (V3)
+    if (draw)
+    {
+        writing << "amp picture " << drawn << "\n";
+        words ({ x0, yy, w, 16 }, "Amp picture", ui::small(), ui::text2);
+        Look look;
+        look.enabled = free;
+        look.on = open;
+        auto& field = item ("amp picture", { x0, yy + 16, w, 26 }, summary, look, [this, cid] (Item&) { ampOpenFor = ampOpenFor == cid ? 0 : cid; lay(); },
+                            "Which amp and pedals stand in the room for " + whose + ". Picture only: the sound is the same." + dot + (open ? "Click: done" : "Click: change"));
+        field.setTitle ("Amp picture, " + summary.replace (dot, ", ").replace (" x ", " by ") + ". " + (open ? "Done" : "Change"));
+        ui::setHelp (field, "Amp picture.", free ? field.getProperties()[ui::helpTextId].toString() : notWhileRecording);
+        field.paintIt = [drawn, summary, open, free] (Graphics& g, Rectangle<int> r, bool over)
+        {
+            const auto box = r.toFloat().reduced (0.5f);
+            g.setColour (! free ? ui::bg3 : over ? ui::bg5 : ui::bg4);
+            g.fillRoundedRectangle (box, ui::corner);
+            g.setColour (ui::lineCtl);
+            g.drawRoundedRectangle (box, ui::corner, 1.0f);
+            auto a = r.reduced (3, 2);
+
+            if (drawn.isNotEmpty())
+            {
+                Graphics::ScopedSaveState state (g);
+
+                if (! free)
+                    g.setOpacity (0.4f);
+
+                gear::drawCutout (g, a.removeFromLeft (32), drawn);
+                a.removeFromLeft (8);
+            }
+            else
+            {
+                a.removeFromLeft (5);
+            }
+
+            const String change = open ? "Done" : "Change";
+            const auto cw = widthOf (change, ui::small());
+            auto right = a.removeFromRight (cw + 6).withTrimmedRight (6);
+            g.setFont (ui::small());
+            g.setColour (free ? ui::text1 : ui::textOff);
+            g.drawText (change, right, Justification::centredRight, false);
+            g.fillRect (right.getRight() - cw, right.getCentreY() + 7, cw, 1);
+            g.setFont (ui::body());
+            g.setColour (free ? ui::text1 : ui::textOff);
+            g.drawText (summary, a.withTrimmedRight (6), Justification::centredLeft, true);
+        };
+    }
+
+    yy += 16 + 26 + 2;
+
+    if (! open)
+        return yy - top;
+
+    // --- open: the picker (V4)
+    yy += 4;
+
+    if (draw)
+        words ({ x0, yy, w, 16 }, "Picture only: the sound is the same.", ui::small(), ui::text3);
+
+    yy += 18;
+
+    if (shown && ! rig.generic)   // a look-alike stands: no head or cab is lit, so say what is drawn instead (V5)
+    {
+        const auto colour = c.followsToneKing() && ampText != nullptr ? ampText (c) : String();
+        const auto now = "Now: " + pluginName + "'s own amp" + (colour.isNotEmpty() ? ", " + colour : String()) + ". Choose a head or cab to use one of ours.";
+        yy += wrapped ({ x0, yy, w, 0 }, now, {}, {}, ui::text3, draw) * 16 + 4;
+    }
+
+    const auto xr = x0 + 72, wr = w - 72;
+    const auto grey = ! shown;
+
+    const auto clicked = [this, cid, hiddenWords] (std::function<bool (Member&)> act)
+    {
+        return [this, cid, hiddenWords, act] (Item&)
+        {
+            if (auto* t = engine.find (cid))
+            {
+                if (t->amp == noAmp)   // (a grey part: the amp is hidden, V8)
+                {
+                    if (say != nullptr)
+                        say (hiddenWords);
+
+                    return;
+                }
+
+                ampPictureChanged (act (*t));
+            }
+        };
+    };
+
+    const auto group = [&] (const String& keyPrefix, Rectangle<int> area, const StringArray& texts, const StringArray& values, int lit,
+                            std::function<bool (Member&, const String&)> act, std::function<std::pair<String, String> (int)> help)
+    {
+        if (! draw)
+            return;
+
+        const auto n = texts.size();
+        const auto each = area.getWidth() / n;
+
+        for (int i = 0; i < n; ++i)
+        {
+            Look look;
+            look.enabled = free;
+            look.on = i == lit;
+            const auto x = area.getX() + i * each;
+            const auto right = i == n - 1 ? area.getRight() : x + each + 1;
+            const auto value = values[i];
+            const auto [title, words_] = help (i);
+            auto& b = item (keyPrefix + " " + (value.isEmpty() ? texts[i].toLowerCase() : value), { x, area.getY(), right - x, area.getHeight() }, texts[i], look,
+                            clicked ([act, value, on = i == lit] (Member& t) { return ! on && act (t, value); }), grey ? hiddenWords : words_);
+            b.paintIt = segment (texts[i], i == lit, grey, free);
+            b.setTitle (keyPrefix.substring (0, 1).toUpperCase() + keyPrefix.substring (1) + ", " + texts[i].replace (" x ", " by ") + (i == lit ? ", shown" : ""));
+
+            if (free)
+                ui::setHelp (b, title, grey ? hiddenWords : words_);
+        }
+    };
+
+    // the stack, in its well; empty while the amp is hidden
+    if (draw)
+    {
+        if (drawn.isNotEmpty())
+        {
+            picture ({ x0, yy, 64, 48 }, drawn);
+        }
+        else
+        {
+            ground ({ x0, yy, 64, 48 }, ui::bg3);
+            words ({ x0 + 4, yy, 56, 48 }, "No amp in the room", ui::small(), ui::text3, Justification::centred, 2);
+        }
+    }
+
+    // Head and Cab: lit is what the room draws; a click on another stores both parts as drawn now, so Matches turns off (V5, V9)
+    const auto heads = amp::headLooks(), cabs = amp::cabLooks();
+    StringArray headWords, cabWords;
+
+    for (auto& h : heads)   headWords.add (amp::lookWords (h));
+    for (auto& k : cabs)    cabWords.add (amp::lookWords (k));
+
+    const auto follows = rig.follows == "sound" ? String ("Matches the amp sound") : rig.follows == "plugin" ? String ("Matches the plugin") : String();
+    const auto choose = String ("Picture only: the sound is the same.") + dot + "Click: choose it" + (following && follows.isNotEmpty() ? ". " + follows + " turns off." : String());
+
+    if (draw)
+    {
+        words ({ xr, yy, 34, 22 }, "Head", ui::small(), ui::text2);
+        words ({ xr, yy + 26, 34, 22 }, "Cab", ui::small(), ui::text2);
+    }
+
+    group ("head", { xr + 34, yy, wr - 34, 22 }, headWords, heads, rig.generic ? heads.indexOf (headNow) : -1,
+           [this, cab = cabNow] (Member& t, const String& h) { return engine.setAmpLook (t, h, cab, t.ampBoard); },
+           [&] (int i) { return std::pair<String, String> (headWords[i] + ".", rig.generic && heads[i] == headNow ? String ("Picture only: the sound is the same.") : choose); });
+    group ("cab", { xr + 34, yy + 26, wr - 34, 22 }, cabWords, cabs, rig.generic ? cabs.indexOf (cabNow) : -1,
+           [this, head = headNow] (Member& t, const String& k) { return engine.setAmpLook (t, head, k, t.ampBoard); },
+           [&] (int i) { return std::pair<String, String> (cabWords[i] + ".", rig.generic && cabs[i] == cabNow ? String ("Picture only: the sound is the same.") : choose); });
+    yy += 52;
+
+    // Hide amp under the stack; the following choice beside it, where there is something to follow (V6, V8)
+    if (draw)
+    {
+        Look look;
+        look.enabled = free;
+        look.on = ! shown;
+        auto& hide = item ("hide amp", { x0, yy, 64, 22 }, "Hide amp", look, [this, cid] (Item&)
+        {
+            if (auto* t = engine.find (cid))
+                ampPictureChanged (engine.setAmpShown (*t, t->amp == noAmp));
+        }, "No amp or pedals stand in the room for " + whose + ". The sound is the same." + dot + (shown ? "Click: hide" : "Click: show the amp"));
+        hide.paintIt = segment ("Hide amp", ! shown, false, free);
+        hide.setTitle (String ("Hide amp, ") + (shown ? "off" : "on"));
+
+        if (follows.isNotEmpty())
+        {
+            Look m;
+            m.enabled = free;
+            m.on = following;
+            auto& toggle = item ("matches", { xr, yy, wr, 22 }, follows, m, clicked ([this, on = following] (Member& t) { return ! on && engine.setAmpLook (t, {}, {}, t.ampBoard); }),
+                                 grey ? hiddenWords
+                                      : (rig.follows == "sound" ? "The head and cab follow the amp sound and the cab " + ownerName + " has loaded."
+                                                                : "The amp looks like the one in " + pluginName + ".") + (following ? String() : dot + "Click: follow again"));
+            toggle.paintIt = segment (follows, following, grey, free);
+            toggle.setTitle (follows + (following ? ", on" : ", off"));
+        }
+    }
+
+    yy += 26;
+
+    // Tone King's colours, while the look follows the plugin: today's menu, unchanged (V6)
+    if (c.followsToneKing() && following && ampText != nullptr)
+    {
+        if (draw)
+        {
+            words ({ xr, yy, 70, 22 }, "Amp colour", ui::small(), ui::text2);
+            Look menu;
+            menu.menu = true;
+            menu.enabled = free;
+            item ("amp colour", { xr + 70, yy, wr - 70, 22 }, ampText (c), menu, [this, cid] (Item& i) { if (onAmpMenu != nullptr) onAmpMenu (cid, i.getScreenBounds()); },
+                  "How the amp looks in the room. The sound does not change." + dot + "Click: choose");
+        }
+
+        yy += 26;
+    }
+
+    // The pedals: what the row offers is which board the room draws (V7)
+    const auto picture_ = rig.boardKind == "picture";
+
+    if (draw)
+        words ({ x0, yy, 64, 22 }, "Pedals", ui::small(), ui::text2);
+
+    if (picture_)
+    {
+        const StringArray texts { "None", "1", "2", "3", "4" }, values { "none", "1", "2", "3", "4" };
+        group ("pedals", { xr, yy, wr, 22 }, texts, values, c.ampBoard == "none" ? 0 : jlimit (1, 4, pedalsNow),
+               [this] (Member& t, const String& v) { return engine.setAmpLook (t, t.ampHead, t.ampCab, v); },
+               [&] (int i) { return std::pair<String, String> (i == 0 ? String ("No pedals.") : pedalWords (i).substring (0, 1).toUpperCase() + pedalWords (i).substring (1) + ".",
+                                                               "Just a picture. Your pedals are inside " + pluginName + "." + dot + (i == 0 ? String ("Click: show none") : "Click: show " + String (i))); });
+    }
+    else
+    {
+        group ("pedals", { xr, yy, wr, 22 }, { "Shown", "None" }, { "", "none" }, c.ampBoard == "none" ? 1 : 0,   // (Shown only clears a "none")
+               [this] (Member& t, const String& v) { return engine.setAmpLook (t, t.ampHead, t.ampCab, v); },
+               [&] (int i) { return std::pair<String, String> (i == 0 ? "Shown." : "None.", i == 0 ? (builtIn ? "The pedals on " + ownerName + "'s board, as on the Pedals page." : String ("The pedalboard that goes with the plugin's amp."))
+                                                                                                 : String ("No pedals stand in the room. The sound is the same.")); });
+    }
+
+    yy += 26;
+
+    // ...and the line under them: a picture only, or the player's real board (V7)
+    if (picture_)
+    {
+        yy += wrapped ({ xr, yy, wr, 0 }, "Just a picture. Your pedals are inside " + pluginName + ".", {}, {}, ui::text3, draw) * 16 + 2;
+    }
+    else if (builtIn && c.processor() != nullptr)
+    {
+        const auto openPedals = [this, cid] (Item&)
+        {
+            if (auto* t = engine.find (cid))
+            {
+                engine.showPluginPage (*t, PluginPage::pedals);
+
+                if (onOpenPlugin != nullptr)
+                    onOpenPlugin (cid);
+            }
+        };
+        const auto before = asked.pedals > 0 ? "The " + (asked.pedals == 1 ? String ("one pedal") : pedalWords (asked.pedals)) + " on " + ownerName + "'s board, as on the"
+                                             : ownerName + "'s board is empty, so no pedals stand here. Add them on the";
+        yy += wrapped ({ xr, yy, wr, 0 }, before, "Pedals page", ".", ui::text3, draw, openPedals, "Where the pedals on the board are chosen." + dot + "Click: open it") * 16 + 2;
+    }
+
+    return yy - top;
+}
+
 void GearSidebar::layPlayer()
 {
     auto* m = instrument();
@@ -1051,10 +1483,11 @@ void GearSidebar::layPlayer()
             const auto chosen = cid == id;
             const auto top = y;
             const auto looks = chosen ? gear::looksFor (*c) : Array<int>();
-            const auto amp = chosen && ampText != nullptr ? ampText (*c) : String();
             const auto hasLooks = looks.size() > 1;
+            const auto ampTall = chosen ? layAmpPicture (*c, 0, false) : 0;   // (Amp picture: its height first, for the row's ground)
+            const auto said = chosen && (hasLooks || ampTall > 0) && lookSaid.isNotEmpty();
             const auto note = chosen && notShownNote != nullptr ? notShownNote (*c) : String();
-            const auto tall = 44 + (hasLooks ? 22 + 62 + 6 : 0) + (hasLooks && lookSaid.isNotEmpty() ? 20 : 0) + (amp.isNotEmpty() ? 30 : 0) + (note.isNotEmpty() ? 36 : 0);
+            const auto tall = 44 + (hasLooks ? 22 + 62 + 6 : 0) + (ampTall > 0 ? (hasLooks ? 0 : 22) + ampTall + 4 : 0) + (said ? 20 : 0) + (note.isNotEmpty() ? 36 : 0);
             const Rectangle<int> box { margin - 4, top, inner + 8, tall };
 
             if (chosen)
@@ -1156,22 +1589,24 @@ void GearSidebar::layPlayer()
                 }
 
                 y += 62 + 6;
-
-                if (lookSaid.isNotEmpty())
-                {
-                    words ({ margin + 4, y - 2, inner - 8, 18 }, lookSaid, ui::small(), ui::text2);
-                    y += 20;
-                }
             }
 
-            if (amp.isNotEmpty())
+            if (ampTall > 0)   // (Design/03-stage.md V2: in place of Amp shown; an acoustic has no pictures of its own, so the heading stands over it alone)
             {
-                words ({ margin + 4, y, 76, ui::controlHeight }, c->followsToneKing() ? "Amp colour" : "Amp shown", ui::body(), ui::text2);
-                Look menu;
-                menu.menu = true;
-                item ("amp", { margin + 84, y, inner - 88, ui::controlHeight }, amp, menu, [this, cid] (Item& i) { if (onAmpMenu != nullptr) onAmpMenu (cid, i.getScreenBounds()); },
-                      "How the amp looks in the room. The sound does not change." + dot + "Click: choose");
-                y += 30;
+                if (! hasLooks)
+                {
+                    words ({ margin + 4, y, inner - 8, 18 }, "How it looks (picture only)", ui::small(), ui::text2);
+                    y += 22;
+                }
+
+                layAmpPicture (*c, y, true);
+                y += ampTall + 4;
+            }
+
+            if (said)   // ("Only the picture changed. The sound is the same.", under whichever was changed last)
+            {
+                words ({ margin + 4, y - 2, inner - 8, 18 }, lookSaid, ui::small(), ui::text2);
+                y += 20;
             }
 
             if (note.isNotEmpty())
@@ -1757,6 +2192,12 @@ void GearSidebar::paintOverChildren (Graphics& g)
     g.setColour (ui::text3);
     g.setFont (ui::body());
     g.drawText ("Search", searchField.getBounds().reduced (9, 0), Justification::centredLeft, false);
+}
+
+void GearSidebar::visibilityChanged()
+{
+    if (! isVisible())
+        ampOpenFor = 0;
 }
 
 void GearSidebar::resized()

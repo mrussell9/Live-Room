@@ -12,7 +12,7 @@ def check(what, ok, detail=''):
 def second(): return get('/state')['secondInput']
 def drummer(): return next(m for m in get('/state')['members'] if any(r['id'] == lr.DRUMS for r in m['rig']))
 
-fresh_band()
+made_up_band()
 try:
     start()
     print('the queue between two clocks: a 440 Hz tone for two minutes of made-up time')
