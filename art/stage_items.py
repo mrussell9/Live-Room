@@ -6,7 +6,6 @@ for itself and for art/stage_catalogue.py. Imports bpy through art/render.py: a 
 # ----------------------------------------------------------------------------- item builders (art/render.py, without its scene reset)
 src = open(os.path.join(HERE, "render.py")).read().split("# ----------------------------------------------------------------------------- render setup")[0]
 src = src.replace("bpy.ops.wm.read_factory_settings(use_empty=True)", "")
-sys.argv = [saved[0], "--", "room", "unused"]
 RS = {"__file__": os.path.join(HERE, "render.py"), "__name__": "render_defs"}
 exec(compile(src, RS["__file__"], "exec"), RS)
 sys.argv = saved

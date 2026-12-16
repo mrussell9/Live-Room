@@ -1,22 +1,21 @@
-"""Downloads the free materials the studio room is built from into Assets/room/.
+"""Downloads the free materials in Assets/room/ that the Stage's rooms still use, should the folder ever need refilling.
 
     python3 art/fetch_room_assets.py
 
-Textures come from Poly Haven (CC0); the carpet photographs are from the
-Metropolitan Museum of Art's open-access collection via Wikimedia Commons (CC0).
-Each asset goes into its own folder. Files that are already present are skipped.
+Two Poly Haven texture sets (CC0): the plaster and the ceiling's boards of art/lookdev.py. One carpet photograph from
+the Metropolitan Museum of Art's open-access collection via Wikimedia Commons (CC0): the riser's rug in
+art/stage/study.json. Each asset goes into its own folder. Files that are already present are skipped.
+(The first room's floor, wall and two other carpets were taken out on 2026-12-15, docs/cleanup-old-stage.md step 2b.)
 """
 import json, os, sys, urllib.parse, urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Assets", "room")
 AGENT = {"User-Agent": "LiveRoomArtBuild/1.0"}
 
-TEXTURES = ["dark_wooden_planks", "raw_plank_wall", "weathered_brown_planks", "white_plaster_02"]
+TEXTURES = ["dark_wooden_planks", "white_plaster_02"]
 MODELS = []   # no furniture: the room is just walls, rugs and sound treatment
 RUGS = {   # folder name -> Wikimedia Commons file title
     "rug_kashan_a": "File:Silk Kashan Carpet MET DT5450.jpg",
-    "rug_kashan_b": "File:Silk Kashan Carpet MET DP227051.jpg",
-    "rug_kashan_c": "File:Silk Kashan Carpet MET DT5436.jpg",
 }
 
 

@@ -23,10 +23,8 @@ LIBRARY = {
     "pjbass":      dict(file="Bass/PJBass/fender_pj_bass.glb", kind="guitar", length=1.17),
     "pbass":       dict(file="Bass/PBass/percussion_bass_guitar.glb", kind="guitar", length=1.17,
                         paint_out=[(336, 768, 66)]),     # the hand-drawn peace sign on the body (the owner, 2026-12-15: off)
-    "ric4001":     dict(file="Bass/Rickenbacker4001/rickenbacker_4001.glb", kind="guitar", length=1.14),
     "drums_blue":  dict(file="Drums/drum_kit.glb", kind="prop", axis=0, size=2.2, drop_floor=True,
                         remove=("Circle.009",)),      # a spare cymbal left leaning against the floor tom
-    "drums_black": dict(file="Drums/drum_set.glb", kind="prop", axis=0, size=2.1, yaw=180),
     "keys":        dict(file="Keys/yamaha_keyboard.glb", kind="prop", axis=0, size=1.32),
     "mic":         dict(file="Microphone/microphone.glb", kind="prop", axis=2, size=1.65),
 }

@@ -34,8 +34,6 @@ if os.environ.get("LIVEROOM_BAND"):           # another band from study.json "ba
     R["band"] = R["bands"][os.environ["LIVEROOM_BAND"]]
 
 # the item builders, with their licence check
-src = open(os.path.join(HERE, "render.py")).read().split("# ----------------------------------------------------------------------------- render setup")[0]
-src = src.replace("bpy.ops.wm.read_factory_settings(use_empty=True)", "")
 G = dict(B)
 G.update({"radians": math.radians, "cos": math.cos, "Vector": B["Vector"], "np": __import__("numpy"), "math": math, "json": json, "os": os})
 G.update({"__file__": os.path.join(HERE, "stage_items.py"), "__name__": "stage_items", "HERE": HERE, "saved": saved})
@@ -228,25 +226,6 @@ def frames():
                                                   lens=18.0 / math.tan(f / 2), width=m.get("width"))
 
 
-if os.environ.get("LIVEROOM_STUDY_HOOK"):      # a script of our own run on the built scene (art/live_export.py, checks)
-    HOOK = {"scene": scene, "R": R, "B": B, "G": G, "HERE": HERE, "LOOK": LOOK}
-    sys.path.insert(0, HERE)
-    exec(compile(open(os.environ["LIVEROOM_STUDY_HOOK"]).read(), os.environ["LIVEROOM_STUDY_HOOK"], "exec"), {"HOOK": HOOK, "__name__": "hook"})
-
-if os.environ.get("LIVEROOM_EXPORT_TEST"):    # what exporting to a live engine takes (art/export_probe.py): stats, one amp, one pedal
-    sys.path.insert(0, HERE)
-    import export_probe
-    tops = {o.name: o for o in bpy.data.objects if o.parent is None}
-    amp_top = next(n for n in tops if n.startswith("g2.amp_"))
-    board_top = next(n for n in tops if n.startswith("board_") and tops[n].get("station") == "g2")
-    export_probe.run(scene, os.path.abspath(os.environ["LIVEROOM_EXPORT_TEST"]), amp_top, board_top)
-
-EEVEE = bool(os.environ.get("LIVEROOM_EEVEE"))
-if EEVEE and not os.environ.get("LIVEROOM_STUDY_BUILD_ONLY"):   # the real-time look test (art/eevee.py): Eevee, baked light
-    sys.path.insert(0, HERE)
-    import eevee
-    print("EEVEE: light bake %.1f s" % eevee.setup(scene, R, samples=SAMPLES), flush=True)
-
 times = {}
 for name, v in ([] if os.environ.get("LIVEROOM_STUDY_BUILD_ONLY") else frames()):
     if band_app_running():
@@ -262,8 +241,8 @@ for name, v in ([] if os.environ.get("LIVEROOM_STUDY_BUILD_ONLY") else frames())
     t = time.time()
     bpy.ops.render.render()
     sec = time.time() - t
-    bpy.data.images["Render Result"].save_render(os.path.join(OUT, name + ("_eevee" if EEVEE else "") + ".png"))
+    bpy.data.images["Render Result"].save_render(os.path.join(OUT, name + ".png"))
     times[name] = round(sec, 1)
-    print("RENDERED %-16s %6.1f s  %dx%d, %d samples%s" % (name, sec, r.resolution_x, r.resolution_y, SAMPLES, " (Eevee)" if EEVEE else ""), flush=True)
+    print("RENDERED %-16s %6.1f s  %dx%d, %d samples" % (name, sec, r.resolution_x, r.resolution_y, SAMPLES), flush=True)
 if times:
     json.dump(times, open(os.path.join(OUT, "times.json"), "w"), indent=1)
