@@ -2,7 +2,8 @@
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P art/floor_pedals.py -- \
         <out dir> <samples> <GPU|CPU> <master catalogue> <job> [<job> ...]
-    (LIVEROOM_STAGE_ROOM=equipment for the equipment room, as art/stage_catalogue.py)
+    (LIVEROOM_STAGE_ROOM=equipment for the equipment room, as art/stage_catalogue.py; =solo2 for the Solo room, whose
+    trial catalogue is at FLOOR_PEDALS_SCALE=0.5)
 
 The room, camera, plate and shadow method are art/stage_catalogue.py's own (it is run here as a library, its job "index"
 only); <master catalogue> is the raw catalogue the room's pictures were rendered in (its plate16.png and bare16.png are
@@ -44,7 +45,7 @@ for f in ("plate16.png", "bare16.png"):
         os.symlink(os.path.join(MASTER, f), dst)
 
 saved = sys.argv
-sys.argv = [saved[0], "--", OUT, SAMPLES, "1.0", DEVICE, "index"]
+sys.argv = [saved[0], "--", OUT, SAMPLES, os.environ.get("FLOOR_PEDALS_SCALE", "1.0"), DEVICE, "index"]   # (the catalogue's scale: a trial's 0.5)
 C = {"__file__": os.path.join(HERE, "stage_catalogue.py"), "__name__": "stage_catalogue"}
 exec(compile(open(C["__file__"]).read(), C["__file__"], "exec"), C)
 sys.argv = saved
@@ -230,7 +231,10 @@ def colour_error(exposure):
 
 def job_curves():
     e0 = scene.view_settings.exposure
-    lift = json.load(open(os.path.join(C["REPO"], "Assets", "stage", "equipment" if R["id"] == "equipment-room" else "catalogue", "stage.json"))).get("exposure", 0.0)
+    if "lift" in R.get("catalogue", {}):      # a new room's catalogue says its own (the Solo room's trial: none, as approved)
+        lift = R["catalogue"]["lift"]
+    else:
+        lift = json.load(open(os.path.join(C["REPO"], "Assets", "stage", "equipment" if R["id"] == "equipment-room" else "catalogue", "stage.json"))).get("exposure", 0.0)
     out = dict(view=scene.view_settings.view_transform, look=scene.view_settings.look, exposure=e0, lift=lift)
     for name, e in (("raw", e0), ("bright", e0 + lift)):
         x, y = view_table(e)

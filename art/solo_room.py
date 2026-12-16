@@ -353,7 +353,10 @@ def furnish(B, G, scene, stored=None):
         lean0 = radians(13.0)
         # each instrument turned a quarter about its own upright: its face (-Y) to the rack's +X, its width along +Y
         shapes = []
-        for m in models:
+        for m in models:                                   # (None: that slot empty; the catalogue renders one slot at a time)
+            if m is None:
+                shapes.append(None)
+                continue
             P = shape_of(m)
             Q = np.c_[-P[:, 1], P[:, 0], P[:, 2]]
             shapes.append((m, Q, float(Q[:, 0].max() - Q[:, 0].min())))
@@ -370,7 +373,7 @@ def furnish(B, G, scene, stored=None):
             xm = float(Q[lo, 0].min() + Q[lo, 0].max()) / 2
             return float(np.abs(Q[lo, 0] - xm).max()), float(xm - Q[:, 0].min()), float(Q[:, 0].max() - xm)
         every = [m for m in ("strat", "lespaul", "es335", "acoustic", "pbass", "pjbass") if m in RS["models"].LIBRARY]
-        allq = {m: Q for m, Q, _ in shapes}
+        allq = {sh[0]: sh[1] for sh in shapes if sh is not None}
         for m in every:                                    # the slots fit every instrument the app can store, not only these
             if m not in allq:
                 P = shape_of(m)
@@ -413,9 +416,12 @@ def furnish(B, G, scene, stored=None):
                     if abs(px_) < L / 2 - 0.03:
                         tube((px_, yb - 0.045, zc + 0.010), (px_, yb + 0.045, zc + 0.010), 0.012, pad)
             necks = {}
-            for i, (m, Q, thick) in enumerate(shapes):
+            for i, sh in enumerate(shapes):
                 if i >= n_slots:
                     break
+                if sh is None:
+                    continue
+                m, Q, thick = sh
                 x = xs[n_slots - 1 - i]                     # the first in the list at the front end
                 # its lower edge sits in the cradle's trough, which lets it stand up to 3 cm forward or back; at what lean,
                 # nearest 13 degrees, does its neck rest on the bar with the edge inside the trough
@@ -452,6 +458,10 @@ def furnish(B, G, scene, stored=None):
                 for sx in (-1, 1):
                     px_ = necks.get(x, x) + sx * 0.030
                     tube((px_, yn - 0.004, zn + 0.010), (px_, yn - 0.050, zn + 0.060), 0.010, pad)
+        # where each slot is in the room (slot 1 the front end), for the catalogue's draw order and its checks
+        RACK_INFO.update(length=L, pitch=pitch, centre=(RX - cy_ * math.sin(a_), RY + cy_ * math.cos(a_), 0.0),
+                         slots=[(RX + x * math.cos(a_) - yb * math.sin(a_), RY + x * math.sin(a_) + yb * math.cos(a_), 0.40)
+                                for x in reversed(xs)])
         spans.sort(key=lambda t: t[1])
         for (a, a0, a1), (b, b0, b1) in zip(spans, spans[1:]):
             report.append("between %s and %s: %.3f m clear" % (a, b, b0 - a1))
@@ -509,17 +519,24 @@ def furnish(B, G, scene, stored=None):
     # ---------------------------------------------------------------- the player's gear that is not live (owner, 2026-12-15):
     # only what the player has; nothing at all when they have nothing else
     stored = stored or {}
-    # the keyboard, when the player has one and it is not live: against the left wall, under the absorbers
+    # (A2, 2026-12-16: each storage piece and each stool is also a builder of its own, returned to the caller, so the
+    # catalogue can render one at a time: art/stage_catalogue.py, rooms with "places")
     walls = [(w["pos"], w.get("yaw", -90)) for w in ST["wall"]] if ST.get("wall") else \
         [(p_, -90) for p_ in MK.get("wall", [[lwall + 0.30, 3.78]])]
-    for n_, ((kx, ky), kyaw) in enumerate(walls[:int(stored.get("keys", 0))]):
+
+    def store_keys(n_):
+        """the keyboard, when the player has one and it is not live: against the left wall, under the absorbers"""
+        (kx, ky), kyaw = walls[n_]
         claim("keyboard %d" % (n_ + 1), kx, ky, 1.45, 0.55, kyaw, 0, 1.1)
         with group("solo_keys", (kx, ky, 0.0), (0, 0, radians(kyaw))):     # -90: its front toward +X; 180: toward the camera
             G["builder"]("keys")()
 
-    # the kit, when the player has one and it is not live: three drum cases stacked by the right wall, the cymbal bag
-    # leaning on them
-    if stored.get("cases"):
+    cases_turns = rnd.getstate()          # (the cases' turns the same at every build)
+
+    def store_cases():
+        """the kit, when the player has one and it is not live: three drum cases stacked by the wall, the cymbal bag
+        leaning on them"""
+        rnd.setstate(cases_turns)
         dx_, cy = ST["cases"]["pos"] if ST.get("cases") else MK.get("cases", (rwall - 0.30, 4.78))
         bx_, by_, byaw = (ST.get("cases") or {}).get("bag", (-0.42, 0.0, -90))     # the cymbal bag, from the cases' centre
         drum_case(dx_, cy, 0.0, 0.27, 0.46, "black", "drum_case_a")
@@ -531,20 +548,13 @@ def furnish(B, G, scene, stored=None):
             box((0.10, 0.025, 0.02), (0, 0.61, 0.03), m=web, bev=0.005)
         claim("cymbal bag", dx_ + bx_, cy + by_, 0.26, 0.62, byaw + 90, 0, 0.62)
 
-    # the player's other guitars and basses: a three-slot floor rack by the right wall, turned 10 degrees toward the room,
-    # each instrument in its own model and finish, facing the room; none when there are none; beyond three, the first three
-    rack = list(stored.get("rack", []))[:(ST.get("rack") or MK.get("rack", {})).get("slots", 5)]
-    if rack:
-        build_rack(rack)
-
-    # a stool at each guitar or bass place that is live (owner, 2026-12-15): beside the stand, on the outside
-    # (A1: the stool is the spot <place>.stool of the room file's "places", where it stands in the room; the mock-up's
-    # offsets from the stand if absent)
     stools = (R.get("places") or {}).get("stools", {})
-    for st in R["stations"]:
+
+    def stool_at(st, live_):
+        """a stool at a guitar or bass place (owner, 2026-12-15): beside the stand, on the outside. (A1: the stool is the
+        spot <place>.stool of the room file's "places", where it stands in the room; the mock-up's offsets from the stand
+        if absent.) Checked against everything that can stand at the other places, and what is live at its own."""
         sid = st["id"] + ".stand"
-        if sid not in live:
-            continue
         if st["id"] in stools:
             (x_, y_), yaw_ = stools[st["id"]]["pos"], stools[st["id"]]["yaw"]
         elif st["id"] in MK.get("stools", {}):
@@ -553,11 +563,24 @@ def furnish(B, G, scene, stored=None):
             sgn = 1 if sp["pos"][0] > 0.05 else -1
             x_, y_, yaw_ = sp["pos"][0] + sgn * ax, sp["pos"][1] + dy, -sgn * yaw
         else:
-            continue
-        # against everything that can stand at the other places, and what is live at its own
-        mine = ["the place (%s)" % x["id"] for x in st["spots"] if x["id"] not in live]
+            return False
+        mine = ["the place (%s)" % x["id"] for x in st["spots"] if x["id"] not in live_]
         claim("stool at " + st["id"], x_, y_, 0.44, 0.44, 0, 0, 0.8, ignore=mine)
         player_stool(G, x_, y_, yaw_)
+        return True
+
+    for n_ in range(min(len(walls), int(stored.get("keys", 0)))):
+        store_keys(n_)
+    if stored.get("cases"):
+        store_cases()
+    # the player's other guitars and basses on the floor rack, each in its own model and finish; none when there are none;
+    # beyond the slots, the first ones
+    rack = list(stored.get("rack", []))[:(ST.get("rack") or MK.get("rack", {})).get("slots", 5)]
+    if rack:
+        build_rack(rack)
+    for st in R["stations"]:
+        if st["id"] + ".stand" in live:
+            stool_at(st, live)
 
     session_light(MK.get("light"), R, scene, box, pbr)
     for o in bpy.data.objects:            # no mirror image of the big soft lights in lacquer and chrome
@@ -567,6 +590,17 @@ def furnish(B, G, scene, stored=None):
     import lookdev
     lookdev.strip_logos()
     patch_pictures()
+    n_taken = len(taken)
+
+    def forget():
+        """Back to the room as furnished: what the builders claimed since is let go (the caller removes the objects)."""
+        del taken[n_taken:]
+
+    return dict(rack=build_rack, rack_info=RACK_INFO, keys=store_keys, walls=walls, cases=store_cases, stool=stool_at,
+                forget=forget, slots=(ST.get("rack") or MK.get("rack", {})).get("slots", 5))
+
+
+RACK_INFO = {}
 
 
 def session_light(L, R, scene, box, pbr):

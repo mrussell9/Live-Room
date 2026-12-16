@@ -61,14 +61,31 @@ scene, R, B, G, TURNS = STUDY["scene"], STUDY["R"], STUDY["B"], STUDY["G"], STUD
 RS, SPOT, builder, group, ITEMS, ITEM = G["RS"], B["SPOT"], G["builder"], G["group"], G["ITEMS"], G["ITEM"]
 PARTS = lookdev.apply.parts
 
+# The Solo and Small rooms (docs/rooms-plan.md 3.5, step A2): a room file with "places" is furnished by art/solo_room.py
+# (its walls, light, and the builders of its storage area and stools), as art/solo_mockup.py does for the approved
+# mock-ups; its "catalogue" block names the view and the safe frame of the catalogue (and whether the plate has depth of
+# field: not, so the plate and the layers agree). Its pieces: every place's own as in the Big room, plus the stool at a
+# guitar or bass place and the storage spots (rooms-plan 12.1): store.rack (the frame), store.rack1..n, store.wall1..k,
+# store.cases.
+NEW_ROOM = bool(R.get("places"))
+CAT = R.get("catalogue", {})
+FURNISHED = None
+if NEW_ROOM:
+    import solo_room
+    FURNISHED = solo_room.furnish(B, G, scene, {})
+    for o in bpy.data.objects:                 # the overheads' leads ran to the live room's stage box: off
+        if o.name.startswith("lead_overhead"):
+            o.hide_render = True
+
 
 # ----------------------------------------------------------------------------- the camera and the master
 # The approved view is views.home_a. The master keeps its position, direction and scale and adds a margin all round, so
 # the lens is 17 mm x 3840 / 6000. SAFE is what every window shows whole: the approved width, and the height of it that
 # a 1440 x 900 window shows, so there the room is exactly the approved picture.
-HOME = R["views"]["home_a"]
+HOME = R["views"][CAT.get("view", "home_a")]
 MW, MH = R["master"]
-SAFE = R["safe"]
+SAFE = CAT.get("safe", R["safe"])
+DOF = bool(HOME.get("fstop")) and CAT.get("dof", True)
 VIEW_W, VIEW_H = SAFE[2], SAFE[2] * 0.6                       # the approved frame, in master pixels
 W, H = MASTER_W, MASTER_H = round(MW * SCALE), round(MH * SCALE)
 r = scene.render
@@ -76,9 +93,9 @@ cam = scene.camera
 cam.location = HOME["pos"]
 cam.rotation_euler = (radians(90 + HOME["pitch"]), 0, radians(HOME["heading"]))
 cam.data.lens, cam.data.sensor_width, cam.data.sensor_fit = HOME["lens"] * VIEW_W / MW, 36.0, "HORIZONTAL"
-cam.data.clip_start = 0.05
+cam.data.clip_start = HOME.get("clip", 0.05)                  # (the Solo room's view is from behind the front wall: cut away)
 cam.data.dof.use_dof = False                                  # (at 17 mm and this distance it was under a pixel)
-if HOME.get("fstop"):                                         # the equipment room behind the gear is out of focus (render(): not the gear itself)
+if DOF:                                         # the equipment room behind the gear is out of focus (render(): not the gear itself)
     lookdev.per_view(scene, cam, HOME)
 bpy.context.view_layer.update()
 CAM_POS, CAM_ROT = Vector(HOME["pos"]), cam.rotation_euler.to_matrix()
@@ -107,19 +124,28 @@ def depth(p):
 
 # ----------------------------------------------------------------------------- the app's places (Source/StagePlaces.cpp)
 def app_places():
-    """The app's table of places, read from its source, so the index cannot say something else."""
+    """The app's table of places for this room, read from its source, so the index cannot say something else."""
     if R["id"] == "equipment-room":       # not the app's places: the player's own, nobody is seated in them (equipment.json)
         return [(st["id"], st["name"], st["id"]) for st in R["stations"]], {}
     src_ = open(os.path.join(REPO, "Source", "StagePlaces.cpp")).read()
-    body = src_[src_.index("Plan makePlan()"):src_.index("const Plan& plan()")]
-    rows = re.findall(r'\{ "(\w+)",\s*"([^"]+)",\s*(?:\{[^}]*\}|floor),\s*"(\w+)" \}', body)
-    prefer = {k: re.findall(r'"(\w+)"', v) for k, v in re.findall(r"p\.(drums|guitar|bass|keys|vocals)\s*=\s*\{([^}]*)\}", body)}
-    assert len(rows) == len(PLACES) and {a for _, _, a in rows} == set(PLACES) and len(prefer) == 5, rows
+    want = (R.get("places") or {}).get("room", "woodroom-b")
+    body = next(b for b in re.split(r"\nPlan make\w+\(\)", src_) if 'p.roomId = "%s"' % want in b)
+    body = body[:body.index("return p;")]
+    rows = re.findall(r'\{ "(\w+)",\s*"([^"]+)",\s*(?:\{[^}]*\}|\w+),\s*"(\w+)",\s*(?:"[^"]*"|\{\})\s*\}', body)
+    prefer = {}
+    for stmt in body.split(";"):                  # (p.drums = p.guitar = ... = StringArray { "solo" } names several at once)
+        for key in re.findall(r"p\.(drums|guitar|bass|keys|vocals)\s*=", stmt):
+            prefer[key] = re.findall(r'"(\w+)"', stmt[stmt.rindex("="):])
+    assert len(rows) == len(PLACES) and {a for _, _, a in rows} == set(PLACES) and len(prefer) == 5, (rows, prefer)
+    if R.get("places"):                           # and the room file's own table, which the code was copied from
+        assert [(i, n) for i, n, _ in rows] == [(st["id"], st["name"]) for st in R["places"]["stations"]], rows
+        assert prefer == R["places"]["prefer"], prefer
     return rows, prefer
 
 
 APP_PLACES, PREFER = app_places()
 APP_ID = {art: app for app, _, art in APP_PLACES}
+APP_ID["store"] = "store"                     # the storage area: not a place, its spots' station (rooms-plan 12.1)
 
 
 # ----------------------------------------------------------------------------- spots, items and what goes with what
@@ -142,7 +168,38 @@ def spots():
         pos, _ = pedals.board_pose(SPOT[p + ".stand"], R.get("boards", {}).get(p))
         out[p + ".board"] = (p, "board", depth((*pos, 0.0)))
         out[p + ".lead"] = (p, "lead", (out[p + ".amp"][2] + out[p + ".stand"][2]) / 2)
+    for p, s in ((R.get("places") or {}).get("stools") or {}).items():
+        out[p + ".stool"] = (p, "stool", depth((*s["pos"], 0.0)))
+    if NEW_ROOM:
+        ri = STORE_RACK
+        for k, pos in enumerate(ri["slots"]):
+            out["store.rack%d" % (k + 1)] = ("store", "rack", depth(pos))
+        # the frame under every instrument on it (where it is in front of one, the instrument's picture is cut by it)
+        out["store.rack"] = ("store", "rackframe", max(depth(pos) for pos in ri["slots"]) + 0.01)
+        for k, ((x, y), _) in enumerate(FURNISHED["walls"]):
+            out["store.wall%d" % (k + 1)] = ("store", "wall", depth((x, y, 0.5)))
+        if R.get("storage", {}).get("cases"):
+            out["store.cases"] = ("store", "cases", depth((*R["storage"]["cases"]["pos"], 0.4)))
     return out
+
+
+def under(o, prefix):
+    while o is not None:
+        if o.name.startswith(prefix):
+            return True
+        o = o.parent
+    return False
+
+
+STORE_RACK = None
+if NEW_ROOM:      # the rack once, empty: where its slots are; and every instrument's model loaded (kept hidden, solo_source_*)
+    _before = set(bpy.data.objects)
+    FURNISHED["rack"]([None] * FURNISHED["slots"])
+    for o in [o for o in bpy.data.objects if o not in _before and not under(o, "solo_source_")]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    FURNISHED["forget"]()
+    STORE_RACK = dict(FURNISHED["rack_info"])
+    print("STORAGE rack %.2f m, %d slots %.3f apart" % (STORE_RACK["length"], len(STORE_RACK["slots"]), STORE_RACK["pitch"]), flush=True)
 
 
 SPOTS = spots()
@@ -152,9 +209,17 @@ for p in PLACES:
         assert ORDER[p + ".amp"] < ORDER[p + ".lead"] < ORDER[p + ".stand"] < ORDER[p + ".board"], p
 
 
+STORE_ITEMS = {"rackframe": ["rack"], "rack": ["strat", "lespaul", "es335", "acoustic", "pbass", "pjbass"], "wall": ["keys"],
+               "cases": ["drum_cases"], "stool": ["stool"]}
+
+
 def items_for(spot):
     kind = SPOTS[spot][1]
-    return [i["id"] for i in ITEMS["items"] if i["kind"] == kind]
+    if kind in STORE_ITEMS:
+        return STORE_ITEMS[kind]
+    out = [i["id"] for i in ITEMS["items"] if i["kind"] == kind]
+    keep = CAT.get("items", {}).get(kind)            # a room's catalogue may offer fewer (the new rooms: the generic gear first)
+    return [i for i in out if i.startswith(tuple(keep))] if keep else out
 
 
 def band_items(name):
@@ -234,6 +299,8 @@ def place_item(spot, item, whole=False):
     before = set(bpy.data.objects)
     place, kind, _ = SPOTS[spot]
     cutters = []
+    if kind in STORE_ITEMS:
+        return place_stored(spot, kind, item, before)
     if kind in ("board", "lead"):
         amp = {"board_toneking": "toneking_cream", "board_nolly": "nolly_crunch_crunch", "lead_toneking": "toneking_cream"}.get(item)
         if item.startswith(("nam_board_", "lead_nam_")):        # the built-in amp's loose pedals: one lead whatever the count (art/nam_board.py)
@@ -269,6 +336,32 @@ def place_item(spot, item, whole=False):
         for o in OVERHEADS:
             o.hide_render = False
         seen += OVERHEADS
+    return seen, new, cutters
+
+
+def place_stored(spot, kind, item, before):
+    """A storage piece or a stool (art/solo_room.py's builders). A rack slot's instrument is cut by the frame where the
+    frame is in front of it (the frame is drawn under it, as its own picture); the frame's yokes stand where an empty
+    slot's would."""
+    if kind == "rackframe":
+        FURNISHED["rack"]([None] * FURNISHED["slots"])
+    elif kind == "rack":
+        models = [None] * FURNISHED["slots"]
+        models[int(spot[len("store.rack"):]) - 1] = item
+        FURNISHED["rack"](models)
+    elif kind == "wall":
+        FURNISHED["keys"](int(spot[len("store.wall"):]) - 1)
+    elif kind == "cases":
+        FURNISHED["cases"]()
+    elif kind == "stool":
+        st = PLACES[spot.split(".")[0]]
+        assert FURNISHED["stool"](st, {st["id"] + ".stand"}), spot
+    FURNISHED["forget"]()
+    lookdev.strip_logos()
+    bpy.context.view_layer.update()
+    new = [o for o in bpy.data.objects if o not in before and not under(o, "solo_source_")]
+    cutters = [o for o in new if o.type in ("MESH", "CURVE") and not o.hide_render and not under(o, "solo_rack_slot")] if kind == "rack" else []
+    seen = [o for o in new if o.type in ("MESH", "CURVE") and not o.hide_render and o not in cutters]
     return seen, new, cutters
 
 
@@ -378,7 +471,7 @@ def render(path, box=None, transparent=False, mode="RGB", depth="8", label="", h
     W, H = (MASTER_W // 2, MASTER_H // 2) if half else (MASTER_W, MASTER_H)
     r.resolution_x, r.resolution_y = W, H
     r.film_transparent = transparent
-    cam.data.dof.use_dof = bool(HOME.get("fstop")) and not transparent
+    cam.data.dof.use_dof = DOF and not transparent
     if box is None:
         r.use_border = False
         x, y, w, h = 0, 0, W, H
@@ -757,6 +850,8 @@ def everything(place=None):
 
 def pilot():
     out = []
+    if NEW_ROOM:
+        return out
     if R["id"] == "equipment-room":
         for b in ("guitarist", "guitarist2", "drummer", "guitarist3", "drummer3"):
             out += [t for t in band_items(b).items() if t not in out]
@@ -862,7 +957,7 @@ def job_floor():
 
 # ----------------------------------------------------------------------------- the geometry checks, and the name tags
 GW, GH = MW // 4, MH // 4
-AMP_SHAPES = ["toneking_cream", "nolly_clean_clean", "nolly_crunch_crunch", "nolly_rhythm_rhythm", "nolly_lead_lead", "darkglass_2x10", "darkglass_8x10", "plain_combo", "plain_basscab"]
+AMP_SHAPES = ["nam_plain_1x12", "nam_plain_4x12", "nam_bass_4x10", "toneking_cream", "nolly_clean_clean", "nolly_crunch_crunch", "nolly_rhythm_rhythm", "nolly_lead_lead", "darkglass_2x10", "darkglass_8x10", "plain_combo", "plain_basscab"]
 BOARD_SHAPES = ["board_toneking", "board_nolly", "board_darkglass_b7k", "board_darkglass_vdu"]
 
 
@@ -882,7 +977,7 @@ def job_order():
     sx, sy, sw, sh = [v / 4 for v in SAFE]
     for spot in SPOTS:
         kind = SPOTS[spot][1]
-        for item in {"amp": AMP_SHAPES}.get(kind, items_for(spot)):
+        for item in {"amp": [a for a in AMP_SHAPES if a in items_for(spot)]}.get(kind, items_for(spot)):
             made = place_item(spot, item)
             maps[spot, item] = d = pedals.depth_map(cam, made[0], (GW, GH))
             if made[2]:                                        # the amp cuts its lead's picture
@@ -944,6 +1039,7 @@ def job_tags(gear=None):
     pt = SAFE[2] / 4 / tg["safeWidthPt"]                        # quarter pixels per point
     tw, th = tg["widthPt"] * pt, tg["heightPt"] * pt
     mine = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] != "lead"], axis=0) for p in PLACES}
+    stored = np.any([m for s, m in gear.items() if SPOTS[s][0] == "store"] or [np.zeros((GH, GW), bool)], axis=0)   # (the storage area: other gear)
     core = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] in ("stand", "keys", "mic", "kit")], axis=0) for p in PLACES}
     pts = {p: np.argwhere(m)[::7, ::-1].astype(float) for p, m in core.items()}
     mics = {p: np.any([m for s, m in gear.items() if SPOTS[s][0] == p and SPOTS[s][1] == "mic"], axis=0) for p in PLACES
@@ -969,9 +1065,9 @@ def job_tags(gear=None):
                 sl = (slice(int(rect[1]), int(rect[3]) + 1), slice(int(rect[0]), int(rect[2]) + 1))
                 area = mine[p][sl].size
                 over_near = sum(mine[q][sl].sum() for q in PLACES if q != p and near_y[q] < near_y[p] + 0.3) / area
-                over_far = sum(mine[q][sl].sum() for q in PLACES if q != p and near_y[q] >= near_y[p] + 0.3) / area
+                over_far = (sum(mine[q][sl].sum() for q in PLACES if q != p and near_y[q] >= near_y[p] + 0.3) + stored[sl].sum()) / area
                 d = {q: float(np.min(np.hypot(*(pts[q] - (cx, cy)).T))) / pt for q in PLACES}
-                rival = min(d[q] for q in PLACES if q != p)
+                rival = min([d[q] for q in PLACES if q != p] or [1e9])
                 below = max(0.0, cy - lowest) / pt if lowest is not None else 0.0   # points the tag's centre sits below that edge
                 g = int(tg["gapPt"] * pt)                       # with a gap either side, so the tag does not graze the pole
                 on_mic = bool((mics[p][sl[0], max(0, sl[1].start - g):sl[1].stop + g].mean(axis=0) >= 0.9).any()) if p in mics else False   # a pole runs top to bottom through it; a cable does not
@@ -1001,14 +1097,18 @@ TAGS = {s_["art"]: dict(anchor=s_["tagAnchor"], width=s_["tagWidth"]) for s_ in 
 
 def write_index():
     s = SCALE
+    # (a new room's places are "floor": the seating is the app's table, which says who each takes)
     stations = [dict(id=app, name=name, art=art, kind="drum" if art == "d1" else "floor", tagAnchor=TAGS.get(art, {}).get("anchor"), tagFloats=False,
                      tagWidth=TAGS.get(art, {}).get("width"), floor=FLOOR.get(art)) for app, name, art in APP_PLACES]
     amps = [i["id"] for i in ITEMS["items"] if i["kind"] == "amp" and lead_for(i["id"])]
-    index = dict(room=R["id"].replace("-study", ""), roomVersion=R["version"], blender=bpy.app.version_string, master=[W, H], safe=safe_box(), scale=s, samples=SAMPLES,
+    index = dict(room=(R.get("places") or {}).get("room") or R["id"].replace("-study", ""), roomVersion=R["version"], blender=bpy.app.version_string, master=[W, H], safe=safe_box(), scale=s, samples=SAMPLES,
                  plate={"png": "plate.png", "jpeg": "plate.jpg", "smaller": [{"png": "plate@75.png", "scale": 0.75}]},
                  standIn=ITEMS["standIn"], plain=ITEMS["plain"], leads={a: lead_for(a) for a in amps}, prefer=PREFER, stations=stations,
                  spots=[dict(id=k, station=APP_ID[SPOTS[k][0]], kind=SPOTS[k][1], order=ORDER[k]) for k in sorted(SPOTS, key=ORDER.get)],
                  oneOf=R.get("oneOf", []), layers=LAYERS, truth=TRUTH, pauses=OLD_PAUSES + PAUSES)
+    for k in ("pedals", "pedalsTruth"):       # (written by art/floor_pedals_post.py: kept)
+        if k in old:
+            index[k] = old[k]
     json.dump(index, open(STAGE_JSON + ".new", "w"), indent=1)
     os.replace(STAGE_JSON + ".new", STAGE_JSON)
     write_credits(ITEMS, OUT)

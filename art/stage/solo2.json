@@ -601,10 +601,14 @@
    "solo.stand",
    "solo.amp",
    "solo.board",
-   "solo.lead"
-  ],
-  [
-   "solo.mic"
+   "solo.lead",
+   "solo.stool",
+   "solo.pedal1",
+   "solo.pedal2",
+   "solo.pedal3",
+   "solo.pedal4",
+   "solo.pedal5",
+   "solo.pedal6"
   ]
  ],
  "boards": {
@@ -856,5 +860,29 @@
     -90
    ]
   }
+ },
+ "catalogue": {
+  "note": "A2 (docs/rooms-plan.md step A2, 2026-12-16): the catalogue's view is the approved home view, its 22 mm frame as the safe frame's width, inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree. The trial offers the generic gear only: the built-in amp's sixteen stacks and the plain amps, their leads and chains.",
+  "view": "home",
+  "safe": [
+   1080,
+   800,
+   3840,
+   1970
+  ],
+  "dof": false,
+  "items": {
+   "amp": [
+    "nam_",
+    "plain_"
+   ],
+   "lead": [
+    "lead_nam_"
+   ],
+   "board": [
+    "nam_board_"
+   ]
+  },
+  "lift": 0.0
  }
 }
