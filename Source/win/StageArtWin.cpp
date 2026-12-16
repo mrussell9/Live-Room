@@ -46,7 +46,7 @@ namespace stage
 //==============================================================================
 // stage.json: not read here
 
-std::unique_ptr<Catalogue> Catalogue::read (const File&, String& error, Room)
+std::unique_ptr<Catalogue> Catalogue::read (const File&, String& error, Room, const Plan*)
 {
     error = "the rooms' pictures are not built for Windows yet (docs/windows-port-plan.md, step W6)";
     return {};
@@ -201,9 +201,9 @@ Rectangle<double> cropFor (const Catalogue& c, double, double)
     return c.safe.toDouble();
 }
 
-File artFolder (Room)
+File artFolder (Room, const String&)
 {
-    return {};   // (no folder: both rooms are drawn plain. LIVEROOM_STAGE_ART and LIVEROOM_EQUIPMENT_ART are not read here)
+    return {};   // (no folder: every room is drawn plain. LIVEROOM_STAGE_ART and LIVEROOM_EQUIPMENT_ART are not read here)
 }
 
 int64 footprint()

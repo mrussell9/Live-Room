@@ -7,6 +7,12 @@
 #      room (its pixels: dark everywhere but the words' band) and is written out to be looked at.
 #   2. LIVEROOM_STAGE_ART at a catalogue drawn for other places (the app's set with one place renamed): refused, the
 #      plain room, and the copy's log says why.
+#   3. Each of the three rooms (docs/rooms-plan.md 8, 18; step U1): the Big room with the app's own pictures; the band
+#      moved to the Small room and then the Solo room, which have no pictures in the app yet, is the plain room with the
+#      same words (Design/09-rooms.md R8); back in the Big room, its pictures again. Pictures of each, to look at.
+#   4. One room's pictures offered to another (rooms-plan 5.2): the app's Big room set with its `room` said to be the
+#      Small room's is refused for the Big room (LIVEROOM_STAGE_ART), and the Big room's own set offered as the Small
+#      room's (LIVEROOM_SMALL_ART) is refused there; each the plain room, the log saying why.
 # Silent test copy with its own data folder and the made-up band (Tests/lr.py, NO_PLUGINS); never the real app. Nothing
 # is recorded or heard.
 #   python3 Tests/stage_plain.py [picture folder]      (default build-art/handoff/plain-room; look at the pictures)
@@ -69,12 +75,14 @@ def png_pixels(path):
         rows.append([tuple(line[x * bpp:x * bpp + 3]) for x in range(w)]); prev = line
     return w, h, rows
 
-def start(stage_art=None):
+def start(stage_art=None, bundled=False, small_art=None):
     lr.made_up_band()
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    if stage_art: os.environ['LIVEROOM_STAGE_ART'] = stage_art; os.environ.pop('LIVEROOM_NO_STAGE_ART', None)
-    else: os.environ.pop('LIVEROOM_STAGE_ART', None); os.environ['LIVEROOM_NO_STAGE_ART'] = '1'
+    for v in ('LIVEROOM_STAGE_ART', 'LIVEROOM_SMALL_ART', 'LIVEROOM_SOLO_ART', 'LIVEROOM_NO_STAGE_ART'): os.environ.pop(v, None)
+    if stage_art: os.environ['LIVEROOM_STAGE_ART'] = stage_art
+    if small_art: os.environ['LIVEROOM_SMALL_ART'] = small_art
+    if not (stage_art or small_art or bundled): os.environ['LIVEROOM_NO_STAGE_ART'] = '1'
     pid = lr.start(wait_for_kit=False, args=('--size', str(SIZE[0]), str(SIZE[1])))
     time.sleep(2)
     run('do tab stage', 'size %d %d' % SIZE, 'wait 800')
@@ -153,6 +161,77 @@ else:
     finally:
         lr.stop()
         os.environ.pop('LIVEROOM_STAGE_ART', None)
+
+def engine(line, wait=900): return run('do engine ' + line, 'wait %d' % wait)
+def plain_words(d): return (d.get('roomPlain') or {}).get('title') == TITLE and (d.get('roomPlain') or {}).get('text') == TEXT
+def settled(d, room):
+    """the Stage has read the band's room (U1) and, with pictures, has the first picture of it on screen"""
+    for _ in range(30):
+        if d.get('roomShown') == room and (not d.get('photoreal') or (d.get('roomView') or {}).get('frame')): return d
+        time.sleep(0.3); d = dump()
+    return d
+
+print('== 3. the three rooms (U1)')
+if not os.path.exists(BUNDLED + '/stage.json'):
+    print('NOT CHECKED: no set of pictures in the bundle (%s)' % BUNDLED)
+else:
+    start(bundled=True)
+    try:
+        d = settled(dump(), lr.BIG_ROOM)
+        check('the Big room: the app\'s pictures (%s, room %s, %s)' % (d.get('photoreal'), d.get('roomShown'), d.get('artFolder')),
+              d.get('photoreal') is True and d.get('roomShown') == lr.BIG_ROOM and d.get('artFolder', '').endswith('/stage'))
+        run('do stagetab quiet', 'wait 300', 'shot %s/04-big-room.png' % SHOTS)
+        engine('room ' + lr.SMALL_ROOM)
+        d = settled(dump(), lr.SMALL_ROOM)
+        check('moved to the Small room: no pictures in the app yet, so the plain room (%s, room %s, folder %r)' % (d.get('photoreal'), d.get('roomShown'), d.get('artFolder')),
+              d.get('photoreal') is False and d.get('roomShown') == lr.SMALL_ROOM and d.get('artFolder') == '')
+        check('...with the plain room\'s own words, unchanged by the room (R8): %r' % (d.get('roomPlain'),), plain_words(d))
+        check('...and the whole band still in the strip (%d markers)' % len(d['markers']), len(d['markers']) == 3)
+        run('do stagetab quiet', 'wait 300', 'shot %s/05-small-room-plain.png' % SHOTS)
+        for m in state()['members'][1:]:
+            do('remove %d now' % m['id'], 600)
+        engine('room ' + lr.SOLO_ROOM)
+        d = settled(dump(), lr.SOLO_ROOM)
+        check('one player, moved to the Solo room: the plain room (%s, room %s, %d marker)' % (d.get('photoreal'), d.get('roomShown'), len(d['markers'])),
+              d.get('photoreal') is False and d.get('roomShown') == lr.SOLO_ROOM and d.get('artFolder') == '' and plain_words(d) and len(d['markers']) == 1)
+        run('do stagetab quiet', 'wait 300', 'shot %s/06-solo-room-plain.png' % SHOTS)
+        engine('room ' + lr.BIG_ROOM)
+        d = settled(dump(), lr.BIG_ROOM)
+        check('back in the Big room: its pictures again, and a picture on screen (%s, room %s, frame %s)' % (d.get('photoreal'), d.get('roomShown'), bool((d.get('roomView') or {}).get('frame'))),
+              d.get('photoreal') is True and d.get('roomShown') == lr.BIG_ROOM and bool((d.get('roomView') or {}).get('frame')))
+        run('do stagetab quiet', 'wait 300', 'shot %s/07-big-room-again.png' % SHOTS)
+    finally:
+        lr.stop()
+
+print('== 4. one room\'s pictures offered to another (rooms-plan 5.2)')
+if not os.path.exists(BUNDLED + '/stage.json'):
+    print('NOT CHECKED: no set of pictures in the bundle (%s)' % BUNDLED)
+else:
+    other = lr.WORK + '/small-said-catalogue'
+    shutil.rmtree(other, ignore_errors=True); os.makedirs(other)
+    j = json.load(open(BUNDLED + '/stage.json'))
+    j['room'] = lr.SMALL_ROOM
+    json.dump(j, open(other + '/stage.json', 'w'))
+    start(stage_art=other)
+    try:
+        d = dump()
+        log = open(lr.WORK + '/app.log').read()
+        check('a set drawn for the Small room is refused for the Big room: the plain room (%s), and the log says why' % d.get('photoreal'),
+              d.get('photoreal') is False and plain_words(d) and 'drawn for the room "small-a"' in log,
+              [l for l in log.splitlines() if 'stage art' in l][:3])
+    finally:
+        lr.stop()
+    start(small_art=BUNDLED)
+    try:
+        engine('room ' + lr.SMALL_ROOM)
+        d = settled(dump(), lr.SMALL_ROOM)
+        log = open(lr.WORK + '/app.log').read()
+        check('the Big room\'s set offered as the Small room\'s is refused there: the plain room (%s, room %s), and the log says why' % (d.get('photoreal'), d.get('roomShown')),
+              d.get('photoreal') is False and d.get('roomShown') == lr.SMALL_ROOM and plain_words(d) and 'stage art (small-a): stage.json is drawn for the room "woodroom-b"' in log,
+              [l for l in log.splitlines() if 'stage art' in l][:3])
+    finally:
+        lr.stop()
+        for v in ('LIVEROOM_STAGE_ART', 'LIVEROOM_SMALL_ART'): os.environ.pop(v, None)
 
 print('\n%s' % ('ALL OK' if not fails else '%d FAILED: %s' % (len(fails), fails)))
 sys.exit(1 if fails else 0)

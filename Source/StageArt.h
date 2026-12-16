@@ -110,11 +110,13 @@ struct Catalogue
     bool pedals = false;
     Tint tint;
 
-    /*  Room::live: the places must be the app's table, ids and names in order and the orders of preference, or the
-        catalogue is refused. Room::equipment: exactly one place, "eq" (its spots: eq.stand, eq.stand2, eq.stand3, eq.amp,
-        eq.board, eq.lead, eq.kit, eq.keys, eq.mic, eq.mic2; one that is missing is simply not drawn); a live room's
-        catalogue is refused here, and this one there. */
-    static std::unique_ptr<Catalogue> read (const File& dir, String& error, Room = Room::live);
+    /*  Room::live: the places must be the table it is read for (`table`; nullptr: the Big room's), ids and names in
+        order and the orders of preference, and stage.json's own `room` must be that table's roomId, or the catalogue is
+        refused: a Small room's pictures are never drawn for the Big room's places, nor the other way (docs/rooms-plan.md
+        5.2). Room::equipment: exactly one place, "eq" (its spots: eq.stand, eq.stand2, eq.stand3, eq.amp, eq.board,
+        eq.lead, eq.kit, eq.keys, eq.mic, eq.mic2; one that is missing is simply not drawn), the same for every room
+        (`table` is not read); a live room's catalogue is refused here, and this one there. */
+    static std::unique_ptr<Catalogue> read (const File& dir, String& error, Room = Room::live, const Plan* table = nullptr);
     const Place* place (const String& id) const;
     const Spot* spot (const String& id) const;
     const Layer* layer (const String& spot, const String& item) const;
@@ -192,11 +194,13 @@ StringArray everyItemAsked();   // every item id the rooms can ask for: the thre
     centred across; spare height shared as the master's margins above and below it are. May reach past the master. */
 Rectangle<double> cropFor (const Catalogue&, double w, double h);
 
-/** The catalogue folder: the one built into the app (Resources/stage; the equipment room's is Resources/stage-equipment);
-    in a test copy (LIVEROOM_DATA_DIR set) LIVEROOM_STAGE_ART names another (LIVEROOM_EQUIPMENT_ART for the equipment
-    room), and LIVEROOM_NO_STAGE_ART asks for none of either. None: the Stage draws the plain room (RoomComponent::paint),
-    and the equipment room its plain ground. */
-File artFolder (Room = Room::live);
+/** The catalogue folder of a room, by the room's id (Room::live; empty: the Big room) or the equipment room's, one for
+    all three: the one built into the app (the Big room's Resources/stage, the Small room's Resources/stage-small, the
+    Solo room's Resources/stage-solo, the equipment room's Resources/stage-equipment); in a test copy (LIVEROOM_DATA_DIR
+    set) LIVEROOM_STAGE_ART, LIVEROOM_SMALL_ART, LIVEROOM_SOLO_ART and LIVEROOM_EQUIPMENT_ART name others, and
+    LIVEROOM_NO_STAGE_ART asks for none of any. None: the Stage draws the plain room (RoomComponent::paint), and the
+    equipment room its plain ground (docs/rooms-plan.md 14). */
+File artFolder (Room = Room::live, const String& roomId = {});
 
 /** This process's physical footprint, in bytes (what Activity Monitor calls Memory). */
 int64 footprint();

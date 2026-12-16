@@ -3767,7 +3767,8 @@ String StagePanel::test (const StringArray& w)
             root->setProperty ("roomPlain", var (plain));
         }
 
-        root->setProperty ("artFolder", stage::artFolder().getFullPathName());
+        root->setProperty ("artFolder", stage::artFolder (stage::Room::live, engine.room().roomId).getFullPathName());
+        root->setProperty ("roomShown", room.roomShown());   // the room whose pictures the Stage read last (U1)
         root->setProperty ("roomView", room.describe());
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }

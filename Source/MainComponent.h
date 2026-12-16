@@ -316,6 +316,10 @@ public:
         components, no mats, no backline. Players stand at places; their gear is outlined from its own shape; name tags
         mark who stands where; a free place is offered under the pointer; a player is moved by dragging to a place. */
     bool photoreal() const            { return art != nullptr; }
+    /** The room's picture is on screen (or it is the plain room, which has none to wait for): the picker's "Moving..."
+        lasts until this (Design/09-rooms.md R2.8). */
+    bool pictureShown() const         { return artRoom == engine.room().roomId && (art == nullptr || shownFrame != nullptr); }
+    String roomShown() const          { return artRoom; }   // the room whose pictures this is (the band's, after sync)
 
     /*  THE PLAIN ROOM (docs/cleanup-old-stage.md section 2; the owner, 2026-12-15): when the live room's pictures cannot be
         used (no catalogue, or one Catalogue::read refuses), the room is ui::bg0 with a title and one line in its middle.
@@ -365,6 +369,8 @@ public:
 
 private:
     // the photoreal room (StageRoom.cpp)
+    void loadArt();                                    // the band's room's catalogue, read again (U1): at the start, and when the room changes
+    String artRoom;                                    // the room loadArt last read for
     std::unique_ptr<stage::Art> art;
     std::vector<stage::Piece> pieces;                 // the band on the spots, as last asked for
     std::shared_ptr<const void> shownFrame, fadingFrame;   // (stage::Art::Frame) the composite drawn, and the one it replaces while it fades in

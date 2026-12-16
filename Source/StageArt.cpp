@@ -52,7 +52,7 @@ Kind kindOf (const String& s)
 }
 }
 
-std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room room)
+std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room room, const Plan* asked)
 {
     const auto json = JSON::parse (dir.getChildFile ("stage.json"));
 
@@ -220,10 +220,16 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room
     // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused (ids and
     // names in order, and the orders of preference). The pictures made for the earlier room of 14 places are, since
     // 2026-12-10: the Stage then draws the plain room (RoomComponent without art)
-    // (The one live catalogue in the app is the Big room's, so that is the table it is held against. With a catalogue
-    //  for each room this is handed the table it is read for, and `room` in stage.json is held against it too:
-    //  docs/rooms-plan.md 5.2, step U1.)
-    const auto& table = bigRoom();
+    // Each room's catalogue is held against the table it is read for (the band's room; none named: the Big room), and
+    // its own `room` against that table's id, so one room's pictures are never drawn for another's places (rooms-plan 5.2)
+    const auto& table = asked != nullptr ? *asked : bigRoom();
+
+    if (const auto drawnFor = json["room"].toString(); drawnFor != table.roomId)
+    {
+        error = "stage.json is drawn for the room \"" + drawnFor + "\", not for " + table.name + " (" + table.roomId + ")";
+        return {};
+    }
+
     auto same = table.stations.size() == c->places.size();
 
     for (size_t i = 0; same && i < c->places.size(); ++i)
@@ -890,7 +896,7 @@ Rectangle<double> cropFor (const Catalogue& c, double w, double h)
     return { safe.getCentreX() - vw * 0.5, safe.getY() - (vh - safe.getHeight()) * share, vw, vh };
 }
 
-File artFolder (Room room)
+File artFolder (Room room, const String& roomId)
 {
     // The room is the catalogue built into the app (Resources/stage), in every copy (2026-12-10: the still room is the
     // Stage's home, plan 10); the equipment room's is beside it. The switches are for test copies, which have a data
@@ -900,14 +906,22 @@ File artFolder (Room room)
     if (testCopy && SystemStats::getEnvironmentVariable ("LIVEROOM_NO_STAGE_ART", {}).isNotEmpty())   // (asking for no pictures: the plain room)
         return {};
 
-    // LIVEROOM_STAGE_ART, LIVEROOM_EQUIPMENT_ART: another catalogue folder (the stage-artist's builds)
-    const auto path = testCopy ? SystemStats::getEnvironmentVariable (room == Room::live ? "LIVEROOM_STAGE_ART" : "LIVEROOM_EQUIPMENT_ART", {}) : String();
+    // each room's folder in the bundle, and the switch that names another in a test copy (the stage-artist's builds):
+    // the Big room's (also for an empty or unknown id: stage::room reads those as the Big room), the Small room's, the
+    // Solo room's, and the equipment room's, which is one for all three rooms
+    // (by the tables themselves, not by a second copy of their ids: rooms() is solo, small, big. An id this build does
+    //  not know is the Big room's folder, as stage::room reads it)
+    const auto* plan = room == Room::live ? stage::room (roomId) : nullptr;
+    const auto solo = plan == &rooms()[0], small = plan == &rooms()[1];
+    const char* folder = room == Room::equipment ? "stage-equipment" : small ? "stage-small" : solo ? "stage-solo" : "stage";
+    const char* variable = room == Room::equipment ? "LIVEROOM_EQUIPMENT_ART" : small ? "LIVEROOM_SMALL_ART" : solo ? "LIVEROOM_SOLO_ART" : "LIVEROOM_STAGE_ART";
+    const auto path = testCopy ? SystemStats::getEnvironmentVariable (variable, {}) : String();
 
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("stage.json").existsAsFile() ? File (path) : File();
 
     // (platform::resourcesFolder: the Mac's bundle, Windows' Resources beside Live Room.exe; step S4, the owner, 2026-12-15)
-    const auto bundled = platform::resourcesFolder().getChildFile (room == Room::live ? "stage" : "stage-equipment");
+    const auto bundled = platform::resourcesFolder().getChildFile (folder);
     return bundled.getChildFile ("stage.json").existsAsFile() ? bundled : File();
 }
 
@@ -2026,7 +2040,7 @@ String measureRooms (const File& liveDir, const File& equipmentDir, int w, int h
 {
     JUCE_ASSERT_MESSAGE_THREAD
     String error;
-    auto liveCat = Catalogue::read (liveDir, error);
+    auto liveCat = Catalogue::read (liveDir, error, Room::live, &engine.room());
 
     if (liveCat == nullptr)
         return "the live room: " + error;

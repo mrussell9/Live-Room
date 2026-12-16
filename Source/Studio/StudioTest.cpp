@@ -965,7 +965,7 @@ private:
             // with "equipment <player> <instrument>" after it, that player's gear in the equipment room (layoutEquipment)
             String error;
             const auto equipment = w[3] == "equipment";
-            const auto catalogue = stage::Catalogue::read (File (w[1]), error, equipment ? stage::Room::equipment : stage::Room::live);
+            const auto catalogue = stage::Catalogue::read (File (w[1]), error, equipment ? stage::Room::equipment : stage::Room::live, &engine.room());
             auto* root = new DynamicObject();
             Array<var> pieces;
 

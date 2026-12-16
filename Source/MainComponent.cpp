@@ -29,17 +29,57 @@ void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justific
 RoomComponent::RoomComponent (Engine& e)  : engine (e)
 {
     setOpaque (true);
+    setTitle ("Room");
+    loadArt();
+}
 
-    if (const auto dir = stage::artFolder(); dir != File())   // (test copies only: LIVEROOM_DATA_DIR set; the catalogue from LIVEROOM_STAGE_ART or the bundle)
+void RoomComponent::loadArt()
+{
+    /*  The band's room's pictures (docs/rooms-plan.md 14; step U1). One live room's catalogue is read and one Art is
+        held at a time: at a change of room the old Art is let go first (its thread ended, its pictures unmapped), and
+        nothing of the room it drew is kept, not even the last picture, so the old room is never shown again while
+        the new one's first picture is made. A room with no catalogue in the app, or one Catalogue::read refuses, is
+        the plain room (paint). */
+    cancelDrag();
+    art.reset();
+    artRoom = engine.room().roomId;
+    pieces.clear();
+    shownFrame.reset();
+    fadingFrame.reset();
+    askedSize = {};
+    askedScale = 0.0f;
+    resizedAt = 0.0;
+    tags.clear();
+    placeElements.clear();
+
+    if (hoverOwner != 0 && onPoint != nullptr)   // (the strip's lit entry, the cursor and the help line of the old room's gear go too)
+        onPoint (0);
+
+    hoverId = 0;
+    setMouseCursor (MouseCursor::NormalCursor);
+    ui::setHelp (*this, {}, {});
+    downOwner = downMember = 0;
+    downFree = {};
+    away = false;                                // (nothing is outlined as new on the way back: everyone was placed again on purpose)
+    hoverOwner = hoverMember = 0;
+    hoverPiece = -1;
+    hoverFree = {};
+    menuOwner = 0;
+    menuPlace = {};
+    flashes.clear();
+    leftWith.clear();
+    news.clear();
+    focusedPlace = {};
+    stopTimer();
+
+    if (const auto dir = stage::artFolder (stage::Room::live, artRoom); dir != File())   // (the bundle's, or in a test copy LIVEROOM_STAGE_ART, _SMALL_ART, _SOLO_ART)
     {
         String error;
 
-        if (auto catalogue = stage::Catalogue::read (dir, error))
+        if (auto catalogue = stage::Catalogue::read (dir, error, stage::Room::live, &engine.room()))
         {
             art = std::make_unique<stage::Art> (std::move (catalogue));
             art->background = ui::bg0;
-            setWantsKeyboardFocus (true);   // (Tab through the places, P11)
-            setTitle ("Room");
             art->onReady = [this]
             {
                 auto latest = art->latest();
@@ -63,9 +103,13 @@ RoomComponent::RoomComponent (Engine& e)  : engine (e)
         }
         else
         {
-            Logger::writeToLog ("stage art: " + error);   // (the room is the plain one: paint)
+            Logger::writeToLog ("stage art (" + artRoom + "): " + error);   // (the room is the plain one: paint)
         }
     }
+
+    setWantsKeyboardFocus (art != nullptr);   // (Tab through the places, P11)
+    invalidateAccessibilityHandler();         // (a group of places with pictures; none in the plain room)
+    repaint();
 }
 
 RoomComponent::~RoomComponent() = default;
@@ -177,6 +221,9 @@ void RoomComponent::select (int memberId)
 
 void RoomComponent::sync()
 {
+    if (engine.room().roomId != artRoom)   // the band moved to another room: its pictures, or the plain room (U1)
+        loadArt();
+
     if (art != nullptr)   // (the photoreal room draws the band from the catalogue: no member components)
     {
         if (selectedId != 0 && engine.find (selectedId) == nullptr)
