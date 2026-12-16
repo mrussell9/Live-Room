@@ -246,14 +246,16 @@ def refuse_if_another_copy(mine=()):
         raise RuntimeError('another test copy is running (process %s): only one at a time. Wait for it to finish, '
                            'or stop it by its process id if it is left over' % ', '.join(map(str, others)))
 
-def start(wait_for_kit=True, args=()):
+def start(wait_for_kit=True, args=(), sound=False):
     """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer.
     wait_for_kit=False: returns as soon as the copy answers; a drummer is found if the band has one, never waited for
-    (a band with no drummer starts once). A start that fails stops every copy it started, by process id, before raising."""
+    (a band with no drummer starts once). A start that fails stops every copy it started, by process id, before raising.
+    sound=True: the copy is not muted. Only with the owner's OK at that moment (a listening test at the desk)."""
     global BASE, DRUMS
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
+    if sound: del env['LIVEROOM_STUDIO_SILENT']
     started = []
     def drummer_of(state, loaded):
         for m in state['members']:
