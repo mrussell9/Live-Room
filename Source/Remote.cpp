@@ -913,7 +913,12 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
     if (boundPort != 0)
     {
-        rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
+        // A test copy opens nothing to the network but its 127.0.0.1 listener (the owner, 2026-12-15): it neither
+        // listens for other rooms (UDP 8749 on every interface, which also makes Windows Firewall ask) nor tells
+        // the room's Wi-Fi about itself (announce), so the band's room list never shows it.
+        if (! testCopy)
+            rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
+
         announce();
         timerCallback();
         startTimerHz (10);
@@ -1068,10 +1073,11 @@ void Remote::announce()
     if (boundPort == 0 || ! isListed())
         return;   // a private room says nothing: it is reached only by its address or QR code
 
-    // The phone app finds rooms by Bonjour, as "_liveroom._tcp". (A test copy answers only on this computer,
-    // so it doesn't offer itself to phones.)
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        return;   // a test copy answers only on this computer: it says nothing to the network, by Bonjour or broadcast
+
+    // The phone app finds rooms by Bonjour, as "_liveroom._tcp".
    #if ! JUCE_WINDOWS   // (no Bonjour on Windows yet: step W10)
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
     {
         const auto name = roomName().substring (0, 60);
         const String locked (hasPassword() ? "locked=1" : "locked=0");
