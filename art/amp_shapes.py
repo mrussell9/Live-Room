@@ -4,7 +4,6 @@ colours, Archetype Nolly's four heads and four cabs, Darkglass's 2x10 pair and 8
     # the default since 2026-12-10 (LIVEROOM_NEW_AMPS=0: the amps before): amps.install(RS, tex) then puts these in place: same names, same jacks
     amp_shapes.build(name)                         # the shapes alone as plain numbers, without Blender
     python3 art/amp_shapes.py                      # (any Python with numpy) triangles and picture memory of every amp
-    python3 art/amp_shapes.py --boxes              # their sizes into art/stage/gear_shapes.json, for the room's file
 
 Measured by eye against pictures of the plugins' own windows and manual (proportions, places, colours, knob kinds and
 counts); nothing was traced, imported or used as a picture, and the cut patterns of the two grille plates are our own.
@@ -1125,43 +1124,7 @@ def palette():
     return where, colour, orm
 
 
-def boxes():
-    """Writes every amp's box and click shapes into art/stage/gear_shapes.json, measured on these shapes. An item's frame is
-    the catalogue's (stage_items.centred: an amp a little to the right of its spot, its lead's side free)."""
-    import json, re
-    p = os.path.join(HERE, "stage", "gear_shapes.json")
-    doc = json.load(open(p))
-    right = {"toneking": .08, "nolly": .035, "darkglass": 0.0}
-    extent = {n: (lambda v: (v.min(0), v.max(0)))(np.concatenate([q[1] for q in build(n).parts])) for n in AMPS}
-    r = lambda v: [round(float(c), 3) + 0.0 for c in v]
-    ids = [i for g in doc["items"] if g["kind"] == "amp" for i in g["ids"]]
-    ids += [i for i in ("toneking_black",) if i not in ids]
-    out, seen = [], {}
-    for i in ids:
-        a = i.split("_")
-        stack = {"toneking": [("tone_king_" + a[1], (0, 0, 0))], "darkglass": [("darkglass_" + a[1], (0, 0, 0))],
-                 "nolly": [("nolly_cab_" + a[-1], (0, 0, 0)), ("nolly_head_" + a[1], (0, .01, CAB["tall"]))]}[a[0]]
-        shapes, lo, hi = [], [], []
-        for n, at in stack:
-            l, h = extent[n][0] + at + (right[a[0]], 0, 0), extent[n][1] + at + (right[a[0]], 0, 0)
-            lo.append(l), hi.append(h)
-            shapes.append({"type": "box", "at": r((l + h) / 2), "size": r(h - l)})
-        rec = {"kind": "amp", "measured": True, "keep": r(np.min(lo, 0)) + r(np.max(hi, 0)), "shapes": shapes}
-        key = json.dumps(rec)
-        if key in seen:
-            seen[key]["ids"].append(i)
-        else:
-            out.append(seen.setdefault(key, {"ids": [i], **rec}))
-    rest = [g for g in doc["items"] if g["kind"] != "amp"]
-    line = lambda g: "  " + json.dumps(g)
-    with open(p, "w") as f:
-        f.write('{\n "note": %s,\n "items": [\n%s\n ]\n}\n' % (json.dumps(doc["note"]), ",\n".join(line(g) for g in out + rest)))
-    print("%d amps measured, %d different boxes" % (len(ids), len(out)))
-
-
 if __name__ == "__main__":
-    if "--boxes" in sys.argv:
-        sys.exit(boxes())
     used = set()
     print("%-24s %9s %8s %10s  pictures" % ("amp", "triangles", "letters", "materials"))
     for n in AMPS:

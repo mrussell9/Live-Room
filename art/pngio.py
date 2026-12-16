@@ -1,6 +1,6 @@
 """Minimal 8-bit PNG reading and writing with numpy and zlib only (no Pillow).
 
-Build tool for the Stage art (art/render_stage.py, art/stage_composite.py). Writes every row with the
+Build tool for the Stage art (art/stage_catalogue.py, build_room.py, amp_page.py and others). Writes every row with the
 "Sub" filter, which compresses photographs well and decodes fast with numpy. Reads only what it writes
 (8-bit, non-interlaced, grey / RGB / RGBA, filter 0 or 1 on every row); anything else raises.
 """

@@ -86,7 +86,7 @@ def apply(B, G, scene, tex):
         mul.blend_type, mul.inputs["Fac"].default_value = "MULTIPLY", 1.0
         link(col, mul.inputs[1])
         mul.inputs[2].default_value = (*gain, 1)
-        mul.name = "lr_tiled"     # the scan in this surface's colour, before grime and dye lots (art/live_export.py)
+        mul.name = "lr_tiled"     # the scan in this surface's colour, before grime and dye lots (read by the live export, removed 2026-12-15)
         m["lr_surface"] = json.dumps(dict(diff=diff, rough=rough, nor=nor, disp=disp, metres=metres, colour=list(colour), mean=[float(c) for c in mean],
                                           roughRange=list(rough_range), normal=normal, rot=rot, sat=sat))
         col = mul.outputs["Color"]

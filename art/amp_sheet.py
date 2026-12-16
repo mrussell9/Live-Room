@@ -21,7 +21,6 @@ os.makedirs(OUT, exist_ok=True)
 
 saved = sys.argv
 src = open(os.path.join(HERE, "render.py")).read().split("# ----------------------------------------------------------------------------- render setup")[0]
-sys.argv = [saved[0], "--", "room", "unused"]
 RS = {"__file__": os.path.join(HERE, "render.py"), "__name__": "render_defs"}
 exec(compile(src, RS["__file__"], "exec"), RS)
 sys.argv = saved
