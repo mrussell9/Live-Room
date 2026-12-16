@@ -5913,7 +5913,7 @@ function showRecord() {
     write(word, s.countingIn ? 'Count-in' : on ? 'Recording · tap to stop' : 'Record band');
     time.className = 'rec-time' + (on && !s.countingIn ? '' : ' idle');
     write(time, s.countingIn ? 'Get ready…' : on ? recClock(s.elapsed) : s.takes.length ? recTakes(s.takes.length) + ' so far' : 'No takes yet');
-    write(what, on ? s.song + (s.takeName ? ' · ' + s.takeName : s.recordingBand ? '' : ' · started at the computer') : s.exporting ? 'The computer is exporting a mix' : 'Everyone is recorded at once');
+    write(what, on ? s.song + (s.takeName ? ' · ' + s.takeName : s.recordingBand ? '' : ' · started at the computer') : s.exporting ? 'The computer is saving a mix as an audio file' : 'Everyone is recorded at once');
   });
   main.append(big, word, time, what);
   app.append(main);

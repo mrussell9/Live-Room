@@ -710,8 +710,9 @@ void HatPedalPanel::paint (Graphics& g)
 // Windows: under the address, what to answer when Windows Firewall asks about Live Room (docs/windows-port-plan.md,
 // step W7). Only said: the app changes no setting of Windows'.
 static const char* const firewallLine = "Phones can't connect? When Windows asks about Live Room, tick Private networks and choose Allow. "
-                                        "If this Wi-Fi is set to Public in Windows, tick Public networks too, or set the Wi-Fi to Private.";
-static constexpr int firewallHeight = 88;
+                                        "If this Wi-Fi is set to Public, tick Public networks too. Missed the question? Search Start for "
+                                        "\"Allow an app through Windows Firewall\" and tick Live Room there.";
+static constexpr int firewallHeight = 108;
 #else
 static constexpr int firewallHeight = 0;
 #endif
@@ -817,12 +818,12 @@ void RemotePanel::paint (Graphics& g)
     }
 
     g.drawFittedText (code.isValid() ? "On the same Wi-Fi as this computer, scan this with a phone's camera. Each person picks their name and controls their own sound and mix."
-                                     : "On the same Wi-Fi as this computer, type this address into a phone's web browser. Each person picks their name and controls their own sound and mix.",
+                                     : "Connect each phone to the same Wi-Fi as this computer, then type this address into its web browser. Each player picks their name and controls their own sound and mix.",
                       noteArea, Justification::topLeft, code.isValid() ? 3 : 4, 1.0f);
 
    #if JUCE_WINDOWS
     g.setFont (ui::small());
-    g.drawFittedText (firewallLine, getLocalBounds().reduced (16).removeFromBottom (firewallHeight).withTrimmedTop (10), Justification::topLeft, 5, 1.0f);
+    g.drawFittedText (firewallLine, getLocalBounds().reduced (16).removeFromBottom (firewallHeight).withTrimmedTop (10), Justification::topLeft, 7, 1.0f);
     g.setFont (ui::body());
    #endif
 
@@ -3496,7 +3497,7 @@ std::unique_ptr<Component> withDriverAdvice (AudioDeviceManager& manager, std::u
     if (LocalisedStrings::getCurrentMappings() == nullptr)
         LocalisedStrings::setCurrentMappings (new LocalisedStrings ("language: English\n"
                                                                     "\"Control Panel\" = \"Driver settings...\"\n"
-                                                                    "\"Opens the device's own control panel\" = \"Opens your interface driver's own settings, where its buffer size is set\"\n", false));
+                                                                    "\"Opens the device's own control panel\" = \"Opens your interface's own driver settings. Set the buffer size there: larger if you hear crackles, smaller for less delay.\"\n", false));
 
     struct Advice final : Component, ChangeListener
     {
@@ -3521,14 +3522,14 @@ std::unique_ptr<Component> withDriverAdvice (AudioDeviceManager& manager, std::u
             auto* device = manager.getCurrentAudioDevice();
 
             if (manager.getCurrentAudioDeviceType() == "ASIO")
-                return device == nullptr ? String ("Pick your interface under Device. ASIO is its own driver: the shortest delay between playing and hearing yourself.")
+                return device == nullptr ? String ("Pick your interface under Device. ASIO is your interface's own driver: the shortest delay between playing and hearing yourself.")
                                          : String ("ASIO is your interface's own driver: the shortest delay between playing and hearing yourself.")
-                                               + (device->hasControlPanel() ? " If you hear crackles, choose a larger buffer size in Driver settings." : "");
+                                               + (device->hasControlPanel() ? " If you hear crackles, open Driver settings and choose a larger buffer size: the crackles stop and the delay grows a little." : "");
 
             if (asioInstalled)
                 return "Pick ASIO under Audio device type, then your interface. ASIO is the interface's own driver: the delay between playing and hearing yourself is much shorter than with Windows Audio.";
 
-            return "No ASIO driver is installed, so Windows Audio is used: you may hear a delay between playing and hearing yourself. Install your interface's own driver from its maker's website to make it shorter.";
+            return "No ASIO driver is installed, so Windows Audio is used: you will hear a short delay between playing and hearing yourself. To make it shorter, install your interface's own driver from its maker's website, then restart Live Room.";
         }
 
         void resized() override              { chooser->setBounds (getLocalBounds().withTrimmedBottom (lineHeight)); }
