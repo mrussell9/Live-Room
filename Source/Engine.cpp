@@ -4318,7 +4318,13 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
     // `stageRoom` is read as the band's room in load() only, and recalling a scene never changes the room.
     const auto otherRoomsPlaces = band.getStringAttribute ("stageRoom") != room().roomId;
 
-    Array<int> wanted, unwanted, noAmpSpot;   // noAmpSpot: whose saved form has no place for an amp in the first room's row (ampX)
+    // The old rule at the end of this function (an amp for each second guitar or bass of a band saved before amps had
+    // their own place) holds only for a band, or a scene, saved before places: one with no stageRoom at all. "No amp"
+    // on a player's second guitar or bass must stay (the owner, 2026-12-16), and since ampX is no longer written the
+    // rule would undo it at every load and every recall of any file of this build.
+    const auto fromBeforePlaces = ! band.hasAttribute ("stageRoom");
+
+    Array<int> wanted, unwanted, noAmpSpot;   // noAmpSpot: in a band from before places, whose saved form has no place for an amp in the first room's row (ampX)
 
     for (auto* e : band.getChildWithTagNameIterator ("Member"))
         wanted.add (e->getIntAttribute ("id"));
@@ -4359,7 +4365,7 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
         if (otherRoomsPlaces)
             m->station = {};
 
-        if (e->getDoubleAttribute ("ampX", -1.0) < 0.0)   // (read for the rule below only: no Member holds it any more)
+        if (fromBeforePlaces && e->getDoubleAttribute ("ampX", -1.0) < 0.0)   // (read for the rule below only: no Member holds it any more)
             noAmpSpot.add (m->id);
     }
 
@@ -4384,10 +4390,11 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
     --seatingHeld;
 
     // Bands saved before amps had their own place in the room: give each guitar and bass an amp.
-    // (The mark of such a band is a second guitar or bass set to "no amp" with no ampX. ampX is no longer written
-    //  (docs/cleanup-old-stage.md step 7), so a file of this build reads as it always did here: the first room
-    //  cleared ampX for a hidden amp, so this has put the amp of a player's second guitar or bass back at every
-    //  load. Kept exactly as it was in step 7, and reported: it is a rule about what is shown, not this step's.)
+    // (The mark of such a band is a second guitar or bass set to "no amp" with no ampX. Only a band or a scene saved
+    //  before places is judged so (fromBeforePlaces, above): the first room cleared ampX for a hidden amp, and ampX
+    //  has not been written since docs/cleanup-old-stage.md step 7, so for every later file this put the amp of a
+    //  player's second guitar or bass back at every load and every recall. Ended for those by the owner, 2026-12-16:
+    //  "No amp" stays. An old file reads as it always did.)
     for (auto* m : members)
     {
         if (noAmpSpot.contains (m->id) && m->ownerId != 0 && m->amp == noAmp
