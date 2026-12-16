@@ -42,14 +42,24 @@
 # no recording at all.
 #
 #   python3 Tests/amp_doubler.py [--no-listen] [--listen-to <folder>]
-import json, math, os, re, subprocess, sys
+import json, math, os, re, subprocess, sys, tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')) + '/amp-doubler'
+WIN = sys.platform == 'win32'   # (Windows: docs/windows-port-plan.md 6.2, step W3; every Windows form below is behind this, the Mac's lines are as they were)
+if WIN:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import win_tools
+    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(tempfile.gettempdir(), 'liveroom-tests')) + '/amp-doubler'
+else:
+    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')) + '/amp-doubler'
 LISTEN = REPO + '/build-art/doubler-listen-2'
 NEAREST, FARTHEST, DRAWN, FADE, FIND, WAIT = 5.0, 30.0, 10.0, 3.0, 2.0, 80.0          # the plan's figures, in ms (5e section 2)
 CUTS_PRINT = '24540edfe21e2dbc'      # the run of `sameBitsHoweverCut` as it came out when the detector last changed (2026-12-13, step D1d:
                                      # the difference taken twice, two samples apart; bec11cd9ecad050e with the first detector, 2026-12-12)
+# (Windows, docs/windows-port-plan.md 2.5.1: the program is built for a processor with AVX2, as the whole app is there, and the print is then
+#  the Mac's own, the line above: seen four times, clang 19.1.5, a Ryzen 5 3600X, 2026-12-15. With AVX2 the compiler makes a multiply and
+#  an add one instruction, rounded once, as the Mac's always has. Built plain, as it was for a few hours of step W3, the same run gave
+#  61ef22e3beacb446: that build is no longer made, and its print is held against nothing.)
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -60,12 +70,19 @@ def told(what, detail=''):
 def build():
     out = WORK + '/doubler'
     sources = [REPO + '/Tests/amp_doubler.cpp', REPO + '/Source/AmpDoubler.h']
-    done = subprocess.run(['clang++', '-std=c++20', '-mmacosx-version-min=12.0', '-O3', '-DNDEBUG', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-sign-conversion',
+    if WIN:
+        # (the same compiler and the Mac's own options, through clang++.exe; Microsoft's runtime linked in, and its
+        #  word about fopen, which is no warning of ours, switched off)
+        out += '.exe'
+        clang = [win_tools.clangxx(), '-std=c++20', '-D_CRT_SECURE_NO_WARNINGS', '-fms-runtime-lib=static'] + win_tools.APP_ARCH_CLANGXX   # (for AVX2, as the app is: the plan's 2.5.1)
+    else:
+        clang = ['clang++', '-std=c++20', '-mmacosx-version-min=12.0']
+    done = subprocess.run(clang + ['-O3', '-DNDEBUG', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-sign-conversion',
                            '-I', REPO + '/Source', sources[0], '-o', out], capture_output=True, text=True)
     if done.returncode != 0: sys.exit('the program did not compile\n' + done.stderr[-3000:])
     check('the program compiles with no warning', done.stderr.strip() == '', done.stderr[-600:])
     # the header alone, as Amp.cpp will take it: nothing of JUCE, nothing but the three standard headers it names
-    alone = subprocess.run(['clang++', '-std=c++20', '-mmacosx-version-min=12.0', '-fsyntax-only', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-pragma-once-outside-header', '-x', 'c++', sources[1]], capture_output=True, text=True)
+    alone = subprocess.run(clang + ['-fsyntax-only', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-pragma-once-outside-header', '-x', 'c++', sources[1]], capture_output=True, text=True)
     check('Source/AmpDoubler.h compiles alone with no warning', alone.returncode == 0 and alone.stderr.strip() == '', alone.stderr[-600:])
     text = open(sources[1]).read()
     code = re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', text, flags=re.S))        # (without its comments)
@@ -289,7 +306,10 @@ def main():
 
     print('\nThe heap')
     h = of('heap')[0]
-    check('no heap call in any run on the thread that processes', h['heapCalls'] == 0 and h['aNewAndDeleteCounts'] > 0, '%d runs, %.0f minutes of sound; (a new and a delete on that thread are counted: %d)' % (h['runs'], h['samples'] / 48000 / 60, h['aNewAndDeleteCounts']))
+    if WIN:   # (not counted there yet, step W5: every "heap" figure above is then 0 because nothing counts, and this line is what says so)
+        told('HEAP CALLS ARE NOT COUNTED on Windows yet (docs/windows-port-plan.md 6.3): every "no heap call" above is unproven here', 'a new and a delete on that thread are counted: %d' % h['aNewAndDeleteCounts'])
+        check('and the program does not pretend to count them', h['aNewAndDeleteCounts'] == 0 and h['heapCalls'] == 0)
+    else: check('no heap call in any run on the thread that processes', h['heapCalls'] == 0 and h['aNewAndDeleteCounts'] > 0, '%d runs, %.0f minutes of sound; (a new and a delete on that thread are counted: %d)' % (h['runs'], h['samples'] / 48000 / 60, h['aNewAndDeleteCounts']))
 
     if listen_to is not None:
         print('\nFor the owner\'s ears (nothing is played): %s' % listen_to)

@@ -60,11 +60,51 @@ BEFORE_TRANSPOSE = 'b479ae159e0831ec'
 # to AmpTest.cpp; twice, the same): the transposer stands before the board, and the cutting of the loop after it for
 # the board's stages may not move one bit of what it gives (docs/nam-plan.md 5c section 12, 5d section 11).
 BEFORE_BOARD_DOWN = '33dc3951897317f2'
+if sys.platform == 'win32':
+    # WINDOWS (docs/windows-port-plan.md 2.5.1, step W3). The four prints above are the Mac's: Apple silicon, Apple's
+    # Clang, Apple's maths library. A PC gives other last bits for the same source, and no Windows build exists of the
+    # commits the Mac's prints were made from (the port began after them). So the Windows prints are of the first
+    # Windows build made by the rule: the whole program with /arch:AVX2 (clang-cl 19.1.5, the Release build, a Ryzen 5
+    # 3600X, 2026-12-15), the same in two runs. From that build on they hold the amp to its bits as the Mac's do; that
+    # it is the amp from before the Input knob, Transpose and the board is known on Windows only by way of the Mac,
+    # which proves it of the same source. They are never made from a plain build and never held against one's (a plain
+    # build of the same day gave 71fcb479c94365e5, f02c2b217a2cb22b, 23cf1e7ba59650b2 and 01d3aacc60be5b14: with the
+    # switch a multiply and an add are one instruction, rounded once). Seen on that one processor only: Microsoft's
+    # maths library picks its own way through exp and the like by the processor it runs on, and another make's may
+    # give other last bits. Made again only as the Mac's are: on purpose, and said here.
+    BEFORE_INPUT = {'plain': '2bec5f4c8fd93ac1', 'boosted': 'dac0f9297de4497f'}
+    BEFORE_TRANSPOSE = '5a9016959ae41b8e'
+    BEFORE_BOARD_DOWN = '670f9ac75bde45a8'
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
     if not ok: fails.append(what)
 def say(text=''): print(text); sys.stdout.flush()
+
+def heap_not_counted_windows(r):
+    """WINDOWS (docs/windows-port-plan.md 6.3, step W3): the app does not count heap calls there yet (step W5), and
+    says so with -1 in every heap figure (Source/AmpTest.cpp, NotCounted), or with less where it added several up. So
+    that the rest of each check can still be judged, every such figure is read as 0 here, every check that speaks of
+    the heap is marked as unproven in that part, and a heap figure that is 0 or more fails: it would be a count
+    nobody made. Nothing of this runs on a Mac."""
+    global check
+    seen, other = [0], []
+    def walk(v):
+        if isinstance(v, dict):
+            for k in v:
+                if 'heapcalls' in k.lower() and isinstance(v[k], (int, float)) and not isinstance(v[k], bool):
+                    seen[0] += 1
+                    if v[k] >= 0: other.append((k, v[k]))
+                    v[k] = 0
+                else: walk(v[k])
+        elif isinstance(v, list):
+            for x in v: walk(x)
+    walk(r)
+    plain = check
+    def check(what, ok, detail=''): plain(what + (' [HEAP NOT COUNTED on Windows: that part is unproven here]' if 'heap' in what.lower() else ''), ok, detail)
+    say('  --    HEAP CALLS ARE NOT COUNTED on Windows yet (step W5): %d heap figures in the report, each "not counted"' % seen[0])
+    check('every heap figure the app gave on Windows says "not counted" (under 0), none pretends to a count', seen[0] > 0 and not other, other[:6])
+    return r
 
 def heard(r, what, longest_ms, dip=None, click=1.6):
     """one change made while a steady tone played (AmpTest.cpp: changeHeard)"""
@@ -87,7 +127,8 @@ def main():
     out = lr.once(['--test-amp', FOLDER, report], timeout=600)
     check('the copy ran the amp and reported', 'AMP done' in out and os.path.exists(report), out.strip()[-400:])
     if not os.path.exists(report): return
-    r = json.load(open(report))
+    r = json.load(open(report, encoding='utf-8'))   # (the app writes UTF-8; said outright, because a PC's Python would read it in the PC's code page)
+    if sys.platform == 'win32': r = heap_not_counted_windows(r)
     check('the run reached its end', r.get('done') is True)
 
     say('\n1. Files a player adds')
@@ -446,7 +487,7 @@ def pedals(p):
     say('    the band\'s room')
     m = p['room']
     check('an amp with no amp sound counts nothing; an amp sound counts what it cost when it was added (%.2f); Transpose counts 1 while it is not 0' % m['ampSoundCost'],
-          m['empty'] == 0 and abs(m['ampSound'] - m['ampSoundCost']) < 1e-9 and m['ampSoundCost'] > 0 and m['transpose'] == 1.0, (m['empty'], m['ampSound'], m['transpose']))
+          m['empty'] == 0 and abs(m['ampSound'] - m['ampSoundCost']) < 1e-9 and m['ampSoundCost'] > 0 and abs(m['transpose'] - 1.0) < 1e-9, (m['empty'], m['ampSound'], m['transpose']))
     check('a pedal on a board counts its cost (%.2f), on or off' % m['pedalCost'], abs(m['pedal'] - m['pedalCost']) < 1e-9 and abs(m['offStillCounts'] - m['pedalCost']) < 1e-9 and m['pedalCost'] > 0, (m['pedal'], m['offStillCounts']))
     check('no room for one more, put on by a person: refused in a sentence that names it and says what to do, with what it needs (%.2f) and what is free (%.2f)' % (m['refusedNeeds'], m['refusedFree']),
           not m['refusedOk'] and m['refused'].startswith('No room for Red Fuzz:') and 'smaller version' in m['refused'] and m['refusedNeeds'] > m['refusedFree'] >= 0, m['refused'])
@@ -547,7 +588,11 @@ def pedals(p):
     say('          as timed %s; the reference beside it %s; this Mac\'s reference after them %.3f' % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), v['referenceAfterFive']))
     rt = v['referenceTimedOfOneFile']
     say('          the reference\'s own lowest window in each %s' % ', '.join('%.3f' % c for c in rt))
-    check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
+    if sys.platform == 'win32':   # (the Mac's bar is Apple silicon's: a Ryzen 5 3600X takes 76 us for the same work, built for AVX2 as the app is there; 82 us built plain. Tests/amp_cost.py)
+        check('the reference was timed beside each (5 to 250 us a piece of 64 on a PC: %.1f us), and this PC\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
+              len(rt) == 5 and 5.0 <= min(rt) * 13.3333 <= 250.0 and v['referenceAfterFive'] <= min(rt) + 1e-12, (rt, v['referenceAfterFive']))
+    else:
+      check('the reference was timed beside each (5 to 50 us a piece of 64: %.1f us), and this Mac\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
           len(rt) == 5 and 5.0 <= min(rt) * 13.3333 <= 50.0 and v['referenceAfterFive'] <= min(rt) + 1e-12, (rt, v['referenceAfterFive']))
     # (5d 15c: the figure kept beside a file is the file's figure over the middle of the windows' ratios; unslowed
     #  and steady it is the reference's own figure, a little over its lowest window)

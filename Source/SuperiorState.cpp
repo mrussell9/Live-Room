@@ -1,5 +1,9 @@
 #include "SuperiorState.h"
+#if JUCE_WINDOWS
+ #include <winsqlite/winsqlite3.h>   // (Windows' own SQLite, in Windows 10 and later and in its SDK: CMakeLists.txt links winsqlite3)
+#else
 #include <sqlite3.h>
+#endif
 
 namespace superior
 {

@@ -71,15 +71,28 @@ constexpr float typeStep = 1.0f;
 
 inline Font font (float points, Weight weight = Weight::regular)
 {
+   #if JUCE_WINDOWS
+    // Windows: Segoe UI, the system's own interface font (owner, 2026-12-15). It has no Medium face (Regular,
+    // Semibold, Bold), so medium is its Semibold and bold its Bold.
+    static const char* const styles[] { "Regular", "Semibold", "Bold" };
+    return Font (FontOptions().withName ("Segoe UI").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #else
     static const char* const styles[] { "Regular", "Medium", "Semibold" };
     return Font (FontOptions().withName (".AppleSystemUIFont").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #endif
 }
 
 /** For read-outs whose digits must not jiggle as they change (levels, times, tempo): fixed-width digits. */
 inline Font numbers (float points, Weight weight = Weight::regular)
 {
+   #if JUCE_WINDOWS
+    // (Segoe UI's digits are all one width already)
+    static const char* const styles[] { "Regular", "Semibold", "Bold" };
+    return Font (FontOptions().withName ("Segoe UI").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #else
     static const char* const styles[] { "Regular", "Medium", "Bold" };
     return Font (FontOptions().withName ("Helvetica Neue").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #endif
 }
 
 /*  The type scale (with the step: 12 to 14 points; sentence case everywhere, no letter-spaced capitals). A title

@@ -21,10 +21,16 @@
 # reads no other recording and nothing of the band's.
 #
 #   python3 Tests/amp_transpose.py [--no-listen] [--listen-to <folder>] [--take <file.wav>]
-import json, os, random, re, struct, subprocess, sys
+import json, os, random, re, struct, subprocess, sys, tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')) + '/amp-transpose'
+WIN = sys.platform == 'win32'   # (Windows: docs/windows-port-plan.md 6.2, step W3; every Windows form below is behind this, the Mac's lines are as they were)
+if WIN:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import win_tools
+    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(tempfile.gettempdir(), 'liveroom-tests')) + '/amp-transpose'
+else:
+    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')) + '/amp-transpose'
 LISTEN = REPO + '/build-art/transpose-listen'
 SHIFTS = (-12, -5, -2, -1, 2, 7, 12)
 PIECE_MICROS = 64 / 48000 * 1e6        # 1333 microseconds: the time a piece of 64 has
@@ -137,9 +143,16 @@ def design_check():
 def build():
     out = WORK + '/transpose'
     sources = [REPO + '/Tests/amp_transpose.cpp', REPO + '/Source/AmpTranspose.h']
+    if WIN:
+        # (the same compiler and the Mac's own options, through clang++.exe; Microsoft's runtime linked in, and its
+        #  word about fopen, which is no warning of ours, switched off)
+        out += '.exe'
+        clang = [win_tools.clangxx(), '-std=c++20', '-D_CRT_SECURE_NO_WARNINGS', '-fms-runtime-lib=static'] + win_tools.APP_ARCH_CLANGXX   # (for AVX2, as the app is: the plan's 2.5.1)
+    else:
+        clang = ['clang++', '-std=c++20', '-mmacosx-version-min=12.0']
     if os.path.exists(out) and os.path.getmtime(out) > max(os.path.getmtime(s) for s in sources): return out
     # (as Tests/amp_heap.py compiles; warnings on, and none is expected)
-    done = subprocess.run(['clang++', '-std=c++20', '-mmacosx-version-min=12.0', '-O3', '-DNDEBUG', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-sign-conversion',
+    done = subprocess.run(clang + ['-O3', '-DNDEBUG', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-sign-conversion',
                            '-I', REPO + '/Source', sources[0], '-o', out], capture_output=True, text=True)
     if done.returncode != 0: sys.exit('the program did not compile\n' + done.stderr[-3000:])
     check('the program compiles with no warning', done.stderr.strip() == '', done.stderr[-600:])
@@ -289,8 +302,10 @@ if __name__ == '__main__':
 
     print('\nNo heap call on the processing thread')
     h = by('heap')[0]
-    check('prepare and clear: none', h['preparing'] == 0, h['preparing'])
-    check('%d pieces (64, 32, 1 to 64) of sine, strings, chords, noise and silence, the shift changed every 50 ms: none' % h['pieces'], h['firstPiece'] == 0 and h['heapCalls'] == 0,
+    if WIN:   # (not counted there yet, step W5: the figures are 0 because nothing counts)
+        print('  --    HEAP CALLS ARE NOT COUNTED on Windows yet (docs/windows-port-plan.md 6.3): unproven here; the object is %d bytes, all of it its own' % h['objectBytes']); sys.stdout.flush()
+    else: check('prepare and clear: none', h['preparing'] == 0, h['preparing'])
+    if not WIN: check('%d pieces (64, 32, 1 to 64) of sine, strings, chords, noise and silence, the shift changed every 50 ms: none' % h['pieces'], h['firstPiece'] == 0 and h['heapCalls'] == 0,
           'first piece %d, all %d; the object is %d bytes, all of it its own' % (h['firstPiece'], h['heapCalls'], h['objectBytes']))
 
     print('\nWhat a piece of 64 costs, in microseconds (a piece has %.0f). 20 s of each, three times: the average; the worst piece' % PIECE_MICROS)

@@ -2,9 +2,20 @@
 #include "AmpTranspose.h"
 #include "AmpDoubler.h"
 
+#if JUCE_WINDOWS
+ #include "Platform.h"   // (what the Mac's three headers below are for is asked of platform:: there: Source/win/PlatformWin.cpp)
+ // Windows: the whole program is built for a processor with AVX2 (CMakeLists.txt, LIVEROOM_ARCH; docs/windows-port-plan.md
+ // 2.5.1), and this line stops a build that is not. A file's own options only add to its target's, so it speaks for
+ // every file of the target LiveRoom, JUCE's among them. Source/win/NamBuiltAs.cpp says the same for Core's target,
+ // and Source/win/StartCheck.c is the one file built the other way.
+ #ifndef __AVX2__
+  #error "Live Room for Windows is built with /arch:AVX2 on the whole program (docs/windows-port-plan.md 2.5.1): this file is being built without it."
+ #endif
+#else
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
 #include <sys/sysctl.h>
+#endif
 #include <deque>
 #include <filesystem>
 #include <mutex>
@@ -14,6 +25,12 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 #include "NAM/activations.h"
+
+#if JUCE_WINDOWS
+ // Eigen lays its types out by what the compiler is told: lined up to 32 bytes with AVX2, as Core's objects are built
+ // (Source/win/NamBuiltAs.cpp has the same line). 16 here would be two layouts in one program, and no word said.
+ static_assert (EIGEN_MAX_ALIGN_BYTES == 32, "Eigen in Amp.cpp is not laid out for AVX2 (32 bytes): docs/windows-port-plan.md 2.5.1, point 4");
+#endif
 
 namespace amp
 {
@@ -76,9 +93,13 @@ bool sameRate (double a, double b)   { return std::abs (a - b) < 0.5; }
 
 String fingerprintOf (const MemoryBlock& data)
 {
+   #if JUCE_WINDOWS
+    return platform::sha256Hex (data.getData(), data.getSize());
+   #else
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256 (data.getData(), (CC_LONG) data.getSize(), digest);
     return String::toHexString (digest, CC_SHA256_DIGEST_LENGTH, 0);
+   #endif
 }
 
 //==============================================================================
@@ -267,8 +288,16 @@ Loaded loadNamWith (Get&& get, bool lite)
 /*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. */
 Loaded loadNam (const File& file, bool lite)
 {
+   #if JUCE_WINDOWS
+    // (the path in Windows' own wide letters: narrow text is read there in the PC's code page, and a data folder
+    //  under a user name with an accent, or with letters that page has not, would load none of its sounds.
+    //  Tests/amp_wide_path.py)
+    return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
+                        { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toWideCharPointer()), data, options); }, lite);
+   #else
     return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
                         { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options); }, lite);
+   #endif
 }
 
 /*  THE REFERENCE WORK (docs/nam-plan.md 5d 15b, 1): what a file's time is kept beside. Two small models with their
@@ -408,8 +437,12 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
 {
     // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
     //  priority thread, which macOS keeps on the slow cores, where the same sound costs twice as much)
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority raised;
+   #else
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+   #endif
     auto& reference = referenceHere();
     const auto withReference = reference.there();
     finite = true;
@@ -484,8 +517,12 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
     counts them rightly from the first launch in which it is not. 0 if there is no reference. */
 double referencePercentAlone()
 {
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority raised;
+   #else
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+   #endif
     auto& reference = referenceHere();
 
     if (! reference.there())
@@ -3068,6 +3105,9 @@ Library::~Library() = default;
 
 String Library::macModel()
 {
+   #if JUCE_WINDOWS
+    return platform::computerModel();
+   #else
     char name[128] = {};
     size_t size = sizeof (name) - 1;
 
@@ -3075,6 +3115,7 @@ String Library::macModel()
         return "unknown";
 
     return String (CharPointer_UTF8 (name)).trim();
+   #endif
 }
 
 /*  What every sound and pedal counts, from its two figures and the reference as it now stands. Nothing is

@@ -8,7 +8,7 @@ Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as 
 - **Port**: the first free of 8750..8759 (`firstPort`, `portsToTry`). A test copy (`LIVEROOM_DATA_DIR` set) starts at 8751 and listens on `127.0.0.1` only; the real app listens on all interfaces.
 - **Address shown on the Mac**: `Remote::address()` picks a non-loopback, non-link-local IPv4 (prefers `192.168.*`); `RemotePanel` shows it with a QR code (`makeQrCode`).
 - **Bonjour**: `Remote::announce` registers `_liveroom._tcp` with TXT `locked=0|1` and the room name, only for the real app and only when the room is listed (`isListed()`). `Companion/ios` (`RoomFinder.swift`) browses for it, then shows the page in a `WKWebView` (`RoomView.swift`).
-- **Room-to-room list**: JUCE `NetworkServiceDiscovery` on UDP 8749, service `liveroom-room`, description `name<TAB>1|0`. A private (unlisted) room announces nothing.
+- **Room-to-room list**: JUCE `NetworkServiceDiscovery` on UDP 8749, service `liveroom-room`, description `name<TAB>1|0`. A private (unlisted) room announces nothing. A test copy neither announces nor listens (owner, 2026-12-15): it opens no socket but its `127.0.0.1` listener, so its own room list is always empty and no room list on the Wi-Fi ever shows it (`Tests/test_copy_offline.py`).
 - **Password**: optional, set on the Mac (`Remote::setPassword`). Stored in `<data>/room.xml` as `sha256(salt + ":" + password)`; a new salt each time, so every phone must unlock again.
 
 ## 2. Authentication

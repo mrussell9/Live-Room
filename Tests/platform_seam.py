@@ -85,6 +85,13 @@ if __name__ == '__main__':
     check('and each set there has its list of pictures (stage.json, page.json)', all(os.path.isfile(resources + '/' + a + '/' + c) for a, _, c in wanted))
 
     check('the measuring priority was made and ended, nested and again', r.get('priority') == 'made and ended', r.get('priority'))
+    if sys.platform == 'win32':
+        # (the thread's priority as Windows says it, 0 normal and 2 highest, and what Windows last accepted from the
+        #  thread about throttling it, which Windows will not say back. Read before, in one, in one inside it, with
+        #  the inner one gone, after both, in a second, after it. Source/win/PlatformWin.cpp)
+        standing = r.get('priorityStanding', '').split('|')
+        check('on Windows: while one lives the thread is at "highest" and Windows has accepted "never throttled", one inside another changes nothing, and after the last it is as it was',
+              len(standing) == 7 and standing[1] == standing[2] == standing[3] == standing[5] == '2 never' and standing[0] == standing[4] == standing[6] == '0 system', standing)
 
     if failures: print('what the copy said:\n' + said)
     print('\nfigures: model %s, memory %.1f MB (%.1f MB more holding 64), pictures in %s (%s)' % (model, footprint / MB, (holding - footprint) / MB, resources, ' '.join(sets)))

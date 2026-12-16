@@ -836,6 +836,20 @@ void Timeline::makeBlocks (int numSamples, Render& render)
 void Timeline::audioDeviceIOCallbackWithContext (const float* const* inputs, int numInputs, float* const* outputs, int numOutputs,
                                                  int numSamples, const AudioIODeviceCallbackContext& context)
 {
+   #if JUCE_WINDOWS
+    // Windows only (docs/windows-port-plan.md 2.5; the Mac's arithmetic is not touched): numbers too small for a float's
+    // ordinary form (below about 1.2e-38, the end of every decay) are off for the whole device block, taken as 0 and
+    // never made. On a PC's processor a sum or a product that meets one can take many times longer (Intel's above
+    // all; on the owner's Ryzen 5 3600X a third more through a one-pole filter), and the mixes, the limiters, the
+    // Studio's tracks and every hosted plugin ran with them on; the amp alone switched them off (Amp.cpp,
+    // Processor::processBlock, which now nests inside this one). Two bits of this thread's own control register
+    // (MXCSR: flush to zero, denormals are zero), set here and put back as they were when the block is done: the
+    // driver's thread is handed back as it came. No heap, no lock, nothing shared. An export is not the audio thread
+    // and does not come through here: renderOffline has the same line of its own (docs/realtime-rules.md 9.1), so a
+    // song is written down in the arithmetic it is played in. Tests/denormal_blocks.py.
+    const ScopedNoDenormals noDenormals;
+   #endif
+
     blockCount.fetch_add (1);   // odd: a block is being made
     const auto started = Time::getHighResolutionTicks();
     studioTicks = 0;
@@ -940,6 +954,15 @@ void Timeline::beginOffline (int64 from, double newRate, int blockSize)
 
 void Timeline::renderOffline (int numSamples)
 {
+   #if JUCE_WINDOWS
+    // Windows only, as at the top of audioDeviceIOCallbackWithContext (docs/realtime-rules.md 9.1): an export runs the
+    // same graph on a thread of its own, and is made in the arithmetic the song is played in. Without the line a
+    // song's tails and silences through the track effects would be worked out in numbers below a float's ordinary
+    // form (many times slower on a processor that stalls on them), and a 32-bit float file could hold numbers the
+    // live Main mix never held. Set here and put back when the block is done; the first line, nothing above it.
+    const ScopedNoDenormals noDenormals;
+   #endif
+
     struct OfflineRender final : Render
     {
         void render (int, int n) override

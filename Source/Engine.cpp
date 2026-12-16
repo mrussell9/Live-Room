@@ -800,6 +800,10 @@ Point<float> pickSpot (InstrumentType type, const OwnedArray<Member>& members)
 Engine::Engine()
 {
     const auto overrideDir = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
+   #if JUCE_WINDOWS   // (%APPDATA%\LiveRoom: the Mac's lines below would give %APPDATA%\Application Support\LiveRoom. And nothing
+                      //  to carry over: Live Room never had another name on Windows. docs/windows-port-plan.md 2.2, step W2)
+    dataDir = overrideDir.isNotEmpty() ? File (overrideDir) : platform::dataFolder();
+   #else
     dataDir = overrideDir.isNotEmpty() ? File (overrideDir)
                                        : File::getSpecialLocation (File::userApplicationDataDirectory)
                                              .getChildFile ("Application Support").getChildFile ("LiveRoom");
@@ -808,6 +812,7 @@ Engine::Engine()
     if (overrideDir.isEmpty() && ! dataDir.exists())
         if (const auto old = dataDir.getSiblingFile ("Band" "Room"); old.isDirectory())
             old.moveFileTo (dataDir);
+   #endif
 
     dataDir.createDirectory();
 
@@ -875,9 +880,11 @@ Engine::Engine()
     auto format = std::make_unique<VST3PluginFormat>();
     vst3 = format.get();
     formatManager.addFormat (std::move (format));
+   #if JUCE_PLUGINHOST_AU   // (the Mac's: CMakeLists.txt. Elsewhere the Studio's track effects are VST3 only)
     auto unitFormat = std::make_unique<AudioUnitPluginFormat>();
     audioUnits = unitFormat.get();
     formatManager.addFormat (std::move (unitFormat));
+   #endif
 
     using IO = AudioProcessorGraph::AudioGraphIOProcessor;
     audioIn  = graph.addNode (std::make_unique<IO> (IO::audioInputNode));

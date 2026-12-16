@@ -427,7 +427,11 @@ MidiMonitor::MidiMonitor (Engine& e)  : engine (e)
     list.setMultiLine (true);
     list.setReadOnly (true);
     list.setScrollbarsShown (true);
+   #if JUCE_WINDOWS
+    list.setFont (Font (FontOptions ("Consolas", 12.5f, Font::plain)));   // (JUCE's Windows default is Lucida Console)
+   #else
     list.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 12.5f, Font::plain)));
+   #endif
     ui::setStyle (clearButton, "ghost");
     ui::setStyle (copyButton, "ghost");
 
@@ -1527,6 +1531,10 @@ enum Commands : CommandID
     cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
+
+#if JUCE_WINDOWS
+constexpr int winExitItem = 0x1f00;   // File > Exit on Windows: a plain menu item, below the commands and the lists
+#endif
 
 struct CommandRow
 {
@@ -2999,6 +3007,12 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         default: break;
     }
 
+   #if JUCE_WINDOWS
+    // Windows' own words for two of the Mac's items: its file browser, and a window made as big as the screen.
+    if (id == cmdShowSongFiles)   name = "Show song files in File Explorer";
+    if (id == cmdZoomWindow)      name = "Maximise";
+   #endif
+
     info.setInfo (name, about, row->menu, 0);
     info.setActive (active);
     info.setTicked (ticked);
@@ -3055,10 +3069,26 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
 
             menu.addSubMenu ("Saved players", players);
         }
+
+       #if JUCE_WINDOWS
+        // Windows: the Mac's Live Room > Quit is File > Exit, at the foot of File as in every Windows program
+        // (Alt F4 is Windows' own key for it: it arrives as the window's close button).
+        menu.addSeparator();
+        PopupMenu::Item exitItem ("Exit");
+        exitItem.setID (winExitItem);
+        exitItem.shortcutKeyDescription = KeyPress (KeyPress::F4Key, ModifierKeys::altModifier, 0).getTextDescription();   // (written as the other keys are)
+        menu.addItem (exitItem);
+       #endif
     }
     else if (name == "Edit")
     {
         add ({ cmdUndo, cmdRedo, 0, cmdCut, cmdCopy, cmdPaste, cmdDuplicate, cmdDelete, cmdSelectAll, 0, cmdSplit, cmdMuteClip, 0, cmdPointer, cmdSplitTool, cmdSnap });
+
+       #if JUCE_WINDOWS
+        // Windows has no app menu: the Mac's Settings, Audio settings and Appearance go at the foot of Edit, where
+        // Windows programs and DAWs (Cubase, Audacity) keep their settings (Ctrl , as on the Mac).
+        add ({ 0, cmdSettings, cmdAudioSettings, cmdAppearance });
+       #endif
     }
     else if (name == "View")
     {
@@ -3095,6 +3125,10 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     else if (name == "Help")
     {
         add ({ cmdHelpLine });
+
+       #if JUCE_WINDOWS
+        add ({ 0, cmdCredits });   // (Windows: what the Mac's app menu holds about the app itself goes at the foot of Help)
+       #endif
     }
 
     return menu;
@@ -3104,6 +3138,14 @@ void MainComponent::menuItemSelected (int itemId, int)
 {
     // (the items that are not commands: the lists inside the submenus)
     auto& song = engine.studio();
+
+   #if JUCE_WINDOWS
+    if (itemId == winExitItem)
+    {
+        MessageManager::callAsync ([] { if (auto* app = JUCEApplication::getInstance()) app->systemRequestedQuit(); });   // (as the window's close button does)
+        return;
+    }
+   #endif
 
     if (itemId >= firstSavedPlayer)
     {

@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 
-# By platform (docs/windows-port-plan.md 2.4). The Mac is the platform that is built and tested; the Windows halves
-# below are written from the plan and are NOT YET TRIED on Windows (step W1 there). Each list keeps the Mac's files,
-# definitions and libraries in the order they had before it was split, so the Mac's build is the same build.
+# By platform (docs/windows-port-plan.md 2.4). The Mac is the platform that is built and tested. The Windows halves
+# below were configured, built and linked on Windows in step W1 (Visual Studio 17 2022, -T ClangCL, 2026-12-15); the
+# program they make HAS NOT BEEN RUN there yet (step W2). Each list keeps the Mac's files, definitions and libraries in
+# the order they had before it was split, so the Mac's build is the same build.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")   # (the Mac's; means nothing elsewhere)
 project(LiveRoom VERSION 0.1.0 LANGUAGES C CXX)
 
@@ -38,8 +39,9 @@ juce_generate_juce_header(LiveRoom)
 # every function that has a body for each platform, and says which the shared code calls.
 # Mac: a player's plugin window standing in the Stage (PluginScreen), the trial that came before it (PluginEmbedTrial),
 # the room pictures composed with CoreGraphics (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
-# Windows: Source/win/, which step W1 writes (the plan's 2.1 and 2.3): PlatformWin.cpp answers what Platform.h asks
-# of every platform, StageArtWin.cpp is the room with no pictures. Until they are there, cmake stops here on Windows.
+# Windows: Source/win/ (the plan's 2.1 and 2.3, step W1): PlatformWin.cpp answers what Platform.h asks of every
+# platform, StageArtWin.cpp is the room with no pictures, PluginScreenWin.cpp and PluginEmbedTrialWin.cpp say "not
+# here" so that the shared lines which ask for a plugin's place and for the trial link as they are.
 if(APPLE)
     set(LIVEROOM_EMBED_TRIAL   Source/PluginEmbedTrial.cpp)
     set(LIVEROOM_PLUGIN_SCREEN Source/PluginScreen.cpp)
@@ -50,8 +52,8 @@ if(APPLE)
         Source/Snapshot.mm
         Source/mac/PlatformMac.cpp)
 elseif(WIN32)
-    set(LIVEROOM_EMBED_TRIAL)
-    set(LIVEROOM_PLUGIN_SCREEN)
+    set(LIVEROOM_EMBED_TRIAL   Source/win/PluginEmbedTrialWin.cpp)   # (the trial is not here: wanted() answers no)
+    set(LIVEROOM_PLUGIN_SCREEN Source/win/PluginScreenWin.cpp)       # (a place that answers no: a plugin opens in its own window)
     set(LIVEROOM_STAGE_ART     Source/win/StageArtWin.cpp)
     set(LIVEROOM_NATIVE        Source/win/PlatformWin.cpp)
 else()
@@ -174,8 +176,9 @@ add_library(LiveRoomNam OBJECT
     "${LIVEROOM_NAM}/NAM/wavenet/slimmable.cpp")
 target_include_directories(LiveRoomNam SYSTEM PRIVATE "${LIVEROOM_NAM}" "${LIVEROOM_NAM}/NAM" "${LIVEROOM_NAM}/Dependencies/nlohmann" "${LIVEROOM_EIGEN}")
 target_compile_definitions(LiveRoomNam PRIVATE NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST)
-# "No warnings" and "found as system headers" in each compiler's own spelling. Nothing here asks for AVX2 or the
-# like: if Windows ever does, on LiveRoomNam and Amp.cpp together or on neither (the plan's 2.5).
+# "No warnings" and "found as system headers" in each compiler's own spelling. Which processor the program is built
+# for is not said here: on Windows it is said once, for the whole program, further down (LIVEROOM_ARCH); on the Mac
+# nothing asks for more than the compiler gives by itself.
 if(MSVC)
     set(LIVEROOM_NO_WARNINGS /w)
     target_compile_definitions(LiveRoomNam PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)   # (as Core's own CMakeLists.txt does on Windows)
@@ -189,6 +192,43 @@ set_source_files_properties(Source/Amp.cpp PROPERTIES
     COMPILE_DEFINITIONS "NAM_SAMPLE_FLOAT;NAM_ENABLE_A2_FAST"
     COMPILE_OPTIONS "${LIVEROOM_AMP_SEES}")
 
+# Windows: the whole program is built for a processor with AVX2, and one file is not (docs/windows-port-plan.md 2.5.1,
+# the owner's decision of 2026-12-15; docs/realtime-rules.md 9.4). The Mac reads none of this.
+#   - LIVEROOM_ARCH is the one place the switch is named. It is given to the two targets that hold code: LiveRoom (our
+#     sources and JUCE's modules, which are compiled inside it) and LiveRoomNam (Core). Debug and Release alike.
+#     With this compiler (clang-cl) /arch:AVX2 is "a processor of 2013's kind, whole": AVX2, FMA, BMI1 and 2, LZCNT,
+#     MOVBE, POPCNT, F16C. Microsoft's own compiler means something else by the same words (no FMA): every file is
+#     built by the one compiler.
+#   - NEVER add_compile_options for it, and never on a single file. No code is built two ways in one program: files
+#     built two ways share the inline functions of the headers they both read under one name, the linker keeps one,
+#     and Eigen's types (16 bytes plain, 32 with the switch) would be laid out two ways with no word said.
+#   - The one file that never has it is the start check, Source/win/StartCheck.c, in a target of its own
+#     (LiveRoomStart) so that the two targets' switch cannot reach it. It is the program's entry point
+#     (/ENTRY:LiveRoomStart): it asks the processor before Microsoft's runtime is set up and before any static
+#     object of ours, of JUCE's or of Core's is made, and either goes on to the runtime's own entry
+#     (WinMainCRTStartup) or says in one sentence that this computer's processor will not do. /GS-: it runs before
+#     the runtime has set up the stack check. No link-time optimisation over it and no sanitizer in it, ever.
+#   - What stops the build if any of this drifts: `#error` under __AVX__ in StartCheck.c; `#ifndef __AVX2__` / `#error`
+#     and `static_assert (EIGEN_MAX_ALIGN_BYTES == 32)` in Source/Amp.cpp (which, as a file of LiveRoom, speaks for
+#     all of LiveRoom) and in Source/win/NamBuiltAs.cpp (a file of ours in LiveRoomNam: Core's sources stay unchanged).
+#   - LiveRoomAssets (data) and the icon's resource have no switch, which matters to nothing.
+#   - Tests/start_check.py holds it: the built program's entry point is the start check, the start check's object
+#     has no instruction beyond plain x86-64, and a test copy told to pretend ends with the start check's code.
+#     (No linker's map is asked for: this toolset's linker, lld-link, is not given /MAP by the project CMake writes.)
+#   - Tests/amp_hold.py reads the switch from the project CMake writes (as the setting EnableEnhancedInstructionSet);
+#     Tests/win_tools.py's APP_RELEASE repeats it for the checks that compile Core themselves.
+if(MSVC)
+    set(LIVEROOM_ARCH /arch:AVX2)
+    target_compile_options(LiveRoom PRIVATE ${LIVEROOM_ARCH})
+    target_compile_options(LiveRoomNam PRIVATE ${LIVEROOM_ARCH})
+    target_sources(LiveRoomNam PRIVATE Source/win/NamBuiltAs.cpp)
+
+    add_library(LiveRoomStart OBJECT Source/win/StartCheck.c)   # (no LIVEROOM_ARCH here, ever)
+    target_compile_options(LiveRoomStart PRIVATE /GS-)
+    target_link_libraries(LiveRoom PRIVATE LiveRoomStart)
+    target_link_options(LiveRoom PRIVATE /ENTRY:LiveRoomStart)
+endif()
+
 # Mac: Audio Units for the Studio's track effects. Windows: VST3 only there; ASIO beside Windows Audio, and no
 # DirectSound (the plan's section 3.1). ASIO's headers are inside JUCE 9.0.5; a build with ASIO is not given to anyone
 # until the owner has settled its licence (the plan's section 4 and the owner's answers in section 11).
@@ -197,7 +237,7 @@ if(APPLE)
     set(LIVEROOM_PLATFORM_LIBRARIES "-framework CoreImage" "-framework ImageIO" sqlite3)
 else()
     set(LIVEROOM_PLATFORM_DEFINITIONS JUCE_ASIO=1 JUCE_DIRECTSOUND=0 NOMINMAX=)   # (NOMINMAX with no value, as JUCE's own headers define it)
-    set(LIVEROOM_PLATFORM_LIBRARIES)   # (W1: SQLite for SuperiorState.cpp, the plan's 2.2)
+    set(LIVEROOM_PLATFORM_LIBRARIES bcrypt winsqlite3)   # (Windows' own SHA-256, Source/win/PlatformWin.cpp; Windows' own SQLite, SuperiorState.cpp: the plan's 2.2)
 endif()
 
 target_compile_definitions(LiveRoom PRIVATE

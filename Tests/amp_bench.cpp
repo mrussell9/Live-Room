@@ -7,6 +7,14 @@
 // What a "block" is here: every instance processed once, one after another on one thread, as the band's graph runs its
 // players. Flat out: block after block with no pause (the kindest case: caches warm). Paced: one block every block
 // period, sleeping in between, as a device asks for them (caches and the core's clock as they really are).
+//
+// On Windows (docs/windows-port-plan.md, step W3) the same program, with Windows' own calls where the Mac's stand:
+// every such place is inside `#if defined (_WIN32)`. One thing it does not do there yet: HEAP CALLS ARE NOT COUNTED
+// (the hook below is macOS's alone; which Windows way takes its place is step W5's, the plan's 6.3). Every
+// "heapCalls" it prints on Windows is -1, "not counted", and never 0.
+#if defined (_WIN32)
+ #define _USE_MATH_DEFINES   // (M_PI, which Microsoft's <cmath> gives only when asked)
+#endif
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -19,16 +27,57 @@
 #include <typeinfo>
 #include <vector>
 
+#if defined (_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+ #include <avrt.h>
+ #pragma comment (lib, "avrt")
+#else
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
+#endif
 
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 
+#if defined (_WIN32)
+// WINDOWS. Heap calls are not counted (see the top of this file): the marks the measuring loop sets are kept, so its
+// lines are the same on every system, and what is printed is -1.
+constexpr bool heapCounted = false;
+static std::atomic<void*> countingThread { nullptr };
+static std::atomic<long> heapCalls { 0 };
+static void* pthread_self() { return nullptr; }
+
+// The scheduling an audio device's thread has on Windows: the multimedia service's "Pro Audio" task, which is what
+// Windows Audio's own thread is given (JUCE asks for the same) and what an ASIO driver's thread is commonly given.
+static bool asAudioThread (double)
+{
+    DWORD index = 0;
+    return AvSetMmThreadCharacteristicsW (L"Pro Audio", &index) != nullptr;
+}
+
+// A flat-out run's thread: ahead of ordinary work and never throttled to a low clock or a slow core, as the app's
+// own measurement runs (platform::MeasuringPriority, Source/win/PlatformWin.cpp).
+static void asFastThread()
+{
+    SetThreadPriority (GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    THREAD_POWER_THROTTLING_STATE state {};
+    state.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+    state.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+    state.StateMask = 0;
+    SetThreadInformation (GetCurrentThread(), ThreadPowerThrottling, &state, (DWORD) sizeof (state));
+}
+#else
+constexpr bool heapCounted = true;
 // Every malloc, realloc and free in the process passes this hook when it is set (what MallocStackLogging uses).
 // Counted only on the thread that is processing, between the two marks.
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
@@ -56,9 +105,35 @@ static bool asAudioThread (double periodSeconds)
     policy.preemptible = 1;
     return thread_policy_set (mach_thread_self(), THREAD_TIME_CONSTRAINT_POLICY, (thread_policy_t) &policy, THREAD_TIME_CONSTRAINT_POLICY_COUNT) == KERN_SUCCESS;
 }
+#endif
 
 using Clock = std::chrono::steady_clock;
 static double micros (Clock::duration d) { return std::chrono::duration<double, std::micro> (d).count(); }
+
+// A paced run's wait for the moment the next block is due.
+#if defined (_WIN32)
+// (Windows' plain sleep wakes on its own tick, a millisecond at best and commonly 15: no way to pace blocks of
+//  1.3 ms. A waitable timer of the high resolution kind, Windows 10 1803 and later, wakes within a fraction of a
+//  millisecond; where Windows has none, the plain sleep.)
+static void waitUntil (Clock::time_point when)
+{
+    static const HANDLE timer = CreateWaitableTimerExW (nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds> (when - Clock::now()).count() / 100;   // (in Windows' units of 100 ns)
+
+    if (left <= 0)
+        return;
+
+    LARGE_INTEGER due;
+    due.QuadPart = -left;   // (negative: from now)
+
+    if (timer != nullptr && SetWaitableTimer (timer, &due, 0, nullptr, nullptr, FALSE))
+        WaitForSingleObject (timer, INFINITE);
+    else
+        std::this_thread::sleep_until (when);
+}
+#else
+static void waitUntil (Clock::time_point when) { std::this_thread::sleep_until (when); }
+#endif
 
 struct Stats { double mean = 0, median = 0, p99 = 0, worst = 0; };
 
@@ -137,7 +212,7 @@ static void measure (const Run& r)
         for (long b = -200; b < blocks; ++b)   // (200 blocks first that are not counted)
         {
             fillInput (in, n, rate);
-            if (r.paced) { next += period; std::this_thread::sleep_until (next); }
+            if (r.paced) { next += period; waitUntil (next); }
             if (b == 0) heapCalls = 0;
             countingThread = pthread_self();
             const auto t0 = Clock::now();
@@ -161,15 +236,19 @@ static void measure (const Run& r)
                  "\"supportsAnyRate\":%d,\"expectedRate\":%.0f,\"hasLoudness\":%d}\n",
                  r.file.substr (r.file.find_last_of ('/') + 1).c_str(), r.size.c_str(), kind.c_str(), r.instances, r.block, (int) r.paced, blocks,
                  s.mean, s.median, s.p99, s.worst, worstOfAll, blockMicros, 100.0 * s.median / blockMicros, 100.0 * s.worst / blockMicros,
-                 loadMs, resetMs, heap, (int) finite, peak,
+                 loadMs, resetMs, heapCounted ? heap : -1L, (int) finite, peak,
                  (int) models[0]->SupportsArbitrarySampleRate(), models[0]->GetExpectedSampleRate(), (int) models[0]->HasLoudness());
     std::fflush (stdout);
 }
 
 int main (int argc, char** argv)
 {
+   #if defined (_WIN32)
+    asFastThread();
+   #else
     pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);   // (a performance core, as near to an audio thread as a plain program gets)
     malloc_logger = countHeap;
+   #endif
     nam::activations::Activation::enable_fast_tanh();   // (as the NAM plugin does, and as Live Room's amp does)
     const bool quick = argc > 1 && std::string (argv[1]) == "--quick";
     const bool pacedOnly = argc > 1 && std::string (argv[1]) == "--paced";

@@ -17,7 +17,9 @@
 #include <complex>
 #include <cstdio>
 #include <cstring>
+#if ! defined (_WIN32)
 #include <pthread.h>
+#endif
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,8 +30,19 @@
  #include <xmmintrin.h>
 #endif
 
+#if defined (_WIN32)
+// WINDOWS (docs/windows-port-plan.md, step W3): HEAP CALLS ARE NOT COUNTED YET. The hook is macOS's alone; which
+// Windows way takes its place is step W5's (the plan's 6.3). The names the lines below use stand here, so that those
+// lines are the same on every system, but nothing ever counts: every heap figure this program prints on Windows is
+// "not counted", whatever its number, and Tests/amp_transpose.py says so in place of its heap check.
+using pthread_t = void*;
+static pthread_t pthread_self() { return nullptr; }
+typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
+static malloc_logger_t* malloc_logger = nullptr;
+#else
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;
+#endif
 
 namespace
 {

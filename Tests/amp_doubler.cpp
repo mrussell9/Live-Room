@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#if ! defined (_WIN32)
 #include <pthread.h>
+#endif
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,8 +32,19 @@
  #include <xmmintrin.h>
 #endif
 
+#if defined (_WIN32)
+// WINDOWS (docs/windows-port-plan.md, step W3): HEAP CALLS ARE NOT COUNTED YET. The hook is macOS's alone; which
+// Windows way takes its place is step W5's (the plan's 6.3). The names the lines below use stand here, so that those
+// lines are the same on every system, but nothing ever counts: every heap figure this program prints on Windows is
+// "not counted", whatever its number, and Tests/amp_doubler.py says so: its "a new and a delete are counted" is 0 here.
+using pthread_t = void*;
+static pthread_t pthread_self() { return nullptr; }
+typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
+static malloc_logger_t* malloc_logger = nullptr;
+#else
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;
+#endif
 
 namespace
 {
@@ -39,6 +52,13 @@ const double FS = 48000.0;
 const double twoPi = 6.283185307179586476925;
 using Sig = std::vector<float>;
 using amp::Doubler;
+
+// (a count of samples longer than any here, to start a search for the least from: a `long` has 32 bits on Windows)
+#if defined (_WIN32)
+const long longerThanAny = 1L << 30;
+#else
+const long longerThanAny = 1L << 60;
+#endif
 
 std::atomic<pthread_t> countingThread { nullptr };
 std::atomic<long> heapCalls { 0 };
@@ -442,7 +462,7 @@ void theDistance()
     {
         const auto r = run (p.played, p.heard, { { 0, true, spread } }, 64, FS, false, times);
         const float s = std::isfinite (spread) ? std::min (20.0f, std::max (5.0f, spread)) : (spread > 0.0f ? 20.0f : 5.0f);
-        const int base = (int) ((double) s * 48.0 + 0.5); int fifths[5] = {}, leastDrawn = 1 << 30, mostDrawn = -(1 << 30); long outside = 0, leastGap = 1L << 60;
+        const int base = (int) ((double) s * 48.0 + 0.5); int fifths[5] = {}, leastDrawn = 1 << 30, mostDrawn = -(1 << 30); long outside = 0, leastGap = longerThanAny;
         for (size_t k = 0; k < r.events.size(); ++k)
         {
             const int extra = r.events[k].distance - base;
@@ -461,7 +481,7 @@ void theDistance()
 }
 
 /** Which hits were found, and how late. A hit is found if an attack was taken from 1 ms before it to `window` after. */
-struct Found { int found = 0, within = 0, extra = 0; double worstMs = -1.0e9, sumMs = 0; long leastGap = 1L << 60; std::string times; };
+struct Found { int found = 0, within = 0, extra = 0; double worstMs = -1.0e9, sumMs = 0; long leastGap = longerThanAny; std::string times; };
 Found match (const std::vector<Event>& events, const std::vector<long>& hits, long window, long shift = 0)
 {
     Found f; std::vector<char> used (events.size(), 0);
@@ -728,7 +748,7 @@ void noAttackIsSplit()
     {
         static Doubler d; d.prepare (FS); const int fade = d.fadeSamples();
         const auto r = run (p.played, p.heard, { { 0, true, 5.0f } }, 1, FS, true);
-        long least = 1L << 60, split = 0, counted = 0, late = 0;
+        long least = longerThanAny, split = 0, counted = 0, late = 0;
         for (const long hit : p.hits)
             for (const auto& e : r.events)
                 if (e.attack && e.at >= hit - 48 && e.at <= hit + window)
@@ -852,7 +872,7 @@ void spreadTurned()
         std::vector<Change> changes { { 0, true, 5.0f } };
         for (long at = 48000; at < 48000 + 4 * 48000; at += 64) { const double t = (double) (at - 48000) / (4.0 * FS); changes.push_back ({ at, true, (float) (5.0 + 15.0 * (t < 0.5 ? 2.0 * t : 2.0 - 2.0 * t)) }); }
         const auto r = run (x, silent, changes, 64);
-        long leastGap = 1L << 60; for (size_t k = 1; k < r.events.size(); ++k) leastGap = std::min (leastGap, r.events[k].at - r.events[k - 1].at);
+        long leastGap = longerThanAny; for (size_t k = 1; k < r.events.size(); ++k) leastGap = std::min (leastGap, r.events[k].at - r.events[k - 1].at);
         std::printf ("{\"test\":\"turning\",\"turns\":%ld,\"attacks\":%ld,\"leastGapMs\":%.2f,\"leastMs\":%.3f,\"mostMs\":%.3f,\"ratio\":%.4f,\"heap\":%ld}\n", r.turns, r.attacks, (double) leastGap / 48.0, r.least / 48.0, r.most / 48.0,
                      (double) (largestStep (r.second, 0, (long) x.size()) / largestStep (x, 0, (long) x.size())), r.heap);
     }

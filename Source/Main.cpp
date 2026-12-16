@@ -505,9 +505,87 @@ struct BandLook final : public LookAndFeel_V4
         if (shortcut.isNotEmpty())
         {
             g.setColour (isActive ? ui::text3 : ui::textOff);
+           #if JUCE_WINDOWS
+            g.drawText (windowsShortcut (shortcut), r, Justification::centredRight, true);
+           #else
             g.drawText (shortcut, r, Justification::centredRight, true);
+           #endif
         }
     }
+
+   #if JUCE_WINDOWS
+    /** JUCE writes a shortcut on Windows as "ctrl + shift + Z", "shortcut: 'R'" or "spacebar"; Windows' own menus
+        write "Ctrl+Shift+Z", "R" and "Space". (Only the words drawn change: the menu's width was measured on JUCE's,
+        which are never shorter.) */
+    static String windowsShortcut (const String& juce)
+    {
+        if (juce.startsWith ("shortcut: '") && juce.endsWithChar ('\''))
+            return juce.substring (11, juce.length() - 1).toUpperCase();
+
+        static const std::pair<const char*, const char*> modifiers[] { { "ctrl + ", "Ctrl+" }, { "shift + ", "Shift+" }, { "alt + ", "Alt+" } };
+        static const std::pair<const char*, const char*> keys[] { { "spacebar", "Space" }, { "return", "Enter" }, { "backspace", "Backspace" },
+                                                                   { "delete", "Delete" }, { "escape", "Esc" }, { "page up", "Page Up" },
+                                                                   { "page down", "Page Down" }, { "home", "Home" }, { "end", "End" },
+                                                                   { "tab", "Tab" }, { "cursor left", "Left" }, { "cursor right", "Right" },
+                                                                   { "cursor up", "Up" }, { "cursor down", "Down" } };
+        String out, rest = juce;
+
+        for (auto more = true; more;)
+        {
+            more = false;
+
+            for (const auto& [from, to] : modifiers)
+                if (rest.startsWith (from))
+                {
+                    out << to;
+                    rest = rest.substring ((int) std::strlen (from));
+                    more = true;
+                }
+        }
+
+        for (const auto& [from, to] : keys)
+            if (rest == from)
+                return out + to;
+
+        return out + (rest.length() == 1 ? rest.toUpperCase() : rest);
+    }
+   #endif
+
+   #if JUCE_WINDOWS
+    //==============================================================================
+    /** Windows: the menu bar inside the window (the Mac's is the system's). A flat dark bar a shade under the tabs,
+        a 1 px dark line under it; the open menu's name sits on the selected-row colour the menus' rows use.
+    */
+    void drawMenuBarBackground (Graphics& g, int width, int height, bool, MenuBarComponent&) override
+    {
+        g.fillAll (ui::bg2);
+        g.setColour (ui::lineDark);
+        g.fillRect (0, height - 1, width, 1);
+    }
+
+    Font getMenuBarFont (MenuBarComponent&, int, const String&) override   { return ui::body(); }
+
+    int getMenuBarItemWidth (MenuBarComponent& bar, int index, const String& text) override
+    {
+        return GlyphArrangement::getStringWidthInt (getMenuBarFont (bar, index, text), text) + 20;
+    }
+
+    void drawMenuBarItem (Graphics& g, int width, int height, int index, const String& text, bool over, bool open,
+                          bool, MenuBarComponent& bar) override
+    {
+        const auto lit = open || (over && bar.isEnabled());
+
+        if (lit)
+        {
+            g.setColour (ui::selRow);
+            g.fillRect (0, 0, width, height - 1);
+        }
+
+        g.setColour (! bar.isEnabled() ? ui::textOff : lit ? ui::text1 : ui::text2);
+        g.setFont (getMenuBarFont (bar, index, text));
+        g.drawText (text, 0, 0, width, height - 1, Justification::centred, false);
+    }
+   #endif
 
     //==============================================================================
     /** The panels that drop down from the bars (click and tempo, MIDI, Room and phones): a flat panel with a
@@ -589,7 +667,18 @@ public:
     static bool testBuildWithoutItsOwnData()
     {
         const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
+       #if JUCE_WINDOWS   // (a path is written with backslashes here, without regard to capitals, and sometimes in short names
+                          //  ("BUILD-~1") or through a link: the Mac's text below would never be found, and this guard would do nothing.
+                          //  So the folders are asked by name, in the path given and in the file's real one (Platform.h's part 4). And
+                          //  a folder "of its own" is not the installed app's, %APPDATA%\LiveRoom, nor one inside it.
+                          //  docs/windows-port-plan.md 2.2; step W2, first run by qa-tester)
+        const auto own = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
+        const auto installed = platform::dataFolder();
+        return platform::standsInFolderNamed (exe, "build-drums")
+            && (own.isEmpty() || File (own) == installed || File (own).isAChildOf (installed));
+       #else
         return exe.contains ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
+       #endif
     }
 
     void initialise (const String&) override
@@ -1865,6 +1954,11 @@ private:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent(), true);
+           #if JUCE_WINDOWS
+            // Windows has no menu bar at the top of the screen: it goes inside the window, above the tabs
+            // (the Mac's goes in the system bar, MainComponent.cpp setMacMainMenu).
+            setMenuBar (dynamic_cast<MenuBarModel*> (getContentComponent()), ui::controlHeight + 2);
+           #endif
             setResizable (true, false);
             setResizeLimits (1240, 660, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
@@ -1872,6 +1966,10 @@ private:
         }
 
         void closeButtonPressed() override           { JUCEApplication::getInstance()->systemRequestedQuit(); }
+
+       #if JUCE_WINDOWS
+        ~MainWindow() override                       { setMenuBar (nullptr); }   // (the bar goes before its model, the content)
+       #endif
     };
 
     BandLook look;

@@ -9,10 +9,15 @@
 #include "StageArt.h"
 #include "Studio/Studio.h"
 #include <csignal>
+#if JUCE_WINDOWS
+ #include "Platform.h"   // (SHA-256 is asked of platform:: there. Windows has no SIGPIPE; Bonjour and the two socket calls
+                         //  below are left out until the plan's steps W4 and W10: docs/windows-port-plan.md 2.2)
+#else
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/socket.h>
 #include <dns_sd.h>
 #include <arpa/inet.h>
+#endif
 
 namespace
 {
@@ -26,9 +31,13 @@ var object()   { return var (new DynamicObject()); }
 /*  A one-way scramble of some text (SHA-256, as hex), so a password need never be kept or compared as itself. */
 String sha256 (const String& text)
 {
+   #if JUCE_WINDOWS
+    return platform::sha256Hex (text.toRawUTF8(), text.getNumBytesAsUTF8());
+   #else
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256 (text.toRawUTF8(), (CC_LONG) text.getNumBytesAsUTF8(), digest);
     return String::toHexString (digest, (int) sizeof (digest), 0);
+   #endif
 }
 
 void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->setProperty (name, value); }
@@ -887,7 +896,9 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 {
     // A phone that drops off the network mid-reply must not take the app down with it: by default,
     // writing to a connection the other end has closed ends the whole program.
+   #if ! JUCE_WINDOWS   // (Windows has no such signal: a send to a closed connection returns an error there)
     std::signal (SIGPIPE, SIG_IGN);
+   #endif
     superior::startIndexingPresets();
 
     // A test copy (one given its own data folder) never takes the real app's port, even when the real app
@@ -902,7 +913,12 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
     if (boundPort != 0)
     {
-        rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
+        // A test copy opens nothing to the network but its 127.0.0.1 listener (the owner, 2026-12-15): it neither
+        // listens for other rooms (UDP 8749 on every interface, which also makes Windows Firewall ask) nor tells
+        // the room's Wi-Fi about itself (announce), so the band's room list never shows it.
+        if (! testCopy)
+            rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
+
         announce();
         timerCallback();
         startTimerHz (10);
@@ -912,8 +928,12 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
 Remote::~Remote()
 {
+   #if JUCE_WINDOWS     // (no Bonjour on Windows yet: step W10. A phone's browser needs only the address)
+    ignoreUnused (bonjour);
+   #else
     if (bonjour != nullptr)
         DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
+   #endif
 
     stopTimer();
     signalThreadShouldExit();
@@ -1045,15 +1065,19 @@ void Remote::announce()
 {
     advertiser.reset();
 
+   #if ! JUCE_WINDOWS   // (no Bonjour on Windows yet: step W10. A phone's browser needs only the address)
     if (bonjour != nullptr)
         DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
+   #endif
 
     if (boundPort == 0 || ! isListed())
         return;   // a private room says nothing: it is reached only by its address or QR code
 
-    // The phone app finds rooms by Bonjour, as "_liveroom._tcp". (A test copy answers only on this computer,
-    // so it doesn't offer itself to phones.)
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        return;   // a test copy answers only on this computer: it says nothing to the network, by Bonjour or broadcast
+
+    // The phone app finds rooms by Bonjour, as "_liveroom._tcp".
+   #if ! JUCE_WINDOWS   // (no Bonjour on Windows yet: step W10)
     {
         const auto name = roomName().substring (0, 60);
         const String locked (hasPassword() ? "locked=1" : "locked=0");
@@ -1067,6 +1091,7 @@ void Remote::announce()
                                 (uint16_t) (1 + locked.length()), text, nullptr, nullptr) == kDNSServiceErr_NoError)
             bonjour = service;
     }
+   #endif
 
     // what the other rooms hear: this room's name, and whether it asks for a password
     advertiser = std::make_unique<NetworkServiceDiscovery::Advertiser> (roomService, roomName() + "\t" + (hasPassword() ? "1" : "0"),
@@ -1136,12 +1161,14 @@ void Remote::run()
             continue;
         }
 
+       #if ! JUCE_WINDOWS   // (step W4 writes Windows' form of "never wait long on a quiet phone": SO_SNDTIMEO takes milliseconds there)
         const int on = 1;
         setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof (on));
 
         // never wait long on a phone that has gone quiet, so stalled phones can't use up every server thread
         timeval patience { 3, 0 };
         setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof (patience));
+       #endif
 
         pool.addJob ([this, connection] { serve (*connection); });
     }
@@ -1153,7 +1180,9 @@ void Remote::serve (StreamingSocket& socket)
 
     // Finish politely: say we have nothing more to send, then wait for the phone to hang up, so a long
     // reply isn't cut short on a slow connection by closing while it is still on its way.
+   #if ! JUCE_WINDOWS   // (step W4 writes Windows' form of "we have no more to send": SD_SEND. Until then the wait below runs its two seconds or until the phone hangs up)
     ::shutdown (socket.getRawSocketHandle(), SHUT_WR);
+   #endif
     char rest[512];
     const auto deadline = Time::getMillisecondCounter() + 2000;
 

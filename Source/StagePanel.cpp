@@ -376,7 +376,7 @@ public:
         auto r = getLocalBounds().reduced (6, 0);
         g.setColour (ui::text3);
         g.setFont (ui::small());
-        g.drawText ("bpm", r.removeFromRight (24), Justification::centredRight, false);
+        g.drawText ("bpm", r.removeFromRight (jmax (24, GlyphArrangement::getStringWidthInt (ui::small(), "bpm") + 1)), Justification::centredRight, false);   // (24 on the Mac; Segoe UI's "bpm" is wider)
         g.setColour (ui::text1);
         g.setFont (ui::numbers (12.0f));
         g.drawText (String (engine.transport.bpm.load(), 1), r.withTrimmedRight (3), Justification::centredRight, false);
@@ -779,7 +779,7 @@ public:
 
 //==============================================================================
 /** The empty band, in the band strip (Design/03-stage.md P9): a title, a sentence, Add player and "or click a place in
-    the room"; on a row of its own, where the sound plays through when that is the Mac's own speakers or nothing. */
+    the room" (not in the plain room, which has no places); on a row of its own, where the sound plays through when that is the Mac's own speakers or nothing. */
 class StagePanel::EmptyCard final : public Component
 {
 public:
@@ -807,7 +807,9 @@ public:
         g.drawText (words::emptyText, area.withY (27).withHeight (18), Justification::centredLeft, true);
         g.setColour (ui::text3);
         g.setFont (ui::small());
-        g.drawText (words::emptyOr, area.withLeft (add.getRight() + 10).withY (add.getY()).withHeight (add.getHeight()), Justification::centredLeft, true);
+
+        if (panel.roomShowsPlaces())   // (the plain room has no places: a click there selects nobody, adds no one)
+            g.drawText (words::emptyOr, area.withLeft (add.getRight() + 10).withY (add.getY()).withHeight (add.getHeight()), Justification::centredLeft, true);
 
         if (change.isVisible())
         {

@@ -7,11 +7,12 @@
     each function has one body for each system Live Room is built for:
 
       Mac      Source/Snapshot.mm, Source/PluginScreen.mm and PluginScreen.cpp, Source/mac/PlatformMac.cpp
-      Windows  Source/win/PlatformWin.cpp (the plan's step W1; not written yet)
+      Windows  Source/win/PlatformWin.cpp (the plan's step W1: some are stubs yet, and each says which step writes it)
 
     Three parts: (1) what the shared code calls, so every system answers it; (2) platform::, the same, gathered here
     from lines that today still stand in Amp.cpp, Remote.cpp, StageArt.cpp and AmpPage.cpp (the plan's step S4 puts
-    those lines behind these); (3) what only the Mac's own files call.
+    those lines behind these); (3) what only the Mac's own files call. And a part (4), which only a Windows build
+    sees: what the shared code asks inside its own `#if JUCE_WINDOWS`.
 
     Written with juce:: in full and with nothing but JuceHeader.h, so that an Objective-C++ file, where JUCE's
     namespace stays closed, can include it too. Message thread unless a function says otherwise; none of these is for
@@ -112,5 +113,35 @@ bool pluginScreenTestKeyboardInto (void* hostView, float xFraction, float yFract
 void pluginScreenTestKey (void* windowView, int keyCode, const juce::String& characters, bool command);
 juce::String pluginScreenTestResponder (void* windowView, void* hostView);
 juce::String pluginScreenTestChildViews (void* windowView);   // "2 views, 1 not hidden": the main view's own children, as the system has them
+
+#endif
+
+//==============================================================================
+// (4) Asked only on Windows, from inside a `#if JUCE_WINDOWS` of the shared code (docs/windows-port-plan.md, step
+//     W2, "it opens"). The Mac keeps the lines it has for both (the data folder in Engine's constructor, the
+//     test-build guard in Main.cpp) and builds none of this. Bodies in Source/win/PlatformWin.cpp.
+#if JUCE_WINDOWS
+
+namespace platform
+{
+/** Where the installed Live Room keeps the band, its amp sounds, pedals, presets and songs on Windows:
+    %APPDATA%\LiveRoom (the plan's 2.2 and 7.3). It only names the folder: nothing is made or opened. A test copy
+    is never given it: LIVEROOM_DATA_DIR names a test copy's folder (Engine's constructor), and Main.cpp's guard
+    stops a test build that has none before an Engine is made. */
+juce::File dataFolder();
+
+/** Whether that program (its full path, as the system gave it) stands in a folder of that name, at any depth:
+    by whole folder names and without regard to capitals, in the path as given and in the file's real path, which
+    undoes Windows' short names ("BUILD-~1" for build-drums) and any link or junction on the way. For Main.cpp's
+    test-build guard. If the real path cannot be asked, the path as given decides. */
+bool standsInFolderNamed (const juce::String& program, const juce::String& folder);
+
+/** For `--test-platform` alone (Tests/platform_seam.py): how the asking thread stands now, as "<priority>
+    <throttling>": the priority as Windows says it (0 normal, -1 below normal, 2 highest), and what Windows last
+    took from this thread about throttling it: "never", "system" (Windows decides: also a thread that never asked),
+    or "refused". Windows has no call that says the second back. What a MeasuringPriority did and undid is read
+    from it. Any thread. */
+juce::String threadStanding();
+} // namespace platform
 
 #endif

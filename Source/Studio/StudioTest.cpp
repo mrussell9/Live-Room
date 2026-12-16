@@ -16,6 +16,8 @@
       magnify <lanes|ruler> <x> <y> <scale>
       key <description>             e.g.  key cmd + d     key spacebar     key delete     key shift + cmd + z
       shot <file.png>               a picture of the whole window
+      menubar <index> <file.png>    the window's own menu bar (Windows): that menu dropped down, a picture of the
+                                    window with it open over it, and the menu closed again
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
       stats <file.json> [reset]     how long drawing has been taking
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
@@ -307,6 +309,48 @@ private:
             {
                 const auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 2.0f);
                 const File file (line.fromFirstOccurrenceOf ("shot ", false, false).trim());
+                file.deleteFile();
+                FileOutputStream out (file);
+                PNGImageFormat().writeImageToStream (image, out);
+            }
+        }
+        else if (what == "menubar")
+        {
+            // menubar <index> <file.png>: the window's own menu bar (Windows; the Mac's is the system's, outside the
+            // window). That menu drops down, as a click on its name does, a picture is taken at once of the whole window,
+            // menu bar included, with the menu drawn where it hangs, and the menu is closed again, as Escape does. (At
+            // once: a menu closes by itself when its window is not the front one, as a test copy's often is not.)
+            auto* top = dynamic_cast<DocumentWindow*> (view.getTopLevelComponent());
+            auto* bar = top != nullptr ? dynamic_cast<MenuBarComponent*> (top->getMenuBarComponent()) : nullptr;
+
+            if (bar == nullptr)
+            {
+                errors << "no menu bar in the window: " << line << "\n";
+            }
+            else
+            {
+                bar->showMenu ((int) number (1));
+                auto* menu = Component::getCurrentlyModalComponent();
+                const auto at = menu != nullptr && menu != top ? menu->getScreenBounds() - top->getScreenPosition() : Rectangle<int>();
+                const auto whole = top->getLocalBounds().getUnion (at);
+                const auto scale = 2.0f;
+                Image image (Image::ARGB, roundToInt ((float) whole.getWidth() * scale), roundToInt ((float) whole.getHeight() * scale), true);
+                {
+                    Graphics g (image);
+                    g.drawImageAt (top->createComponentSnapshot (top->getLocalBounds(), true, scale),
+                                   roundToInt ((float) -whole.getX() * scale), roundToInt ((float) -whole.getY() * scale));
+
+                    if (! at.isEmpty())
+                        g.drawImageAt (menu->createComponentSnapshot (menu->getLocalBounds(), true, scale),
+                                       roundToInt ((float) (at.getX() - whole.getX()) * scale), roundToInt ((float) (at.getY() - whole.getY()) * scale));
+                }
+
+                PopupMenu::dismissAllActiveMenus();
+
+                if (at.isEmpty())
+                    errors << "menubar: no menu opened: " << line << "\n";
+
+                const File file (words[2]);
                 file.deleteFile();
                 FileOutputStream out (file);
                 PNGImageFormat().writeImageToStream (image, out);
