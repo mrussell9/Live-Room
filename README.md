@@ -67,6 +67,6 @@ Plugins are not included. Live Room hosts whichever VST3 plugins (for players) a
 
 The rooms and gear are rendered from 3D models, textures and a typeface by other people, under CC0, CC BY 4.0 and Apache 2.0 licences. Every author, source and licence is listed in [Assets/stage/credits.json](Assets/stage/credits.json) and in the app's Credits window.
 
-[Assets/models/CREDITS.md](Assets/models/CREDITS.md) is the list of the instrument models in `Assets/models/`, written for the first version of the room. Nine of them are still what today's pictures of the gear are rendered from, and they are credited in `Assets/stage/credits.json` with everything else. The other two, a bass and a drum kit, are licensed for non-commercial use only: the app no longer holds any picture made from them, and the two models are to be taken out of the repository. The first room itself, a drawn room with cut-out instruments, is gone from the app.
+[Assets/models/CREDITS.md](Assets/models/CREDITS.md) lists the nine instrument models in `Assets/models/` that today's pictures of the gear are rendered from, all under CC BY 4.0, and the textures left in `Assets/room/`; everything in them is also credited in `Assets/stage/credits.json`. Two models licensed for non-commercial use only were taken out of the repository on 2026-12-15, with the first room's textures; the app built from this branch holds no picture made from them.
 
 The amp, effect and drum plugins a band uses belong to their makers. Live Room is not affiliated with any of them.

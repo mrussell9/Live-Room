@@ -308,7 +308,7 @@ Licences checked on 2026-12-08 where it says so; everything else must be checked
 | Black drum set (`Drums/drum_set.glb`) | CC-BY-NC 4.0 | Removed. "Black kit" stays as a choice and becomes a black finish of the kit we ship: first the CC-BY blue kit with black shells (a changed material, credited as changed), then our own kit in both finishes. A saved `model` of 1 on drums keeps meaning "Black kit" |
 
 - Both are replaced **before the first full catalogue is rendered** (phase 1), so no layer made from them ever exists. Their old sprites (`bass_ric4001.png`, `drums_black.png`) leave the app with the old Stage, and must be out before any copy is shared.
-- The two files are deleted from the working tree then. They remain in git history; rewriting history is not proposed.
+- The two files are deleted from the working tree then. They remain in git history; rewriting history is not proposed. **Done 2026-12-15** (`docs/cleanup-old-stage.md` step 2b), with the first room's unused textures.
 - **Credits in the app.** CC-BY needs the credit where the user can find it. The app has no About or Credits window today (none found in `Source/`). The script writes `Assets/stage/credits.json` from `art/items.json`, and a small Credits window shows it (ux-designer). `Assets/models/CREDITS.md` stays the human record.
 
 ### 2.11 No GPL code in the app
