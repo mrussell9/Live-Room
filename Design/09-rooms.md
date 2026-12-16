@@ -332,9 +332,9 @@ Read from the spec and the mock-up's words (not its pictures).
 - 6, moving the plate: the advocate's worry that the top left is overlooked is answered by the first-start message, which points at it until the next click, and by File > Change room…. Not moved into the toolbar, for R3's reasons.
 - 2's "click their name below" (the band strip): a player's gear link on the page is one click and needs no pointing elsewhere.
 
-## R13.1 Still open for the owner
+## R13.1 Settled by the owner
 
-1. Whether the room's plate at the live room's top left is the right home, against a toolbar button at the cost of the beat lights at 1240.
+1. The room's plate at the live room's top left is Change room's home (owner, 2026-12-16), with File > Change room… beside it. No toolbar button.
 
 ## R14. What others must provide
 
