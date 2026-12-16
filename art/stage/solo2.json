@@ -569,6 +569,7 @@
    ],
    "what": "check: the rack, close"
   },
+  "edge_crop": {"pos": [-0.55, 2.55, 1.45], "heading": 68, "pitch": -6, "lens": 32, "fstop": 22, "focus": [-1.9, 3.15, 1.2], "what": "check (A3): the side wall where the slats meet the fabric zone"},
   "top": {
    "pos": [
     0.0,
@@ -862,27 +863,15 @@
   }
  },
  "catalogue": {
-  "note": "A2 (docs/rooms-plan.md step A2, 2026-12-16): the catalogue's view is the approved home view, its 22 mm frame as the safe frame's width, inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree. The trial offers the generic gear only: the built-in amp's sixteen stacks and the plain amps, their leads and chains.",
+  "note": "A2 (docs/rooms-plan.md step A2, 2026-12-16): the catalogue's view is the approved home view, its 22 mm frame as the safe frame's width, inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree. A3: the safe frame 70 px taller than the trial's, so the look-alikes' boards and leads are inside it. A3 (2026-12-16): every amp look the Big room has, the look-alikes included (the band uses them; generic first was only the trial's order).",
   "view": "home",
   "safe": [
    1080,
    800,
    3840,
-   1970
+   2040
   ],
   "dof": false,
-  "items": {
-   "amp": [
-    "nam_",
-    "plain_"
-   ],
-   "lead": [
-    "lead_nam_"
-   ],
-   "board": [
-    "nam_board_"
-   ]
-  },
   "lift": 0.0
  }
 }

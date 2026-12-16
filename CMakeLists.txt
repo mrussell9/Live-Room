@@ -109,14 +109,16 @@ target_sources(LiveRoom PRIVATE
     ${LIVEROOM_NATIVE})
 
 # Artwork rendered by art/render.py
-# The Stage's two picture sets (the stage-artist's) go into the bundle: Assets/stage/catalogue as Resources/stage (the
-# live room) and Assets/stage/equipment as Resources/stage-equipment (the equipment room), where stage::artFolder looks.
+# The Stage's picture sets (the stage-artist's) go into the bundle: Assets/stage/catalogue as Resources/stage (the Big
+# room), Assets/stage/small and Assets/stage/solo as Resources/stage-small and stage-solo (the Small and Solo rooms,
+# docs/rooms-plan.md 14) and Assets/stage/equipment as Resources/stage-equipment (the equipment room), where
+# stage::artFolder looks.
 # Each is MIRRORED (cmake/mirror_folder.cmake): the bundle's folder holds exactly what the source holds, so a set that
 # was replaced leaves nothing behind in the app, and a build that changed no picture copies none. Neural Amp Modeler's
 # page pictures (the stage-artist's, art/amp_page.py; Design/07 A16) go the same way: Assets/amp as Resources/amp, where
 # amp::pageArtFolder looks. The folders are looked
 # for when the app is linked, not when cmake is run; a set that is not there leaves its room plain.
-# On Windows there is no bundle: the same three folders go into a Resources folder beside Live Room.exe (the plan's 7.3).
+# On Windows there is no bundle: the same folders go into a Resources folder beside Live Room.exe (the plan's 7.3).
 if(APPLE)
     set(LIVEROOM_RESOURCES "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources")
 else()
@@ -125,6 +127,12 @@ endif()
 add_custom_command(TARGET LiveRoom POST_BUILD
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/catalogue"
             -D "TO=${LIVEROOM_RESOURCES}/stage"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
+    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/small"
+            -D "TO=${LIVEROOM_RESOURCES}/stage-small"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
+    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/solo"
+            -D "TO=${LIVEROOM_RESOURCES}/stage-solo"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/equipment"
             -D "TO=${LIVEROOM_RESOURCES}/stage-equipment"

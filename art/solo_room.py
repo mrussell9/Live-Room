@@ -162,6 +162,12 @@ def furnish(B, G, scene, stored=None):
             edges = sorted({z_[1] for z_ in zones} | {z_[2] if z_[2] is not None else y_end for z_ in zones})
             for ye in edges:
                 box((0.13, 0.06, top - dz), (face - sgn * 0.065, min(max(ye, T + 0.03), y_end - 0.03), (top + dz) / 2), m=wood, bev=0.004, name="solo_wall_stile")
+            # A3: walnut trim a centimetre proud of the wall, over every joint the eye sees at the home view: a thin dark
+            # edge showed where the slats meet a zone and along the dado's top (A2's trial, the cloth behind)
+            for ye in edges:
+                box((0.014, 0.05, top - dz + 0.02), (face + sgn * 0.008, min(max(ye, T + 0.025), y_end - 0.025), (top + dz) / 2), m=wood, bev=0.003, name="solo_wall_trim")
+            for zz in (dz + 0.016, top - 0.006):
+                box((0.014, y_end - T, 0.036), (face + sgn * 0.005, (T + y_end) / 2, zz), m=wood, bev=0.003, name="solo_wall_trim")
 
     # ---------------------------------------------------------------- outlines, so that nothing stands in anything
     taken = []
@@ -548,13 +554,14 @@ def furnish(B, G, scene, stored=None):
             box((0.10, 0.025, 0.02), (0, 0.61, 0.03), m=web, bev=0.005)
         claim("cymbal bag", dx_ + bx_, cy + by_, 0.26, 0.62, byaw + 90, 0, 0.62)
 
-    stools = (R.get("places") or {}).get("stools", {})
+    stools = (R.get("places") or {}).get("stools") or R.get("stools") or {}     # (A3: the Big room's, with no "places")
 
     def stool_at(st, live_):
         """a stool at a guitar or bass place (owner, 2026-12-15): beside the stand, on the outside. (A1: the stool is the
         spot <place>.stool of the room file's "places", where it stands in the room; the mock-up's offsets from the stand
         if absent.) Checked against everything that can stand at the other places, and what is live at its own."""
         sid = st["id"] + ".stand"
+        stools = (R.get("places") or {}).get("stools") or R.get("stools") or {}     # (read at each call: A3's probe moves it)
         if st["id"] in stools:
             (x_, y_), yaw_ = stools[st["id"]]["pos"], stools[st["id"]]["yaw"]
         elif st["id"] in MK.get("stools", {}):
@@ -579,13 +586,19 @@ def furnish(B, G, scene, stored=None):
     if rack:
         build_rack(rack)
     for st in R["stations"]:
-        if st["id"] + ".stand" in live:
+        if st["id"] + ".stand" in live and not os.environ.get("LIVEROOM_STOOL_PROBE"):   # (A3: the probe places them itself)
             stool_at(st, live)
 
     session_light(MK.get("light"), R, scene, box, pbr)
-    for o in bpy.data.objects:            # no mirror image of the big soft lights in lacquer and chrome
+    for o in bpy.data.objects if MODE != "none" else []:   # no mirror image of the big soft lights in lacquer and chrome
         if o.name.startswith("cloudfill") or (o.name.startswith("track") and (o.type == "LIGHT" or "_lens" in o.name)):
-            o.visible_glossy = False
+            o.visible_glossy = False                        # (the Big room: its light as its plate was rendered)
+    if MK.get("cloud"):                   # (A3: the Small room's cloud read as a dark slab at the top of the picture)
+        cl = pbr("solo_cloud", tuple(MK["cloud"]), rough=0.95)
+        for o in bpy.data.objects:
+            if o.type == "MESH" and o.name.startswith("cloud") and "cable" not in o.name:
+                o.data.materials.clear()
+                o.data.materials.append(cl)
     print("SOLO ROOM: %d pieces on the floor, none in another" % len(taken), flush=True)
     import lookdev
     lookdev.strip_logos()
@@ -596,8 +609,13 @@ def furnish(B, G, scene, stored=None):
         """Back to the room as furnished: what the builders claimed since is let go (the caller removes the objects)."""
         del taken[n_taken:]
 
+    def keep():
+        """What the builders claimed since stays claimed from now on (A3's stool probe: the storage area's outlines)."""
+        nonlocal n_taken
+        n_taken = len(taken)
+
     return dict(rack=build_rack, rack_info=RACK_INFO, keys=store_keys, walls=walls, cases=store_cases, stool=stool_at,
-                forget=forget, slots=(ST.get("rack") or MK.get("rack", {})).get("slots", 5))
+                forget=forget, keep=keep, slots=(ST.get("rack") or MK.get("rack", {})).get("slots", 5))
 
 
 RACK_INFO = {}

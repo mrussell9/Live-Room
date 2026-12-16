@@ -686,10 +686,14 @@
    "sm1.stand",
    "sm1.amp",
    "sm1.board",
-   "sm1.lead"
-  ],
-  [
-   "sm1.mic"
+   "sm1.lead",
+   "sm1.stool",
+   "sm1.pedal1",
+   "sm1.pedal2",
+   "sm1.pedal3",
+   "sm1.pedal4",
+   "sm1.pedal5",
+   "sm1.pedal6"
   ],
   [
    "sm2.keys"
@@ -698,10 +702,14 @@
    "sm2.stand",
    "sm2.amp",
    "sm2.board",
-   "sm2.lead"
-  ],
-  [
-   "sm2.mic"
+   "sm2.lead",
+   "sm2.stool",
+   "sm2.pedal1",
+   "sm2.pedal2",
+   "sm2.pedal3",
+   "sm2.pedal4",
+   "sm2.pedal5",
+   "sm2.pedal6"
   ],
   [
    "sm3.keys"
@@ -710,10 +718,14 @@
    "sm3.stand",
    "sm3.amp",
    "sm3.board",
-   "sm3.lead"
-  ],
-  [
-   "sm3.mic"
+   "sm3.lead",
+   "sm3.stool",
+   "sm3.pedal1",
+   "sm3.pedal2",
+   "sm3.pedal3",
+   "sm3.pedal4",
+   "sm3.pedal5",
+   "sm3.pedal6"
   ],
   [
    "sm4.keys"
@@ -722,10 +734,14 @@
    "sm4.stand",
    "sm4.amp",
    "sm4.board",
-   "sm4.lead"
-  ],
-  [
-   "sm4.mic"
+   "sm4.lead",
+   "sm4.stool",
+   "sm4.pedal1",
+   "sm4.pedal2",
+   "sm4.pedal3",
+   "sm4.pedal4",
+   "sm4.pedal5",
+   "sm4.pedal6"
   ]
  ],
  "boards": {
@@ -745,9 +761,12 @@
    "turn": 3
   },
   "sm4": {
-   "forward": 0.55,
-   "side": 0.05,
-   "turn": 3
+   "note": "A3: the front middle place's board lies right of its stand at the player's feet, in front of its amp, not in front of the stand, where it fell below the picture (562 to 690 master pixels under the safe frame); left of the stand is the Front left place's board",
+   "pos": [
+    -0.05,
+    2.62
+   ],
+   "yaw": 182
   }
  },
  "stations": [
@@ -931,7 +950,7 @@
      "id": "sm4.keys",
      "kind": "keys",
      "pos": [
-      -0.9,
+      -0.55,
       2.75,
       0.0
      ],
@@ -1121,10 +1140,15 @@
    "down": 1.1,
    "track": 1.0,
    "sconce": 1.0
-  }
+  },
+  "cloud": [
+   0.42,
+   0.36,
+   0.3
+  ]
  },
  "places": {
-  "note": "A1 (docs/rooms-plan.md section 3.5, 2026-12-16): the Small room's table of places for the engine (E1), copied into Source/StagePlaces.cpp. strip: the band strip's order, left to right as seen. takes: Kind names (drum, stringed, keys, vocal). prefer: each kind's order of preference; every order names every place that takes that kind; the drummers' is sm1 alone and every other order ends with sm1 (it takes a drummer first, anyone when there is no drummer: rooms-plan 5.3). Ids: art id = place id. Names: the art's, for the ux-designer to settle. stools: the spot <place>.stool, drawn with a guitar or bass on that place's stand (rooms-plan 13): where it stands in the room, and its turn in degrees.",
+  "note": "A1 (docs/rooms-plan.md section 3.5, 2026-12-16): the Small room's table of places for the engine (E1), copied into Source/StagePlaces.cpp. strip: the band strip's order, left to right as seen. takes: Kind names (drum, stringed, keys, vocal). prefer: each kind's order of preference; every order names every place that takes that kind; the drummers' is sm1 alone and every other order ends with sm1 (it takes a drummer first, anyone when there is no drummer: rooms-plan 5.3). Ids: art id = place id. Names: the art's, for the ux-designer to settle. stools: the spot <place>.stool, drawn with a guitar or bass on that place's stand (rooms-plan 13): where it stands in the room, and its turn in degrees. A3 (2026-12-16): the stools moved where art/stage_catalogue.py's stoolprobe found them clear of every spot of every place and of the storage area, hiding nothing of another place's gear at the home view but 1% of the kit (sm4's, behind its stand: the front middle place has no room in front of the safe frame's foot), and sm4's keyboard moved 0.35 m toward the middle, off sm2's guitar (it hid 22% of it; now 3% of the kit's foot).",
   "room": "small-a",
   "name": "Small room",
   "most": 4,
@@ -1206,32 +1230,32 @@
    "sm1": {
     "spot": "sm1.stool",
     "pos": [
-     -0.97,
-     5.38
+     -1.1,
+     5.1
     ],
     "yaw": 20
    },
    "sm2": {
     "spot": "sm2.stool",
     "pos": [
-     -1.38,
-     3.87
+     -2.6,
+     3.6
     ],
     "yaw": 20
    },
    "sm3": {
     "spot": "sm3.stool",
     "pos": [
-     1.38,
-     3.87
+     2.6,
+     3.6
     ],
     "yaw": -20
    },
    "sm4": {
     "spot": "sm4.stool",
     "pos": [
-     -1.52,
-     2.98
+     -0.9,
+     3.75
     ],
     "yaw": 20
    }
@@ -1278,5 +1302,17 @@
     -90
    ]
   }
+ },
+ "catalogue": {
+  "note": "A3 (docs/rooms-plan.md step A3, 2026-12-16): the Small room's catalogue. Its view is the approved home view, its 20 mm frame as the safe frame's width (its height 2150, not 1970: the front middle place's stand and mic reach 150 and 170 master pixels below 1970), inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree; no lift (the room was approved as lit). Every amp look the Big room has.",
+  "view": "home",
+  "safe": [
+   1080,
+   800,
+   3840,
+   2150
+  ],
+  "dof": false,
+  "lift": 0.0
  }
 }

@@ -68,12 +68,17 @@ PARTS = lookdev.apply.parts
 # guitar or bass place and the storage spots (rooms-plan 12.1): store.rack (the frame), store.rack1..n, store.wall1..k,
 # store.cases.
 NEW_ROOM = bool(R.get("places"))
+# A3 (2026-12-16): the Big room's storage area and stools, as new layers over the plate that is there: a room file with
+# "storage" is furnished by art/solo_room.py too (its own walls and light kept: no "mockup" block), and its "stools"
+# block (the Big room has no "places") names the stool spots.
+STORE = bool(R.get("storage"))
+STOOLS = {k: v for k, v in ((R.get("places") or {}).get("stools") or R.get("stools") or {}).items() if k != "note"}
 CAT = R.get("catalogue", {})
 FURNISHED = None
-if NEW_ROOM:
+if NEW_ROOM or STORE:
     import solo_room
     FURNISHED = solo_room.furnish(B, G, scene, {})
-    for o in bpy.data.objects:                 # the overheads' leads ran to the live room's stage box: off
+    for o in bpy.data.objects if NEW_ROOM else []:    # the overheads' leads ran to the live room's stage box: off
         if o.name.startswith("lead_overhead"):
             o.hide_render = True
 
@@ -138,7 +143,7 @@ def app_places():
             prefer[key] = re.findall(r'"(\w+)"', stmt[stmt.rindex("="):])
     assert len(rows) == len(PLACES) and {a for _, _, a in rows} == set(PLACES) and len(prefer) == 5, (rows, prefer)
     if R.get("places"):                           # and the room file's own table, which the code was copied from
-        assert [(i, n) for i, n, _ in rows] == [(st["id"], st["name"]) for st in R["places"]["stations"]], rows
+        assert sorted((i, n) for i, n, _ in rows) == sorted((st["id"], st["name"]) for st in R["places"]["stations"]), rows   # (the code's rows may be listed in another order)
         assert prefer == R["places"]["prefer"], prefer
     return rows, prefer
 
@@ -168,9 +173,9 @@ def spots():
         pos, _ = pedals.board_pose(SPOT[p + ".stand"], R.get("boards", {}).get(p))
         out[p + ".board"] = (p, "board", depth((*pos, 0.0)))
         out[p + ".lead"] = (p, "lead", (out[p + ".amp"][2] + out[p + ".stand"][2]) / 2)
-    for p, s in ((R.get("places") or {}).get("stools") or {}).items():
+    for p, s in STOOLS.items():
         out[p + ".stool"] = (p, "stool", depth((*s["pos"], 0.0)))
-    if NEW_ROOM:
+    if STORE:
         ri = STORE_RACK
         for k, pos in enumerate(ri["slots"]):
             out["store.rack%d" % (k + 1)] = ("store", "rack", depth(pos))
@@ -192,7 +197,7 @@ def under(o, prefix):
 
 
 STORE_RACK = None
-if NEW_ROOM:      # the rack once, empty: where its slots are; and every instrument's model loaded (kept hidden, solo_source_*)
+if STORE:         # the rack once, empty: where its slots are; and every instrument's model loaded (kept hidden, solo_source_*)
     _before = set(bpy.data.objects)
     FURNISHED["rack"]([None] * FURNISHED["slots"])
     for o in [o for o in bpy.data.objects if o not in _before and not under(o, "solo_source_")]:
@@ -204,6 +209,13 @@ if NEW_ROOM:      # the rack once, empty: where its slots are; and every instrum
 
 SPOTS = spots()
 ORDER = {k: (i + 1) * 10 for i, k in enumerate(sorted(SPOTS, key=lambda k: -SPOTS[k][2]))}      # far first: drawn first
+# A3: the draw order the order job chose from where the shapes really overlap (checks/order.json), when it has every spot
+_solved = os.path.join(OUT, "checks", "order.json")
+if os.path.exists(_solved) and os.environ.get("LIVEROOM_DEPTH_ORDER") != "1":
+    _o = json.load(open(_solved))["order"]
+    if set(SPOTS) <= set(_o):
+        ORDER = {k: _o[k] for k in SPOTS}
+        print("ORDER from checks/order.json", flush=True)
 for p in PLACES:
     if p + ".lead" in ORDER:
         assert ORDER[p + ".amp"] < ORDER[p + ".lead"] < ORDER[p + ".stand"] < ORDER[p + ".board"], p
@@ -355,7 +367,9 @@ def place_stored(spot, kind, item, before):
         FURNISHED["cases"]()
     elif kind == "stool":
         st = PLACES[spot.split(".")[0]]
-        assert FURNISHED["stool"](st, {st["id"] + ".stand"}), spot
+        # checked against everything that can stand at its place with a guitar on the stand (A3; A2 held it against the
+        # stand alone): the stand, the amp and the microphone; not the keyboard or the kit, which are another oneOf
+        assert FURNISHED["stool"](st, {x["id"] for x in st["spots"] if x["kind"] in ("stand", "amp", "mic")}), spot
     FURNISHED["forget"]()
     lookdev.strip_logos()
     bpy.context.view_layer.update()
@@ -963,7 +977,7 @@ BOARD_SHAPES = ["board_toneking", "board_nolly", "board_darkglass_b7k", "board_d
 
 def never_together(a, b):
     """Two spots of which only one is ever filled: at a place, keys or an instrument with its rig; "oneOf" in the room's file."""
-    sets = R.get("oneOf") or [[p + ".keys"] if k else [p + "." + w for w in ("stand", "amp", "board", "lead")] for p in PLACES for k in (0, 1)]
+    sets = R.get("oneOf") or [[p + ".keys"] if k else [p + "." + w for w in ("stand", "amp", "board", "lead", "stool")] for p in PLACES for k in (0, 1)]
     ia, ib = [next((i for i, s in enumerate(sets) if x in s), None) for x in (a, b)]
     return ia is not None and ib is not None and ia != ib and SPOTS[a][0] == SPOTS[b][0]
 
@@ -975,9 +989,23 @@ def job_order():
     maps = {}                                                  # (spot, item) -> depth
     lines, t0 = [], time.time()
     sx, sy, sw, sh = [v / 4 for v in SAFE]
+    # (A3: the shapes are kept in checks/order_maps.npz; LIVEROOM_ORDER_REBUILD="<spot>,..." draws only those spots
+    #  again, e.g. after a stool was moved, and takes the rest from there)
+    cache, ends = os.path.join(OUT, "checks", "order_maps.npz"), os.path.join(OUT, "checks", "order_ends.json")
+    again = os.environ.get("LIVEROOM_ORDER_REBUILD")
+    if again is not None and os.path.exists(cache):
+        z, e = np.load(cache), json.load(open(ends))
+        for k in z.files:
+            sp, it = k.split("|")
+            if sp in SPOTS and sp not in again.split(","):
+                maps[sp, it] = z[k]
+                if k in e:
+                    maps[sp, it, "end"] = [tuple(p) for p in e[k]]
     for spot in SPOTS:
         kind = SPOTS[spot][1]
         for item in {"amp": [a for a in AMP_SHAPES if a in items_for(spot)]}.get(kind, items_for(spot)):
+            if (spot, item) in maps:
+                continue
             made = place_item(spot, item)
             maps[spot, item] = d = pedals.depth_map(cam, made[0], (GW, GH))
             if made[2]:                                        # the amp cuts its lead's picture
@@ -994,6 +1022,9 @@ def job_order():
             remove_item(made)
     print("ORDER: %d shapes drawn in %.0f s" % (sum(len(k) == 2 for k in maps), time.time() - t0), flush=True)
     shapes = [k for k in maps if len(k) == 2]
+    np.savez_compressed(cache, **{"%s|%s" % k: maps[k] for k in shapes})
+    json.dump({"%s|%s" % k[:2]: maps[k] for k in maps if len(k) == 3}, open(ends, "w"))
+    solve_order(maps, shapes, lines)
     worst = {}
     for a in shapes:
         for b in shapes:
@@ -1026,6 +1057,220 @@ def job_order():
     np.savez_compressed(os.path.join(OUT, "checks", "gear.npz"), **gear)
     if PREFER:                                             # (the equipment room has no name tags)
         job_tags(gear)
+
+
+def solve_order(maps, shapes, lines):
+    """A3: the draw order from where the shapes really overlap, not from the spots' centres alone (A2 found the kit's
+    cymbals nearer than the rack and the cases in places, the kit nearer than the mic, the mic than a chain). Per pair
+    of spots that can be seen together: how many quarter pixels each is the nearer where both are. The order keeps the
+    hard rules (a place's amp, lead, stand, board in that order; the rack's frame under its instruments; with
+    catalogue.keepOrder, the shipped catalogue's spots in their shipped order), then takes the pairs' wishes largest
+    first, each unless it would undo one already taken, and between free choices the farther first. Writes
+    checks/order.json, which the catalogue's other jobs read. Also checks/cover.txt: how much of each other spot's gear
+    (its largest shape) each storage piece, stool and keyboard hides."""
+    import heapq
+    D = {}
+    for k in shapes:
+        D[k[0]] = np.minimum(D[k[0]], maps[k]) if k[0] in D else maps[k].copy()
+    names = sorted(D)
+    want = {}
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if never_together(a, b):
+                continue
+            both = np.isfinite(D[a]) & np.isfinite(D[b])
+            if not both.any():
+                continue
+            ab = int((both & (D[a] < D[b] - 0.02)).sum())        # a nearer: b first
+            ba = int((both & (D[b] < D[a] - 0.02)).sum())
+            if ab != ba:
+                want[(b, a) if ab > ba else (a, b)] = abs(ab - ba)
+    nodes = list(SPOTS)
+    after = {n: set() for n in nodes}
+    def reaches(u, v):
+        seen, todo = set(), [u]
+        while todo:
+            x = todo.pop()
+            if x == v:
+                return True
+            if x not in seen:
+                seen.add(x)
+                todo += list(after[x])
+        return False
+    def edge(u, v):                      # u drawn before v
+        if u in after and v in after and not reaches(v, u):
+            after[u].add(v)
+            return True
+        return False
+    for p in PLACES:
+        chain = [p + "." + k for k in ("amp", "lead", "stand", "board") if p + "." + k in SPOTS]
+        for u, v in zip(chain, chain[1:]):
+            assert edge(u, v)
+    for k in SPOTS:
+        if SPOTS[k][1] == "rack":
+            assert edge("store.rack", k)
+    keep = {}
+    if CAT.get("keepOrder"):
+        keep = {sp["id"]: sp["order"] for sp in json.load(open(os.path.join(REPO, CAT["keepOrder"])))["spots"]}
+        kept = sorted((k for k in keep if k in SPOTS), key=keep.get)
+        for u, v in zip(kept, kept[1:]):
+            assert edge(u, v), (u, v)
+    refused = []
+    for (u, v), w in sorted(want.items(), key=lambda kv: -kv[1]):
+        if not edge(u, v):
+            refused.append((u, v, w))
+    indeg = {n: 0 for n in nodes}
+    for u in nodes:
+        for v in after[u]:
+            indeg[v] += 1
+    heap = [(-SPOTS[n][2], n) for n in nodes if indeg[n] == 0]
+    heapq.heapify(heap)
+    seq = []
+    while heap:
+        _, u = heapq.heappop(heap)
+        seq.append(u)
+        for v in after[u]:
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                heapq.heappush(heap, (-SPOTS[v][2], v))
+    assert len(seq) == len(nodes), "the order has a loop"
+    if keep:
+        new, used = {}, set(keep.values())
+        for i, n in enumerate(seq):
+            if n in keep:
+                new[n] = keep[n]
+        i = 0
+        while i < len(seq):                                 # each run of new spots between two kept ones
+            if seq[i] in keep:
+                i += 1
+                continue
+            j = i
+            while j < len(seq) and seq[j] not in keep:
+                j += 1
+            lo = keep[seq[i - 1]] if i > 0 else min(used) - 10 * (j - i) - 10
+            hi = keep[seq[j]] if j < len(seq) else max(used) + 10 * (j - i) + 10
+            free = [v for v in range(lo + 1, hi) if v not in used]
+            free = [v for v in free if v > max([u for u in used if u < hi] + [lo])] or free     # after the last one used there
+            assert len(free) >= j - i, "no room for %s between %d and %d" % (seq[i:j], lo, hi)
+            for k, n in enumerate(seq[i:j]):
+                new[n] = free[round((k + 1) * (len(free) + 1) / (j - i + 1)) - 1]
+            i = j
+        assert len(set(new.values())) == len(new)
+    else:
+        new = {n: (i + 1) * 10 for i, n in enumerate(seq)}
+    moved = sum(1 for a in nodes for b in nodes if ORDER[a] < ORDER[b] and new[a] > new[b])
+    ORDER.clear()
+    ORDER.update(new)
+    json.dump(dict(order=ORDER, refused=[list(r) for r in refused], note="art/stage_catalogue.py solve_order"), open(os.path.join(OUT, "checks", "order.json"), "w"), indent=1)
+    print("ORDER SOLVED: %d pairs' wishes, %d not taken (they would undo a larger one or a rule): %s; %d pairs drawn otherwise than by the centres" % (
+        len(want), len(refused), ", ".join("%s<%s %d" % r for r in refused[:12]), moved), flush=True)
+    # what the new pieces hide
+    rep = []
+    for a in names:
+        if SPOTS[a][1] not in ("stool", "rack", "rackframe", "wall", "cases", "keys"):
+            continue
+        for k in shapes:
+            b = k[0]
+            if b == a or never_together(a, b) or SPOTS[b][1] == "lead":
+                continue
+            fb = np.isfinite(maps[k])
+            n = int(fb.sum())
+            if not n:
+                continue
+            hid = int((fb & (D[a] < maps[k] - 0.02)).sum())
+            if hid:
+                rep.append((hid / n, a, b, k[1], hid, n))
+    best = {}
+    for r in rep:
+        if r[0] > best.get((r[1], r[2]), (0,))[0]:
+            best[r[1], r[2]] = r
+    text = ["COVER %-12s hides %5.1f%% of %s %s (%d of %d quarter pixels)" % (a, f * 100, b, it, h, n) for f, a, b, it, h, n in sorted(best.values(), reverse=True)]
+    open(os.path.join(OUT, "checks", "cover.txt"), "w").write("\n".join(text) + "\n")
+    print("\n".join(t for t in text if float(t.split("hides")[1].split("%")[0]) >= 1.0) or "COVER: nothing hides 1% of anything", flush=True)
+
+
+def job_stoolprobe(which=""):
+    """A3, geometry only: where a stool can stand at each guitar or bass place of a room (the Big room: the owner wanted
+    one at each) so that it hides nothing at the home view. Every spot's shapes as depth maps (as the order job), then
+    for each place a grid of stool positions around its stand that the room's outline check allows (clear of every spot
+    of every place, the walls and traps; at its own place clear of the stand, amp and mic): what of every other spot's
+    gear it would hide, whether it is in the safe frame, and how much of it would show with the place's own gear there.
+    Best first -> checks/stools.json. which: places, comma separated (default every place with a stand)."""
+    D, t0 = {}, time.time()
+    cache = os.path.join(OUT, "checks", "probe_maps.npz")      # (the spots' maps, kept: a second probe starts at once)
+    if os.path.exists(cache):
+        z = np.load(cache)
+        D = {k: z[k] for k in z.files}
+    for spot in SPOTS:
+        kind = SPOTS[spot][1]
+        if kind == "stool" or spot in D:
+            continue
+        for item in {"amp": [a for a in AMP_SHAPES if a in items_for(spot)]}.get(kind, items_for(spot)):
+            made = place_item(spot, item)
+            d = pedals.depth_map(cam, made[0], (GW, GH))
+            D[spot] = np.minimum(D[spot], d) if spot in D else d
+            remove_item(made)
+    np.savez_compressed(cache, **D)
+    print("STOOL PROBE: %d spots drawn in %.0f s" % (len(D), time.time() - t0), flush=True)
+    if STORE:                     # the storage area's outlines claimed, full, so no stool stands in it
+        before = set(bpy.data.objects)
+        FURNISHED["rack"](["strat"] * FURNISHED["slots"])
+        for k in range(len(FURNISHED["walls"])):
+            FURNISHED["keys"](k)
+        if R["storage"].get("cases"):
+            FURNISHED["cases"]()
+        for o in [o for o in bpy.data.objects if o not in before and not under(o, "solo_source_")]:
+            bpy.data.objects.remove(o, do_unlink=True)
+        FURNISHED["keep"]()
+    sx, sy, sw, sh = [v / 4 for v in SAFE]
+    out = {}
+    for pid in (which.split(",") if which else [p for p in PLACES if p + ".stand" in SPOT]):
+        st = PLACES[pid]
+        x0, y0 = SPOT[pid + ".stand"]["pos"][:2]
+        live = {x["id"] for x in st["spots"] if x["kind"] in ("stand", "amp", "mic")}
+        mine = [k for k in D if SPOTS[k][0] == pid and k.split(".")[1] in ("stand", "amp", "mic", "board", "lead")]
+        others = [k for k in D if not (SPOTS[k][0] == pid and k.split(".")[1] in ("keys", "kit"))]
+        rows = []
+        for dx in np.arange(-1.2, 1.21, 0.15):
+            for dy in np.arange(-0.6, 1.21, 0.15):
+                x, y = x0 + dx, y0 + dy
+                yaw = 20 if x < 0 else -20
+                table = (R.get("places") or {}).get("stools")      # (the new rooms keep theirs in "places", which solo_room reads first)
+                table = R.setdefault("stools", {}) if table is None else table
+                table[pid] = {"spot": pid + ".stool", "pos": [round(float(x), 3), round(float(y), 3)], "yaw": yaw}
+                STOOLS[pid] = table[pid]
+                before = set(bpy.data.objects)
+                try:
+                    ok = FURNISHED["stool"](st, live)
+                except SystemExit:
+                    ok = False
+                new = [o for o in bpy.data.objects if o not in before]
+                if ok:
+                    bpy.context.view_layer.update()
+                    d = pedals.depth_map(cam, [o for o in new if o.type in ("MESH", "CURVE")], (GW, GH))
+                    f = np.isfinite(d)
+                    ys, xs = np.nonzero(f)
+                    inside = bool(len(xs) and xs.min() >= sx and xs.max() <= sx + sw and ys.min() >= sy and ys.max() <= sy + sh)
+                    hides = {k: int((np.isfinite(D[k]) & (d < D[k] - 0.02)).sum()) for k in others}
+                    hidden = sum(hides.values())
+                    front = np.min([D[k] for k in mine], axis=0) if mine else np.full(d.shape, np.inf)
+                    shows = float((f & ~(front < d - 0.02)).sum() / max(1, f.sum()))
+                    other = sum(v for k, v in hides.items() if SPOTS[k][0] != pid)      # another place's gear, or the storage area's
+                    area = {k: max(1, int(np.isfinite(D[k]).sum())) for k in hides}
+                    pct_other = max([100.0 * v / area[k] for k, v in hides.items() if SPOTS[k][0] != pid] or [0.0])
+                    pct_own = max([100.0 * v / area[k] for k, v in hides.items() if SPOTS[k][0] == pid] or [0.0])
+                    rows.append(dict(pos=[round(float(x), 3), round(float(y), 3)], yaw=yaw, hidden=hidden, hiddenOther=other, hiddenOwn=hidden - other, otherPct=round(pct_other, 2), ownPct=round(pct_own, 2), inSafe=inside, shows=round(shows, 3),
+                                     px=int(f.sum()), worst=[[k, v] for v, k in sorted(((v, k) for k, v in hides.items() if v), reverse=True)[:3]], fromStand=round(float(math.hypot(dx, dy)), 2)))
+                for o in new:
+                    bpy.data.objects.remove(o, do_unlink=True)
+                FURNISHED["forget"]()
+        # nothing of another place or the storage area hidden first; then little of its own place's (a stool in front of
+        # its own amp's foot is as a real one stands), well in view, near its stand
+        rows.sort(key=lambda r: (not r["inSafe"], r["hiddenOther"], r["hiddenOwn"] * 0.2 + (1 - r["shows"]) * 500 + abs(r["fromStand"] - 0.65) * 150))
+        out[pid] = rows
+        print("STOOL %s: %d positions allowed; best %s" % (pid, len(rows), json.dumps(rows[:3])), flush=True)
+        STOOLS.pop(pid, None)
+    json.dump(out, open(os.path.join(OUT, "checks", "stools.json"), "w"), indent=1)
 
 
 def job_tags(gear=None):
@@ -1238,12 +1483,14 @@ try:
             run_layers(everything())
         elif name == "place":
             run_layers(everything(arg))
+        elif name == "kinds":                     # A3: every picture of the spots of these kinds (the Big room's storage, stools)
+            run_layers([t for t in everything() if SPOTS[t[0]][1] in arg.split(",")])
         elif name == "list":
             print("\n".join("%s %s" % t for t in (pilot() if arg == "pilot" else everything())))
         elif name == "index":
             pass
         else:
-            {"plate": job_plate, "floor": job_floor, "order": job_order, "tags": job_tags, "bordertest": job_bordertest,
+            {"plate": job_plate, "floor": job_floor, "order": job_order, "stoolprobe": job_stoolprobe, "tags": job_tags, "bordertest": job_bordertest,
              "truth": job_truth, "composite": job_composite, "cutouts": job_cutouts}[name](*([arg] if arg else []))
 finally:
     write_index()
