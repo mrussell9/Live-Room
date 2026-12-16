@@ -34,8 +34,12 @@ built-in amp's own checks have a Windows form since step W3: `platform_seam.py`,
 `amp_transpose.py`, `amp_hold.py`, `amp_engine.py`. Those that build a small program find the compiler through
 `Tests/win_tools.py` (Clang from Visual Studio's Build Tools; no prepared command prompt) and build it for a processor
 with AVX2, as the whole app is built there (the plan's 2.5.1): the Windows prints and pass marks are of that build and
-are never held against a plain one's. `start_check.py` holds the one file that is not built so. Heap calls are not counted on Windows yet (step W5):
-each of these says so where a Mac counts them, and a check that speaks of the heap proves only its other parts there.
+are never held against a plain one's. `start_check.py` holds the one file that is not built so. Heap calls are counted on Windows since step W5, through the
+program's imports of the heap's three calls (`Source/win/HeapCount.h`, docs/realtime-rules.md 9.3), after controls that prove the count sees
+each way of asking for memory. `python Tests\amp_heap.py --asan` is the same program built with clang-cl's address sanitizer (judged for
+what the sanitizer says, not for counts); a sanitized test copy is built in `build-drums\asan` (docs/realtime-rules.md 9.5) and run with
+`LIVEROOM_TEST_APP` and `LIVEROOM_ASAN=1`. A Windows bar that differs from the Mac's is named and explained where it is set
+(`amp_transpose.py`: WORST_BAR; `amp_doubler.py`: OFF_ABSOLUTE).
 
 Two sessions running checks at once must not share a work folder (one stops the other's copy): give each its own with
 `LIVEROOM_TEST_DIR="$TMPDIR/liveroom-tests-mine"` (and build `wk` into it).
