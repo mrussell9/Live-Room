@@ -36,6 +36,9 @@
   .whorow .who { flex:1; min-width:0; margin-bottom:0; }
   .whorow .more { flex:none; width:50px; min-height:64px; border-radius:14px; background:var(--card); color:var(--dim); font-size:22px; padding:0; }
   .sheetrow.danger .rn { color:#ee857d; }
+  button.wide.dis, .sheetrow.dis { opacity:.4; }
+  p.hint.roomfull { margin:8px 2px 0; line-height:1.4; }
+  .sheetlist > p.hint.roomfull { margin:6px 4px 4px; }
   .sheetlist h2 { margin:16px 4px 8px; }
   .sheetlist h2:first-child { margin-top:6px; }
   .cardlink { display:block; min-height:36px; margin:10px 0 -4px; padding:0; background:transparent; color:var(--dim); font-size:13px; text-decoration:underline; text-underline-offset:3px; }
@@ -1280,7 +1283,9 @@ function closeChoices() {
   document.body.style.overflow = '';
 }
 
-function openChoices(title, groups) {
+// blocked (optional): a function giving why nothing in the list can be chosen now ('' when it can). It is asked again
+// at every word from Live Room; while it gives a reason, every row is grey, a tap does nothing and the reason heads the list.
+function openChoices(title, groups, blocked) {
   closeChoices();
   const box = el('div', 'sheet'), head = el('div', 'sheethead'), list = el('div', 'sheetlist');
   const cancel = el('button', 'on', 'Cancel');
@@ -1295,9 +1300,21 @@ function openChoices(title, groups) {
       const row = el('button', 'sheetrow' + (item.danger ? ' danger' : ''));
       row.append(el('span', 'rn', item.name));
       if (item.sub) row.append(el('span', 'rc', item.sub));
-      row.addEventListener('click', () => { closeChoices(); item.go(); });
+      row.addEventListener('click', () => { if (blocked && blocked()) return; closeChoices(); item.go(); });
       list.append(row);
     }
+  }
+
+  if (blocked) {
+    const why = el('p', 'hint roomfull');
+    list.prepend(why);
+    box.refresh = () => {
+      const words = blocked();
+      if (why.textContent !== words) why.textContent = words;
+      why.hidden = !words;
+      for (const row of list.querySelectorAll('.sheetrow')) { row.classList.toggle('dis', !!words); row.setAttribute('aria-disabled', words ? 'true' : 'false'); }
+    };
+    box.refresh();
   }
 
   cancel.addEventListener('click', closeChoices);
@@ -1311,11 +1328,43 @@ function openChoices(title, groups) {
 const KINDS = [['Electric guitar', 'guitar', false], ['Acoustic guitar', 'guitar', true], ['Bass', 'bass', false],
                ['Drums', 'drums', false], ['Keys', 'keys', false], ['Vocals', 'vocals', false]];
 
+// The band's room (docs/protocol.md 5, Design/09-rooms.md R9): the room is chosen on the computer, never here. While it
+// holds no more players, adding a player (new or saved) is grey and says so, always naming the room in full ("this room"
+// would be read as the band's Live Room on the Wi-Fi). Adding an instrument, a microphone or a source is never stopped by it.
+// No `room` (an older Live Room) or no room chosen yet: nothing is grey.
+function roomWords(r) {
+  if (!r || !r.name) return '';
+  const words = 'The ' + r.name + ' holds ' + (r.holds === 1 ? 'one player' : r.holds + ' players') + '.';
+  return r.bigger && r.bigger.name ? words + ' To add another, move the band to the ' + r.bigger.name + ' on the computer (the room\'s name, top left of the live room).' : words;
+}
+function roomFull() {
+  const r = band && band.room;
+  return r && r.chosen && r.full ? roomWords(r) : '';
+}
+
+// A player added from here carries a tag; if Live Room says it was refused because another phone took the last place
+// first, the reason is shown at the foot of the screen.
+let addAsked = [];
+function addPlayer(cmd) {
+  const tag = 1 + Math.floor(Math.random() * 1e9);
+  addAsked.push({ tag, at: Date.now() });
+  post(Object.assign({ tag }, cmd));
+}
+function addRefresh() {
+  const r = band && band.room, last = r && r.lastAdd;
+  if (last && addAsked.some(q => q.tag === last.tag)) {
+    addAsked = addAsked.filter(q => q.tag !== last.tag);
+    if (!last.ok && last.reason === 'full') toast(roomWords(r), true);
+  }
+  addAsked = addAsked.filter(q => Date.now() - q.at < 6000);
+}
+
 function chooseNewMember() {
+  if (roomFull()) return;
   openChoices('Add a player', [
-    { heading: 'Saved members', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => post({ a: 'addSaved', uid: m.uid }) })) },
-    { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => post({ a: 'addMember', type, acoustic }) })) }
-  ]);
+    { heading: 'Saved members', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => addPlayer({ a: 'addSaved', uid: m.uid }) })) },
+    { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => addPlayer({ a: 'addMember', type, acoustic }) })) }
+  ], roomFull);
 }
 
 function chooseForMember(id) {
@@ -1364,9 +1413,16 @@ function showPicker() {
     app.append(line);
   }
 
-  const add = el('button', 'wide', '+ Add a player');
-  add.addEventListener('click', chooseNewMember);
-  app.append(add);
+  const add = el('button', 'wide', '+ Add a player'), full = el('p', 'hint roomfull');
+  add.addEventListener('click', chooseNewMember);   // does nothing while the band's room is full
+  updaters.push(() => {
+    const words = roomFull();
+    add.classList.toggle('dis', !!words);
+    add.setAttribute('aria-disabled', words ? 'true' : 'false');
+    if (full.textContent !== words) full.textContent = words;
+    full.hidden = !words;
+  });
+  app.append(add, full);
   app.append(el('h2', '', 'The band'), recordEntry());
   app.append(otherRooms('Other rooms on this network'));
 
@@ -6045,6 +6101,8 @@ function render() {
   }
 
   for (const u of updaters) u();
+  if (choices && choices.refresh) choices.refresh();
+  addRefresh();
   if (lookSheet) { if (view || recView || !person()) closeLook(); else lookSheet.draw(); }
   hudRefresh();
   recRefresh();

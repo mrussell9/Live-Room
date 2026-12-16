@@ -11,13 +11,18 @@
 #  4. The Solo room: holds 1, full at one player, `bigger` is the Small room. A scene with two players recalled in the
 #     Solo room is refused whole, and `room.sceneRefused` names the room that holds it (the Small room, not `bigger`'s
 #     answer for one player more).
-#  5. The page (mobile-app's part, Assets/remote.html): added below by mobile-app, in WebKit at 390 and 320 wide.
+#  5. The page (mobile-app's part, Assets/remote.html), in WebKit at 390 and 320 wide: the Small room not full (+ Add a
+#     player works and makes a player), then full (the entry grey with R9's sentence, a tap opens nothing and makes
+#     nobody); the add sheet open when the room fills (its rows, saved and new, grey under the sentence, a tap sends
+#     nothing); a refused add raced from this page shows the sentence at the foot; adding an instrument or a source is
+#     never grey; the Solo room full ("one player", the Small room named); the words for an older Live Room (no `room`) and
+#     a room not chosen yet (none). Pictures in <work>/shots/room-*.png.
 #
 # Silent test copy, its own data folder and made-up bands (Tests/lr.py own_band); never the real app, never port 8750.
 #   python3 Tests/phone_room.py
 import json, os, shutil, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import lr
+import lr, page
 
 DRIVE = lr.WORK + '/drive-phone-room'
 BIG, SMALL, SOLO = lr.BIG_ROOM, lr.SMALL_ROOM, lr.SOLO_ROOM
@@ -198,6 +203,104 @@ try:
     check('sceneRefused: roomFor is the Small room (the room that holds the scene)', sr.get('roomFor') == {'id': SMALL, 'name': 'Small room', 'holds': 4}, sr)
     check('a move forgets the refusal', run('do engine room ' + SMALL) and 'sceneRefused' not in settle(lambda s: 'sceneRefused' not in s['room'])['room'])
     stop_copy()
+
+    # 5. The page
+    print('-- 5. the page')
+    if not os.path.exists(page.WK):
+        import subprocess
+        subprocess.run(['swiftc', '-O', lr.REPO + '/Tests/wk.swift', '-o', page.WK], check=True)
+    for f in os.listdir(page.SHOTS) if os.path.exists(page.SHOTS) else []:
+        if f.startswith('room-'): os.remove(os.path.join(page.SHOTS, f))
+    js, wait, shot, say = page.js, page.wait, page.shot, page.say
+    SMALL_WORDS = 'The Small room holds 4 players. To add another, move the band to the Big room on the computer (the room\'s name, top left of the live room).'
+    SOLO_WORDS = 'The Solo room holds one player. To add another, move the band to the Small room on the computer (the room\'s name, top left of the live room).'
+    PICKER = js("const q = document.createElement('style'); q.textContent = '*, *::before, *::after { transition:none !important; }'; document.head.append(q); me = 0; keep('me', ''); view = null; recView = false; shape = ''; render(); window.scrollTo(0, 0);") + wait(1.5)
+    ENTRY = say('entry', "JSON.stringify((() => { const b = [...document.querySelectorAll('button.wide')].find(x => x.textContent === '+ Add a player'); if (!b) return 'none'; "
+                "const f = b.nextElementSibling; return { grey: b.classList.contains('dis'), aria: b.getAttribute('aria-disabled'), opacity: getComputedStyle(b).opacity, "
+                "words: f && !f.hidden && f.offsetParent ? f.textContent : '', sheet: !!choices }; })())")
+    SHEET = say('sheet', "JSON.stringify(choices ? { rows: [...choices.querySelectorAll('.sheetrow')].map(r => r.querySelector('.rn').textContent + (r.classList.contains('dis') ? ' (grey)' : '')), "
+                "words: (w => w && !w.hidden ? w.textContent : '')(choices.querySelector('p.roomfull')) } : 'closed')")
+    TOAST = say('toast', "document.getElementById('toast').className + ' | ' + document.getElementById('toast').textContent")
+    OVER = page.OVER
+    def tap_row(name, w=2.0):
+        return js("const e = [...document.querySelectorAll('.sheetrow')].find(r => r.querySelector('.rn').textContent === %s); if (!e) return 'NO ROW ' + %s; e.click();" % (json.dumps(name), json.dumps(name))) + wait(w)
+    def got(out, label):
+        for l in out:
+            l = l.strip()
+            if l.startswith(label + ': '):
+                v = l[len(label) + 2:]
+                try: return json.loads(v)
+                except Exception: return v
+        return None
+    def errors_none(out): return any(l.strip() == 'page errors: []' for l in out)
+
+    for width in (390, 320):
+        start_copy(SMALL)
+        for i, kind in enumerate(['Drums', 'Guitar', 'Bass']): add(kind, tag=200 + i)
+        s = state(); n0 = len(s['members'])
+        out = page.run(PICKER + ENTRY + OVER + shot('room-small-3-%d' % width) + page.tap('+ Add a player', 1.0) + SHEET + tap_row('Keys', 2.5)
+                       + ENTRY + OVER + shot('room-small-full-%d' % width) + page.tap('+ Add a player', 2.0) + ENTRY + js("return 'last: ' + JSON.stringify(band.room.lastAdd)"), width=width)
+        entries = [json.loads(l.strip()[7:]) for l in out if l.strip().startswith('entry: {')]
+        s = state()
+        check('%d: Small room at 3, the entry works (not grey, no sentence)' % width, len(entries) >= 1 and entries[0]['grey'] is False and entries[0]['words'] == '' and entries[0]['aria'] == 'false', entries[:1])
+        sheet = got(out, 'sheet')
+        check('%d: a tap opens Add a player, its rows not grey, no sentence' % width, isinstance(sheet, dict) and 'Keys' in sheet['rows'] and not any('(grey)' in r for r in sheet['rows']) and sheet['words'] == '', sheet)
+        check('%d: Keys from the page makes the fourth player' % width, len(s['members']) == n0 + 1 == 4 and s['room']['full'] and s['members'][-1]['what'] == 'Keys', [m['what'] for m in s['members']])
+        check('%d: full: the entry grey, with R9\'s Small room sentence' % width, len(entries) >= 2 and entries[1]['grey'] is True and entries[1]['aria'] == 'true' and float(entries[1]['opacity']) < 0.5 and entries[1]['words'] == SMALL_WORDS, entries[1:2])
+        check('%d: full: a tap opens nothing and makes nobody' % width, len(entries) >= 3 and entries[2]['sheet'] is False and entries[2]['grey'] is True and len(s['members']) == 4, (entries[2:3], len(s['members'])))
+        check('%d: full: the tap sent nothing (lastAdd is still Keys\'s, ok)' % width, s['room']['lastAdd']['ok'] is True and s['room']['lastAdd']['tag'] not in (0, 202), s['room']['lastAdd'])
+        check('%d: no sideways scroll; no page errors' % width, all(l.strip() == 'overflow px: 0' for l in out if 'overflow px' in l) and errors_none(out), out)
+
+        # the sheet open when the last place goes; a saved player in it
+        bassist = next(m for m in s['members'] if m['what'] == 'Bass')
+        lr.cmd(a='removeMember', owner=bassist['id'], save=True, wait=0.5)
+        s = settle(lambda s: s['room']['players'] == 3 and len(s['saved']) == 1)
+        saved_name = s['saved'][0]['name']
+        # (the other phone's command is sent from inside the run, so it lands while the sheet is open)
+        OTHER_PHONE = js("fetch('/cmd', { method: 'POST', body: JSON.stringify({ a: 'addMember', type: 'vocals', acoustic: false, tag: 300 }) });")
+        out = page.run(PICKER + page.tap('+ Add a player', 1.0) + SHEET + OTHER_PHONE + wait(3.0) + SHEET + shot('room-sheet-full-%d' % width) + tap_row(saved_name, 2.0) + tap_row('Bass', 2.0) + SHEET
+                       + js("return 'last: ' + JSON.stringify(band.room.lastAdd)"), width=width)
+        sheets = [json.loads(l.strip()[7:]) for l in out if l.strip().startswith('sheet: {')]
+        s = state()
+        check('%d: sheet open, room not full: the saved player and the kinds, not grey' % width, len(sheets) >= 1 and saved_name in sheets[0]['rows'] and sheets[0]['words'] == '', sheets[:1])
+        check('%d: another phone takes the last place: every row grey, the sentence heads the list' % width,
+              len(sheets) >= 2 and all(r.endswith(' (grey)') for r in sheets[1]['rows']) and sheets[1]['words'] == SMALL_WORDS, sheets[1:2])
+        check('%d: taps on a saved row and a new one send nothing, the sheet stays' % width,
+              len(sheets) >= 3 and sheets[2]['words'] == SMALL_WORDS and len(s['members']) == 4 and len(s['saved']) == 1 and s['room']['lastAdd']['tag'] == 300, (len(s['members']), s['room']['lastAdd']))
+        check('%d: no page errors' % width, errors_none(out), out)
+
+        # a refusal raced from this page (sent before it saw the room full), and attach never grey
+        guitarist = next(m for m in s['members'] if m['what'] == 'Guitar')
+        rig0 = len(guitarist['rig'])
+        out = page.run(PICKER + js("addPlayer({ a: 'addMember', type: 'keys', acoustic: false });") + wait(3.0) + TOAST + shot('room-raced-%d' % width)
+                       + js("me = %d; shape = ''; render(); chooseAddition(person());" % guitarist['id']) + wait(1.0) + SHEET + shot('room-attach-%d' % width)
+                       + tap_row('Audio source (tablet, phone, player)', 2.5), width=width)
+        s = state(); g = next(m for m in s['members'] if m['id'] == guitarist['id'])
+        toast = got(out, 'toast') or ''
+        check('%d: a raced add refused as full: the sentence at the foot' % width, isinstance(toast, str) and toast.startswith('show bad | ') and toast.endswith(SMALL_WORDS) and s['room']['lastAdd']['reason'] == 'full' and len(s['members']) == 4, (toast, s['room']['lastAdd']))
+        sheet = got(out, 'sheet')
+        check('%d: full: Add to the guitarist is not grey and has no sentence' % width, isinstance(sheet, dict) and sheet['rows'] and not any('(grey)' in r for r in sheet['rows']) and sheet['words'] == '', sheet)
+        check('%d: full: an audio source added from the page' % width, len(g['rig']) == rig0 + 1 and s['room']['players'] == 4, (rig0, len(g['rig'])))
+        check('%d: no page errors' % width, errors_none(out), out)
+        stop_copy()
+
+        # the Solo room
+        start_copy(SOLO)
+        add('Guitar', tag=400)
+        out = page.run(PICKER + ENTRY + OVER + shot('room-solo-full-%d' % width) + page.tap('+ Add a player', 2.0) + ENTRY, width=width)
+        entries = [json.loads(l.strip()[7:]) for l in out if l.strip().startswith('entry: {')]
+        s = state()
+        check('%d: Solo room full: grey, "one player", the Small room named' % width, len(entries) >= 1 and entries[0]['grey'] is True and entries[0]['words'] == SOLO_WORDS, entries[:1])
+        check('%d: Solo room full: a tap opens nothing and makes nobody' % width, len(entries) >= 2 and entries[1]['sheet'] is False and len(s['members']) == 1 and s['room']['lastAdd']['tag'] == 400, (entries[1:2], s['room']['lastAdd']))
+        check('%d: no sideways scroll; no page errors' % width, all(l.strip() == 'overflow px: 0' for l in out if 'overflow px' in l) and errors_none(out), out)
+        if width == 320:
+            # the words alone: an older Live Room sends no `room`; a room not chosen is under the Big room's rules
+            out = page.run(PICKER + say('words', "JSON.stringify([undefined, { id: 'woodroom-b', name: 'Big room', holds: 0, full: true, chosen: false }, "
+                                       "{ id: 'small-a', name: 'Small room', holds: 4, full: true, chosen: false, bigger: { name: 'Big room' } }, "
+                                       "{ id: 'small-a', name: 'Small room', holds: 4, full: false, chosen: true, bigger: { name: 'Big room' } }].map(r => { const was = band; band = Object.assign({}, band, { room: r }); const w = roomFull(); band = was; return w; }))"), width=width)
+            check('no `room`, not chosen (full or not), or not full: nothing grey', got(out, 'words') == ['', '', '', ''], got(out, 'words'))
+        stop_copy()
+    print('   pictures: ' + page.SHOTS + '/room-*.png')
 
 finally:
     stop_copy()
