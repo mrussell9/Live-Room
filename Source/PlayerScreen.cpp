@@ -1226,9 +1226,9 @@ void PlayerScreen::fill()
 
         case State::missing:
             if (taking)
-                message->set (whose + " " + are + " silent.", name + " is not installed on this Mac. Press Stop, then choose another.", {}, false);
+                message->set (whose + " " + are + " silent.", platform::shownWords (name + " is not installed on this Mac. Press Stop, then choose another."), {}, false);
             else
-                message->set (whose + " " + are + " silent.", name + " is not installed on this Mac. Install it and open Live Room again, and it comes back with its settings.", {}, false,
+                message->set (whose + " " + are + " silent.", platform::shownWords (name + " is not installed on this Mac. Install it and open Live Room again, and it comes back with its settings."), {}, false,
                               "Choose another...", chooseAnother, chooseHelp);
             break;
 

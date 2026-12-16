@@ -2480,11 +2480,11 @@ StagePanel::~StagePanel()
 //==============================================================================
 void StagePanel::say (const String& text)
 {
-    said = text;
+    said = platform::shownWords (text);   // (Windows: "Ctrl Z: undo")
     saidAt = Time::getMillisecondCounterHiRes();
 
     if (onMessage != nullptr)
-        onMessage (text);
+        onMessage (said);
 }
 
 void StagePanel::select (int memberId)
@@ -5225,6 +5225,9 @@ String StagePanel::test (const StringArray& w)
         root->setProperty ("thin", thin->isVisible() ? thin->describe() : var());
         root->setProperty ("idleHelp", idleHelp());
         root->setProperty ("room", rectIn (room, room.getLocalBounds(), *window));
+        // where the window's contents start in it (what `shot` pictures): 0 on the Mac; on Windows the menu bar is above
+        if (auto* rw = dynamic_cast<ResizableWindow*> (window); rw != nullptr && rw->getContentComponent() != nullptr)
+            root->setProperty ("contentTop", rw->getContentComponent()->getY());
         root->setProperty ("scene", engine.currentScene);
         root->setProperty ("said", said);
         root->setProperty ("menu", lastMenu);

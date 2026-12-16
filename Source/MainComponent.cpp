@@ -706,6 +706,16 @@ void HatPedalPanel::paint (Graphics& g)
 }
 
 //==============================================================================
+#if JUCE_WINDOWS
+// Windows: under the address, what to answer when Windows Firewall asks about Live Room (docs/windows-port-plan.md,
+// step W7). Only said: the app changes no setting of Windows'.
+static const char* const firewallLine = "Phones can't connect? When Windows asks about Live Room, tick Private networks and choose Allow. "
+                                        "If this Wi-Fi is set to Public in Windows, tick Public networks too, or set the Wi-Fi to Private.";
+static constexpr int firewallHeight = 88;
+#else
+static constexpr int firewallHeight = 0;
+#endif
+
 RemotePanel::RemotePanel (Remote& r) : remote (r), address (r.address())
 {
     if (address.isNotEmpty())
@@ -744,7 +754,7 @@ RemotePanel::RemotePanel (Remote& r) : remote (r), address (r.address())
     clearPassword.onClick = [this] { remote.setPassword ({}); refresh(); };
 
     refresh();
-    setSize (300, (code.isValid() ? 392 : 150) + 168);
+    setSize (300, (code.isValid() ? 392 : 150) + 168 + (address.isNotEmpty() ? firewallHeight : 0));
 }
 
 void RemotePanel::refresh()
@@ -777,7 +787,11 @@ void RemotePanel::resized()
 
     passwordBox.setBounds (row);
     area.removeFromTop (12);
-    noteArea = area.removeFromTop (address.isEmpty() ? 80 : 52);
+    noteArea = area.removeFromTop (address.isEmpty() ? 80 : code.isValid() ? 52 : 70);   // (no QR code: a fourth line, for the browser)
+
+    if (address.isNotEmpty())
+        area.removeFromBottom (firewallHeight);   // (Windows: the Firewall's line, drawn in paint)
+
     codeArea = area;
 }
 
@@ -802,8 +816,15 @@ void RemotePanel::paint (Graphics& g)
         return;
     }
 
-    g.drawFittedText ("On the same Wi-Fi as this computer, scan this with a phone's camera. Each person picks their name and controls their own sound and mix.",
-                      noteArea, Justification::topLeft, 3, 1.0f);
+    g.drawFittedText (code.isValid() ? "On the same Wi-Fi as this computer, scan this with a phone's camera. Each person picks their name and controls their own sound and mix."
+                                     : "On the same Wi-Fi as this computer, type this address into a phone's web browser. Each person picks their name and controls their own sound and mix.",
+                      noteArea, Justification::topLeft, code.isValid() ? 3 : 4, 1.0f);
+
+   #if JUCE_WINDOWS
+    g.setFont (ui::small());
+    g.drawFittedText (firewallLine, getLocalBounds().reduced (16).removeFromBottom (firewallHeight).withTrimmedTop (10), Justification::topLeft, 5, 1.0f);
+    g.setFont (ui::body());
+   #endif
 
     auto lower = codeArea;
 
@@ -998,6 +1019,18 @@ void HelpLine::setMessage (const String& newMessage, Colour light, const String&
     }
 }
 
+#if JUCE_WINDOWS
+/** Windows: the floating tips in the Windows words, as the help line has them (platform::windowsWords). */
+struct WindowsTips : TooltipWindow
+{
+    using TooltipWindow::TooltipWindow;
+    String getTipFor (Component& c) override   { return platform::shownWords (TooltipWindow::getTipFor (c)); }
+};
+static std::unique_ptr<TooltipWindow> makeTips()   { return std::make_unique<WindowsTips> (nullptr, 700); }
+#else
+static std::unique_ptr<TooltipWindow> makeTips()   { return std::make_unique<TooltipWindow> (nullptr, 700); }
+#endif
+
 void HelpLine::setNeed (const Need& now)
 {
     if (! (need == now))
@@ -1056,6 +1089,9 @@ void HelpLine::timerCallback()
         if (newName.isNotEmpty() || newText.isNotEmpty())
             break;
     }
+
+    newName = platform::shownWords (newName);   // (Windows: "Ctrl", "File Explorer", "this computer"; the Mac's as written)
+    newText = platform::shownWords (newText);
 
     if (newName != name || newText != text)
     {
@@ -2121,7 +2157,7 @@ void MainComponent::updateHelpLine()
         // on the desktop (no parent): drawn inside this window it would fall under a plugin's view (Design/03-stage.md S5,
         // line 394: a tip that is needed is a desktop window)
         if (wanted)   tooltips.reset();
-        else          tooltips = std::make_unique<TooltipWindow> (nullptr, 700);
+        else          tooltips = makeTips();
 
         resized();
         repaint();
@@ -2236,7 +2272,7 @@ void MainComponent::setHelpShown (bool shouldShow)
     else if (! flag.existsAsFile())    flag.create();
 
     if (! shouldShow && tooltips == nullptr && ! helpLine.isVisible())
-        tooltips = std::make_unique<TooltipWindow> (nullptr, 700);   // (a desktop window: see above)
+        tooltips = makeTips();   // (a desktop window: see above)
 
     updateHelpLine();
     commands.commandStatusChanged();
@@ -3013,7 +3049,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
     if (id == cmdZoomWindow)      name = "Maximise";
    #endif
 
-    info.setInfo (name, about, row->menu, 0);
+    info.setInfo (platform::shownWords (name), platform::shownWords (about), row->menu, 0);   // (Windows: "File Explorer")
     info.setActive (active);
     info.setTicked (ticked);
 
@@ -3398,7 +3434,7 @@ void MainComponent::showSettingsMenu()
     menu.addSectionHeader ("Recording");
     menu.addItem (wavFiles, engine.isRecording() ? "Stop writing WAV files" : "Write WAV files (separate from Record take)...");
     menu.addItem (stems, "Also record a separate file for each player", ! engine.isRecording(), engine.recordStems);
-    menu.addItem (recordings, "Show recordings in Finder");
+    menu.addItem (recordings, platform::shownWords ("Show recordings in Finder"));
     menu.addSeparator();
     menu.addSectionHeader ("Troubleshooting");
     menu.addItem (rescan, "Rescan plugins", ! engine.isScanning());
@@ -3451,6 +3487,69 @@ void MainComponent::showAppearance()
     appearanceWindow = options.launchAsync();
 }
 
+#if JUCE_WINDOWS
+std::unique_ptr<Component> withDriverAdvice (AudioDeviceManager& manager, std::unique_ptr<Component> chooser)
+{
+    // JUCE's own button for the driver's panel (shown by the chooser only when the open device has one,
+    // AudioIODevice::hasControlPanel) in the app's words; JUCE asks these through TRANS, and nothing else of Live
+    // Room's does
+    if (LocalisedStrings::getCurrentMappings() == nullptr)
+        LocalisedStrings::setCurrentMappings (new LocalisedStrings ("language: English\n"
+                                                                    "\"Control Panel\" = \"Driver settings...\"\n"
+                                                                    "\"Opens the device's own control panel\" = \"Opens your interface driver's own settings, where its buffer size is set\"\n", false));
+
+    struct Advice final : Component, ChangeListener
+    {
+        Advice (AudioDeviceManager& m, std::unique_ptr<Component> c) : manager (m), chooser (std::move (c))
+        {
+            addAndMakeVisible (*chooser);
+            setSize (chooser->getWidth(), chooser->getHeight() + lineHeight);
+            manager.addChangeListener (this);
+        }
+
+        ~Advice() override   { manager.removeChangeListener (this); }
+
+        /** The line, from what is open and which ASIO drivers Windows lists (none is opened to ask). */
+        String line() const
+        {
+            auto asioInstalled = false;
+
+            for (auto* type : manager.getAvailableDeviceTypes())
+                if (type->getTypeName() == "ASIO")
+                    asioInstalled = ! type->getDeviceNames().isEmpty();
+
+            auto* device = manager.getCurrentAudioDevice();
+
+            if (manager.getCurrentAudioDeviceType() == "ASIO")
+                return device == nullptr ? String ("Pick your interface under Device. ASIO is its own driver: the shortest delay between playing and hearing yourself.")
+                                         : String ("ASIO is your interface's own driver: the shortest delay between playing and hearing yourself.")
+                                               + (device->hasControlPanel() ? " If you hear crackles, choose a larger buffer size in Driver settings." : "");
+
+            if (asioInstalled)
+                return "Pick ASIO under Audio device type, then your interface. ASIO is the interface's own driver: the delay between playing and hearing yourself is much shorter than with Windows Audio.";
+
+            return "No ASIO driver is installed, so Windows Audio is used: you may hear a delay between playing and hearing yourself. Install your interface's own driver from its maker's website to make it shorter.";
+        }
+
+        void resized() override              { chooser->setBounds (getLocalBounds().withTrimmedBottom (lineHeight)); }
+        void changeListenerCallback (ChangeBroadcaster*) override   { repaint(); }
+
+        void paint (Graphics& g) override
+        {
+            g.setColour (ui::text2);
+            g.setFont (ui::body());
+            g.drawFittedText (line(), getLocalBounds().removeFromBottom (lineHeight).reduced (20, 0).withTrimmedBottom (14), Justification::topLeft, 3, 1.0f);
+        }
+
+        const int lineHeight = 62;
+        AudioDeviceManager& manager;
+        std::unique_ptr<Component> chooser;
+    };
+
+    return std::make_unique<Advice> (manager, std::move (chooser));
+}
+#endif
+
 void MainComponent::showAudioSettings()
 {
     // (while this window is open, the device picked in it is the band's: the engine stops looking for the old one)
@@ -3465,7 +3564,11 @@ void MainComponent::showAudioSettings()
     selector->setSize (520, 480);
 
     DialogWindow::LaunchOptions options;
+   #if JUCE_WINDOWS
+    options.content.setOwned (withDriverAdvice (engine.deviceManager, std::unique_ptr<Component> (selector)).release());
+   #else
     options.content.setOwned (selector);
+   #endif
     options.dialogTitle = "Audio settings";
     options.dialogBackgroundColour = ui::bg2;
     options.escapeKeyTriggersCloseButton = true;

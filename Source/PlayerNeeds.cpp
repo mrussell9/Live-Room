@@ -89,7 +89,7 @@ String shortWords (const Engine& engine, const Member& m)
         case Why::midiDevice:  return studio::Studio::notChosen (m);
         case Why::loading:     return "Loading " + m.plugin->name + "...";
         case Why::failed:      return m.plugin->name + " could not be loaded";
-        case Why::missing:     return m.plugin->name + " is not on this Mac";
+        case Why::missing:     return platform::shownWords (m.plugin->name + " is not on this Mac");
         case Why::deviceAway:  return (m.midiInput == Member::everyMidiDevice ? String ("MIDI device") : m.midiInput) + " not connected";
         case Why::nothing:     break;
     }
@@ -190,7 +190,7 @@ Array<Need> of (Engine& engine, const Member& player, const Take& take)
             // ("still kept": shown by a test for what is played over MIDI only, Tests/plugin_failed.py; not said of the others)
             const String kept = m->isInstrumentPlugin() ? " What they play is still kept." : "";
             n.strong = take.recording ? are + " silent in this take:" : String ("will be silent in the take:");
-            n.rest = String (failed ? "the plugin failed to load." : "the plugin is not on this Mac.") + kept
+            n.rest = platform::shownWords (failed ? "the plugin failed to load." : "the plugin is not on this Mac.") + kept
                    + (take.recording ? String (failed ? " Press Stop, then load it again." : " Press Stop, then choose another.") : String());
             n.fix = failed ? Fix::loadAgain : Fix::plugin;
             n.action = take.recording ? String() : String (failed ? "Load it again" : "Choose another");

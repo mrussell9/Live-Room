@@ -2271,7 +2271,7 @@ String Processor::status() const
 {
     // (plain sentences for whoever shows them; the ux-designer settles the words with the page)
     if (amp.missing)
-        return "The amp sound " + amp.name.quoted() + " is not on this Mac.";
+        return platform::shownWords ("The amp sound " + amp.name.quoted() + " is not on this Mac.");
 
     if (impl->exchange->modelFailed.load())
         return "The amp sound " + amp.name.quoted() + " could not be read.";
@@ -2285,7 +2285,7 @@ String Processor::status() const
         return String (pluginName) + " plays at 48 kHz. The audio device is at " + String (impl->rate / 1000.0, 1) + " kHz.";
 
     if (cabChosen.missing)
-        return "The cab " + cabChosen.name.quoted() + " is not on this Mac.";
+        return platform::shownWords ("The cab " + cabChosen.name.quoted() + " is not on this Mac.");
 
     if (impl->exchange->cabFailed.load())
         return "The cab " + cabChosen.name.quoted() + " could not be read.";
@@ -2295,7 +2295,7 @@ String Processor::status() const
     for (const auto& entry : board())
     {
         if (entry.state == BoardEntry::State::missing)
-            return "The pedal " + entry.name.quoted() + " is not on this Mac. Playing without it until it is found.";
+            return platform::shownWords ("The pedal " + entry.name.quoted() + " is not on this Mac. Playing without it until it is found.");
 
         if (entry.state == BoardEntry::State::unreadable)
             return "The pedal " + entry.name.quoted() + " could not be read. Playing without it.";

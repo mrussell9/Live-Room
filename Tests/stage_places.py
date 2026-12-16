@@ -152,13 +152,13 @@ def places():
     f = DRIVE + '/places.json'
     if os.path.exists(f): os.remove(f)
     run('do engine places ' + f)
-    return json.load(open(f))
+    return json.load(open(f, encoding='utf-8'))   # (JUCE writes UTF-8; Windows' default would read "·" wrongly)
 
 def stage_dump():
     f = DRIVE + '/stage.json'
     if os.path.exists(f): os.remove(f)
     run('do stagetab dump ' + f)
-    return json.load(open(f))
+    return json.load(open(f, encoding='utf-8'))
 
 def by_name(d): return {p['name']: p for p in d['players']}
 def stations(d): return {p['name']: p['station'] for p in d['players']}
@@ -458,7 +458,7 @@ def stage_tests():
         run('do stagetab standsat %d l1' % yash)
         s = stage_dump()
         check('choosing Back left (the move a drop makes) moves Yash (a swap with John)', stations(places())['Yash'] == 'l1')
-        check('...and says so, with the undo key', s['said'].startswith('Yash now stands at Back left.') and 'Cmd Z: undo' in s['said'], s['said'])
+        check('...and says so, with the undo key', s['said'].startswith('Yash now stands at Back left.') and ('Ctrl Z: undo' if lr.WIN else 'Cmd Z: undo') in s['said'], s['said'])   # (Windows' key word: step W7)
         f = DRIVE + '/window.json'
         run('do stagetab windowdump ' + f)
         undo = json.load(open(f))['undo']

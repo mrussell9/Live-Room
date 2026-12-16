@@ -464,7 +464,7 @@ void SongTabs::showTabMenu (int index)
     menu.addSectionHeader (name);
     menu.addItem (renameIt, "Rename...", isOpen);
     menu.addItem (closeIt, "Put this tab away (the song is kept)", tabs.size() > 1);
-    menu.addItem (reveal, "Show its files in Finder", isOpen && daw.project().folder() != File());
+    menu.addItem (reveal, platform::shownWords ("Show its files in Finder"), isOpen && daw.project().folder() != File());
 
     menu.showMenuAsync (PopupMenu::Options(), [safe = SafePointer<SongTabs> (this), name] (int result)
     {
@@ -508,7 +508,7 @@ void SongTabs::showSongMenu()
     menu.addSeparator();
     menu.addItem (renameIt, "Rename this song...");
     menu.addItem (closeIt, "Put this song away (it is kept)", open.size() > 1);
-    menu.addItem (reveal, "Show its files in Finder", daw.project().folder() != File());
+    menu.addItem (reveal, platform::shownWords ("Show its files in Finder"), daw.project().folder() != File());
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (menuArea)),
                         [safe = SafePointer<SongTabs> (this), open, others] (int result)

@@ -522,6 +522,10 @@ struct BandLook final : public LookAndFeel_V4
         which are never shorter.) */
     static String windowsShortcut (const String& juce)
     {
+        // a menu's own written shortcut ("Cmd N", "Cmd -"), not JUCE's: Windows' keys, joined the Windows way
+        if (juce.startsWith ("Cmd ") || juce.startsWith ("Shift ") || juce.startsWith ("Alt "))
+            return platform::windowsWords (juce).replace ("Ctrl ", "Ctrl+").replace ("Shift ", "Shift+").replace ("Alt ", "Alt+");
+
         if (juce.startsWith ("shortcut: '") && juce.endsWithChar ('\''))
             return juce.substring (11, juce.length() - 1).toUpperCase();
 
@@ -1917,9 +1921,18 @@ public:
         if (const auto audio = args.indexOf ("--preview-audio"); audio >= 0 && audio + 1 < args.size())
             if (auto* main = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
             {
+               #if JUCE_WINDOWS
+                // (Windows: as Audio settings shows it, with the driver's line under JUCE's chooser)
+                auto chooser = std::make_unique<AudioDeviceSelectorComponent> (main->getEngine().deviceManager, 0, 256, 0, 256, true, false, false, false);
+                chooser->setSize (520, 480);
+                auto shown = withDriverAdvice (main->getEngine().deviceManager, std::move (chooser));
+                auto& selector = *shown;
+                Image picture (Image::ARGB, selector.getWidth() * 2, selector.getHeight() * 2, true);
+               #else
                 AudioDeviceSelectorComponent selector (main->getEngine().deviceManager, 0, 256, 0, 256, true, false, false, false);
                 selector.setSize (520, 480);
                 Image picture (Image::ARGB, 1040, 960, true);
+               #endif
 
                 {
                     Graphics g (picture);

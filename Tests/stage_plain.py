@@ -101,7 +101,10 @@ try:
     run('do stagetab quiet', 'wait 300', 'shot %s/01-plain-room.png' % SHOTS)
     w, h, rows = png_pixels(SHOTS + '/01-plain-room.png')
     k = w / SIZE[0]
-    r = d['room']
+    # the room's rectangle is the window's; the picture is of the window's contents, which on Windows start under the
+    # menu bar in the window (contentTop; 0 on the Mac). Without this the band strip reads as 22 pt inside the room
+    # and the title as 4 pt above the words' band (step W7)
+    r = dict(d['room']); r['y'] -= d.get('contentTop', 0)
     x0, y0, x1, y1 = int(r['x'] * k) + 2, int(r['y'] * k) + 2, int((r['x'] + r['w']) * k) - 2, int((r['y'] + r['h']) * k) - 2
     mid = (y0 + y1) // 2
     words_band = (mid - int(40 * k), mid + int(50 * k))

@@ -5863,7 +5863,7 @@ function showRecord() {
   const lost = el('div', 'rec-note');
   recLost = () => {
     const gone = Date.now() - lastContact > 2500, s = recState();
-    const text = !gone ? '' : recLive(s) ? 'Lost contact with Live Room. The recording carries on at the Mac. This shows what was last known.' : 'Lost contact with Live Room. Trying again…';
+    const text = !gone ? '' : recLive(s) ? 'Lost contact with Live Room. The recording carries on at the computer. This shows what was last known.' : 'Lost contact with Live Room. Trying again…';
     if (lost.textContent !== text) lost.textContent = text;
     lost.style.display = text ? '' : 'none';
   };
@@ -5913,7 +5913,7 @@ function showRecord() {
     write(word, s.countingIn ? 'Count-in' : on ? 'Recording · tap to stop' : 'Record band');
     time.className = 'rec-time' + (on && !s.countingIn ? '' : ' idle');
     write(time, s.countingIn ? 'Get ready…' : on ? recClock(s.elapsed) : s.takes.length ? recTakes(s.takes.length) + ' so far' : 'No takes yet');
-    write(what, on ? s.song + (s.takeName ? ' · ' + s.takeName : s.recordingBand ? '' : ' · started at the Mac') : s.exporting ? 'The Mac is exporting a mix' : 'Everyone is recorded at once');
+    write(what, on ? s.song + (s.takeName ? ' · ' + s.takeName : s.recordingBand ? '' : ' · started at the computer') : s.exporting ? 'The computer is exporting a mix' : 'Everyone is recorded at once');
   });
   main.append(big, word, time, what);
   app.append(main);

@@ -1730,7 +1730,7 @@ void GearSidebar::layPlayer()
     }
     else if (failed)
     {
-        words ({ margin, y, inner, 34 }, whose + " " + are + " silent: " + m->plugin->name + (missing ? " is not installed on this Mac." : " could not be loaded."), ui::small(), amber, Justification::topLeft, 2);
+        words ({ margin, y, inner, 34 }, whose + " " + are + " silent: " + m->plugin->name + platform::shownWords (missing ? " is not installed on this Mac." : " could not be loaded."), ui::small(), amber, Justification::topLeft, 2);
         y += 38;
     }
 
@@ -1989,12 +1989,12 @@ void GearSidebar::layPlugins()
     {
         const auto none = all.isEmpty();
         words ({ margin, y, inner, 36 }, ! none ? String ("No plugin by that name.") : engine.isScanning() ? String ("Looking for plugins...")
-                                       : "No plugins for " + needs::instrumentWords (engine, *m) + " on this Mac. Install one, then look again.", ui::body(), ui::text2, Justification::topLeft, 2);
+                                       : platform::shownWords ("No plugins for " + needs::instrumentWords (engine, *m) + " on this Mac. Install one, then look again."), ui::body(), ui::text2, Justification::topLeft, 2);
         y += 42;
 
         if (none && ! engine.isScanning())
         {
-            item ("scan", { margin, y, 180, ui::controlHeight }, "Look for new plugins", {}, [this] (Item&) { engine.startScan(); lay(); }, "Goes through the plugins installed on this Mac.");
+            item ("scan", { margin, y, 180, ui::controlHeight }, "Look for new plugins", {}, [this] (Item&) { engine.startScan(); lay(); }, platform::shownWords ("Goes through the plugins installed on this Mac."));
             y += ui::controlHeight + 6;
         }
     }

@@ -93,6 +93,15 @@ if __name__ == '__main__':
         check('on Windows: while one lives the thread is at "highest" and Windows has accepted "never throttled", one inside another changes nothing, and after the last it is as it was',
               len(standing) == 7 and standing[1] == standing[2] == standing[3] == standing[5] == '2 never' and standing[0] == standing[4] == standing[6] == '0 system', standing)
 
+    if sys.platform == 'win32':
+        # (the Mac's words in a sentence, written the Windows way: whole words only, step W7. Source/PlatformTest.cpp)
+        want = ['Ctrl Z: undo', 'Show song files in File Explorer', 'The pedal "X" is not on this computer.', 'Undo it at the computer.',
+                'Alt-click: every strip\'s', 'Alt-click clear all', 'Enter accepts, Escape cancels', 'Shift Ctrl N',
+                'S \u00b7 Ctrl Click only this', 'Shift Drag fine \u00b7 Alt Click remove',
+                'MacBook Air Speakers', 'Commands returns Options', 'The computer\'s own speakers']
+        got = r.get('windowsWords', '').split('|')
+        check('on Windows: the Mac\'s words written the Windows way, whole words only', got == want, [g for g, w in zip(got, want) if g != w] or got)
+
     if failures: print('what the copy said:\n' + said)
     print('\nfigures: model %s, memory %.1f MB (%.1f MB more holding 64), pictures in %s (%s)' % (model, footprint / MB, (holding - footprint) / MB, resources, ' '.join(sets)))
     print('%d checks, %d failed' % (count[0], len(failures)))

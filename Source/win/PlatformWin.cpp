@@ -501,3 +501,61 @@ juce::int64 graphicsMemory()
     return any ? total : -1;
 }
 } // namespace platform
+
+namespace platform
+{
+//  WRITTEN (step W7). Each phrase is replaced where it stands as a whole word: no letter or digit just before it,
+//  none just after (so "MacBook", "Commander" or "returns" are left as they are). Longest first, so "this Mac" is
+//  not taken by "the Mac", nor "Option" by "Opt".
+juce::String windowsWords (const juce::String& s)
+{
+    struct Swap { const char* from; const char* to; bool sign; };
+    static const Swap swaps[] {
+        { "this Mac",  "this computer", false }, { "This Mac", "This computer", false },
+        { "the Mac",   "the computer", false },  { "The Mac",  "The computer", false },
+        { "Finder",    "File Explorer", false },
+        { "Option",    "Alt", false },  { "Opt", "Alt", false },
+        { "Cmd",       "Ctrl", false }, { "Return", "Enter", false },
+        { "\xe2\x8c\x98", "Ctrl", true }, { "\xe2\x8c\xa5", "Alt", true }, { "\xe2\x87\xa7", "Shift", true },
+    };
+
+    if (s.isEmpty())
+        return s;
+
+    const auto letter = [] (juce::juce_wchar c) { return juce::CharacterFunctions::isLetterOrDigit (c); };
+    juce::String out;
+    const auto length = s.length();
+    int i = 0, copiedTo = 0;
+
+    while (i < length)
+    {
+        bool swapped = false;
+
+        if (i == 0 || ! letter (s[i - 1]))
+        {
+            for (const auto& w : swaps)
+            {
+                const auto from = juce::String::fromUTF8 (w.from);
+
+                if (s.substring (i, i + from.length()) != from)
+                    continue;
+
+                const auto end = i + from.length();
+
+                if (! w.sign && end < length && letter (s[end]))
+                    continue;
+
+                out << s.substring (copiedTo, i) << w.to;
+                i = copiedTo = end;
+                swapped = true;
+                break;
+            }
+        }
+
+        if (! swapped)
+            ++i;
+    }
+
+    return copiedTo == 0 ? s : out + s.substring (copiedTo);
+}
+} // namespace platform

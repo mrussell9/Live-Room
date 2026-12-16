@@ -800,8 +800,8 @@ bool bandCommand (Engine& engine, const String& action, const var& command)
         const auto wanted = "Delete " + typedName (command["name"]);
 
         if (recording)                                            problem = whileRecording;
-        else if (daw.isExporting())                               problem = "The Mac is exporting a mix. Try again when it has finished.";
-        else if (project.undo.getUndoDescription() != wanted)     problem = "Something else has changed since. Undo it at the Mac.";
+        else if (daw.isExporting())                               problem = platform::shownWords ("The Mac is exporting a mix. Try again when it has finished.");
+        else if (project.undo.getUndoDescription() != wanted)     problem = platform::shownWords ("Something else has changed since. Undo it at the Mac.");
         else if (! daw.undo())                                    problem = "That could not be undone.";
     }
     else if (recording)
@@ -810,7 +810,7 @@ bool bandCommand (Engine& engine, const String& action, const var& command)
     }
     else if (daw.isExporting())
     {
-        problem = "The Mac is exporting a mix. Try again when it has finished.";
+        problem = platform::shownWords ("The Mac is exporting a mix. Try again when it has finished.");
     }
     else if (action == "bandPlay" || action == "bandChoose" || action == "bandRename" || action == "bandDelete")
     {
@@ -870,7 +870,7 @@ bool bandCommand (Engine& engine, const String& action, const var& command)
     {
         const auto name = command["name"].toString();
 
-        if (! daw.songTabs().contains (name))   problem = "That song is not open on the Mac any more.";
+        if (! daw.songTabs().contains (name))   problem = platform::shownWords ("That song is not open on the Mac any more.");
         else if (! daw.switchSong (name))       problem = daw.message().isNotEmpty() ? daw.message() : String ("That song could not be opened.");
     }
     else if (action == "songNew" || action == "songRename")

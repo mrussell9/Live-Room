@@ -42,6 +42,7 @@
 import json, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, amp_models
+HERE = 'this computer' if lr.WIN else 'this Mac'   # (the app's word for the computer it runs on: step W7)
 
 FOLDER = lr.WORK + '/amp-engine'
 NAME = 'Neural Amp Modeler'
@@ -220,7 +221,7 @@ def main():
     check('an amp that never loaded it is not on it', p['anotherAmpIsNotOnIt'])
     m = r['missing']
     check('a sound that is not on this Mac: silent', m['peak'] == 0.0, m['peak'])
-    check('and said by its name', 'Somebody\'s amp' in m['status'] and 'not on this Mac' in m['status'], m['status'])
+    check('and said by its name', 'Somebody\'s amp' in m['status'] and 'not on ' + HERE in m['status'], m['status'])
     check('and still named in what is saved', m['stillNamed'])
     check('a sound with its speaker switches Cab off; the next without one switches it on', r['speaker']['works'] and r['speaker']['cabSwitch'] == 'Cab', r['speaker'])
 
@@ -531,7 +532,7 @@ def pedals(p):
           abs(d['roomGivenBack'] - d['itsCost']) < 1e-9 and d['modelFreed'] == 1 and d['outOfTheIndex'] and d['fileGone'], (d['roomGivenBack'], d['modelFreed'], d['outOfTheIndex'], d['fileGone']))
     m = s['missing']
     check('settings kept aside still name it, byte for byte, and brought back it is in its place on the board, passed by', m['byteForByte'] and m['order'].count(',') == 2 and m['state'] == 'missing' and m['hiddenWhileMissing'], (m['order'], m['state']))
-    check('the instrument is heard without it (bit for bit the board without that pedal), and the amp says which pedal', m['heardWithoutIt'] and m['status'] == 'The pedal "Late Bloomer" is not on this Mac. Playing without it until it is found.', m['status'])
+    check('the instrument is heard without it (bit for bit the board without that pedal), and the amp says which pedal', m['heardWithoutIt'] and m['status'] == 'The pedal "Late Bloomer" is not on %s. Playing without it until it is found.' % HERE, m['status'])
     check('the board entry says which knobs its settings hold, to start from when the file is found', m['knobsToStartFrom'].split() == ['drive', 'tone'], m['knobsToStartFrom'])
     check('the same file added again as a new pedal: it plays again, with the knobs its settings hold (Drive 7.25, Tone 3.5, Level 6.5, on), bit for bit as before it was deleted',
           m['addedAgain'] and m['stateOnceAdded'] == 'playing' and m['knobsAsItsSettingsSay'] == '7.25 3.50 6.50 1' and m['playsAgain'] and m['statusOnceAdded'] == '', (m['stateOnceAdded'], m['knobsAsItsSettingsSay']))
@@ -619,7 +620,7 @@ def pedals(p):
     say('    an amp sound and a cab the band has already, the copy damaged or gone, and the same file added again')
     for kind, word, d, g, w, kept in (('amp sound', 'The amp sound', v['soundDamaged'], v['soundGone'], v['soundWhole'], v['soundWholeNotWritten']), ('cab', 'The cab', v['cabDamaged'], v['cabGone'], v['cabWhole'], v['cabWholeNotWritten'])):
         check('%s: a copy that is no longer the file (as long, other bytes) cannot be read, a copy that is gone is not on this Mac, and the amp says so%s' % (kind, '; it is silent' if kind == 'amp sound' else ''),
-              d['statusBefore'].startswith(word + ' "') and d['statusBefore'].endswith('could not be read.') and g['statusBefore'].startswith(word + ' "') and g['statusBefore'].endswith('is not on this Mac.')
+              d['statusBefore'].startswith(word + ' "') and d['statusBefore'].endswith('could not be read.') and g['statusBefore'].startswith(word + ' "') and g['statusBefore'].endswith('is not on %s.' % HERE)
               and (kind == 'cab' or (d['peakBefore'] == 0 and g['peakBefore'] == 0)),
               (d['statusBefore'], g['statusBefore'], 'silent' if d['peakBefore'] == 0 and g['peakBefore'] == 0 else 'heard without it: %+.2f and %+.2f dB against whole' % (d['levelBeforeDb'], g['levelBeforeDb'])))
         for what, r in (('damaged', d), ('gone', g)):

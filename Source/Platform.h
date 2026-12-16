@@ -181,6 +181,29 @@ juce::String describeAddresses();
 juce::int64 privateCommit();
 juce::int64 peakPrivateCommit();
 juce::int64 graphicsMemory();
+
+/** The Mac's words in a sentence the app shows, written the Windows way (docs/windows-port-plan.md, step W7):
+    "this Mac" -> "this computer", "the Mac" -> "the computer", "Finder" -> "File Explorer", and the keys: "Cmd" and
+    the command sign -> "Ctrl", "Option"/"Opt" and the option sign -> "Alt", the shift sign -> "Shift", "Return" ->
+    "Enter". Whole words only, capitals as written ("MacBook" and "returns" are left alone). Asked through
+    platform::shownWords below. Message thread or any; it touches nothing but the string. */
+juce::String windowsWords (const juce::String&);
 } // namespace platform
 
 #endif
+
+//==============================================================================
+// (5) The words a sentence is shown in, for both systems: as written on the Mac, through windowsWords on Windows.
+//     Wrapped around a sentence where it is said (the help line, the floating tips and the few sentences drawn by
+//     themselves), so the Mac's own words stay exactly as they are.
+namespace platform
+{
+inline juce::String shownWords (const juce::String& s)
+{
+   #if JUCE_WINDOWS
+    return windowsWords (s);
+   #else
+    return s;
+   #endif
+}
+} // namespace platform

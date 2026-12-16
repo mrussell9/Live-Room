@@ -384,7 +384,7 @@ private:
     std::function<void()> close;
     ToggleButton mixButton { "The stereo mix" }, stemsButton { "A file for each track" };
     TextButton wholeButton { "Whole song" }, loopButton { "Loop range" };
-    TextButton chooseButton { "Choose..." }, cancelButton { "Cancel" }, exportButton { "Export" }, revealButton { "Show in Finder" };
+    TextButton chooseButton { "Choose..." }, cancelButton { "Cancel" }, exportButton { "Export" }, revealButton { platform::shownWords ("Show in Finder") };
     std::unique_ptr<FileChooser> chooser;
     File folder;
     Rectangle<int> titleArea, makeRow, rangeRow, rangeArea, saveRow, folderArea, messageArea;

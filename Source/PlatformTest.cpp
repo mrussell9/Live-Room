@@ -95,6 +95,17 @@ juce::String runTests (const juce::File& bytes, const juce::File& report)
     // the address the phone panel shows, and every address it was chosen from (Tests/remote_quiet_phone.py)
     root->setProperty ("phoneAddresses", phoneAddresses().joinIntoString (" "));
     root->setProperty ("everyAddress", describeAddresses());
+
+    // the Mac's words, written the Windows way (step W7; Tests/platform_seam.py holds the answers)
+    juce::StringArray words;
+
+    for (auto* said : { "Cmd Z: undo", "Show song files in Finder", "The pedal \"X\" is not on this Mac.", "Undo it at the Mac.",
+                        "Option-click: every strip's", "Opt-click clear all", "Return accepts, Escape cancels", "Shift Cmd N",
+                        "S \xc2\xb7 \xe2\x8c\x98 Click only this", "\xe2\x87\xa7 Drag fine \xc2\xb7 \xe2\x8c\xa5 Click remove",
+                        "MacBook Air Speakers", "Commands returns Options", "The Mac's own speakers" })
+        words.add (windowsWords (juce::String::fromUTF8 (said)));
+
+    root->setProperty ("windowsWords", words.joinIntoString ("|"));
    #endif
 
     return report.replaceWithText (juce::JSON::toString (keep)) ? juce::String() : juce::String ("the report could not be written");

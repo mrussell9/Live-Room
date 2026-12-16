@@ -45,6 +45,7 @@ import glob, json, math, os, shutil, subprocess, sys, time, wave
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, amp_models
+HERE = 'this computer' if lr.WIN else 'this Mac'   # (the app's word for the computer it runs on: step W7)
 
 NAME, TK = 'Neural Amp Modeler', 'Tone King Imperial MKII X'
 EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
@@ -429,10 +430,10 @@ def main():
 
     say('\n== 10. A sound that is not on this Mac')
     saved(); lr.stop(); time.sleep(1)
-    os.rename(lr.DATA + '/Amps/' + A2 + '.nam', lr.WORK + '/amp-band-away.nam')
+    os.replace(lr.DATA + '/Amps/' + A2 + '.nam', lr.WORK + '/amp-band-away.nam')   # (replace: Windows' rename will not overwrite the copy a run before left; the Mac's does)
     start_when_free(); settle(); a = ready(G, 400); tone(G); level, finite, peak = level_now()
     check('the plugin itself runs (nothing is "missing on this Mac")', rigs()[G].get('plugin') == NAME and not rigs()[G].get('error'), rigs()[G].get('error'))
-    check('it says which sound, by its name', a['amp']['missing'] and 'Script A2 one' in a['status'] and 'not on this Mac' in a['status'], a['status'])
+    check('it says which sound, by its name', a['amp']['missing'] and 'Script A2 one' in a['status'] and 'not on ' + HERE in a['status'], a['status'])
     check('the guitar is silent (never another sound in its place)', peak == 0.0, peak)
     check('the settings still name it', A2 in a['settings'] and 'Script A2 one' in a['settings'], a['settings'])
     root = saved(); check('and so does the band\'s file after a save', len(root.find('Member').get('state') or '') > 0 and ready(G)['settings'] == a['settings'])
@@ -618,7 +619,7 @@ def main():
     board(G, 'boost'); without_green, _, _ = level_now(); board(G, GREEN, 'boost'); lr.cmd(a='param', id=G, i=next(i for n, _, i in card(G, 'Green Drive') if n == 'Drive'), v=0.8, wait=0.3)
     kept_board = ready(G)['settings']; with_green, _, _ = level_now()
     saved(); lr.stop(); time.sleep(1)
-    os.rename(lr.DATA + '/Pedals/' + GREEN + '.nam', lr.WORK + '/amp-band-pedal-away.nam')
+    os.replace(lr.DATA + '/Pedals/' + GREEN + '.nam', lr.WORK + '/amp-band-pedal-away.nam')   # (as above)
     # (and Red Fuzz as an index from another Mac has it: with no cost measured here)
     import re; ix = lr.DATA + '/Pedals/index.xml'; whole = open(ix, encoding='utf-8').read()
     unmeasured = re.sub(r'(<Pedal id="%s"[^>]*?) cost="[^"]*" beside="[^"]*"' % RED, r'\1', whole); open(ix, 'w', encoding='utf-8').write(unmeasured)
@@ -628,7 +629,7 @@ def main():
         time.sleep(0.1)
     check('a saved pedal with no cost in the index (as from another Mac) is measured by itself soon after the launch, and the index holds its cost again',
           unmeasured != whole and saved_pedal(RED)['cost'] > 0 and re.search(r'<Pedal id="%s"[^>]*? cost="[0-9.]+" beside="[0-9.]+"' % RED, open(ix, encoding='utf-8').read()) is not None, saved_pedal(RED))
-    check('the amp runs and says which pedal, by its name', rigs()[G].get('plugin') == NAME and not rigs()[G].get('error') and a['status'] == 'The pedal "Green Drive" is not on this Mac. Playing without it until it is found.', a['status'])
+    check('the amp runs and says which pedal, by its name', rigs()[G].get('plugin') == NAME and not rigs()[G].get('error') and a['status'] == 'The pedal "Green Drive" is not on %s. Playing without it until it is found.' % HERE, a['status'])
     check('it is in its place on the board, shown missing; the settings still name it, byte for byte', on_board(a) == [GREEN, 'boost'] and entry(a, GREEN)['state'] == 'missing' and a['settings'] == kept_board, (a['board'], a['settings'][-200:]))
     check('the guitar is heard without it (passed by, not silence)', finite and abs(level - without_green) < 0.02 * without_green and abs(level - with_green) > 0.05 * with_green, 'rms %.5f; without it %.5f, with it %.5f' % (level, without_green, with_green))
     again = add_pedal(lr.WORK + '/amp-band-pedal-away.nam', name='Whatever it is called'); a = ready(G); level, finite, _ = level_now()
@@ -648,7 +649,7 @@ def main():
     check('the preset\'s file and the scene are as they were (nothing stored is rewritten)', open(lr.DATA + '/Amp presets/Test board.xml', encoding='utf-8').read() == text)
     lr.cmd(a='scene', n=2, wait=1.0); a = ready(G); level_scene, finite, _ = level_now()
     check('the scene that held it: brought back byte for byte, the pedal in its place, shown missing and passed by; the amp says so and plays',
-          a['settings'] == scene_x and on_board(a) == [GREEN, 'boost', RED] and states(a) == ['missing', 'playing', 'playing'] and 'Green Drive' in a['status'] and 'not on this Mac' in a['status'] and finite and level_scene > 0, (states(a), a['status']))
+          a['settings'] == scene_x and on_board(a) == [GREEN, 'boost', RED] and states(a) == ['missing', 'playing', 'playing'] and 'Green Drive' in a['status'] and 'not on ' + HERE in a['status'] and finite and level_scene > 0, (states(a), a['status']))
     lr.cmd(a='preset', id=G, n=names.index('Test board'), wait=1.0); a = ready(G)
     check('the preset that held it: the same', on_board(a) == [GREEN, 'boost', RED] and states(a) == ['missing', 'playing', 'playing'] and params(G).get('presetEdited') is False, (states(a), params(G).get('presetEdited')))
     was = ready(G)['settings']; saved(); lr.stop(); time.sleep(1); start_when_free(); settle(); a = ready(G, 400); tone(G)

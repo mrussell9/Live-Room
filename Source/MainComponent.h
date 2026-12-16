@@ -492,6 +492,14 @@ private:
     TextButton pauseButton { "Pause" }, clearButton { "Clear" }, copyButton { "Copy" };
 };
 
+#if JUCE_WINDOWS
+//==============================================================================
+/** Windows: Audio settings as the Mac's (JUCE's chooser), with one line under it saying which kind of driver to pick
+    and why: ASIO, the interface's own, for the shortest delay (docs/windows-port-plan.md 3.3, step W7). Takes the
+    chooser and owns it. Opens no device: it reads what is open and which ASIO drivers Windows lists. */
+std::unique_ptr<Component> withDriverAdvice (AudioDeviceManager&, std::unique_ptr<Component> chooser);
+#endif
+
 //==============================================================================
 /** Shows how to open the phone remote: its web address, and a QR code to scan. */
 class RemotePanel final : public Component
