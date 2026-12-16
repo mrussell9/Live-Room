@@ -1,0 +1,103 @@
+{
+  "base": "equipment.json",
+  "id": "solo-room",
+  "version": 0,
+  "note": "MOCK-UP for the owner's approval (2026-12-15), not a catalogue: the solo room, a small tracking room sized for one drum kit (4.6 x 5.8 m, 3.0 m ceiling), with one place in the middle that takes any instrument (kit, or a guitar or bass with its amp and pedals, or keys, or a microphone; 'oneOf'). The live room's shell, floor and woods; revision 2 (owner, 2026-12-15: a recording room, not the gear room): treatment carries the walls (absorbers, a QRD diffuser behind the place, corner bass traps, a cloud, a gobo); kept on the floor: a rack of three guitars, the keyboard, a stack of drum cases, one parked mic (art/solo_room.py). Rendered by art/solo_mockup.py.",
+  "furnish": false,
+  "checkPlaces": true,
+  "master": [6000, 3600],
+  "safe": [0, 0, 6000, 3600],
+
+  "room": { "width": 4.6, "depth": 5.8, "height": 3.0,
+            "usableFloor": { "x": [-2.15, 2.15], "y": [0.15, 5.65] },
+            "slats": { "z": [1.0, 2.40], "width": 0.045, "depth": 0.018, "gap": 0.015 },
+            "panels": { "z": [2.50, 2.88], "size": [0.6, 0.38, 0.06], "pitch": 0.95, "offLevel": false },
+            "plasterFrom": 2.9 },
+  "frontWall": { "door": { "x": [-2.05, -1.35], "z": [0.0, 2.05] } },
+  "controlRoom": { "seenByCamera": true, "window": { "x": [-1.4, 1.4], "z": [1.5, 2.5] }, "box": { "y": [-5.0, 0.0], "floorZ": 1.5 },
+                   "console": { "centre": [0.0, -2.2, 1.5], "size": [2.6, 1.0, 1.0] },
+                   "screens": [ { "centre": [-0.45, -2.55, 2.55], "size": [0.6, 0.05, 0.36] }, { "centre": [0.45, -2.55, 2.55], "size": [0.6, 0.05, 0.36] } ] },
+  "booth": { "interior": { "x": [-0.8, 1.5], "y": [5.9, 7.4], "height": 2.6 }, "window": { "x": [-0.4, 0.4], "z": [1.1, 2.0], "panes": 2 },
+             "door": { "x": [0.6, 1.3], "z": [0.0, 2.0] }, "recordingSign": { "centre": [1.0, 5.66, 2.25], "size": [0.42, 0.04, 0.14], "state": "off" } },
+  "isoDoor": { "wall": "left", "y": [0.45, 1.25], "z": [0.0, 2.05] },
+  "riser": { "centre": [0.0, 5.50], "size": [0.10, 0.10, 0.0], "note": "none: the kit stands on the rug at floor level, where the rig stands when there is no kit; a token footprint out of the way" },
+  "fabricPanels": { "note": "thick framed absorbers at ear height, two each side wall, charcoal and deep red alternating", "width": 0.90, "z": [1.20, 2.32], "thickness": 0.11, "frame": 0.04, "colours": [[0.05, 0.047, 0.045], [0.24, 0.03, 0.025]],
+                    "y": { "left": [3.40, 4.60], "right": [3.40, 4.60] } },
+  "treatment": {
+    "qrd": { "x": [-1.04, 1.04], "z": [1.05, 2.40], "depth": 0.20, "prime": 13, "fin": 0.015 },
+    "cornerTraps": [ { "corner": "back-left", "face": 0.55, "z": [0.0, 3.0] }, { "corner": "back-right", "face": 0.55, "z": [0.0, 3.0] } ],
+    "clouds": [ { "centre": [0.0, 3.55], "size": [1.8, 1.5, 0.08], "bottom": 2.70 } ],
+    "gobos": [], "drape": null
+  },
+  "rugs": [ { "id": "rug.solo", "centre": [0.0, 3.35], "size": [2.40, 3.10], "z": 0.0, "turn": 90, "image": "Assets/room/rug_kashan_a/carpet.jpg",
+              "what": "a Persian under the one place, the kit's or the rig's" } ],
+  "floorBox": null,
+  "stageBox": { "x": 1.6, "fromWall": 0.42 },
+  "wallBox": { "y": 2.0, "z": 0.21 },
+
+  "lights": {
+    "exposure": -1.5,
+    "cloudFill": { "kelvin": 3200, "watts": 60, "under": "the cloud over the place" },
+    "wallWash": { "kelvin": 2700, "watts": 95, "z": 2.0, "walls": ["left", "right"] },
+    "windowFill": { "kelvin": 4000, "watts": 0, "centre": [0.0, -0.1, 2.0], "size": [2.8, 1.0] },
+    "sconces": [ { "pos": [-2.145, 2.30, 2.05], "watts": 30 }, { "pos": [-2.145, 4.00, 2.05], "watts": 30 },
+                 { "pos": [2.145, 2.30, 2.05], "watts": 30 }, { "pos": [2.145, 4.00, 2.05], "watts": 30 } ],
+    "pendants": [],
+    "floorLamp": null, "clipLamp": null,
+    "boothPendant": { "pos": [0.4, 6.6, 2.2], "watts": 0 },
+    "downlights": [[-1.55, 5.05], [1.55, 5.05], [-1.55, 1.6], [1.55, 1.6]],
+    "tracks": [
+      { "rail": [[-1.25, 1.0], [-1.25, 5.2]], "z": 2.95, "kelvin": 2700, "fixtures": [
+        { "at": [-1.25, 1.7], "aim": [-0.35, 3.25, 0.7], "watts": 85, "soft": 0.15, "what": "the place from the front left" },
+        { "at": [-1.25, 4.7], "aim": [-0.25, 3.35, 0.9], "watts": 70, "soft": 0.10, "what": "the place from behind: an edge" },
+        { "at": [-1.25, 4.3], "aim": [-1.35, 4.95, 1.0], "watts": 26, "what": "the gobo in the back left corner" },
+        { "at": [-1.25, 3.0], "aim": [-1.85, 3.90, 0.9], "watts": 22, "what": "the keyboard on the left wall" },
+        { "at": [-1.25, 5.0], "aim": [-0.50, 5.65, 1.7], "watts": 22, "what": "the diffuser behind the place" } ] },
+      { "rail": [[1.25, 1.0], [1.25, 5.2]], "z": 2.95, "kelvin": 2700, "fixtures": [
+        { "at": [1.25, 1.7], "aim": [0.35, 3.25, 0.7], "watts": 85, "soft": 0.15, "what": "the place from the front right" },
+        { "at": [1.25, 4.7], "aim": [0.25, 3.35, 0.9], "watts": 70, "soft": 0.10 },
+        { "at": [1.25, 4.3], "aim": [1.85, 4.80, 0.7], "watts": 24, "what": "the drum cases" },
+        { "at": [1.25, 3.0], "aim": [1.85, 3.60, 0.6], "watts": 22, "what": "the floor rack" },
+        { "at": [1.25, 5.0], "aim": [0.50, 5.65, 1.7], "watts": 22 } ] }
+    ]
+  },
+
+  "views": {
+    "rack_side": { "pos": [1.52, 1.50, 0.75], "heading": -3, "pitch": -12, "lens": 32, "fstop": 16, "what": "check only: along the rack from its front end, the lean of each instrument" },
+    "home_a": { "pos": [0.0, 0.55, 1.55], "heading": 0, "pitch": -10, "lens": 20, "fstop": 5.6, "focus": [0.0, 3.3, 0.8],
+                "what": "home: from near the control-room glass, 1.55 m up, 20 mm: the place fills the middle, the walls of gear round it" },
+    "home_b": { "pos": [0.0, 0.40, 1.45], "heading": 0, "pitch": -9, "lens": 22, "fstop": 5.6, "focus": [0.0, 3.3, 0.8],
+                "what": "home: a little lower and tighter, 22 mm" }
+  },
+  "silhouetteViews": ["home_a"],
+
+  "oneOf": [["solo.kit"], ["solo.keys"], ["solo.stand", "solo.amp", "solo.board", "solo.lead"], ["solo.mic"]],
+  "boards": { "solo": { "forward": 0.55, "side": 0.05, "turn": 3 } },
+  "stations": [
+    { "id": "solo", "name": "Solo room", "kind": "floor", "spots": [
+      { "id": "solo.kit", "kind": "kit", "pos": [0.0, 3.45, 0.0], "yaw": 0 },
+      { "id": "solo.stand", "kind": "stand", "pos": [-0.30, 3.45, 0.0], "yaw": 8 },
+      { "id": "solo.amp", "kind": "amp", "pos": [0.45, 4.05, 0.0], "yaw": -8 },
+      { "id": "solo.keys", "kind": "keys", "pos": [0.0, 3.50, 0.0], "yaw": 0 },
+      { "id": "solo.mic", "kind": "mic", "pos": [0.0, 3.05, 0.0], "yaw": -40 } ] }
+  ],
+  "foreground": [
+    { "id": "oh.d1.L", "kind": "overhead", "base": [-1.37, 4.15, 0.0], "pole": 1.95, "mic": [-0.42, 3.50, 1.98], "legs": [0.26, 180] },
+    { "id": "oh.d1.R", "kind": "overhead", "base": [1.37, 4.15, 0.0], "pole": 1.95, "mic": [0.42, 3.50, 1.98], "legs": [0.26, 0] }
+  ],
+  "band": {},
+  "bands": {
+    "note": "the mock-up's line-ups: what stands in the one place (the live instrument); 'stored' is the rest of the player's gear",
+    "soloEmpty": {},
+    "soloDrums": { "solo.kit": "drums_blue" },
+    "soloGuitar": { "solo.stand": "lespaul", "solo.amp": "nolly_crunch_crunch" },
+    "soloBass": { "solo.stand": "pjbass", "solo.amp": "darkglass_2x10_b7k" }
+  },
+  "stored": {
+    "note": "the player's instruments that are not live (owner, 2026-12-15): guitars and basses on the rack (rack: models, up to four), the keyboard against the left wall (keys), the kit as drum cases (cases). Nothing the player does not have.",
+    "soloEmpty": {},
+    "soloDrums": { "rack": ["strat"], "keys": true },
+    "soloGuitar": { "rack": ["pjbass"], "cases": true },
+    "soloBass": { "rack": ["strat", "es335"], "keys": true }
+  }
+}

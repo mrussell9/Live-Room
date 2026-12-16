@@ -1,0 +1,803 @@
+{
+ "base": "equipment.json",
+ "id": "solo-room-2",
+ "version": 0,
+ "note": "MOCK-UP for the owner (2026-12-15), not a catalogue: the Solo room, revision 2: 4.2 x 4.6 m, 2.7 m ceiling, one place in the middle. Zoned walls: oak slats on some sections, fabric absorbers flush in plain walnut on others, the oak diffuser on the back wall with absorbers beside it, bass traps in the back corners, a cloud; nothing on top of the slats. Storage: rack on the right wall, keyboard on the left wall, drum cases in the back-right corner. art/solo_room.py furnishes it; art/solo_mockup.py renders it (SOLO_ROOM=solo2).",
+ "furnish": false,
+ "checkPlaces": true,
+ "master": [
+  6000,
+  3600
+ ],
+ "safe": [
+  0,
+  0,
+  6000,
+  3600
+ ],
+ "room": {
+  "width": 4.2,
+  "depth": 4.6,
+  "height": 2.7,
+  "usableFloor": {
+   "x": [
+    -1.9500000000000002,
+    1.9500000000000002
+   ],
+   "y": [
+    0.15,
+    4.449999999999999
+   ]
+  },
+  "slats": {
+   "z": [
+    0.95,
+    2.3
+   ],
+   "width": 0.045,
+   "depth": 0.018,
+   "gap": 0.015
+  },
+  "panels": {
+   "z": [
+    2.4,
+    2.62
+   ],
+   "size": [
+    0.6,
+    0.22,
+    0.05
+   ],
+   "pitch": 9.0,
+   "offLevel": false
+  },
+  "plasterFrom": 2.62,
+  "dado": {
+   "z": [
+    0.0,
+    0.95
+   ]
+  }
+ },
+ "frontWall": {
+  "door": {
+   "x": [
+    -1.95,
+    -1.3
+   ],
+   "z": [
+    0.0,
+    2.05
+   ]
+  }
+ },
+ "controlRoom": {
+  "seenByCamera": true,
+  "window": {
+   "x": [
+    -1.1,
+    1.1
+   ],
+   "z": [
+    1.3,
+    2.2
+   ]
+  },
+  "box": {
+   "y": [
+    -5.0,
+    0.0
+   ],
+   "floorZ": 1.5
+  },
+  "console": {
+   "centre": [
+    0.0,
+    -2.2,
+    1.5
+   ],
+   "size": [
+    2.6,
+    1.0,
+    1.0
+   ]
+  },
+  "screens": [
+   {
+    "centre": [
+     -0.45,
+     -2.55,
+     2.55
+    ],
+    "size": [
+     0.6,
+     0.05,
+     0.36
+    ]
+   },
+   {
+    "centre": [
+     0.45,
+     -2.55,
+     2.55
+    ],
+    "size": [
+     0.6,
+     0.05,
+     0.36
+    ]
+   }
+  ]
+ },
+ "booth": {
+  "interior": {
+   "x": [
+    -0.8,
+    0.8
+   ],
+   "y": [
+    4.699999999999999,
+    6.199999999999999
+   ],
+   "height": 2.4
+  },
+  "window": {
+   "x": [
+    -0.3,
+    0.3
+   ],
+   "z": [
+    1.1,
+    1.8
+   ],
+   "panes": 2
+  },
+  "door": {
+   "x": [
+    0.9,
+    1.4
+   ],
+   "z": [
+    0.0,
+    1.9
+   ]
+  },
+  "recordingSign": {
+   "centre": [
+    1.0,
+    4.46,
+    2.1
+   ],
+   "size": [
+    0.42,
+    0.04,
+    0.14
+   ],
+   "state": "off"
+  }
+ },
+ "isoDoor": {
+  "wall": "left",
+  "y": [
+   0.3,
+   1.0
+  ],
+  "z": [
+   0.0,
+   2.05
+  ]
+ },
+ "riser": {
+  "centre": [
+   0.0,
+   4.3
+  ],
+  "size": [
+   0.1,
+   0.1,
+   0.0
+  ],
+  "note": "none: a token footprint out of the way"
+ },
+ "fabricPanels": {
+  "width": 1.0,
+  "z": [
+   1.2,
+   2.25
+  ],
+  "thickness": 0.06,
+  "frame": 0.05,
+  "colours": [
+   [
+    0.05,
+    0.047,
+    0.045
+   ]
+  ],
+  "y": {
+   "left": [],
+   "right": []
+  }
+ },
+ "treatment": {
+  "qrd": {
+   "x": [
+    -0.72,
+    0.72
+   ],
+   "z": [
+    0.95,
+    2.25
+   ],
+   "depth": 0.18,
+   "prime": 11,
+   "fin": 0.015
+  },
+  "cornerTraps": [
+   {
+    "corner": "back-left",
+    "face": 0.5,
+    "z": [
+     0.0,
+     2.7
+    ]
+   },
+   {
+    "corner": "back-right",
+    "face": 0.5,
+    "z": [
+     0.0,
+     2.7
+    ]
+   }
+  ],
+  "clouds": [
+   {
+    "centre": [
+     0.0,
+     2.55
+    ],
+    "size": [
+     1.6,
+     1.3,
+     0.08
+    ],
+    "bottom": 2.42
+   }
+  ],
+  "gobos": [],
+  "drape": null
+ },
+ "rugs": [
+  {
+   "id": "rug.solo2",
+   "centre": [
+    0.0,
+    2.5
+   ],
+   "size": [
+    2.0,
+    2.6
+   ],
+   "z": 0.0,
+   "turn": 90,
+   "image": "Assets/room/rug_kashan_a/carpet.jpg",
+   "what": "under the one place"
+  }
+ ],
+ "floorBox": null,
+ "stageBox": {
+  "x": 1.2,
+  "fromWall": 0.42
+ },
+ "wallBox": {
+  "y": 1.5,
+  "z": 0.21
+ },
+ "lights": {
+  "exposure": -1.5,
+  "cloudFill": {
+   "kelvin": 3000,
+   "watts": 45,
+   "under": "the cloud over the place"
+  },
+  "wallWash": {
+   "kelvin": 2700,
+   "watts": 45,
+   "z": 1.8,
+   "walls": [
+    "left",
+    "right"
+   ]
+  },
+  "windowFill": {
+   "kelvin": 4000,
+   "watts": 0,
+   "centre": [
+    0.0,
+    -0.1,
+    2.0
+   ],
+   "size": [
+    2.8,
+    1.0
+   ]
+  },
+  "sconces": [
+   {
+    "pos": [
+     -1.955,
+     2.35,
+     2.17
+    ],
+    "watts": 24
+   },
+   {
+    "pos": [
+     1.955,
+     2.35,
+     2.17
+    ],
+    "watts": 24
+   }
+  ],
+  "pendants": [],
+  "floorLamp": null,
+  "clipLamp": null,
+  "boothPendant": {
+   "pos": [
+    0.4,
+    5.3,
+    2.0
+   ],
+   "watts": 0
+  },
+  "downlights": [
+   [
+    -1.45,
+    1.0
+   ],
+   [
+    1.45,
+    1.0
+   ],
+   [
+    -1.45,
+    2.4
+   ],
+   [
+    1.45,
+    2.4
+   ],
+   [
+    -1.45,
+    3.7
+   ],
+   [
+    1.45,
+    3.7
+   ]
+  ],
+  "tracks": [
+   {
+    "rail": [
+     [
+      -0.95,
+      0.8
+     ],
+     [
+      -0.95,
+      3.9
+     ]
+    ],
+    "z": 2.6500000000000004,
+    "kelvin": 3000,
+    "fixtures": [
+     {
+      "at": [
+       -0.95,
+       1.2
+      ],
+      "aim": [
+       -0.35,
+       2.5,
+       0.8
+      ],
+      "watts": 75,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "the place from the front left"
+     },
+     {
+      "at": [
+       -0.95,
+       1.8
+      ],
+      "aim": [
+       0.25,
+       3.1,
+       0.6
+      ],
+      "watts": 45,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "the amp and pedals"
+     },
+     {
+      "at": [
+       -0.95,
+       3.8
+      ],
+      "aim": [
+       -0.2,
+       2.6,
+       1.0
+      ],
+      "watts": 45,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "an edge from behind"
+     },
+     {
+      "at": [
+       -0.95,
+       2.6
+      ],
+      "aim": [
+       -1.6,
+       3.3,
+       0.8
+      ],
+      "watts": 30,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "the keyboard on the left wall"
+     }
+    ]
+   },
+   {
+    "rail": [
+     [
+      0.95,
+      0.8
+     ],
+     [
+      0.95,
+      3.9
+     ]
+    ],
+    "z": 2.6500000000000004,
+    "kelvin": 3000,
+    "fixtures": [
+     {
+      "at": [
+       0.95,
+       1.2
+      ],
+      "aim": [
+       0.35,
+       2.5,
+       0.8
+      ],
+      "watts": 75,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "the place from the front right"
+     },
+     {
+      "at": [
+       0.95,
+       3.8
+      ],
+      "aim": [
+       0.2,
+       2.6,
+       1.0
+      ],
+      "watts": 45,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "an edge from behind"
+     },
+     {
+      "at": [
+       0.95,
+       2.4
+      ],
+      "aim": [
+       1.6,
+       3.0,
+       0.6
+      ],
+      "watts": 35,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "the rack"
+     },
+     {
+      "at": [
+       0.95,
+       3.4
+      ],
+      "aim": [
+       1.5,
+       4.0,
+       0.6
+      ],
+      "watts": 30,
+      "soft": 0.2,
+      "cone": 44,
+      "what": "the drum cases"
+     }
+    ]
+   }
+  ]
+ },
+ "views": {
+  "home": {
+   "pos": [
+    0.0,
+    -0.3,
+    1.5
+   ],
+   "heading": 0,
+   "pitch": -13,
+   "lens": 22,
+   "fstop": 5.6,
+   "focus": [
+    0.0,
+    2.6,
+    0.8
+   ],
+   "what": "home: from behind the control-room glass (the front wall cut away), 1.5 m up, 22 mm",
+   "clip": 1.1
+  },
+  "rack_crop": {
+   "pos": [
+    0.6,
+    1.5,
+    1.5
+   ],
+   "heading": -30,
+   "pitch": -28,
+   "lens": 30,
+   "fstop": 16,
+   "focus": [
+    1.6,
+    3.0,
+    0.5
+   ],
+   "what": "check: the rack, close"
+  },
+  "top": {
+   "pos": [
+    0.0,
+    2.3,
+    2.62
+   ],
+   "heading": 0,
+   "pitch": -90,
+   "lens": 11,
+   "fstop": 22,
+   "what": "check: from above (the ceiling hidden)",
+   "focus": [
+    0.0,
+    2.3,
+    0.0
+   ]
+  }
+ },
+ "silhouetteViews": [
+  "home"
+ ],
+ "oneOf": [
+  [
+   "solo.kit"
+  ],
+  [
+   "solo.keys"
+  ],
+  [
+   "solo.stand",
+   "solo.amp",
+   "solo.board",
+   "solo.lead"
+  ],
+  [
+   "solo.mic"
+  ]
+ ],
+ "boards": {
+  "solo": {
+   "forward": 0.55,
+   "side": 0.05,
+   "turn": 3
+  }
+ },
+ "stations": [
+  {
+   "id": "solo",
+   "name": "Solo room",
+   "kind": "floor",
+   "spots": [
+    {
+     "id": "solo.kit",
+     "kind": "kit",
+     "pos": [
+      0.0,
+      2.5999999999999996,
+      0.0
+     ],
+     "yaw": 0
+    },
+    {
+     "id": "solo.stand",
+     "kind": "stand",
+     "pos": [
+      -0.3,
+      2.55,
+      0.0
+     ],
+     "yaw": 8
+    },
+    {
+     "id": "solo.amp",
+     "kind": "amp",
+     "pos": [
+      0.42,
+      3.15,
+      0.0
+     ],
+     "yaw": -8
+    },
+    {
+     "id": "solo.keys",
+     "kind": "keys",
+     "pos": [
+      0.0,
+      2.5999999999999996,
+      0.0
+     ],
+     "yaw": 0
+    },
+    {
+     "id": "solo.mic",
+     "kind": "mic",
+     "pos": [
+      0.0,
+      2.15,
+      0.0
+     ],
+     "yaw": -40
+    }
+   ]
+  }
+ ],
+ "foreground": [
+  {
+   "id": "oh.d1.L",
+   "kind": "overhead",
+   "base": [
+    -1.3,
+    3.17,
+    0.0
+   ],
+   "pole": 1.95,
+   "mic": [
+    -0.42,
+    2.65,
+    1.98
+   ],
+   "legs": [
+    0.24,
+    180
+   ]
+  },
+  {
+   "id": "oh.d1.R",
+   "kind": "overhead",
+   "base": [
+    1.3,
+    3.17,
+    0.0
+   ],
+   "pole": 1.95,
+   "mic": [
+    0.42,
+    2.65,
+    1.98
+   ],
+   "legs": [
+    0.24,
+    0
+   ]
+  }
+ ],
+ "band": {},
+ "bands": {
+  "note": "the mock-up's line-ups (owner, 2026-12-15)",
+  "s2Empty": {},
+  "s2Guitar": {
+   "solo.stand": "lespaul",
+   "solo.amp": "nolly_crunch_crunch"
+  },
+  "s2Drums": {
+   "solo.kit": "drums_blue"
+  }
+ },
+ "stored": {
+  "s2Empty": {},
+  "s2Guitar": {
+   "rack": [
+    "pjbass",
+    "es335"
+   ],
+   "cases": true
+  },
+  "s2Drums": {
+   "rack": [
+    "strat"
+   ],
+   "keys": 1
+  }
+ },
+ "mockup": {
+  "walls": "zoned",
+  "lamp": null,
+  "trunking": true,
+  "gobo": null,
+  "rack": {
+   "pos": [
+    1.6500000000000001,
+    3.0
+   ],
+   "turn": -8,
+   "slots": 5
+  },
+  "wall": [
+   [
+    -1.6500000000000001,
+    3.3
+   ]
+  ],
+  "cases": [
+   1.55,
+   3.98
+  ],
+  "zones": {
+   "side": [
+    [
+     "slats",
+     0.15,
+     1.55
+    ],
+    [
+     "fabric",
+     1.55,
+     3.15
+    ],
+    [
+     "slats",
+     3.15,
+     null
+    ]
+   ],
+   "backAbsorbers": true
+  },
+  "stools": {
+   "solo": [
+    0.62,
+    0.28,
+    20
+   ]
+  },
+  "light": {
+   "cove": 70,
+   "coveKelvin": 3000,
+   "cloud": 1.6,
+   "down": 1.4,
+   "track": 1.0,
+   "sconce": 1.0
+  }
+ }
+}
