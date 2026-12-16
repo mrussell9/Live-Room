@@ -173,6 +173,30 @@ struct Piece
     The board, the chain and every pedal carry the board's spot as their group. */
 std::vector<Piece> layout (const Catalogue&, const Engine&);
 
+/** The storage area a catalogue has (docs/rooms-plan.md 12.1): its "store" spots counted, rack slots (store.rack<n>),
+    wall spots and the drum cases' spot. Rack slots count only when the rack's frame has its picture (12.2: no frame, no
+    rack instruments). Inline so every system's body of this header has it (the Windows one shows the plain room). */
+inline Space storageSpace (const Catalogue& c)
+{
+    Space space;
+    auto rack = 0;
+
+    for (auto& s : c.spots)
+        if (s.station == "store")
+        {
+            rack += s.kind == "rack" ? 1 : 0;
+            space.wall += s.kind == "wall" ? 1 : 0;
+            space.cases = s.kind == "cases" ? 1 : space.cases;
+        }
+
+    space.rack = c.layer ("store.rack", "rack") != nullptr ? rack : 0;
+    return space;
+}
+
+/** The band's stored instruments in this catalogue's room: stage::store over Engine::ownedForStorage and storageSpace.
+    The layout draws from it and Gear's line says it, so the two cannot disagree. Message thread. */
+std::vector<Stored> storedIn (const Catalogue&, const Engine&);
+
 /** The equipment room (revision T3): one player's own gear on the front spots of an equipment catalogue, far to near.
     Centre: the instrument shown (the one given; else the live one; else their first): a guitar or bass on eq.stand with
     its rig (eq.amp, eq.board, eq.lead, by layout's rules), a kit on eq.kit, a keyboard on eq.keys, a singer's

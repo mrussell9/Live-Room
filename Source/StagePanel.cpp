@@ -199,6 +199,24 @@ const String riserShows = "the drum riser shows only a kit and a microphone.";
 const String keysOrGuitar = "a place shows a keyboard or a guitar with its amp, not both.";
 const String onStandby = "it is on standby. Only what is live is shown there.";
 const String oneMic = "there is one microphone, and another of theirs has it.";
+// the storage area (Design/09-rooms.md R7): grey, never orange
+String storedLine (const stage::Stored& st, InstrumentType type)
+{
+    const auto keys = type == InstrumentType::keys, kit = type == InstrumentType::drums;
+    const String plays = " It plays as normal when it is live.";
+
+    switch (st.why)
+    {
+        case stage::Stored::shown:       return kit ? "Packed in its cases in the live room." : keys ? "Put away against the wall in the live room." : "Put away on the guitar rack in the live room.";
+        case stage::Stored::rackFull:    return "Not shown in the live room: the guitar rack is full." + plays;
+        case stage::Stored::wallFull:    return "Not shown in the live room: there is no room left against the wall." + plays;
+        case stage::Stored::casesTaken:  return "Not shown in the live room: another kit is already packed there." + plays;
+        case stage::Stored::inUse:
+        case stage::Stored::noStorage:   break;
+    }
+
+    return {};
+}
 const String notShownHelp = "Only the picture: it plays, is heard and records as normal.";
 const String matchesPlugin = "Matches the plugin";
 const String savePlayer = "Keep a copy for later";   // (was "Save player": changes are kept by themselves; the owner's word of 2026-12-11)
@@ -1843,6 +1861,7 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
         auto* m = engine.find (id);
         select (m != nullptr && m->standby ? liveOf (m->ownerId != 0 ? m->ownerId : id) : id);
     };
+    room.onPickStored = [this] (int id) { select (id); };   // (a stored instrument: their Gear with it chosen; it does not go live, R7)
     room.onLayout = [this] { placeMarkers(); };
 
     // the photoreal room (Design/03-stage.md P1 to P6): free places offered, drops, the strip lit from the room
@@ -2537,7 +2556,18 @@ void StagePanel::joinSidebar()
     s.colourOf = [this] (const Member& m) { return colourOf (m); };
     s.standsAtText = [this] (const Member& p) { return standsAtText (p); };
     s.standsAtNote = [this] (const Member& p) { return notInRoomNote (p); };
-    s.notShownNote = [this] (const Member& m) { const auto why = notShownReason (m); return why.isEmpty() ? String() : words::notShown (why, m.standby); };
+    s.notShownNote = [this] (const Member& m)
+    {
+        // stored (R7): where it is put away, or why not; else what the place cannot show, as before
+        if (m.standby && room.photoreal())
+            for (auto& st : room.stored())
+                if (st.instrument == String (m.id))
+                    if (const auto line = words::storedLine (st, m.type); line.isNotEmpty())
+                        return line;
+
+        const auto why = notShownReason (m);
+        return why.isEmpty() ? String() : words::notShown (why, m.standby);
+    };
     s.ampText = [] (const Member& m) { return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && m.followsToneKing() ? ampNames (m)[jlimit (0, 3, m.toneKingColour)] : String(); };
     s.presetOf = [this] (const Member& m) { return screen->presetOf (m); };
 }

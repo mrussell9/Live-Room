@@ -98,6 +98,7 @@ void RoomComponent::loadArt()
                 }
 
                 shownFrame = latest;
+                hoverPiece = -1;   // (an index into the old picture's pieces: the stored-piece outline must not light another, U2)
                 repaint();
             };
         }
@@ -184,6 +185,11 @@ void RoomComponent::mouseDown (const MouseEvent& e)
         return artMouseDown (e);
 
     pick (0);   // (the plain room: a click selects nobody, as one on empty floor does)
+}
+
+std::vector<stage::Stored> RoomComponent::stored() const
+{
+    return art != nullptr ? stage::storedIn (art->catalogue(), engine) : std::vector<stage::Stored>();
 }
 
 void RoomComponent::pick (int memberId)

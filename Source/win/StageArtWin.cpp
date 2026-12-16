@@ -186,6 +186,11 @@ StringArray everyItemAsked()
 //==============================================================================
 // the band on the spots: never asked without a catalogue
 
+std::vector<Stored> storedIn (const Catalogue& c, const Engine& engine)
+{
+    return store (engine.ownedForStorage(), storageSpace (c));
+}
+
 std::vector<Piece> layout (const Catalogue&, const Engine&)
 {
     return {};

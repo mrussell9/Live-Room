@@ -228,7 +228,7 @@ void RoomComponent::layoutTags()
             auto lowest = -1;
 
             for (auto& p : pieces)   // (what is asked to be drawn: the tag is laid out before the picture comes)
-                if (p.ownerId == m->id && ! p.house && ! p.spot.endsWith (".lead"))
+                if (p.ownerId == m->id && ! p.house && ! p.spot.endsWith (".lead") && p.station != "store")   // (not their stored gear: it is not at their place)
                     if (auto* l = cat.layer (p.spot, p.item))
                         lowest = jmax (lowest, l->box.getBottom());
 
@@ -259,6 +259,18 @@ void RoomComponent::layoutTags()
 }
 
 //==============================================================================
+bool RoomComponent::hitsStorage (const Hit& hit) const
+{
+    auto* f = asFrame (shownFrame);
+    return f != nullptr && ! hit.tag && isPositiveAndBelow (hit.piece, (int) f->pieces.size()) && f->pieces[(size_t) hit.piece].station == "store";
+}
+
+bool RoomComponent::hoverOnStorage() const
+{
+    auto* f = asFrame (shownFrame);
+    return f != nullptr && isPositiveAndBelow (hoverPiece, (int) f->pieces.size()) && f->pieces[(size_t) hoverPiece].station == "store";
+}
+
 RoomComponent::Hit RoomComponent::hitAt (Point<float> p) const
 {
     Hit hit;
@@ -305,6 +317,9 @@ RoomComponent::Hit RoomComponent::hitAt (Point<float> p) const
                 hit.piece = i;
                 return hit;
             }
+
+            if (piece.station == "store")   // (the rack's frame, the cases' bag: no click of their own, R7)
+                continue;
 
             if (piece.station != "v" && engine.playerAt (piece.station) == nullptr)   // the room's own gear at a free place: the place
             {
@@ -358,6 +373,14 @@ void RoomComponent::pointAt (Point<float> p)
 
         if (o == nullptr)
         {
+        }
+        else if (piece != nullptr && piece->station == "store" && m != nullptr)
+        {
+            // the storage area (Design/09-rooms.md R7): what it is, where it is put away, and that it is on standby
+            const auto where = spot == nullptr ? String() : spot->kind == "wall" ? String ("against the wall") : spot->kind == "cases" ? String ("in its cases")
+                                                                                 : String ("on the guitar rack");
+            name = o->name + "'s " + engine.instrumentName (*m).toLowerCase() + ",";
+            text = where + ", on standby." + dot + "Click: " + o->name + "'s gear";
         }
         else if (hit.tag)
         {
@@ -434,8 +457,10 @@ void RoomComponent::artMouseDown (const MouseEvent& e)
         return;
     }
 
-    if (hit.ownerId != 0)
+    if (hit.ownerId != 0 && ! hitsStorage (hit))   // (nothing in storage is dragged, R7)
         dragOwner = hit.ownerId;
+
+    downStored = hitsStorage (hit);
 }
 
 void RoomComponent::artMouseDrag (const MouseEvent& e)
@@ -475,7 +500,9 @@ void RoomComponent::artMouseUp (const MouseEvent& e)
     if (e.mods.isPopupMenu() || e.getDistanceFromDragStart() >= 4)
         return;
 
-    if (downOwner != 0)
+    if (downOwner != 0 && downStored && onPickStored != nullptr)
+        onPickStored (downMember);   // (that instrument chosen in their Gear; it does not go live, R7)
+    else if (downOwner != 0)
         pick (downMember);
     else if (downFree.isNotEmpty() && onOffer != nullptr)
         onOffer (downFree);
@@ -490,7 +517,7 @@ void RoomComponent::mouseDoubleClick (const MouseEvent& e)
 
     const auto hit = hitAt (e.position);
 
-    if (hit.ownerId != 0 && ! hit.tag && onActivate != nullptr)
+    if (hit.ownerId != 0 && ! hit.tag && ! hitsStorage (hit) && onActivate != nullptr)   // (storage: as a click, no plugin opens, R7)
         if (auto* m = engine.find (hit.memberId); m != nullptr && m->type != InstrumentType::vocals)
             onActivate (hit.memberId, this);
 }
@@ -521,7 +548,7 @@ void RoomComponent::dragTo (Point<float> p)
 
     if (auto* f = asFrame (shownFrame))
         for (auto& piece : f->pieces)
-            if (piece.ownerId == dragOwner && ! piece.house)
+            if (piece.ownerId == dragOwner && ! piece.house && piece.station != "store")   // (their stored gear is not where they stand)
                 if (auto* mask = art->hitMask (piece.spot, piece.item); mask != nullptr && mask->hits (mp, 127))
                     onOwn = true;
 
@@ -708,14 +735,23 @@ void RoomComponent::artPaint (Graphics& g)
             ring = target ? &o.thick : &o.thin;
             colour = target ? ui::sel : ui::text2;
         }
-        else if (own && (piece.ownerId == selectedId || (dragged != nullptr && piece.ownerId == dragOwner)))
+        else if (own && (piece.ownerId == selectedId || (dragged != nullptr && piece.ownerId == dragOwner)) && ! (dragged != nullptr && piece.station == "store"))   // (stored gear is not in hand)
         {
             const auto chosen = dragged != nullptr ? downMember : selectedMemberId;   // (while dragging: the piece in hand)
             const auto instrument = chosen != 0 && piece.memberId == chosen;
             ring = instrument ? &o.thick : &o.thin;
             colour = ui::sel;   // (the player's other gear at 100%: at 50% it was lost on the wood, beginner-advocate 2026-12-09)
         }
-        else if (own && piece.ownerId != 0 && (piece.ownerId == hoverOwner || piece.ownerId == swapOutline))
+        else if (own && piece.station == "store")
+        {
+            // stored: outlined only itself when pointed at, never with the player's gear at their place (R7)
+            if (hoverPiece == (int) i && dragged == nullptr)
+            {
+                ring = &o.thin;
+                colour = ui::text2;
+            }
+        }
+        else if (own && piece.ownerId != 0 && ((piece.ownerId == hoverOwner && ! hoverOnStorage()) || piece.ownerId == swapOutline))
         {
             ring = &o.thin;
             colour = ui::text2;
@@ -1029,6 +1065,20 @@ String RoomComponent::artTest (const StringArray& w)
         return {};
     }
 
+    // room click <x> <y>: a plain click there, pressed and let go without moving (room coordinates)
+    if (w[1] == "click" && w.size() >= 4)
+    {
+        const auto hit = hitAt ({ w[2].getFloatValue(), w[3].getFloatValue() });
+        const auto stored = hitsStorage (hit);
+
+        if (hit.ownerId != 0 && stored && onPickStored != nullptr)  onPickStored (hit.memberId);
+        else if (hit.ownerId != 0)                                    pick (hit.memberId);
+        else if (hit.freePlace.isNotEmpty() && onOffer != nullptr)    onOffer (hit.freePlace);
+        else                                                          pick (0);
+
+        return {};
+    }
+
     // room cache <MB>: the decoded-layer budget (to measure what it costs)
     if (w[1] == "cache" && w.size() >= 3)
     {
@@ -1072,7 +1122,7 @@ String RoomComponent::artTest (const StringArray& w)
         return out.openedOk() && PNGImageFormat().writeImageToStream (f->picture, out) ? String() : "room picture: could not write " + file.getFullPathName();
     }
 
-    return "room: point <x> <y> | cache <MB> | key <key> | items <file> | again | picture <file.png>";
+    return "room: point <x> <y> | click <x> <y> | cache <MB> | key <key> | items <file> | again | picture <file.png>";
 }
 
 Point<float> RoomComponent::standPoint (int ownerId) const

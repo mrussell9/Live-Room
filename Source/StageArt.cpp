@@ -712,6 +712,9 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
             continue;
         }
 
+        if (s.station == "store" || s.kind == "stool")   // (the storage area and the stools: below, after every place)
+            continue;
+
         const auto found = at.find (s.station);
 
         if (found == at.end())
@@ -739,9 +742,55 @@ std::vector<Piece> layout (const Catalogue& c, const Engine& engine)
         put (s, wanted.item, player.id, wanted.member != nullptr ? wanted.member->id : 0);
     }
 
+    // The storage area (docs/rooms-plan.md 11 and 12.2): what stage::store says is shown, each its own instrument's picture
+    // at its spot, carrying its player and itself (pointing at it is pointing at that instrument, R7). A picture missing
+    // at a slot leaves that slot empty; the others keep theirs. The rack's frame only with an instrument drawn on it.
+    auto onRack = false;
+
+    for (auto& st : storedIn (c, engine))
+    {
+        auto* s = st.why == Stored::shown ? c.spot ("store." + st.spot) : nullptr;
+        auto* m = s != nullptr ? engine.find (st.instrument.getIntValue()) : nullptr;
+
+        if (m == nullptr)
+            continue;
+
+        const auto shown = shownIn (c, *s, m->type == InstrumentType::drums ? String ("drum_cases") : itemFor (*m));
+
+        if (shown.item.isEmpty() || shown.house)
+            continue;
+
+        out.push_back ({ s->id, shown.item, s->station, s->order, m->ownerId != 0 ? m->ownerId : m->id, m->id, false, {} });
+        onRack = onRack || s->kind == "rack";
+    }
+
+    if (auto* frame = c.spot ("store.rack"); frame != nullptr && onRack && c.layer (frame->id, "rack") != nullptr)
+        out.push_back ({ frame->id, "rack", frame->station, frame->order, 0, 0, false, {} });
+
+    // The stools (13): at a place whose stand shows a guitar or bass, carrying that instrument (no click of its own).
+    // Nothing ends in the air: with no stool picture the guitar is drawn all the same.
+    std::vector<Piece> stools;
+
+    for (auto& s : c.spots)
+        if (s.kind == "stool" && c.layer (s.id, "stool") != nullptr)
+            for (auto& p : out)
+                if (auto* ps = p.station == s.station && ! p.house && p.memberId != 0 ? c.spot (p.spot) : nullptr; ps != nullptr && ps->kind == "stand")
+                    if (auto* m = engine.find (p.memberId); m != nullptr && stringedType (*m))
+                    {
+                        stools.push_back ({ s.id, "stool", s.station, s.order, p.ownerId, p.memberId, false, {} });
+                        break;
+                    }
+
+    out.insert (out.end(), stools.begin(), stools.end());
+
     // far to near: the spots are sorted by order, and a rig's pedals and leads go to theirs
     std::stable_sort (out.begin(), out.end(), [] (const Piece& a, const Piece& b) { return a.order < b.order; });
     return out;
+}
+
+std::vector<Stored> storedIn (const Catalogue& c, const Engine& engine)
+{
+    return store (engine.ownedForStorage(), storageSpace (c));
 }
 
 std::vector<Piece> layoutEquipment (const Catalogue& c, const Engine& engine, int playerId, int shownInstrumentId)

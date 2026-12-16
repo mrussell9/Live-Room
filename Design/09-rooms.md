@@ -343,6 +343,12 @@ Read from the spec and the mock-up's words (not its pictures).
 - R4 and R6 were corrected to what the engine does (no undo step for adding a player or for seating).
 - The cards have no pictures yet: no catalogue has a `preview.jpg`, so every card is its words alone and 300 wide (R8) until A3 adds them.
 
+## R13.3 As built (U2, 2026-12-16)
+
+- Built against the stage-artist's Solo room trial catalogue (A2, `LIVEROOM_SOLO_ART`): stored guitars and basses on the rack (slot 1 first, the frame only with an instrument on it), a keyboard against the wall, a kit in its cases, the stool beside the live guitar or bass. `Engine::ownedForStorage` hands `stage::store` the band's instruments; `stage::storedIn` is asked by the layout and by Gear's line, so the two agree.
+- Gear's lines are R7's table. Pointing: "Yash's acoustic," / "on the guitar rack, on standby. · Click: Yash's gear", the stored piece alone outlined. A click opens their Gear with it chosen and changes nothing live; no drag, no plugin on a double-click.
+- Not built: storage for the keyboard focus and VoiceOver (the stored pieces are not in the room's accessible elements yet); the right-click menu on a stored instrument is the player's menu as on any of their gear. The Small and Big rooms show storage once their catalogues have store spots (A3); the Big room's present catalogue has none and draws as before.
+
 ## R14. What others must provide
 
 | Who | What |

@@ -917,6 +917,11 @@ public:
     Array<Member*> attachmentsOf (int ownerId) const;
     Member* micOf (int ownerId) const;
     Array<Member*> instrumentsOf (const Member& owner) const;   // everything of theirs except microphones
+    /** The band's guitars (acoustics too), basses, keyboards and kits as the storage rule takes them (stage::store,
+        docs/rooms-plan.md 11.1 and 11.2): player by player in the band's order, each player's in their own order;
+        `player` and `instrument` are the members' ids as text, `standby` as Member::standby. No microphone, no audio
+        source. Only a picture: message thread, read by the rooms' layout and Gear's line (step U2). */
+    std::vector<stage::Owned> ownedForStorage() const;
     Member* activeInstrument (const Member& owner) const;
     void setActive (Member& owner, int instrumentId);   // -1 switches all of their instruments off
     /*  The one rule for which instrument of a player is live (the owner's word of 2026-12-11: the one chosen in Gear is the

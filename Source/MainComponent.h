@@ -308,6 +308,9 @@ public:
     int selectedId = 0, hoverId = 0;
     std::function<void()> onSelectionChanged, onLayout;
     std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
+    std::function<void (int memberId)> onPickStored;   // a click on a stored instrument: its player's Gear with it chosen (R7)
+    /** The band's instruments in this room's storage area, as drawn (stage::storedIn); none in the plain room. */
+    std::vector<stage::Stored> stored() const;
     std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
     std::function<void (Graphics&)> paintAbove;        // drawn over the gear, under whatever sits over the room (the Stage's leaders, under its markers)
 
@@ -393,6 +396,7 @@ private:
     std::vector<stage::Piece> leftWith, news;          // ...which looked like this before; and what is outlined because it changed
     double newsStarted = 0.0, newsAsked = 0.0;         // (ms; started 0: waiting for the picture that has it)
     int downOwner = 0, downMember = 0, dragOwner = 0;
+    bool downStored = false;                           // the press was on a stored instrument
     String downFree;
     bool dragStarted = false;
     Point<float> dragAt;
@@ -407,6 +411,8 @@ private:
     void pointAt (Point<float>);                       // what is under a point: sets hover*, the help line, the cursor
     struct Hit { int ownerId = 0, memberId = 0, piece = -1; String freePlace; bool tag = false; };
     Hit hitAt (Point<float>) const;
+    bool hitsStorage (const Hit&) const;               // the piece hit is in the storage area (no drag, no plugin, R7)
+    bool hoverOnStorage() const;
     Rectangle<double> currentCrop() const;
     void dragTo (Point<float>);
     bool acceptsDrop (int ownerId, const String& place, int* swapWith = nullptr) const;

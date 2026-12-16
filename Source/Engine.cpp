@@ -1210,6 +1210,38 @@ Array<Member*> Engine::instrumentsOf (const Member& owner) const
     return result;
 }
 
+std::vector<stage::Owned> Engine::ownedForStorage() const
+{
+    std::vector<stage::Owned> out;
+
+    for (auto* player : members)
+    {
+        if (player->ownerId != 0)
+            continue;
+
+        for (auto* m : instrumentsOf (*player))
+        {
+            stage::Owned o;
+            o.player = String (player->id);
+            o.instrument = String (m->id);
+            o.standby = m->standby;
+
+            switch (m->type)
+            {
+                case InstrumentType::guitar:
+                case InstrumentType::bass:    o.what = stage::Owned::stringed; break;
+                case InstrumentType::keys:    o.what = stage::Owned::keys; break;
+                case InstrumentType::drums:   o.what = stage::Owned::kit; break;
+                case InstrumentType::vocals:  continue;   // (instrumentsOf leaves them out; an audio source is vocals too)
+            }
+
+            out.push_back (o);
+        }
+    }
+
+    return out;
+}
+
 Member* Engine::activeInstrument (const Member& owner) const
 {
     if (owner.activeId < 0)   // they have switched everything off
