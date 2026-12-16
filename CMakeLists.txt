@@ -40,7 +40,7 @@ juce_generate_juce_header(LiveRoom)
 # Mac: a player's plugin window standing in the Stage (PluginScreen), the trial that came before it (PluginEmbedTrial),
 # the room pictures composed with CoreGraphics (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
 # Windows: Source/win/ (the plan's 2.1 and 2.3, step W1): PlatformWin.cpp answers what Platform.h asks of every
-# platform, StageArtWin.cpp is the room with no pictures, PluginScreenWin.cpp and PluginEmbedTrialWin.cpp say "not
+# platform, StageArtWin.cpp is Windows' decoding and composing of the room pictures, PluginScreenWin.cpp and PluginEmbedTrialWin.cpp say "not
 # here" so that the shared lines which ask for a plugin's place and for the trial link as they are.
 if(APPLE)
     set(LIVEROOM_EMBED_TRIAL   Source/PluginEmbedTrial.cpp)
@@ -69,6 +69,8 @@ target_sources(LiveRoom PRIVATE
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
     Source/StagePanel.cpp
+    Source/StageCatalogue.cpp     # the rooms' catalogue and layouts, every system's (the plan's 2.3.1, step S3)
+    Source/StageArtCommon.cpp     # the rooms' art: its shared rules (step S3); the decoding is the file LIVEROOM_STAGE_ART names
     Source/PlayerNeeds.cpp
     Source/PlayerScreen.cpp
     Source/GearRoom.cpp
