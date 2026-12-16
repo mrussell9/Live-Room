@@ -37,7 +37,7 @@ The band rehearses with the installed app. These are not negotiable.
 - Visible text uses the words in `docs/glossary.md` ("player", "Record take", "song"); code identifiers keep their old names (`Member`, `Project`).
 - Do not draw a control the engine cannot back. Build the engine part first or leave it out.
 - Report what was checked and what was not. A screenshot you did not look at is not a check.
-- Out of scope, do not propose: control from outside the room's Wi-Fi, player accounts, more than one room, automatic tone setting.
+- Out of scope, do not propose: control from outside the room's Wi-Fi, player accounts, more than one band on one computer or one band over several rehearsal spaces (the Big/Small/Solo room picker is in scope), automatic tone setting.
 
 ## Team and routing
 Delegate work to these agents in `.claude/agents/`:

@@ -81,6 +81,6 @@ The owner has parked or ruled these out. Do not propose or build them.
 
 - Remote control from outside the room's Wi-Fi (parked until other phone features are done).
 - Player accounts.
-- More than one room or band.
+- More than one band on one computer, or one band spread over several rehearsal spaces or computers. (Choosing which room picture the band plays in, Big, Small or Solo room, is not this: owner, 2026-12-15, `docs/rooms-plan.md`.)
 - Automatic tone setting ("dial in a song"). It was built, ruled out and removed.
 - Recording each kit piece as its own MIDI track (judged not worth it).
