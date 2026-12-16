@@ -2498,7 +2498,7 @@ void StagePanel::showInStrip (int ownerId)
 String StagePanel::dropRefusal (int ownerId, const String& place) const
 {
     auto* o = engine.find (ownerId);
-    auto* station = stage::plan().find (place);
+    auto* station = engine.room().find (place);
 
     if (o == nullptr || station == nullptr)
         return {};
@@ -2725,7 +2725,7 @@ std::vector<StagePanel::PlaceRow> StagePanel::standsAtRows (int ownerId) const
     };
 
     // one row for every place they could stand at, in the order of the band strip (a drummer: only the riser)
-    for (auto& station : stage::plan().stations)
+    for (auto& station : engine.room().stations)
         if (stage::accepts (station, kind))
             rows.push_back (rowFor (station.id));
 

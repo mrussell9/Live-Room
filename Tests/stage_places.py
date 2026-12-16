@@ -1,10 +1,15 @@
-# Places in the room: the eight places of the live room (docs/stage-photoreal-plan.md 8.1, Design/03-stage.md Q1, R1). Where each
-# player stands is only a picture; nothing here makes or records sound.
+# Places in the room: the places of the three rooms (docs/rooms-plan.md sections 3 and 5: the Solo room's one, the Small room's
+# four, the Big room's eight of docs/stage-photoreal-plan.md 8.1, Design/03-stage.md Q1, R1). Where each player stands is only a
+# picture; nothing here makes or records sound.
 #
-#  1. The rules by table, with no window and no band (`--test-places`, Source/StagePlaces.h): the built-in table held against
-#     art/stage/study.json, who each place takes, seating by the orders of preference, overflow to "not in the room" (Add never
-#     refused), automatic seating when a place comes free (earliest first), claims (earlier wins, unknown ids dropped), change of
-#     kind, Stands at's moves, swaps and refusals.
+#  1. The rules by table, with no window and no band (`--test-places`, Source/StagePlaces.h): the three built-in tables held
+#     against the art's files (art/stage/solo2.json and small.json's `places`, art/stage/study.json's stations), no place id in
+#     two rooms, every order naming every place that takes its kind, who each place takes, seating by the orders of preference,
+#     overflow to "not in the room", automatic seating when a place comes free (earliest first), claims (earlier wins, unknown
+#     ids dropped), change of kind, Stands at's moves, swaps and refusals. The Small room: four players who are not drummers all
+#     seated, a drummer who arrives taking the kit's place from the player there (the one addition to seating, rooms-plan 5.3),
+#     a guitarist who cannot change over with the drummer. That addition never fires in the Big room or the Solo room: 400
+#     made-up bands in each are seated exactly as the rule without it seats them.
 #  2. The engine, in a silent test copy started on an old session (Tests/fixtures/stage_old_session.xml): migration on load by the
 #     orders, the one-time backup session.xml.before-stations (the old file byte for byte, never written again), station and
 #     stageRoom in session.xml, the first room's x, y, ampX and ampSide read past and no longer written (in the band, in a scene
@@ -97,24 +102,175 @@ CASES = [
     ('a singer who takes a guitar keeps their place', [G('a', station='l3')], [SEAT], [('seated', {'a': 'l3'})]),
 ]
 
+# --- the Small room (small-a): sm1 is where a kit stands and takes anyone, a drummer first; sm2 to sm4 anyone but a drummer
+SMALL = 'small-a'
+four_piece = [D('Mason'), B('John'), G('Yash'), K('Ana')]
+seated_four = {'Mason': 'sm1', 'John': 'sm2', 'Yash': 'sm3', 'Ana': 'sm4'}
+no_drummer = [G('a'), G('b'), B('c'), V('d')]
+SMALL_CASES = [
+    ('Small room: the four-piece lands as in the approved picture (drums Back middle, bass Front left, guitar Front right, keys Front middle)', four_piece, [SEAT], [('seated', seated_four)]),
+    ('Small room: the three-piece of the other approved picture (drums, guitar Front right, singer Front middle)', [D('m'), G('g'), V('v')], [SEAT], [('seated', {'m': 'sm1', 'g': 'sm3', 'v': 'sm4'})]),
+    ('Small room: four players and no drummer are all seated, the last at the kit\'s place', no_drummer, [SEAT], [('seated', {'a': 'sm3', 'b': 'sm2', 'c': 'sm4', 'd': 'sm1'})]),
+    ('Small room: four guitarists in their order', guitars(4), [SEAT], [('seated', {'g1': 'sm3', 'g2': 'sm2', 'g3': 'sm4', 'g4': 'sm1'})]),
+    ('Small room: four bassists, four keyboard players, four singers in theirs', [B('b%d' % i) for i in range(1, 5)] , [SEAT], [('seated', {'b1': 'sm2', 'b2': 'sm3', 'b3': 'sm4', 'b4': 'sm1'})]),
+    ('Small room: four keyboard players', [K('k%d' % i) for i in range(1, 5)], [SEAT], [('seated', {'k1': 'sm4', 'k2': 'sm2', 'k3': 'sm3', 'k4': 'sm1'})]),
+    ('Small room: four singers', [V('v%d' % i) for i in range(1, 5)], [SEAT], [('seated', {'v1': 'sm4', 'v2': 'sm2', 'v3': 'sm3', 'v4': 'sm1'})]),
+    ('Small room: a drummer who arrives takes the kit\'s place, and the player there moves to the free front place (rooms-plan 5.3)',
+     no_drummer, [SEAT, REMOVE('c'), ADD(D('drummer'))],
+     [('seated', {'d': 'sm1'}), ('seated', {'a': 'sm3', 'b': 'sm2', 'd': 'sm1'}), ('seated', {'a': 'sm3', 'b': 'sm2', 'd': 'sm4', 'drummer': 'sm1'})]),
+    ('Small room: ...by their own order: a guitarist moved off the kit\'s place goes to Front right when it is free',
+     [G('a', station='sm1'), V('b', station='sm4')], [SEAT, ADD(D('drummer'))], [('seated', {'a': 'sm1', 'b': 'sm4'}), ('seated', {'a': 'sm3', 'b': 'sm4', 'drummer': 'sm1'})]),
+    ('Small room: a drummer who arrives while every place is held is not in the room, and nobody moves', no_drummer, [SEAT, ADD(D('drummer'))],
+     [('seated', {'d': 'sm1'}), ('seated', {'a': 'sm3', 'b': 'sm2', 'c': 'sm4', 'd': 'sm1', 'drummer': ''})]),
+    ('Small room: a second drummer is not in the room though a front place is free: the first has nowhere else to go', [D('m'), D('n'), G('g')], [SEAT],
+     [('seated', {'m': 'sm1', 'n': '', 'g': 'sm3'})]),
+    ('Small room: ...and takes the kit\'s place when the first leaves', [D('m'), D('n'), G('g')], [SEAT, REMOVE('m')], [('seated', {'n': ''}), ('seated', {'n': 'sm1', 'g': 'sm3'})]),
+    ('Small room: a drummer first: with the band added drummer last, the drummer still has the kit\'s place', [G('g'), B('b'), K('k'), D('m')], [SEAT],
+     [('seated', {'g': 'sm3', 'b': 'sm2', 'k': 'sm4', 'm': 'sm1'})]),
+    ('Small room: a guitarist dropped on the drummer at the kit\'s place: the drummer cannot stand at a front place (otherCannotSwap)', four_piece, [SEAT, MOVE('Yash', 'sm1')],
+     [('seated', seated_four), ('otherCannotSwap', seated_four)]),
+    ('Small room: a drummer nowhere at the front', four_piece, [SEAT, MOVE('Mason', 'sm2')], [('seated', seated_four), ('wrongKind', seated_four)]),
+    ('Small room: two front players change over', four_piece, [SEAT, MOVE('Yash', 'sm2')], [('seated', seated_four), ('ok', dict(seated_four, Yash='sm2', John='sm3'))]),
+    ('Small room: with no drummer, the player at the kit\'s place and one at the front change over', no_drummer, [SEAT, MOVE('d', 'sm3')],
+     [('seated', {'a': 'sm3', 'd': 'sm1'}), ('ok', {'a': 'sm1', 'b': 'sm2', 'c': 'sm4', 'd': 'sm3'})]),
+    ('Small room: a singer moves to the free kit\'s place', [V('v')], [SEAT, MOVE('v', 'sm1')], [('seated', {'v': 'sm4'}), ('ok', {'v': 'sm1'})]),
+    ('Small room: a guitarist who becomes a drummer goes to the kit\'s place', [D('a', station='sm3')], [SEAT], [('seated', {'a': 'sm1'})]),
+    ('Small room: a singer at the kit\'s place who takes up the drums stays there', [D('a', station='sm1'), G('b', station='sm3')], [SEAT], [('seated', {'a': 'sm1', 'b': 'sm3'})]),
+    ('Small room: a place of the Big room is unknown here: seated by the order', [G('a', station='l2'), D('m', station='d1')], [SEAT], [('seated', {'a': 'sm3', 'm': 'sm1'})]),
+    ('Small room: a move to a place of the Big room is refused', four_piece, [SEAT, MOVE('Yash', 'l2')], [('seated', seated_four), ('unknownPlace', seated_four)]),
+    ('Small room: a fifth player (only a file edited by hand holds one) is not in the room', four_piece + [V('late')], [SEAT], [('seated', dict(seated_four, late=''))]),
+]
+SOLO = 'solo-a'
+SOLO_CASES = [
+    ('Solo room: a drummer stands at its one place', [D('a')], [SEAT], [('seated', {'a': 'solo'})]),
+    ('Solo room: so does a guitarist, a bassist, a keyboard player, a singer', [G('a')], [SEAT], [('seated', {'a': 'solo'})]),
+    ('Solo room: a bassist', [B('a')], [SEAT], [('seated', {'a': 'solo'})]),
+    ('Solo room: a keyboard player', [K('a')], [SEAT], [('seated', {'a': 'solo'})]),
+    ('Solo room: a singer', [V('a')], [SEAT], [('seated', {'a': 'solo'})]),
+    ('Solo room: a second player (only a file edited by hand holds one) is not in the room, and the first is not moved', [G('a'), D('b')], [SEAT], [('seated', {'a': 'solo', 'b': ''})]),
+    ('Solo room: a place of the Small room is unknown here', [G('a', station='sm3')], [SEAT, MOVE('a', 'sm1')], [('seated', {'a': 'solo'}), ('unknownPlace', {'a': 'solo'})]),
+]
+# (room, name, players, steps, expected): the Big room's cases are the ones above, unchanged
+ROOM_CASES = [('', ) + c for c in CASES] + [(SMALL, ) + c for c in SMALL_CASES] + [(SOLO, ) + c for c in SOLO_CASES]
+
+# --- the one addition to seating (a newcomer taking a place from a player who has a free place elsewhere) never fires in the
+#     Big room or the Solo room: made-up bands, seated here by the rule WITHOUT it (from the tables the copy reports), must come
+#     out of the copy the same. In the Small room the same bands differ somewhere, or this would prove nothing.
+ORDER_OF = {'drum': 'drums', 'keys': 'keys', 'vocal': 'vocals'}
+def seat_without_addition(table, players):
+    takes = {p['id']: p['takes'] for p in table['stations']}
+    out, taken = {}, []
+    for p in players:
+        st = p['station']
+        if st in takes and p['kind'] in takes[st] and st not in taken: taken.append(st); out[p['key']] = st
+        else: out[p['key']] = ''
+    for p in players:
+        if out[p['key']]: continue
+        order = table['prefer'][ORDER_OF.get(p['kind'], 'bass' if p['bass'] else 'guitar')]
+        for st in ([p['wish']] if p['wish'] else []) + order:
+            if st in takes and p['kind'] in takes[st] and st not in taken: taken.append(st); out[p['key']] = st; break
+    return out
+
+def made_up_bands(table, n, seed):
+    import random
+    r = random.Random(seed)
+    ids = [p['id'] for p in table['stations']] + ['', '', 'nowhere']
+    bands = []
+    for i in range(n):
+        size = r.randint(1, len(table['stations']) + 3)
+        band = []
+        for k in range(size):
+            kind = r.choice(['drum', 'drum', 'stringed', 'stringed', 'stringed', 'keys', 'vocal', 'vocal'])
+            band.append(P('p%d' % k, kind, bass=(kind == 'stringed' and r.random() < 0.4), station=r.choice(ids), wish=r.choice(ids) if r.random() < 0.2 else ''))
+        bands.append(band)
+    return bands
+
 def table_tests():
     print('-- the rules by table (--test-places)')
     src, out = lr.WORK + '/places-in.json', lr.WORK + '/places-out.json'
-    json.dump(dict(cases=[dict(name=n, players=p, steps=s) for n, p, s, _ in CASES]), open(src, 'w'))
+    art = os.path.dirname(HERE) + '/art/stage/'
+    cases = [dict(name=n, room=room, players=p, steps=s) for room, n, p, s, _ in ROOM_CASES]
+    # (the made-up bands need the tables, which are the copy's to say: they are built from the art's files, which the tables
+    #  are then held against, so a table that differs fails there first)
+    small_art, solo_art = json.load(open(art + 'small.json'))['places'], json.load(open(art + 'solo2.json'))['places']
+    study = json.load(open(art + 'study.json'))
+    random_rooms = [('woodroom-b', [s['place'] for s in study['stations']]), (SMALL, [s['id'] for s in small_art['stations']]), (SOLO, [s['id'] for s in solo_art['stations']])]
+    random_bands = {}
+    for seed, (room, ids) in enumerate(random_rooms):
+        random_bands[room] = made_up_bands(dict(stations=[dict(id=i) for i in ids]), 400, 20261216 + seed)
+        cases += [dict(name='made-up %s %d' % (room, i), room=room, players=b, steps=[SEAT]) for i, b in enumerate(random_bands[room])]
+    json.dump(dict(cases=cases), open(src, 'w'))
     if os.path.exists(out): os.remove(out)
     said = run_tables(src, out)
     check('the table runner ran', 'PLACES done' in said and os.path.exists(out), said[-300:])
     if not os.path.exists(out): return
     answers = json.load(open(out)); plan = answers['plan']
-    study = json.load(open(os.path.dirname(HERE) + '/art/stage/study.json'))
+    rooms = {r['room']: r for r in answers['rooms']}
+
+    # the three rooms
+    check('three rooms, smallest first: solo-a, small-a, woodroom-b', [r['room'] for r in answers['rooms']] == ['solo-a', 'small-a', 'woodroom-b'], [r['room'] for r in answers['rooms']])
+    check('they are called Solo room, Small room and Big room', [r['name'] for r in answers['rooms']] == ['Solo room', 'Small room', 'Big room'], [r['name'] for r in answers['rooms']])
+    check('the Solo room holds 1 player, the Small room 4, the Big room has no limit (0)', [r['most'] for r in answers['rooms']] == [1, 4, 0], [r['most'] for r in answers['rooms']])
+    every = [p['id'] for r in answers['rooms'] for p in r['stations']]
+    check('no place id is in two rooms (13 places, 13 ids)', len(every) == 13 and len(set(every)) == 13, every)
+    kind_of_order = dict(drums='drum', keys='keys', guitar='stringed', bass='stringed', vocals='vocal')
+    for r in answers['rooms']:
+        wrong = {k: order for k, order in r['prefer'].items() if sorted(order) != sorted(p['id'] for p in r['stations'] if kind_of_order[k] in p['takes'])}
+        check('%s: each of the five orders names every place that takes its kind, once, and no other' % r['name'], set(r['prefer']) == set(kind_of_order) and not wrong, wrong)
+
+    # the Big room: study.json's, as before there were three rooms
+    big = rooms['woodroom-b']
     check('the room is woodroom-b', answers['room'] == 'woodroom-b', answers['room'])
+    check('the Big room\'s table is the one reported as before ("plan")', plan['stations'] == big['stations'] and plan['prefer'] == big['prefer'])
     check('the places are study.json\'s: ids, the art\'s own ids and names', {(p['id'], p['art'], p['name']) for p in plan['stations']} == {(p['place'], p['id'], p['name']) for p in study['stations']},
           ([(p['id'], p['name']) for p in plan['stations']], [(p['place'], p['name']) for p in study['stations']]))
     takes = {p['place']: ['drum'] if p['takes'] == 'drummer' else ['stringed', 'keys', 'vocal'] for p in study['stations']}
     check('the riser takes a drummer only, every floor place anyone else', {p['id']: p['takes'] for p in plan['stations']} == takes, plan['stations'])
     orders = plan['prefer']
     check('every order but the drummer\'s names every floor place once', all(sorted(orders[k]) == sorted(FLOOR) for k in ('keys', 'guitar', 'bass', 'vocals')) and orders['drums'] == ['d1'], orders)
-    against(CASES, answers)
+    check('the Big room\'s places in the band strip\'s order, unchanged', [p['id'] for p in plan['stations']] == ['l2', 'l1', 'l3', 'd1', 'r3', 'r1', 'r4', 'r2'], [p['id'] for p in plan['stations']])
+    check('the Big room has no stools', not any(p['stool'] for p in plan['stations']), [p['stool'] for p in plan['stations']])
+
+    # the two new rooms: the `places` block of the art's file for each (docs/rooms-plan.md 3.5)
+    for room, places, file in ((SMALL, small_art, 'small.json'), (SOLO, solo_art, 'solo2.json')):
+        t = rooms[room]; who = t['name']
+        check('%s: its id, name and limit are %s\'s' % (who, file), (t['room'], t['name'], t['most']) == (places['room'], places['name'], places['most']), (t['room'], t['name'], t['most']))
+        check('%s: its places are in the order of the band strip (%s)' % (who, ' '.join(places['strip'])), [p['id'] for p in t['stations']] == places['strip'], [p['id'] for p in t['stations']])
+        check('%s: the places\' names' % who, {p['id']: p['name'] for p in t['stations']} == {p['id']: p['name'] for p in places['stations']}, {p['id']: p['name'] for p in t['stations']})
+        check('%s: who each place takes' % who, {p['id']: sorted(p['takes']) for p in t['stations']} == {p['id']: sorted(p['takes']) for p in places['stations']}, {p['id']: p['takes'] for p in t['stations']})
+        check('%s: the art\'s id of a place is its place id' % who, all(p['art'] == p['id'] for p in t['stations']))
+        check('%s: the five orders of preference' % who, t['prefer'] == places['prefer'], t['prefer'])
+        check('%s: a stool\'s spot at every place the art has one, and nowhere else' % who, {p['id']: p['stool'] for p in t['stations'] if p['stool']} == {k: v['spot'] for k, v in places['stools'].items()},
+              {p['id']: p['stool'] for p in t['stations']})
+        own = json.load(open(art + file))['stations']
+        check('%s: the room file\'s own stations are these places' % who, sorted(s['id'] for s in own) == sorted(p['id'] for p in t['stations']), [s['id'] for s in own])
+    small = rooms[SMALL]
+    check('Small room: the kit\'s place takes anyone, a drummer first: the drummers\' order is it alone, every other order ends with it',
+          small['prefer']['drums'] == ['sm1'] and all(small['prefer'][k][-1] == 'sm1' for k in ('guitar', 'bass', 'keys', 'vocals')), small['prefer'])
+    check('Small room: only the kit\'s place takes a drummer', [p['id'] for p in small['stations'] if 'drum' in p['takes']] == ['sm1'])
+
+    named = len(ROOM_CASES)
+    against([c[1:] for c in ROOM_CASES], dict(cases=answers['cases'][:named]))
+    check('every case was judged in the room it names', [c['room'] for c in answers['cases'][:named]] == [c[0] or 'woodroom-b' for c in ROOM_CASES])
+
+    # the seating addition: never in the Big room or the Solo room
+    got = {}
+    for c in answers['cases'][named:]: got.setdefault(c['room'], []).append(c['steps'][0]['stations'])
+    for room, _ in random_rooms:
+        want = [seat_without_addition(rooms[room], band) for band in random_bands[room]]
+        differ = [i for i, (w, g) in enumerate(zip(want, got.get(room, []))) if w != g]
+        twice = [i for i, g in enumerate(got.get(room, [])) if len([v for v in g.values() if v]) != len({v for v in g.values() if v})]
+        if room == SMALL:
+            check('Small room: of 400 made-up bands, some are seated otherwise than without the addition (it fires there: %d)' % len(differ), len(got.get(room, [])) == 400 and len(differ) > 0)
+            moved_for = [i for i in differ if not any(p['kind'] == 'drum' and got[room][i][p['key']] == 'sm1' and want[i][p['key']] == '' for p in random_bands[room][i])]
+            check('...and only ever for a drummer who would not have been in the room and now has the kit\'s place', not moved_for, moved_for[:5])
+            n_in = lambda seats: sum(1 for v in seats.values() if v)
+            fewer = [i for i in differ if n_in(got[room][i]) < n_in(want[i]) or (len(random_bands[room][i]) <= 4 and n_in(got[room][i]) != n_in(want[i]) + 1)]
+            check('...each time seating one player more than without it in a band the room holds (never fewer in a larger one, which only a file edited by hand is)', not fewer, fewer[:5])
+        else:
+            check('%s: 400 made-up bands are seated exactly as the rule without the addition seats them (it never fires there)' % rooms[room]['name'],
+                  len(got.get(room, [])) == 400 and not differ, differ[:5])
+        check('...nobody twice at a place', not twice, twice[:5])
 
 def against(cases, answers):
     for (name, players, steps, expected), answer in zip(cases, answers['cases']):

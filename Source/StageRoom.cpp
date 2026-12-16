@@ -1155,7 +1155,7 @@ StringArray RoomComponent::placesInOrder() const
 
 String RoomComponent::placeDescription (const String& placeId) const
 {
-    auto* place = stage::plan().find (placeId);   // (the live room's tags and elements say the same words: StageRoomView)
+    auto* place = engine.room().find (placeId);   // (the live room's tags and elements say the same words: StageRoomView)
 
     if (place == nullptr)
         return {};

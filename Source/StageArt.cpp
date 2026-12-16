@@ -220,7 +220,10 @@ std::unique_ptr<Catalogue> Catalogue::read (const File& dir, String& error, Room
     // the app's table of places (StagePlaces.cpp) seats the band; a catalogue drawn for other places is refused (ids and
     // names in order, and the orders of preference). The pictures made for the earlier room of 14 places are, since
     // 2026-12-10: the Stage then draws the plain room (RoomComponent without art)
-    const auto& table = plan();
+    // (The one live catalogue in the app is the Big room's, so that is the table it is held against. With a catalogue
+    //  for each room this is handed the table it is read for, and `room` in stage.json is held against it too:
+    //  docs/rooms-plan.md 5.2, step U1.)
+    const auto& table = bigRoom();
     auto same = table.stations.size() == c->places.size();
 
     for (size_t i = 0; same && i < c->places.size(); ++i)

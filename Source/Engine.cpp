@@ -1321,7 +1321,7 @@ bool Engine::bassFirst (const Member& player) const
 
 String Engine::placeName (const String& station)
 {
-    auto* s = stage::plan().find (station);
+    auto* s = stage::placeAnywhere (station);   // (no id is in two rooms, so the name needs no room)
     return s != nullptr ? s->name : String();
 }
 
@@ -1370,7 +1370,7 @@ void Engine::seatEveryone()
 
     Array<Member*> players;
     auto band = bandForSeating (*this, players);
-    stage::seat (stage::plan(), band);
+    stage::seat (room(), band);
     StringArray seated;
 
     for (int i = 0; i < players.size(); ++i)
@@ -1409,7 +1409,7 @@ stage::Move Engine::canSetStation (const Member& player, const String& station, 
     Array<Member*> players;
     const auto band = bandForSeating (*this, players);
     int otherIndex = -1;
-    const auto result = stage::check (stage::plan(), band, players.indexOf (const_cast<Member*> (&player)), station, otherIndex);
+    const auto result = stage::check (room(), band, players.indexOf (const_cast<Member*> (&player)), station, otherIndex);
 
     if (other != nullptr)
         *other = otherIndex >= 0 ? players[otherIndex] : nullptr;
@@ -1642,13 +1642,13 @@ String Engine::wouldStandAt (InstrumentType type, const String& wish) const
     newcomer.bassFirst = type == InstrumentType::bass;
     newcomer.wish = wish;
     band.push_back (newcomer);
-    stage::seat (stage::plan(), band);
+    stage::seat (room(), band);
     return band.back().station;
 }
 
 void Engine::standAtIfFree (Member& player, const String& station)
 {
-    auto* s = stage::plan().find (station);
+    auto* s = room().find (station);
 
     if (player.ownerId != 0 || s == nullptr || ! stage::accepts (*s, stationKind (player)) || playerAt (station) != nullptr)
         return;
@@ -3816,7 +3816,7 @@ std::unique_ptr<XmlElement> Engine::createBandXml (const String& tag, bool withV
     band->setAttribute ("bpm", transport.bpm.load());
     band->setAttribute ("beatsPerBar", transport.beatsPerBar.load());
     band->setAttribute ("click", transport.clickOn.load());
-    band->setAttribute ("stageRoom", stage::plan().roomId);   // the room the players' stations belong to
+    band->setAttribute ("stageRoom", room().roomId);   // the band's room, which is the room the players' stations belong to
 
     if (secondInputWanted.isNotEmpty())
         band->setAttribute ("secondInput", secondInputWanted);
@@ -4506,8 +4506,8 @@ void Engine::load()
     // file is copied aside before it is first written (see save). Each has its own name, so a band that has come through
     // both keeps both copies.
     const auto savedRoom = root->getStringAttribute ("stageRoom");
-    const auto otherRoom = savedRoom.isNotEmpty() && savedRoom != stage::plan().roomId;
-    stationBackupDue = savedRoom.isEmpty() ? "session.xml.before-stations" : otherRoom ? "session.xml.before-" + stage::plan().roomId : String();
+    const auto otherRoom = savedRoom.isNotEmpty() && savedRoom != room().roomId;
+    stationBackupDue = savedRoom.isEmpty() ? "session.xml.before-stations" : otherRoom ? "session.xml.before-" + room().roomId : String();
 
     if (otherRoom)
         for (auto* e : root->getChildWithTagNameIterator ("Member"))

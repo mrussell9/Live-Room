@@ -12,8 +12,13 @@
     stores what comes back (Engine::seatEveryone, Engine::setStation), so the rules can be checked by table with no
     window (`--test-places`). Message thread only; nothing here is read by the audio thread.
 
-    The table of places is built in, copied from art/stage/study.json (room "woodroom-b", the owner's eight of
-    2026-12-09; names and orders Design/03-stage.md R1). Tests/stage_places.py holds the one against the other.
+    The tables of places are built in, one for each room the band can play in (docs/rooms-plan.md sections 3 and 5):
+    the Solo room ("solo-a", one place), the Small room ("small-a", four) and the Big room ("woodroom-b", the owner's
+    eight of 2026-12-09; names and orders Design/03-stage.md R1). Each is copied from the art's file for that room
+    (art/stage/solo2.json and small.json's `places`, art/stage/study.json's stations; docs/rooms-plan.md 3.5), and
+    Tests/stage_places.py holds each pair together. No place id is in two rooms, so an id always says which room it is of.
+    There is no table "in use" here: the band's room is the engine's to know (Engine::room), and every rule below is
+    handed the table it is to judge by.
 */
 namespace stage
 {
@@ -22,24 +27,41 @@ enum class Kind { drum, keys, stringed, vocal };
 struct Station
 {
     String id, name;
-    std::vector<Kind> takes;   // who may stand there: the riser a drummer only, a floor place anyone else
-    String art;                // the place's id in the art's files (art/stage/study.json: "g1" for l2)
+    std::vector<Kind> takes;   // who may stand there: the Big room's riser a drummer only, its floor places anyone else;
+                               // the Small room's kit place and the Solo room's one place anyone
+    String art;                // the place's id in the art's files (art/stage/study.json: "g1" for l2; in the two new rooms the same id)
+    String stool;              // the catalogue's spot for a stool at this place ("sm2.stool": docs/rooms-plan.md 13), drawn with a
+                               // guitar or bass on the stand; empty: the room has none (the Big room). Only a name for the art's
+                               // spot: whether a stool is drawn is the catalogue's and the layout's, never a room id's
 
     bool isRiser() const       { return takes.size() == 1 && takes.front() == Kind::drum; }
 };
 
 struct Plan
 {
-    String roomId;                                     // written to session.xml as stageRoom: a band from another room is seated again by the orders
-    std::vector<Station> stations;                     // in the order of the band strip
-    StringArray drums, keys, guitar, bass, vocals;     // the orders of preference: each but the drummer's names every floor place
+    String roomId;                                     // written to session.xml as stageRoom: the band's room, and the room its stations belong to
+    String name;                                       // "Solo room", "Small room", "Big room" (Design/09-rooms.md R1)
+    int most = 0;                                      // how many players the room holds; 0: no limit (the Big room: docs/rooms-plan.md 6.2)
+    std::vector<Station> stations;                     // in the order of the band strip, left to right as seen
+    StringArray drums, keys, guitar, bass, vocals;     // the orders of preference: each names every place that takes that kind
 
     const Station* find (const String& id) const;
     StringArray orderFor (Kind, bool bassFirst) const; // the places of that kind, in the order a player of that kind takes them
+    bool holds (int players) const                     { return most <= 0 || players <= most; }
 };
 
-/** The room in use: the drum riser and seven floor places. */
-const Plan& plan();
+/** Every room of this build, smallest first: the Solo room, the Small room, the Big room. */
+const std::vector<Plan>& rooms();
+
+/** The room with that id; nullptr: not a room of this build (an older room, a later build's, or nothing). */
+const Plan* room (const String& roomId);
+
+/** The Big room: the drum riser and seven floor places. What a band file with no stageRoom, or with one this build
+    does not know, is read as (docs/rooms-plan.md section 4). */
+const Plan& bigRoom();
+
+/** The place with that id in whichever room has it (no id is in two rooms); nullptr: no room's. */
+const Station* placeAnywhere (const String& id);
 
 /** Whether a player of that kind may stand there. */
 bool accepts (const Station&, Kind);
@@ -60,9 +82,15 @@ String firstFree (const Plan&, const Player&, const StringArray& taken);
 
 /** Seats the whole band, changing as little as it can:
      1. A player keeps a place that exists, takes their kind and nobody earlier in the list holds.
-     2. Everyone else, in list order (earlier players first), takes firstFree; none free: not in the room. So does a
-        band saved before places, or for another room: by the orders, not by where they stood (owner, 2026-12-09).
-    Nobody is ever moved off a place that is theirs to make room for someone else. */
+     2. Everyone else, in list order (earlier players first), takes firstFree. So does a band saved before places, or
+        for another room: by the orders, not by where they stood (owner, 2026-12-09).
+     3. A player who finds none free may take a place that takes them from a player who has a free place elsewhere:
+        that player goes to their own first free place (docs/rooms-plan.md 5.3). The places are tried in the
+        newcomer's order. This is the Small room's drummer finding the kit's place held by a guitarist while a front
+        place is free. It cannot happen in the Big room (whoever holds a place a newcomer needs has nowhere else to
+        go: the riser takes only drummers, the floor only the others) nor in the Solo room (one place).
+     4. Still none: not in the room.
+    Apart from 3, nobody is moved off a place that is theirs to make room for someone else. */
 void seat (const Plan&, std::vector<Player>&);
 
 /** Whether one player can be put at a place (Stands at, or a drop), and why not. */
@@ -72,7 +100,8 @@ enum class Move
     same,                      // it is where they stand already (nothing to do)
     unknownPlace,              // no such place in this room
     wrongKind,                 // the place is not for them (a drummer on the floor, anyone else on the riser)
-    otherCannotSwap            // taken by someone who could not stand at the mover's place (not possible with a riser and floor places only)
+    otherCannotSwap            // taken by someone who could not stand at the mover's place (the Small room: a guitarist dropped on the
+                               // drummer at the kit's place; not possible in the Big room, with a riser and floor places only)
 };
 
 /** other: the index of the player at that place, or -1 if it is free. A player who is not in the room may take a
@@ -161,6 +190,7 @@ bool rackShown (const std::vector<Stored>&);
 String whyName (Stored::Why);                          // "shown", "inUse", "rackFull", ... as in tests
 
 /** Runs the table tests in a JSON file and writes what came out (a test copy's `--test-places <in> <out>`):
-    the seating rules' cases ("cases"; Tests/stage_places.py) and the storage rule's ("store"; Tests/stage_store.py). */
+    the seating rules' cases ("cases", each in the room it names; Tests/stage_places.py) and the storage rule's
+    ("store"; Tests/stage_store.py). The answer also carries every room's table as built in ("rooms"). */
 String runTableTests (const File& in, const File& out);
 }

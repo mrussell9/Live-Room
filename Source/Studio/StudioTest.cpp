@@ -845,7 +845,7 @@ private:
             root->setProperty ("undoName", engine.undoMoveName());
             root->setProperty ("lastMove", lastMove);
             root->setProperty ("notice", engine.notice);
-            root->setProperty ("room", stage::plan().roomId);
+            root->setProperty ("room", engine.room().roomId);
             File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
             return {};
         }

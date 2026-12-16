@@ -733,10 +733,13 @@ public:
         by setStation (Stands at), by a change of kind (someone who takes up the drums, or puts them down) and by that seating. Only the
         picture: none of these change the sound or the mixes, and phones see only /state's station. Message thread.
     */
+    /** The band's room: one of stage::rooms(), whose table of places every rule here is judged by. The Big room, until
+        the band can choose another (docs/rooms-plan.md step E2). */
+    const stage::Plan& room() const                         { return *bandRoom; }
     stage::Kind stationKind (const Member& player) const;   // from everything they have: a kit, else keys, else a guitar or bass, else a singer
     bool bassFirst (const Member& player) const;            // a guitar-and-bass player whose main instrument is a bass
     static bool notInRoom (const Member& player)            { return player.ownerId == 0 && player.station.isEmpty(); }
-    static String placeName (const String& station);        // "Front left"; empty for none
+    static String placeName (const String& station);        // "Front left"; empty for none (of whichever room has that place: no id is in two)
     Member* playerAt (const String& station) const;
     /** Whether Stands at can put this player at that place, and who stands there now (nullptr: nobody). */
     stage::Move canSetStation (const Member& player, const String& station, Member** other = nullptr) const;
@@ -1154,6 +1157,7 @@ private:
         bool ampStep = false;
         AmpPicture ampFrom {}, ampTo {};
     };
+    const stage::Plan* bandRoom = &stage::bigRoom();   // never nullptr
     std::vector<StationMove> moveUndo;   // Stands at's moves, setPicture's steps and the amp picture's, the last at the back
     void addAmpStep (const Member& instrument, const AmpPicture& from);
     std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)
