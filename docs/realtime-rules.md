@@ -310,7 +310,7 @@ Read in JUCE 9.0.5 (`juce_ASIO_windows.cpp`, `juce_WASAPI_windows.cpp`, `juce_Au
 - **Until then nothing is given to a friend,** and no Windows figure for late blocks is taken as final: a heap call on the audio thread is a dropout that waits for a busy moment.
 - The same holds for everything else 3.4 to 3.7 measured: JUCE's convolution ("no heap call here"), the Transposer and the Doubler (all in the object by reading, which does carry over; the count does not).
 
-### 9.4 AVX2 (decided 2026-12-15; the build's rule is `docs/windows-port-plan.md` 2.5.1; not built yet)
+### 9.4 AVX2 (decided 2026-12-15; the build's rule is `docs/windows-port-plan.md` 2.5.1; built 2026-12-16 in ae2904a)
 
 The owner's decision: Windows builds need a processor with AVX2. What that means for code on the audio thread, and what binds it:
 
