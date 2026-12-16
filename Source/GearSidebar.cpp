@@ -400,6 +400,8 @@ void GearSidebar::startAdding (const String& place)
 {
     page = Page::add;
     wish = place;
+    savedWanted.clear();
+    movedSaid.clear();
     shownId = newId = 0;
     port.setViewPosition (0, 0);
     lay();
@@ -440,9 +442,8 @@ void GearSidebar::addKind (InstrumentType type, bool acoustic)
     }
 
     // in the band at once, with nothing chosen for them that they would not notice (T7): the bar asks for the rest
-    // (The room's limit is the engine's: in a full room nothing is made. The page that says so and offers the bigger
-    //  room in place of these tiles is step U3 (Design/09-rooms.md R4); until it is built no room but the Big room,
-    //  which is never full, can be chosen on the Mac.)
+    // (The room's limit is the engine's: in a full room nothing is made, and this page shows the full room's words
+    //  and the move in place of the tiles: layFull, Design/09-rooms.md R4.)
     auto* added = engine.addPlayer (type, acoustic);
 
     if (added == nullptr)
@@ -823,6 +824,7 @@ GearSidebar::Item& GearSidebar::item (const String& key, Rectangle<int> area, co
             name.giveAwayKeyboardFocus();
 
         switchSaid.clear();   // (the switch notice stays until the next action: U2)
+        movedSaid.clear();    // (and the move's line on the adding page: R4)
         press (pressed);
     });
     i->setEnabled (look.enabled);
@@ -2066,9 +2068,175 @@ void GearSidebar::layPlugins()
     y += 8;
 }
 
+bool GearSidebar::roomFull() const
+{
+    return ! engine.canAddPlayer() && engine.biggerRoom() != nullptr;
+}
+
+void GearSidebar::wantSaved (const String& uid)
+{
+    savedWanted = uid;
+    lay();
+}
+
+void GearSidebar::addSaved (const String& uid)
+{
+    if (auto* m = recording() ? nullptr : engine.addSavedMember (uid))
+    {
+        savedWanted.clear();
+        newId = shownId = m->id;
+        heard = false;
+        page = Page::player;
+
+        if (onAdded != nullptr)
+            onAdded (newId);
+
+        lay();
+    }
+}
+
+void GearSidebar::moveToBigger()
+{
+    auto* bigger = engine.biggerRoom();
+
+    if (bigger == nullptr || recording())
+        return;
+
+    const auto name = bigger->name;
+
+    if (engine.setRoom (bigger->roomId) != Engine::RoomMove::ok)
+        return;
+
+    if (const auto uid = savedWanted; uid.isNotEmpty())
+    {
+        if (say != nullptr)
+            say ("The band moved to the " + name + ".");   // (no Cmd Z: once the saved player is in, the move can't be undone, R4)
+
+        return addSaved (uid);   // (one step for the person: moved, then added as saved)
+    }
+
+    if (say != nullptr)
+        say ("The band moved to the " + name + "." + dot + "Cmd Z: undo");
+
+    movedSaid = "The band is in the " + name + " now.";   // (the adding goes on where it was: R4, frame g2)
+    lay();
+}
+
+int GearSidebar::layFull()
+{
+    // Design/09-rooms.md R4: in place of "What do they play?", its tiles and Saved players
+    const auto& room = engine.room();
+    auto* bigger = engine.biggerRoom();
+    const auto players = engine.playerCount();
+    const auto top = y;
+    String savedName;
+
+    for (const auto& s : engine.savedMembers())
+        if (s.uid == savedWanted)
+            savedName = s.name;
+
+    Array<Member*> band;
+
+    for (auto* m : engine.members)
+        if (m->ownerId == 0)
+            band.add (m);
+
+    const auto solo = room.most == 1;
+    const auto only = solo && ! band.isEmpty() ? band.getFirst()->name : String();
+    heading (solo ? "The Solo room is for one player" : "The " + room.name + " is full");
+
+    const auto para = [this] (const String& text, Colour colour, Font)
+    {
+        y += 16 * jmax (1, wrapped ({ margin, y, inner, 400 }, text, {}, {}, colour, true)) + 6;
+    };
+
+    if (savedName.isNotEmpty())
+    {
+        para ((solo ? only + " plays here." : "It holds " + String (room.most) + " players, and the band has " + String (players) + ".")
+              + " To add " + savedName + ", move the band to a bigger room.", ui::text2, ui::small());
+    }
+    else if (solo)
+    {
+        para (only + " plays here.", ui::text2, ui::small());
+        auto* p = band.getFirst();
+        Look link;
+        link.link = true;
+        link.enabled = ! recording();
+        y += 16 * wrapped ({ margin, y, inner, 400 }, "Does " + only + " also sing or play something else? Don't add " + only + " again: add another instrument or a microphone in",
+                           only + "'s gear", ".", ui::text3, true, [this, id = p->id] (Item&) { if (onOpenPlayer != nullptr) onOpenPlayer (id); },
+                           "Opens " + only + "'s gear, where an instrument or a microphone is added.", ! recording()) + 6;
+    }
+    else
+    {
+        para ("It holds " + String (room.most) + " players, and the band has " + String (players) + ".", ui::text2, ui::small());
+        para ("Does someone already in the band also sing or play something else? Don't add them again: give them another instrument in their gear.", ui::text3, ui::small());
+
+        // one link for each player, side by side, wrapping
+        auto x = 0;
+        Look link;
+        link.link = true;
+        link.enabled = ! recording();
+
+        for (auto* p : band)
+        {
+            const auto text = p->name + "'s gear";
+            const auto w = widthOf (text, ui::small());
+
+            if (x > 0 && x + w > inner)
+            {
+                x = 0;
+                y += 18;
+            }
+
+            auto& i = item ("gear " + p->name, { margin + x, y, w, 18 }, text, link, [this, id = p->id] (Item&) { if (onOpenPlayer != nullptr) onOpenPlayer (id); },
+                            "Opens " + p->name + "'s gear, where another instrument or a microphone is added.");
+            i.font = ui::small();   // (18 high, as every link here: its underline is drawn 8 under the middle)
+            x += w + 14;
+        }
+
+        y += 22;
+    }
+
+    rule();
+
+    if (bigger != nullptr)
+    {
+        Look main;
+        main.primary = true;
+        main.enabled = ! recording();
+        const auto text = "Move the band to the " + bigger->name;
+        const auto help = (bigger->most == 0 ? String ("Holds a band of any size.") : "Holds up to " + String (bigger->most) + " players.")
+                        + " Only the picture and where everyone stands change." + dot + "Click or Return";
+        item ("move room", { margin, y, inner, 28 }, text, main, [this] (Item&) { moveToBigger(); }, help);
+        y += 36;
+        const auto after = savedName.isNotEmpty() ? "Nobody sounds any different, and songs and takes are not touched. Then " + savedName + " is added back with their instruments, sound and mix."
+                         : solo ? "Nobody sounds any different: " + only + " keeps every instrument, sound and mix, and songs and takes are not touched. Then you add the new player here."
+                                : String ("Nobody sounds any different: everyone keeps their instruments, sound and mixes, and songs and takes are not touched. Then you add the new player here.");
+        y += 16 * wrapped ({ margin, y, inner, 400 }, after, {}, {}, ui::text3, true);
+    }
+
+    y += 10;
+    return y - top;
+}
+
 void GearSidebar::layAdd()
 {
     y = 10;
+
+    if (roomFull())   // (a full room: said in the place where the band adds someone, R4)
+    {
+        layFull();
+        return;
+    }
+
+    savedWanted.clear();   // (the room has space again by other means: the saved player is one click away below, never added by a layout pass)
+
+    if (movedSaid.isNotEmpty())
+    {
+        words ({ margin, y, inner, 16 }, movedSaid, ui::small(), ui::text3);
+        y += 22;
+    }
+
     heading ("What do they play?");
     struct Tile { const char* text; InstrumentType type; bool acoustic; const char* art; };
     static const Tile tiles[] { { "Electric", InstrumentType::guitar, false, "strat" }, { "Acoustic", InstrumentType::guitar, true, "acoustic" }, { "Bass", InstrumentType::bass, false, "pjbass" },
@@ -2105,20 +2273,8 @@ void GearSidebar::layAdd()
     for (const auto& s : saved)
     {
         const auto forget = widthOf ("Forget", ui::small());
-        auto& row = item ("saved " + s.name, { margin - 4, y, inner + 8 - forget - 12, 42 }, s.name, {}, [this, uid = s.uid] (Item&)
-        {
-            if (auto* m = recording() ? nullptr : engine.addSavedMember (uid))
-            {
-                newId = shownId = m->id;
-                heard = false;
-                page = Page::player;
-
-                if (onAdded != nullptr)
-                    onAdded (newId);
-
-                lay();
-            }
-        }, s.summary + "." + dot + "Click: add them as they were saved");
+        auto& row = item ("saved " + s.name, { margin - 4, y, inner + 8 - forget - 12, 42 }, s.name, {}, [this, uid = s.uid] (Item&) { addSaved (uid); },
+                          s.summary + "." + dot + "Click: add them as they were saved");
         row.paintIt = [name = s.name, summary = s.summary] (Graphics& g, Rectangle<int> r, bool over)
         {
             g.setColour (over ? ui::bg3 : Colours::transparentBlack);
@@ -2153,6 +2309,12 @@ void GearSidebar::layAdd()
 
 bool GearSidebar::keyPressed (const KeyPress& key)
 {
+    if (page == Page::add && roomFull() && key.isKeyCode (KeyPress::returnKey))   // (the move is the page's default button: R4)
+    {
+        moveToBigger();
+        return true;
+    }
+
     // (the search field hands on what it has no use for: Up and Down move through the list, Return chooses: its own)
     if (page != Page::plugins || listed.isEmpty() || ! (key.isKeyCode (KeyPress::upKey) || key.isKeyCode (KeyPress::downKey)))
         return false;

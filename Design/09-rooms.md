@@ -69,14 +69,14 @@ On the first start, **Add player** in the toolbar and in the empty band strip bo
 | Header (32 px, `bg-2`) | none | **‹ Live room** (flat) · **Change room** (14, 600) |
 | Heading | **Choose a room for the band** | **Move the band to another room** |
 | Line | "The room is the picture of where the band plays, and how many players it holds. It does not change how anyone sounds. You can change it later." | "Nobody sounds any different: everyone keeps their instruments, sound and mixes, and songs and takes are not touched. Each player gets a place in the new room; drag them to change it." |
-| Hint (empty band only) | "Not sure? Add your players first (Add player, below), and the room that fits them is marked Suggested." | none |
+| Hint (empty band only) | "Not sure? Add your players first, and the room that fits them is marked Suggested." (beginner-advocate, U3: "below" pointed two ways) | none |
 | During a take | (cannot happen: a new band has no players to record) | The line becomes "Not while recording: press Stop first." with a red dot before it, and every card is grey |
 
 ### R2.4 Suggested
 
 From `Engine::suggestedRoom()`: the smallest room that holds the band's number and seats everyone. There is no suggestion for an empty band (plan 10.3).
 
-- The mark: **Suggested for 3 players** (singular "for 1 player"). It has a small lit arrow before it, in `text-1` and weight 600. No colour: red, yellow, blue and green are kept for their meanings, and `--lr-sel` would read as selected.
+- The mark: **Suggested for 3 players** (singular "for 1 player"). It has a small lit dot before it (as "The band is here"; built 2026-12-16: an arrow read as something that opens, beginner-advocate), in `text-1` and weight 600. No colour: red, yellow, blue and green are kept for their meanings, and `--lr-sel` would read as selected.
 - That card's button is the default (Return) and the card has the keyboard focus when the picker opens.
 - In Change room, if the band is already in the suggested room, only **The band is here** shows. If it is not (for example a trio in the Big room), the Small room card carries **Fits 3 players best**, not "Suggested", so it does not read as "you are in the wrong room". It never moves anything by itself.
 
@@ -188,9 +188,9 @@ The plate:
 This covers **File > Saved players > Sam** and a phone's `addSaved` arriving at the Mac. From the menu, Add player opens with the same page, and the text and button name the player (frame g4):
 
 - "It holds 4 players, and the band has 4. To add Sam, move the band to a bigger room."
-- Button: **Move the band to the Big room**. Its line: "Nobody sounds any different, and songs and takes are not touched. Then Sam is added, as saved."
+- Button: **Move the band to the Big room**. Its line: "Nobody sounds any different, and songs and takes are not touched. Then Sam is added back with their instruments, sound and mix." (beginner-advocate, U3: "as saved" was unclear)
 
-The click runs `setRoom (biggerRoom())` and then `addSavedMember`, as one step for the person. There are two undo steps: Cmd Z once removes Sam, twice moves the band back.
+The click runs `setRoom (biggerRoom())` and then `addSavedMember`, as one step for the person. Undo (U3, from what the engine backs): adding a player is not an undo step, and once Sam is in, the band has changed since the move, so **Edit > Undo** reads **Can't undo the move** (R2.8). To go back, the band removes Sam (Remove, with Keep a copy for later) and uses Change room.
 
 ### Not for a full room
 
@@ -218,7 +218,7 @@ These are the words `Move::wrongKind` and `Move::otherCannotSwap` need where the
 | A guitarist dropped on Back middle, where a drummer stands | "Mason plays drums, and Back middle is the only place for a kit." |
 | A free Back middle's pill | **Add a player here**; help: "Anyone can stand here. It is the place for a kit, so a drummer comes first." |
 | A free front place's pill | **Add a player here**; help: "Anyone but a drummer can stand here." |
-| A drummer arriving takes Back middle from a non-drummer (the seating addition) | The existing notice: "Yash now stands at Front middle. · Cmd Z: undo" |
+| A drummer arriving takes Back middle from a non-drummer (the seating addition) | The engine's existing notice: "Yash now stands at Front middle." Seating is not an undo step, so it offers no Cmd Z (U3: the words follow what the engine does) |
 | The Solo room's place | No pills once the player is in, and nothing to drag to. With an empty band: **Add a player here**; help: "One player plays here, with all their instruments." |
 
 The Big room's words are unchanged.
@@ -335,6 +335,13 @@ Read from the spec and the mock-up's words (not its pictures).
 ## R13.1 Settled by the owner
 
 1. The room's plate at the live room's top left is Change room's home (owner, 2026-12-16), with File > Change room… beside it. No toolbar button.
+
+## R13.2 As built (U3, 2026-12-16)
+
+- Built: the picker (first start and Change room), the room's plate, **File > Change room...**, the full-room page (a new player and a saved one), the refused scene's notice and its button, **Can't undo the move**, the Small room's words of R2.7 and R6. `Tests/stage_picker.py`.
+- Not built here: the storage words of R7 and pointing at stored gear (U2, after the stage-artist's trial catalogue); the phone's words of R9 (P1).
+- R4 and R6 were corrected to what the engine does (no undo step for adding a player or for seating).
+- The cards have no pictures yet: no catalogue has a `preview.jpg`, so every card is its words alone and 300 wide (R8) until A3 adds them.
 
 ## R14. What others must provide
 

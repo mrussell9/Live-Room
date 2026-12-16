@@ -1574,7 +1574,7 @@ enum Commands : CommandID
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
-    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance,
+    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdChangeRoom,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1604,6 +1604,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
         { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
         { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
+        { cmdChangeRoom,    "Change room...",           "File", {},                               false, false, "Move the band to another room: the picture, and how many players it holds. Nobody sounds any different" },
 
         { cmdUndo,          "Undo",                     "Edit", KeyPress ('z', cmd, 0),           true,  true,  "Take back the last change to the song" },
         { cmdRedo,          "Redo",                     "Edit", KeyPress ('z', cmd | shift, 0),   true,  true,  "Put back what Undo took away" },
@@ -2975,6 +2976,12 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
                 active = true;
                 name = engine.undoMoveName();
             }
+            else if (! studioShown && ! mixerShown && engine.roomUndoBlocked())   // a room move that can't be taken back now (Design/09-rooms.md R2.8)
+            {
+                active = false;
+                name = "Can't undo the move";
+                about = "The band has changed since the move, or a take is running";
+            }
             else
             {
                 active = active && song.canUndo();
@@ -2984,6 +2991,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
             }
             break;
         case cmdRedo:           active = active && song.canRedo(); break;
+        case cmdChangeRoom:     active = ! recording && ! song.isCountingIn(); break;
         case cmdNewSong:
         case cmdRenameSong:     active = ! recording; break;
         case cmdCloseSong:      active = ! recording && song.songTabs().size() > 1; break;
@@ -3101,6 +3109,8 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
             menu.addSubMenu ("Saved players", players);
         }
 
+        add ({ cmdChangeRoom });
+
        #if JUCE_WINDOWS
         // Windows: the Mac's Live Room > Quit is File > Exit, at the foot of File as in every Windows program
         // (Alt F4 is Windows' own key for it: it arrives as the window's close button).
@@ -3183,8 +3193,19 @@ void MainComponent::menuItemSelected (int itemId, int)
         const auto saved = engine.savedMembers();
 
         if (isPositiveAndBelow (itemId - firstSavedPlayer, saved.size()))
-            if (auto* m = engine.addSavedMember (saved.getReference (itemId - firstSavedPlayer).uid))
+        {
+            const auto uid = saved.getReference (itemId - firstSavedPlayer).uid;
+
+            if (! engine.canAddPlayer())   // a full room: Add player's page says so, with the move (Design/09-rooms.md R4)
+            {
+                showMixer (false);
+                stage->showAddSaved (uid);
+            }
+            else if (auto* m = engine.addSavedMember (uid))
+            {
                 stage->select (m->id);
+            }
+        }
     }
     else if (itemId >= firstCountIn)
     {
@@ -3242,6 +3263,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
         case cmdAddPlayer:      showMixer (false); stage->showAddSheet(); break;
+        case cmdChangeRoom:     showMixer (false); stage->showRoomPicker(); break;
 
         case cmdStage:          showMixer (false); break;
         case cmdMixer:          showMixer (true); break;

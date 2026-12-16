@@ -59,6 +59,18 @@ public:
     void showAddSheet();               // Add player: the adding of a player, in the equipment room (T7)
     void showAddSheet (const String& place);   // ...opened from a free place in the room (P4): that place wished for
     void added (int memberId);         // something was just added (a test copy's "add"): it selected, their screen open
+
+    /*  THE BAND'S ROOM (Design/09-rooms.md; docs/rooms-plan.md 10). The picker is "Choose a room for the band" while a new
+        band has none (Engine::roomChosen), and Change room when asked for: from the room's plate at the live room's top
+        left, or File > Change room... A full room is said on Add player's page (GearSidebar), a scene refused for the
+        room over the room with its one button. */
+    void showRoomPicker();             // Change room (a player's screen goes first: it is reached from the live room)
+    void closeRoomPicker();            // ‹ Live room, Escape: nothing changed
+    bool roomPickerShown() const;
+    void chooseRoom (const String& roomId);   // a card's button: the first choice, or a move
+    void showAddSaved (const String& uid);    // a saved player who cannot come into a full room: Add player's page says so (R4)
+    void moveForRefusedScene();        // the refused scene's button: the band moved to the room that holds it, then the scene recalled
+    bool recordingNow() const;         // a take is recorded or counted in (or a test copy's pretended take)
     int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
     int toolbarRightReserveNoCaption = 0;   // the same without its "Song" caption, when the toolbar gives way
     std::function<void()> onRightNarrow;    // wantsNoCaption() changed: the window places Record take again
@@ -74,6 +86,9 @@ private:
     class Strip;
     class EmptyCard;
     class ScenesPopover;
+    class RoomPicker;
+    class RefusedNotice;
+    struct ClickWatch;
 
     void update();
     String structure() const;
@@ -174,6 +189,20 @@ private:
     String said;
     double saidAt = 0.0;
     bool pretendTake = false;          // (a test copy: shown as while a take is recorded, without recording)
+
+    // the band's room (Design/09-rooms.md)
+    std::unique_ptr<RoomPicker> roomPicker;
+    std::unique_ptr<Drawn> plate;                // the room's plate: its name, how full it is, Change room... (R3)
+    std::unique_ptr<RefusedNotice> refusedNotice;
+    std::unique_ptr<ClickWatch> clickWatch;
+    bool changingRoom = false;                   // Change room is open
+    bool saidStays = false;                      // what was said stays until the next click, not 8 s (the first choice's line)
+    String plateShape;                           // the plate's words last drawn
+    String saidRoom;                             // the room a "moved to" line names (it goes when the band is no longer there)
+    String plateName, plateCount;
+    void placeRoomThings();                      // the picker, the plate and the notice: shown or not, and where
+    void fillPlate();
+    void anyClick (const MouseEvent&);
 
     // the toolbar
     TextButton addButton { "Add player" };

@@ -153,10 +153,10 @@ String bpm (double tempo)                     { return String (roundToInt (tempo
 // where the player stands (Design/03-stage.md P5, P6): only the picture
 const String notInRoom = "Not in the room";
 // (a drummer stands only at the riser, anyone else at any floor place: the room's places have no kinds on screen, Q1)
-String allTaken (bool drummer)                { return drummer ? "the drum riser is taken." : "every place is taken."; }
-String notInRoomNote (bool drummer, const String& player)
+String allTaken (bool drummer, bool smallRoom = false)   { return drummer ? (smallRoom ? "the place for a kit is taken." : "the drum riser is taken.") : "every place is taken."; }
+String notInRoomNote (bool drummer, const String& player, bool smallRoom = false)
 {
-    return allTaken (drummer).replaceSection (0, 1, drummer ? "T" : "E") + " " + player + " still plays, hears and records as normal.";
+    return allTaken (drummer, smallRoom).replaceSection (0, 1, drummer ? "T" : "E") + " " + player + " still plays, hears and records as normal.";
 }
 const String placeFree = "free";
 String placeSwap (const String& other)        { return other + dot.trimEnd() + " swap"; }
@@ -171,9 +171,9 @@ String noMixHelp (const String& player)
     return "Live Room can carry eight player mixes, and they are all taken. " + player + " hears another player's mix or the Main mix.";
 }
 // the band strip (P3) and the room's not-in-the-room line (P5)
-String notInRoomStripHelp (bool drummer, const String& player)
+String notInRoomStripHelp (bool drummer, const String& player, bool smallRoom = false)
 {
-    return notInRoomNote (drummer, player) + dot
+    return notInRoomNote (drummer, player, smallRoom) + dot
          + "Click: open " + player + "'s settings (Stands at)";
 }
 String morePlayers (int n)                     { return String (n) + (n == 1 ? " more player." : " more players."); }
@@ -185,6 +185,9 @@ String moreHelp (int warnings)
 const String emptyOr = "or click a place in the room";
 // why a drop is refused: the riser for anyone but a drummer, a floor place for a drummer
 String wrongPlace (bool riser)                { return riser ? "The drum riser is for a drummer." : "The drum riser is the only place for a kit."; }
+// (the Small room has no riser: its kit's place, Back middle, takes anyone, a drummer first; R6)
+String wrongPlaceSmall (const String& kitPlace) { return kitPlace + " is the only place for a kit in the Small room."; }
+String kitPlaceTaken (const String& other, const String& kitPlace) { return other + " plays drums, and " + kitPlace + " is the only place for a kit."; }
 const String drumPads = "Drum pads...";
 const String hatPedal = "Hi-hat pedal...";
 const String pictureSection = "In the room";
@@ -207,6 +210,86 @@ String removePlayer (const String& player)   { return "Remove " + player + " (th
 String removeTitle (const String& what)      { return "Remove " + what + "?"; }
 const String removePlayerText = "This can't be undone. Keep a copy first to add them back later.";
 const String removeButton = "Remove";
+
+// the band's room (Design/09-rooms.md R1 to R6): the picker, Change room, the room's plate, a refused scene
+String roomLine (const String& roomId)
+{
+    return roomId == "solo-a" ? String ("For one player, with all their instruments.")
+         : roomId == "small-a" ? String ("For a band of up to 4 players.")
+         : String ("For a band of any size. Eight players have a place in the picture.");
+}
+String holdsWords (int most)                   { return most == 1 ? String ("one player") : String (most) + " players"; }
+String playersWords (int n)                    { return String (n) + (n == 1 ? " player" : " players"); }
+const String chooseHeading = "Choose a room for the band";
+const String chooseLine = "The room is the picture of where the band plays, and how many players it holds. It does not change how anyone sounds. You can change it later.";
+const String chooseHint = "Not sure? Add your players first, and the room that fits them is marked Suggested.";
+const String changeHeading = "Move the band to another room";
+const String changeLine = "Nobody sounds any different: everyone keeps their instruments, sound and mixes, and songs and takes are not touched. Each player gets a place in the new room; drag them to change it.";
+const String changeRoom = "Change room";
+const String backToLive = String::fromUTF8 ("\xe2\x80\xb9 ") + "Live room";
+const String backToLiveHelp = "Nothing changes." + dot + "Escape";
+const String choose = "Choose", moveHere = "Move the band here", moving = String::fromUTF8 ("Moving\xe2\x80\xa6");
+const String bandIsHere = "The band is here";
+String suggestedFor (int n)                    { return "Suggested for " + playersWords (n); }
+String fitsBest (int n)                        { return "Fits " + playersWords (n) + " best"; }
+String tooMany (int most, int players)
+{
+    return "Holds " + holdsWords (most) + ". The band has " + String (players) + ", " + String (players - most) + " too many.";
+}
+String tooManyHelp (int most, int players)
+{
+    return "Holds " + holdsWords (most) + ". The band has " + String (players) + ". To move here, the band needs fewer players.";
+}
+String notSeatedWhy (const stage::Plan& room, stage::Kind kind)
+{
+    // R2.7: why they would have no place there, from the room's places and their kind
+    if (kind == stage::Kind::drum)
+        return room.roomId == "small-a" ? String ("the Small room has one place for a kit.") : "the " + room.name + " has one drum riser.";
+
+    return room.roomId == "woodroom-b" ? String ("the Big room's seven floor places would be taken.") : "every place in the " + room.name + " would be taken.";
+}
+String notSeatedLine (const stage::Plan& room, const StringArray& names, const std::vector<stage::Kind>& kinds)
+{
+    if (names.isEmpty())
+        return {};
+
+    if (names.size() == 1)
+        return names[0] + " would not be in the picture: " + notSeatedWhy (room, kinds.front()) + " " + names[0] + " still plays, hears and records as normal.";
+
+    auto list = names;
+    const auto last = list[list.size() - 1];
+    list.remove (list.size() - 1);
+    return list.joinIntoString (", ") + " and " + last + " would not be in the picture: " + notSeatedWhy (room, kinds.front()) + " They still play, hear and record as normal.";
+}
+String movedTo (const String& room)            { return "The band moved to the " + room + "." + dot + "Cmd Z: undo"; }
+String firstChosen (const String& room)        { return "The band is in the " + room + ". Change it from the room's name, top left."; }
+String moveTo (const String& room)             { return "Move the band to the " + room; }
+// the room's plate (R3)
+String plateCount (const stage::Plan& room, int players, int inPicture)
+{
+    if (players == 0)                       return "no players yet";
+    if (room.most == 1 && players >= 1)     return playersWords (players) + ", full";
+    if (room.most > 0)                      return String (players) + " of " + String (room.most) + " players" + (players >= room.most ? ", full" : "");
+    if (inPicture < players)                return playersWords (players) + ", " + String (inPicture) + " in the picture";
+    return playersWords (players);
+}
+String plateHelp (const stage::Plan& room, int players)
+{
+    const auto action = dot + "Click: change room" + dot + "File menu: Change room...";
+
+    if (room.most == 0)
+        return "Holds a band of any size; eight players have a place in the picture." + action;
+
+    return "Holds " + (room.most == 1 ? String ("one player") : "up to " + String (room.most) + " players") + ", and the band has " + String (players) + "." + action;
+}
+String movedAndRecalled (const String& room, const String& scene) { return "The band moved to the " + room + ", and " + scene + " was recalled."; }
+const String changeRoomDots = String::fromUTF8 ("Change room\xe2\x80\xa6");
+// a scene refused for the room (R5)
+String sceneRefused (const String& scene, int players, const stage::Plan& room)
+{
+    return scene + " was not recalled: it has " + playersWords (players) + ", and the " + room.name + " holds " + (room.most == 1 ? String ("one player") : String (room.most)) + ".";
+}
+String moveThenRecall (const String& scene)    { return "Then " + scene + " is recalled." + dot + "Click"; }
 
 // the empty room
 const String emptyTitle = "No players yet";
@@ -739,6 +822,614 @@ public:
     TextButton add { "Add player" }, change { "Change..." };
 };
 
+namespace
+{
+var rectIn (const Component& c, Rectangle<int> r, const Component& window)
+{
+    const auto at = window.getLocalArea (&c, r);
+    auto* o = new DynamicObject();
+    o->setProperty ("x", at.getX());
+    o->setProperty ("y", at.getY());
+    o->setProperty ("w", at.getWidth());
+    o->setProperty ("h", at.getHeight());
+    return var (o);
+}
+}
+
+//==============================================================================
+/** THE ROOM PICKER (Design/09-rooms.md R2; docs/rooms-plan.md 10). One component, used twice: "Choose a room for the
+    band" on a new band's first start (no way back), and Change room later (‹ Live room, Escape). Drawn where the room's
+    picture is, between the toolbar and the band strip; not a window, so the toolbar, the strip, the menus and the
+    phones go on working around it. Every card is worked out from the engine each time (Engine::canSetRoom,
+    suggestedRoom): nothing here is kept that the engine does not say now. */
+class StagePanel::RoomPicker final : public Component
+{
+public:
+    explicit RoomPicker (StagePanel& p)  : panel (p)
+    {
+        setWantsKeyboardFocus (true);
+        setTitle (words::chooseHeading);
+        addChildComponent (back);
+        ui::setStyle (back, "flat");
+        ui::setHelp (back, words::backToLive + ".", words::backToLiveHelp);
+        back.setWantsKeyboardFocus (false);
+        back.onClick = [this] { panel.closeRoomPicker(); };
+    }
+
+    struct Info
+    {
+        String id, name, line, mark, why, action, help;
+        bool grey = false, here = false, primary = false, markIsHere = false;
+        Image picture;
+    };
+
+    class Card final : public Button
+    {
+    public:
+        Card (RoomPicker& p, int i)  : Button ("room card"), picker (p), index (i)
+        {
+            setWantsKeyboardFocus (false);   // (the picker has the keys: Left, Right, Tab, Return; R2.9)
+            setMouseCursor (MouseCursor::PointingHandCursor);
+        }
+
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            const auto& c = picker.cards[(size_t) index];
+            const auto active = ! c.grey && ! c.here && picker.movingTo.isEmpty();
+            auto r = getLocalBounds();
+            const auto box = r.toFloat().reduced (0.5f);
+            g.setColour (active && (over || down) ? ui::bg3 : ui::bg2);
+            g.fillRoundedRectangle (box, ui::cornerLarge);
+            g.setColour (ui::lineSoft);
+            g.drawRoundedRectangle (box, ui::cornerLarge, 1.0f);
+
+            if (c.here)   // the band's own room: a 2 px lit line along its top, the sign of the current tab (R2.5)
+            {
+                g.setColour (ui::lit);
+                g.fillRect (r.getX() + 1, r.getY(), r.getWidth() - 2, 2);
+            }
+
+            if (picker.focused == index && picker.hasKeyboardFocus (true) && active)
+            {
+                g.setColour (ui::sel);
+                g.drawRoundedRectangle (box.expanded (1.5f), ui::cornerLarge + 1.0f, 1.0f);
+            }
+
+            if (c.picture.isValid() && picker.pictureHeight > 0)
+            {
+                auto im = r.removeFromTop (picker.pictureHeight).reduced (1, 1).withTrimmedBottom (-1);
+                g.saveState();
+                g.reduceClipRegion (im);
+                g.setOpacity (c.grey ? 0.35f : 1.0f);
+                g.drawImage (c.grey ? picker.grey (c.picture) : c.picture, im.toFloat(), RectanglePlacement::fillDestination);
+                g.restoreState();
+            }
+
+            r = r.reduced (12, 0).withTrimmedTop (10).withTrimmedBottom (12);
+            auto mark = r.removeFromTop (16);
+
+            if (c.mark.isNotEmpty())
+            {
+                const auto m = mark.removeFromLeft (12).toFloat();
+
+                // a plain dot for both marks: an arrow read as something that opens (beginner-advocate, U3)
+                g.setColour (ui::lit);
+                g.fillEllipse (m.withSizeKeepingCentre (7.0f, 7.0f).withX (m.getX()));
+
+                g.setColour (ui::text1);
+                g.setFont (ui::strong());
+                g.drawText (c.mark, mark, Justification::centredLeft, true);
+            }
+
+            r.removeFromTop (3);
+            g.setColour (c.grey ? ui::textOff : ui::text1);
+            g.setFont (ui::heading());
+            g.drawText (c.name, r.removeFromTop (19), Justification::centredLeft, true);
+            r.removeFromTop (2);
+            g.setColour (c.grey ? ui::textOff : ui::text2);
+            g.setFont (ui::body());
+            const auto lineLines = RoomPicker::linesFor (c.line, ui::body(), r.getWidth());
+            g.drawFittedText (c.line, r.removeFromTop (lineLines * 17), Justification::topLeft, lineLines, 1.0f);
+
+            if (c.why.isNotEmpty())
+            {
+                r.removeFromTop (4);
+                const auto whyLines = RoomPicker::linesFor (c.why, ui::small(), r.getWidth());
+                g.setColour (c.grey ? ui::text2 : ui::text3);
+                g.setFont (ui::small());
+                g.drawFittedText (c.why, r.removeFromTop (whyLines * 16), Justification::topLeft, whyLines, 1.0f);
+            }
+
+            // at the foot: the button, "The band is here" in its place, or nothing on a grey card (R2.2, R2.5, R2.6)
+            if (c.action.isNotEmpty())
+            {
+                const auto w = GlyphArrangement::getStringWidthInt (ui::strong(), c.action) + 26;
+                const auto b = r.removeFromBottom (24).removeFromLeft (w).toFloat().reduced (0.5f);
+                const auto movingHere = picker.movingTo == c.id;
+                const auto lit = c.primary || movingHere;
+                g.setColour (lit ? (over && ! movingHere ? ui::litHover : ui::lit) : over ? ui::bg5 : ui::bg4);
+                g.fillRoundedRectangle (b, ui::corner);
+                g.setColour (ui::lineCtl);
+                g.drawRoundedRectangle (b, ui::corner, 1.0f);
+                g.setColour (lit ? ui::textOnLit : ui::text1);
+                g.setFont (lit ? ui::strong() : ui::body());
+                g.drawText (movingHere ? words::moving : c.action, b.toNearestInt(), Justification::centred, false);
+            }
+        }
+
+        void clicked() override   { picker.choose (index); }
+
+        RoomPicker& picker;
+        const int index;
+    };
+
+    static int linesFor (const String& text, const Font& font, int width)
+    {
+        // greedy, word by word, as drawFittedText lays it out with no squashing
+        if (text.isEmpty() || width <= 0)
+            return 0;
+
+        auto lines = 1;
+        auto x = 0.0f;
+        const auto space = GlyphArrangement::getStringWidth (font, " ");
+
+        for (const auto& w : StringArray::fromTokens (text, " ", ""))
+        {
+            const auto ww = GlyphArrangement::getStringWidth (font, w);
+
+            if (x > 0.0f && x + space + ww > (float) width)
+            {
+                ++lines;
+                x = ww;
+            }
+            else
+            {
+                x += (x > 0.0f ? space : 0.0f) + ww;
+            }
+        }
+
+        return lines;
+    }
+
+    Image grey (const Image& im) const
+    {
+        auto copy = im.createCopy();
+        copy.desaturate();
+        return copy;
+    }
+
+    bool firstStart() const     { return ! panel.engine.roomChosen() || firstMove; }
+
+    /** The cards, as the engine answers now; true if anything shown changed. */
+    bool fill()
+    {
+        auto& e = panel.engine;
+        const auto first = firstStart();
+        const auto recording = panel.recordingNow();
+        const auto players = e.playerCount();
+        auto* suggested = e.suggestedRoom();
+        std::vector<Info> now;
+        String shape;
+
+        for (auto& plan : stage::rooms())
+        {
+            Info c;
+            c.id = plan.roomId;
+            c.name = plan.name;
+            c.line = words::roomLine (plan.roomId);
+            const auto fit = e.canSetRoom (plan.roomId);
+            c.here = ! first && fit.answer == Engine::RoomMove::same;
+
+            if (c.here)
+            {
+                c.mark = words::bandIsHere;
+                c.markIsHere = true;
+            }
+            else if (suggested == &plan && players > 0)
+            {
+                c.mark = first ? words::suggestedFor (players) : words::fitsBest (players);
+            }
+
+            if (fit.answer == Engine::RoomMove::tooManyPlayers)
+            {
+                c.grey = true;
+                c.why = words::tooMany (fit.most, fit.players);
+                c.help = words::tooManyHelp (fit.most, fit.players);
+            }
+            else if (! c.here && ! fit.notSeated.isEmpty())
+            {
+                c.why = words::notSeatedLine (plan, fit.notSeated, fit.notSeatedKind);
+            }
+
+            if ((recording || fit.answer == Engine::RoomMove::recording) && ! c.here)
+                c.grey = true;   // (the engine's own answer, and the shell's count-in)
+
+            c.action = c.here || c.grey ? String() : first ? words::choose : words::moveHere;
+            c.primary = ! c.grey && ! c.here && suggested == &plan && players > 0;
+
+            if (c.help.isEmpty())
+                c.help = c.here ? words::bandIsHere + "." : recording ? words::notWhileRecording
+                                : plan.roomId == "woodroom-b" ? String ("Holds a band of any size; eight players have a place in the picture.") + words::dot + "Click or Return"
+                                : "Holds " + (plan.most == 1 ? String ("one player") : "up to " + String (plan.most) + " players") + "." + words::dot + "Click or Return";
+
+            c.picture = previews[plan.roomId];
+
+            if (! c.picture.isValid() && ! triedPreview.contains (plan.roomId))
+            {
+                triedPreview.add (plan.roomId);   // (read once a showing; none: the card is its words alone, R2.2, R8)
+                const auto previewFile = stage::artFolder (stage::Room::live, plan.roomId).getChildFile ("preview.jpg");
+
+                if (previewFile.existsAsFile())
+                    previews[plan.roomId] = c.picture = ImageFileFormat::loadFrom (previewFile);
+            }
+
+            shape << c.id << c.mark << c.why << c.action << (int) c.grey << (int) c.here << (int) c.primary << (int) c.picture.isValid() << "|";
+            now.push_back (std::move (c));
+        }
+
+        shape << (int) first << (int) recording << (int) players << movingTo << getWidth() << "x" << getHeight();
+
+        if (shape == shown)
+            return false;
+
+        shown = shape;
+        cards = std::move (now);
+        setTitle (first ? words::chooseHeading : words::changeHeading);
+
+        while (buttons.size() < (int) cards.size())
+            addAndMakeVisible (buttons.add (new Card (*this, buttons.size())));
+
+        if (! isPositiveAndBelow (focused, (int) cards.size()) || ! choosable (focused))
+        {
+            focused = -1;
+
+            for (int i = 0; i < (int) cards.size(); ++i)
+                if (cards[(size_t) i].primary)
+                    focused = i;
+
+            if (focused < 0)
+                for (int i = 0; i < (int) cards.size() && focused < 0; ++i)
+                    if (choosable (i))
+                        focused = i;
+        }
+
+        for (int i = 0; i < (int) cards.size(); ++i)
+        {
+            auto& c = cards[(size_t) i];
+            auto* b = buttons[i];
+            b->setEnabled (choosable (i) || c.here || c.grey);   // (grey and here: they say why under the pointer, and do nothing)
+            b->setMouseCursor (choosable (i) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+            StringArray read;   // VoiceOver: mark, name, line, why, action (R2.9)
+
+            for (auto& part : { c.mark, c.name, c.line, c.why, c.action })
+                if (part.isNotEmpty())
+                    read.add (part.trimCharactersAtEnd ("."));
+
+            b->setTitle (read.joinIntoString (". ") + (c.grey ? ". Dimmed" : ""));
+            ui::setHelp (*b, c.name + ".", c.help);
+        }
+
+        resized();
+        repaint();
+        return true;
+    }
+
+    bool choosable (int i) const
+    {
+        return isPositiveAndBelow (i, (int) cards.size()) && ! cards[(size_t) i].grey && ! cards[(size_t) i].here && movingTo.isEmpty();
+    }
+
+    void choose (int i)
+    {
+        if (choosable (i))
+            panel.chooseRoom (cards[(size_t) i].id);
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (ui::bg1);
+
+        if (! firstStart())
+        {
+            g.setColour (ui::bg2);
+            g.fillRect (0, 0, getWidth(), headerHeight);
+            g.setColour (ui::lineDark);
+            g.fillRect (0, headerHeight - 1, getWidth(), 1);
+            g.setColour (ui::text1);
+            g.setFont (ui::heading());
+            g.drawText (words::changeRoom, Rectangle<int> (back.getRight() + 10, 0, 300, headerHeight - 1), Justification::centredLeft, false);
+        }
+
+        g.setColour (ui::text1);
+        g.setFont (ui::heading());
+        g.drawText (firstStart() ? words::chooseHeading : words::changeHeading, headingArea, Justification::centred, true);
+
+        if (panel.recordingNow())   // (also on the first start: R10 lets a take run while the picker is up)
+        {
+            // the line gives way to the reason, with a red dot before it (R2.3)
+            const auto w = GlyphArrangement::getStringWidthInt (ui::body(), words::notWhileRecording);
+            auto r = lineArea.withSizeKeepingCentre (w + 15, 18);
+            g.setColour (ui::rec);
+            g.fillEllipse (r.removeFromLeft (8).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+            r.removeFromLeft (7);
+            g.setColour (ui::text1);
+            g.setFont (ui::body());
+            g.drawText (words::notWhileRecording, r, Justification::centredLeft, false);
+        }
+        else
+        {
+            g.setColour (ui::text2);
+            g.setFont (ui::body());
+            g.drawFittedText (lineText(), lineArea, Justification::centredTop, 3, 1.0f);
+        }
+
+        if (! hintArea.isEmpty())
+        {
+            g.setColour (ui::text3);
+            g.setFont (ui::small());
+            g.drawText (words::chooseHint, hintArea, Justification::centred, true);
+        }
+    }
+
+    String lineText() const     { return firstStart() ? words::chooseLine : words::changeLine; }
+
+    void resized() override
+    {
+        auto area = getLocalBounds();
+        back.setVisible (! firstStart());
+
+        if (! firstStart())
+        {
+            auto header = area.removeFromTop (headerHeight);
+            back.setBounds (header.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::body(), words::backToLive) + 24).reduced (4, 5));
+        }
+
+        area = area.reduced (24, 16);
+        const auto n = (int) cards.size();
+        const auto anyPicture = std::any_of (cards.begin(), cards.end(), [] (const Info& c) { return c.picture.isValid(); });
+        const auto widest = ! anyPicture ? 300 : getTopLevelComponent() != nullptr && getTopLevelComponent()->getWidth() >= 1400 ? 400 : 360;
+        const auto cardW = jlimit (280, widest, n > 0 ? (area.getWidth() - 16 * (n - 1)) / n : widest);
+        const auto rowW = n * cardW + jmax (0, n - 1) * 16;
+        const auto lineW = jmin (700, area.getWidth());
+        const auto lineH = linesFor (lineText(), ui::body(), lineW) * 17;
+        const auto hinted = firstStart() && panel.engine.playerCount() == 0;
+
+        // the words of the tallest card; the pictures take what height is left, and go below 110 (R2.2)
+        auto textH = 0;
+
+        for (auto& c : cards)
+        {
+            auto h = 10 + 16 + 3 + 19 + 2 + linesFor (c.line, ui::body(), cardW - 24) * 17;
+
+            if (c.why.isNotEmpty())
+                h += 4 + linesFor (c.why, ui::small(), cardW - 24) * 16;
+
+            textH = jmax (textH, h + 10 + 24 + 12);
+        }
+
+        const auto around = 20 + 6 + lineH + 16 + (hinted ? 30 : 0);
+        pictureHeight = anyPicture ? jmin (cardW * 3 / 5, area.getHeight() - around - textH) : 0;
+
+        if (pictureHeight < 110)
+            pictureHeight = 0;
+
+        const auto cardH = textH + pictureHeight;
+        const auto blockH = around + cardH;
+        auto y = area.getY() + jmax (0, (area.getHeight() - blockH) / 2);
+        headingArea = { area.getX(), y, area.getWidth(), 20 };
+        y += 20 + 6;
+        lineArea = Rectangle<int> (0, y, lineW, lineH).withCentre ({ area.getCentreX(), y + lineH / 2 });
+        y += lineH + 16;
+        auto x = area.getX() + jmax (0, (area.getWidth() - rowW) / 2);
+
+        for (int i = 0; i < buttons.size(); ++i)
+        {
+            buttons[i]->setVisible (i < n);
+            buttons[i]->setBounds (x, y, cardW, cardH);
+            x += cardW + 16;
+        }
+
+        y += cardH;
+        hintArea = hinted ? Rectangle<int> (area.getX(), y + 14, area.getWidth(), 16) : Rectangle<int>();
+    }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        // R2.9: Left / Right and Tab move between the cards that can be chosen; Return or Space chooses; Escape leaves
+        // Change room (only Change room). 1, 2 and 3 are the Mixes tab's
+        const auto step = [this] (int d)
+        {
+            for (int k = 1; k <= (int) cards.size(); ++k)
+            {
+                const auto i = (focused + d * k + (int) cards.size() * 4) % (int) cards.size();
+
+                if (choosable (i))
+                {
+                    focused = i;
+                    repaint();
+                    return true;
+                }
+            }
+
+            return true;
+        };
+
+        if (key.isKeyCode (KeyPress::leftKey) || (key.isKeyCode (KeyPress::tabKey) && key.getModifiers().isShiftDown()))   return step (-1);
+        if (key.isKeyCode (KeyPress::rightKey) || key.isKeyCode (KeyPress::tabKey))                                          return step (1);
+        if (key.isKeyCode (KeyPress::returnKey) || key.isKeyCode (KeyPress::spaceKey))                                       { choose (focused); return true; }
+
+        if (key.isKeyCode (KeyPress::escapeKey))
+        {
+            if (! firstStart())
+                panel.closeRoomPicker();
+
+            return true;   // (the first start has no way back: Escape leaves it where it is)
+        }
+
+        return false;
+    }
+
+    void focusGained (FocusChangeType) override   { repaint(); }
+    void focusLost (FocusChangeType) override     { repaint(); }
+
+    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override
+    {
+        struct Handler final : public AccessibilityHandler
+        {
+            explicit Handler (RoomPicker& p)  : AccessibilityHandler (p, AccessibilityRole::group), picker (p) {}
+            String getTitle() const override   { return picker.firstStart() ? words::chooseHeading : words::changeHeading; }
+            String getHelp() const override    { return picker.lineText(); }
+            RoomPicker& picker;
+        };
+
+        return std::make_unique<Handler> (*this);
+    }
+
+    var describe() const
+    {
+        auto* o = new DynamicObject();
+        auto* window = getTopLevelComponent();
+        o->setProperty ("shown", isVisible());
+        o->setProperty ("mode", firstStart() ? "first" : "change");
+        o->setProperty ("heading", firstStart() ? words::chooseHeading : words::changeHeading);
+        o->setProperty ("line", panel.recordingNow() ? words::notWhileRecording : lineText());
+        o->setProperty ("hint", hintArea.isEmpty() ? String() : words::chooseHint);
+        o->setProperty ("back", back.isVisible() ? back.getButtonText() : String());
+        o->setProperty ("moving", movingTo);
+        o->setProperty ("pictureHeight", pictureHeight);
+        o->setProperty ("focused", isPositiveAndBelow (focused, (int) cards.size()) ? cards[(size_t) focused].id : String());
+        o->setProperty ("hasFocus", hasKeyboardFocus (true));
+
+        if (window != nullptr)
+            o->setProperty ("rect", rectIn (*this, getLocalBounds(), *window));
+
+        Array<var> list;
+
+        for (int i = 0; i < (int) cards.size(); ++i)
+        {
+            auto& c = cards[(size_t) i];
+            auto* co = new DynamicObject();
+            co->setProperty ("id", c.id);
+            co->setProperty ("name", c.name);
+            co->setProperty ("line", c.line);
+            co->setProperty ("mark", c.mark);
+            co->setProperty ("why", c.why);
+            co->setProperty ("action", movingTo == c.id ? words::moving : c.action);
+            co->setProperty ("grey", c.grey);
+            co->setProperty ("here", c.here);
+            co->setProperty ("default", c.primary);
+            co->setProperty ("picture", c.picture.isValid());
+            co->setProperty ("help", c.help);
+            co->setProperty ("voiceOver", buttons[i]->getTitle());
+
+            if (window != nullptr)
+                co->setProperty ("rect", rectIn (*buttons[i], buttons[i]->getLocalBounds(), *window));
+
+            list.add (var (co));
+        }
+
+        o->setProperty ("cards", list);
+        return var (o);
+    }
+
+    void reset()
+    {
+        shown.clear();
+        triedPreview.clear();
+        previews.clear();
+        focused = -1;
+    }
+
+    static constexpr int headerHeight = 32;
+    StagePanel& panel;
+    TextButton back { words::backToLive };
+    std::vector<Info> cards;
+    OwnedArray<Card> buttons;
+    std::map<String, Image> previews;
+    StringArray triedPreview;
+    String shown, movingTo;      // movingTo: the room chosen, until its first picture is on screen ("Moving...", R2.8)
+    bool firstMove = false;      // the move being made is a new band's first choice (the picker keeps its first-start words meanwhile)
+    double movingSince = 0.0;
+    int focused = -1, pictureHeight = 0;
+    Rectangle<int> headingArea, lineArea, hintArea;
+};
+
+//==============================================================================
+/** A scene refused because the room holds fewer players than it has (Design/09-rooms.md R5): the reason, over the room
+    at its top, with the one button that moves the band to the smallest room that holds the scene and then recalls it.
+    Drawn from Engine::roomRefusal, so it stays until the engine forgets the refusal (the next click elsewhere, another
+    scene action, Stop, a move), never on a timer. */
+class StagePanel::RefusedNotice final : public Component
+{
+public:
+    explicit RefusedNotice (StagePanel& p)  : panel (p)
+    {
+        addAndMakeVisible (move);
+        move.setWantsKeyboardFocus (false);
+        move.onClick = [this] { panel.moveForRefusedScene(); };
+    }
+
+    bool fill()
+    {
+        auto& e = panel.engine;
+        const auto r = e.roomRefusal;
+        auto* scene = e.scenes[r.scene];
+        auto* to = stage::room (r.roomId);
+        const auto now = scene != nullptr && to != nullptr ? words::sceneRefused (scene->name, r.players, e.room()) : String();
+        const auto button = to != nullptr ? words::moveTo (to->name) : String();
+
+        if (now == text && button == move.getButtonText())
+            return false;
+
+        text = now;
+        move.setButtonText (button);
+        ui::setHelp (move, button + ".", scene != nullptr ? words::moveThenRecall (scene->name) : String());
+        setTitle (text);
+        return true;
+    }
+
+    int idealWidth() const
+    {
+        return 12 + 8 + 10 + GlyphArrangement::getStringWidthInt (ui::body(), text) + 10 + buttonWidth() + 6;
+    }
+
+    int buttonWidth() const   { return GlyphArrangement::getStringWidthInt (ui::body(), move.getButtonText()) + 22; }
+
+    void paint (Graphics& g) override
+    {
+        const auto box = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (Colour (0xf5222222));
+        g.fillRoundedRectangle (box, ui::corner);
+        g.setColour (ui::warn);
+        g.drawRoundedRectangle (box, ui::corner, 1.0f);
+        auto r = getLocalBounds().withTrimmedLeft (12).withRight (move.getX() - 10);
+        g.fillEllipse (r.removeFromLeft (8).toFloat().withSizeKeepingCentre (8.0f, 8.0f));
+        r.removeFromLeft (10);
+        g.setColour (ui::text1);
+        g.setFont (ui::body());
+        g.drawFittedText (text, r, Justification::centredLeft, 2, 1.0f);
+    }
+
+    void resized() override
+    {
+        move.setBounds (getLocalBounds().removeFromRight (buttonWidth() + 6).withTrimmedRight (6).withSizeKeepingCentre (buttonWidth(), ui::controlHeight));
+    }
+
+    StagePanel& panel;
+    String text;
+    TextButton move;
+};
+
+/** Every mouse press anywhere in the app: the notices that stay "until the next click" go (a refused scene's, R5; the first
+    choice's message, R2.8). JUCE calls this after the pressed component's own mouseDown: it works because every scene recall
+    on the Stage acts on mouseUp (setlist rows, the buttons). A control that recalled a scene on mouseDown would have its
+    refused notice forgotten at once. */
+struct StagePanel::ClickWatch final : public MouseListener
+{
+    std::function<void (const MouseEvent&)> down;
+    void mouseDown (const MouseEvent& e) override   { if (down != nullptr) down (e); }
+};
+
 //==============================================================================
 /** THE BAND STRIP (Design/03-stage.md P3): under the room, one row of entries (the markers) in the order the players
     stand, those not in the room last after a divider. It scrolls sideways when the entries at 168 do not fit, with a
@@ -1208,6 +1899,52 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
     emptyCard = std::make_unique<EmptyCard> (*this);
     strip->addChildComponent (*emptyCard);
 
+    // the band's room (Design/09-rooms.md): the picker over the room's place, the plate at its top left, a refused scene's notice
+    roomPicker = std::make_unique<RoomPicker> (*this);
+    addChildComponent (*roomPicker);
+    plate = std::make_unique<Drawn>();
+    addChildComponent (*plate);
+    plate->setMouseCursor (MouseCursor::PointingHandCursor);
+    plate->onClick = [this] { if (! recordingNow()) showRoomPicker(); };
+    plate->draw = [this] (Graphics& g, Drawn& d)
+    {
+        // drawn like a name tag (R3): the room's name and its count; after a divider, Change room...
+        const auto box = d.getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (Colour (0xeb222222));
+        g.fillRoundedRectangle (box, ui::corner);
+        auto r = d.getLocalBounds();
+        const auto changeW = GlyphArrangement::getStringWidthInt (ui::small(), words::changeRoomDots) + 18;
+        auto change = r.removeFromRight (changeW);
+        const auto enabled = ! recordingNow();
+
+        if (d.isMouseOver() && enabled)
+        {
+            g.setColour (ui::bg5);
+            g.fillRect (change.reduced (0, 1).withTrimmedRight (1));
+        }
+
+        g.setColour (ui::lineSoft);
+        g.drawRoundedRectangle (box, ui::corner, 1.0f);
+        g.setColour (Colour (0xff3a3a3a));
+        g.fillRect (change.getX(), 1, 1, d.getHeight() - 2);
+        g.setColour (enabled ? ui::text1 : ui::textOff);
+        g.setFont (ui::small());
+        g.drawText (words::changeRoomDots, change, Justification::centred, false);
+        r = r.withTrimmedLeft (9).withTrimmedRight (9);
+        g.setColour (ui::text1);
+        g.setFont (ui::font (11.0f, ui::Weight::bold));
+        g.drawText (plateName, r, Justification::centredLeft, false);
+        r.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::font (11.0f, ui::Weight::bold), plateName) + 6);
+        g.setColour (ui::text3);
+        g.setFont (ui::small());
+        g.drawText (plateCount, r, Justification::centredLeft, false);
+    };
+    refusedNotice = std::make_unique<RefusedNotice> (*this);
+    addChildComponent (*refusedNotice);
+    clickWatch = std::make_unique<ClickWatch>();
+    clickWatch->down = [this] (const MouseEvent& e) { anyClick (e); };
+    Desktop::getInstance().addGlobalMouseListener (clickWatch.get());
+
     // a player's screen, over the room (Design/03-stage.md revision S)
     screen = std::make_unique<PlayerScreen> (engine);
     addChildComponent (*screen);
@@ -1411,6 +2148,8 @@ StagePanel::StagePanel (Engine& e)  : room (e), engine (e)
 
 StagePanel::~StagePanel()
 {
+    Desktop::getInstance().removeGlobalMouseListener (clickWatch.get());
+
     if (auto* pop = dynamic_cast<ScenesPopover*> (scenesPopover.getComponent()))
         pop->stop();   // (a popover still open as the window closes reads this panel no more)
 
@@ -1421,6 +2160,8 @@ StagePanel::~StagePanel()
 //==============================================================================
 void StagePanel::say (const String& text)
 {
+    saidStays = false;
+    saidRoom.clear();
     said = text;
     saidAt = Time::getMillisecondCounterHiRes();
 
@@ -1489,6 +2230,9 @@ void StagePanel::update()
     room.sync();
     fillToolbar();
 
+    if (saidRoom.isNotEmpty() && saidRoom != engine.room().roomId)   // ("The band moved to the Big room" is no longer true: undone, or moved again)
+        say ({});
+
     // a player the engine seated (a place came free, or they changed kind): their tag lit for about 1 s (P5)
     for (auto* m : engine.members)
         if (m->ownerId == 0)
@@ -1509,7 +2253,219 @@ void StagePanel::update()
     fillMarkers();
     resized();
     fillScreen();
+    placeRoomThings();
     repaint();
+}
+
+
+//==============================================================================
+// THE BAND'S ROOM (Design/09-rooms.md R2 to R5)
+bool StagePanel::recordingNow() const
+{
+    return engine.studio().isRecording() || engine.studio().isCountingIn() || pretendTake;
+}
+
+bool StagePanel::roomPickerShown() const   { return roomPicker != nullptr && roomPicker->isVisible(); }
+
+void StagePanel::showRoomPicker()
+{
+    // R2.1: reached from the live room; a player's screen (or the adding of one) goes first
+    if (screenWanted())
+    {
+        if (screen->adding())
+            screen->sidebar->escape();
+
+        select (0);
+    }
+
+    changingRoom = true;
+    roomPicker->reset();
+    placeRoomThings();
+
+    if (roomPicker->isShowing())
+        roomPicker->grabKeyboardFocus();
+}
+
+void StagePanel::closeRoomPicker()
+{
+    if (! engine.roomChosen())   // (the first start has no way back)
+        return;
+
+    changingRoom = false;
+    placeRoomThings();
+}
+
+void StagePanel::chooseRoom (const String& roomId)
+{
+    const auto first = ! engine.roomChosen();
+    const auto answer = engine.setRoom (roomId);
+    auto* plan = stage::room (roomId);
+
+    if (plan == nullptr || (answer != Engine::RoomMove::ok && ! (answer == Engine::RoomMove::same && first)))
+    {
+        if (answer == Engine::RoomMove::recording)
+            say (words::notWhileRecording);
+
+        roomPicker->fill();
+        return;
+    }
+
+    roomPicker->movingTo = roomId;
+    roomPicker->firstMove = first;
+    roomPicker->movingSince = Time::getMillisecondCounterHiRes();
+    roomPicker->fill();
+
+    if (first)
+    {
+        say (words::firstChosen (plan->name));
+        saidStays = true;   // (until the next click: the band is plugging in cables at that moment, R2.8)
+    }
+    else
+    {
+        say (words::movedTo (plan->name));
+        saidRoom = roomId;
+    }
+
+    refresh();
+    update();
+}
+
+void StagePanel::showAddSaved (const String& uid)
+{
+    showAddSheet();
+
+    if (! screen->adding())
+        return;   // (refused: recording)
+
+    screen->sidebar->wantSaved (uid);
+}
+
+void StagePanel::moveForRefusedScene()
+{
+    // R5: the band moved to the smallest room that holds the scene, then the scene recalled. The refusal is copied
+    // first: the move forgets it (Engine::roomRefusal)
+    const auto refusal = engine.roomRefusal;
+    auto* plan = stage::room (refusal.roomId);
+
+    if (plan == nullptr || refusal.scene < 0)
+        return;
+
+    if (const auto answer = engine.setRoom (refusal.roomId); answer != Engine::RoomMove::ok)
+    {
+        if (answer == Engine::RoomMove::recording)
+            say (words::notWhileRecording);
+
+        return;
+    }
+
+    const auto* scene = engine.scenes[refusal.scene];
+    const auto sceneName = scene != nullptr ? scene->name : String();
+    engine.recallScene (refusal.scene);
+    say (words::movedAndRecalled (plan->name, sceneName));   // (no Cmd Z: the scene's players don't fit the room before, so the move has no undo)
+    refresh();
+}
+
+void StagePanel::anyClick (const MouseEvent& e)
+{
+    // a press anywhere: what stays "until the next click" goes, unless the press is on the thing itself
+    auto* on = e.eventComponent;
+
+    if (saidStays && said.isNotEmpty())
+        say ({});
+
+    if (engine.roomRefusal.scene >= 0 && ! (on != nullptr && (on == refusedNotice.get() || refusedNotice->isParentOf (on))))
+    {
+        engine.forgetRefusal();
+        placeRoomThings();
+    }
+}
+
+void StagePanel::fillPlate()
+{
+    auto inPicture = 0;
+
+    for (auto* m : engine.members)
+        if (m->ownerId == 0 && ! Engine::notInRoom (*m))
+            ++inPicture;
+
+    const auto& r = engine.room();
+    plateName = r.name;
+    plateCount = words::plateCount (r, engine.playerCount(), inPicture);
+    plate->setTitle (plateName + ", " + plateCount + ". " + words::changeRoom);
+    const auto shape = plateName + plateCount + String ((int) recordingNow());
+
+    if (shape == plateShape)
+        return;   // (asked five times a second: repainted only when its words change)
+
+    plateShape = shape;
+    ui::setHelp (*plate, recordingNow() ? words::changeRoom + "." : plateName + ".", recordingNow() ? words::notWhileRecording : words::plateHelp (r, engine.playerCount()));
+    plate->repaint();
+}
+
+void StagePanel::placeRoomThings()
+{
+    if (roomPicker == nullptr || room.getWidth() <= 0)
+        return;
+
+    // the picker: a new band's first start, Change room, or a choice whose picture is on its way; never over a player's screen
+    const auto pickerWanted = (! engine.roomChosen() || changingRoom || roomPicker->movingTo.isNotEmpty()) && ! screenWanted();
+    roomPicker->setBounds (room.getBounds());
+
+    if (pickerWanted)
+        roomPicker->fill();   // (six seatings asked of the engine: only while the picker is wanted, not five times a second all rehearsal)
+
+    if (pickerWanted != roomPicker->isVisible())
+    {
+        roomPicker->setVisible (pickerWanted);
+        emptyCard->repaint();   // ("or click a place in the room" only while the room's places are there to click)
+
+        if (pickerWanted)
+        {
+            roomPicker->toFront (false);
+
+            if (roomPicker->isShowing() && (getCurrentlyFocusedComponent() == nullptr || isParentOf (getCurrentlyFocusedComponent()) || getCurrentlyFocusedComponent() == this))
+                roomPicker->grabKeyboardFocus();
+        }
+    }
+
+    // the plate: in the live room only, not over a player's screen or the picker, not while a player is dragged (R3)
+    const auto plateWanted = engine.roomChosen() && ! pickerWanted && ! screenWanted() && ! room.dragging();
+    fillPlate();
+    const auto plateW = GlyphArrangement::getStringWidthInt (ui::font (11.0f, ui::Weight::bold), plateName) + 6
+                      + GlyphArrangement::getStringWidthInt (ui::small(), plateCount) + 18
+                      + GlyphArrangement::getStringWidthInt (ui::small(), words::changeRoomDots) + 18;
+    plate->setBounds (room.getX() + 12, room.getY() + 10, plateW, 24);
+
+    if (plateWanted && ! plate->isVisible())
+        plate->toFront (false);
+
+    plate->setVisible (plateWanted);
+
+    // a refused scene: centred in the room's width at its top, or in the space right of the plate if it would reach it (R3, R5)
+    const auto noticeWanted = engine.roomRefusal.scene >= 0 && stage::room (engine.roomRefusal.roomId) != nullptr && ! pickerWanted && ! screenWanted();
+
+    if (noticeWanted)
+    {
+        refusedNotice->fill();
+        auto space = room.getBounds().reduced (12, 0);
+        auto w = jmin (refusedNotice->idealWidth(), space.getWidth());
+        auto box = Rectangle<int> (0, room.getY() + 10, w, 32).withCentre ({ space.getCentreX(), room.getY() + 26 });
+
+        if (plate->isVisible() && box.getX() < plate->getRight() + 10)
+        {
+            space = space.withLeft (plate->getRight() + 10);
+            w = jmin (refusedNotice->idealWidth(), space.getWidth());
+            const auto twoLines = w < refusedNotice->idealWidth();
+            box = Rectangle<int> (0, 0, w, twoLines ? 46 : 32).withCentre ({ space.getCentreX(), room.getY() + 10 + (twoLines ? 23 : 16) });
+        }
+
+        refusedNotice->setBounds (box);
+
+        if (! refusedNotice->isVisible())
+            refusedNotice->toFront (false);
+    }
+
+    refusedNotice->setVisible (noticeWanted);
 }
 
 //==============================================================================
@@ -1562,13 +2518,22 @@ void StagePanel::joinSidebar()
         select (id);
     };
     s.onFinished = [this] { select (0); };
+    s.onOpenPlayer = [this] (int id) { openPlayerScreen (id); };
     s.onCancelled = [this]
     {
         screen->goAway (isShowing());
         resized();
     };
     s.onAsk = [this] (const String& title, const String& text, const String& button, std::function<void()> yes) { confirm (*this, title, text, button, std::move (yes), {}); };
-    s.say = [this] (const String& t) { say (t); refresh(); };
+    s.say = [this] (const String& t)
+    {
+        say (t);
+
+        if (t.startsWith ("The band moved to the "))   // (the full room's move: the line goes if the band is moved back, R4)
+            saidRoom = engine.room().roomId;
+
+        refresh();
+    };
     s.colourOf = [this] (const Member& m) { return colourOf (m); };
     s.standsAtText = [this] (const Member& p) { return standsAtText (p); };
     s.standsAtNote = [this] (const Member& p) { return notInRoomNote (p); };
@@ -1695,11 +2660,23 @@ void StagePanel::goToFix (const needs::Need& n)
 
 void StagePanel::tick()
 {
-    if (said.isNotEmpty() && Time::getMillisecondCounterHiRes() - saidAt > 8000.0)
+    if (said.isNotEmpty() && ! saidStays && Time::getMillisecondCounterHiRes() - saidAt > 8000.0)
         say ({});
 
     if (stale)
         update();
+
+    // the room chosen: "Moving..." until its first picture is on screen (R2.8; at most 3 s, e.g. a Stage not shown)
+    if (roomPicker->movingTo.isNotEmpty() && (room.pictureShown() || Time::getMillisecondCounterHiRes() - roomPicker->movingSince > 3000.0))
+    {
+        roomPicker->movingTo.clear();
+        roomPicker->firstMove = false;
+        changingRoom = false;
+        placeRoomThings();
+    }
+
+    if (presetTicks % 6 == 0)   // (a phone may add a player while the picker is open, or a take start: R10)
+        placeRoomThings();
 
     for (auto* marker : markers)
         for (auto& r : marker->rows)
@@ -2254,7 +3231,7 @@ void StagePanel::fillMarkers()
         const auto outside = Engine::notInRoom (*owner);
         heightsChanged = heightsChanged || marker->outside != outside;
         marker->outside = outside;
-        marker->outsideHelp = outside ? words::notInRoomStripHelp (engine.stationKind (*owner) == stage::Kind::drum, owner->name) : String();
+        marker->outsideHelp = outside ? words::notInRoomStripHelp (engine.stationKind (*owner) == stage::Kind::drum, owner->name, engine.room().roomId == "small-a") : String();
         const auto ears = needs::ears (engine, *owner);
         const auto hearsNothing = ears != needs::Ears::fine;
         marker->hearsHelp = ears == needs::Ears::noOutputs ? words::noOutputsHelp (owner->name, needs::earsReason (engine, *owner)) : words::hearsNothingHelp (owner->name);
@@ -2506,11 +3483,15 @@ String StagePanel::dropRefusal (int ownerId, const String& place) const
     Member* other = nullptr;
     const auto answer = engine.canSetStation (*o, place, &other);
 
+    const auto small = engine.room().roomId == "small-a";
+    const auto kitPlace = engine.room().drums.isEmpty() ? String() : Engine::placeName (engine.room().drums[0]);
+
     if (answer == stage::Move::wrongKind)
-        return words::wrongPlace (station->isRiser());
+        return small ? words::wrongPlaceSmall (kitPlace) : words::wrongPlace (station->isRiser());
 
     if (answer == stage::Move::otherCannotSwap && other != nullptr)
-        return words::placeRefused (other->name, playsWords (*other)) + ".";
+        return small && engine.stationKind (*other) == stage::Kind::drum ? words::kitPlaceTaken (other->name, kitPlace)
+                                                                       : words::placeRefused (other->name, playsWords (*other)) + ".";
 
     return {};
 }
@@ -2664,7 +3645,7 @@ String StagePanel::notShownReason (const Member& m) const
 
 bool StagePanel::roomShowsPlaces() const
 {
-    return room.photoreal();
+    return room.photoreal() && ! roomPickerShown();   // (the picker covers the room's places: nothing there to click or drag)
 }
 
 String StagePanel::standsAtText (const Member& player) const
@@ -2674,7 +3655,7 @@ String StagePanel::standsAtText (const Member& player) const
 
 String StagePanel::notInRoomNote (const Member& player) const
 {
-    return Engine::notInRoom (player) ? words::notInRoomNote (engine.stationKind (player) == stage::Kind::drum, player.name) : String();
+    return Engine::notInRoom (player) ? words::notInRoomNote (engine.stationKind (player) == stage::Kind::drum, player.name, engine.room().roomId == "small-a") : String();
 }
 
 String StagePanel::playsWords (const Member& player) const
@@ -3064,6 +4045,7 @@ void StagePanel::resized()
 
     strip->setBounds (area.removeFromBottom (jmin (stripHeight, (int) (area.getHeight() * 0.4f))));
     room.setBounds (area);
+    placeRoomThings();
     emptyCard->setVisible (engine.members.isEmpty());
     emptyCard->setBounds (strip->getLocalBounds());
 
@@ -3248,19 +4230,6 @@ bool StagePanel::keyPressed (const KeyPress& key)
 }
 
 //==============================================================================
-namespace
-{
-var rectIn (const Component& c, Rectangle<int> r, const Component& window)
-{
-    const auto at = window.getLocalArea (&c, r);
-    auto* o = new DynamicObject();
-    o->setProperty ("x", at.getX());
-    o->setProperty ("y", at.getY());
-    o->setProperty ("w", at.getWidth());
-    o->setProperty ("h", at.getHeight());
-    return var (o);
-}
-}
 
 namespace
 {
@@ -3344,6 +4313,65 @@ String StagePanel::test (const StringArray& w)
     else if (verb == "adding")     // adding [place]: Add player, in the equipment room
     {
         showAddSheet (w[1]);
+    }
+    else if (verb == "addsaved")   // addsaved <uid>: File > Saved players > that player, as the menu does (a full room: Add player's page says so)
+    {
+        if (! engine.canAddPlayer())       showAddSaved (w[1]);
+        else if (auto* m = engine.addSavedMember (w[1]))   select (m->id);
+        else                               return "no such saved player: " + w[1] + "\n";
+    }
+    else if (verb == "changeroom")   // changeroom: Change room, as the plate or File > Change room... opens it
+    {
+        showRoomPicker();
+    }
+    else if (verb == "plate")   // plate: a click on the room's plate
+    {
+        if (! plate->isVisible())
+            return "the plate is not shown\n";
+
+        plate->onClick();
+    }
+    else if (verb == "picker")   // picker choose <room id> | key <key> | back: as the mouse or the keys would on the picker
+    {
+        if (! roomPicker->isVisible())
+            return "the picker is not shown\n";
+
+        if (w[1] == "choose")
+        {
+            for (int i = 0; i < (int) roomPicker->cards.size(); ++i)
+                if (roomPicker->cards[(size_t) i].id == w[2])
+                {
+                    if (! roomPicker->choosable (i))
+                        return "that card cannot be chosen: " + w[2] + "\n";
+
+                    roomPicker->choose (i);
+                    return {};
+                }
+
+            return "no such card: " + w[2] + "\n";
+        }
+
+        if (w[1] == "key")
+            return roomPicker->keyPressed (KeyPress::createFromDescription (w.joinIntoString (" ", 2))) ? String() : "key not taken\n";
+
+        if (w[1] == "back")
+        {
+            if (! roomPicker->back.isVisible())
+                return "no way back on the first start\n";
+
+            roomPicker->back.onClick();
+        }
+    }
+    else if (verb == "notice")   // notice move: the refused scene's button
+    {
+        if (! refusedNotice->isVisible())
+            return "no notice is shown\n";
+
+        refusedNotice->move.onClick();
+    }
+    else if (verb == "anyclick")   // anyclick: a press somewhere else in the window (what stays until the next click goes)
+    {
+        anyClick (MouseEvent (Desktop::getInstance().getMainMouseSource(), {}, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, this, this, Time::getCurrentTime(), {}, Time::getCurrentTime(), 1, false));
     }
     else if (verb == "answer")   // answer <0 Cancel | 1>: the question that is open, as its button would
     {
@@ -3437,6 +4465,8 @@ String StagePanel::test (const StringArray& w)
             pretendTake = w[2] != "off";
             fillMarkers();
             fillScreen();
+            placeRoomThings();
+            fillToolbar();
         }
         else if (w[1] == "hears")
         {
@@ -3769,6 +4799,28 @@ String StagePanel::test (const StringArray& w)
 
         root->setProperty ("artFolder", stage::artFolder (stage::Room::live, engine.room().roomId).getFullPathName());
         root->setProperty ("roomShown", room.roomShown());   // the room whose pictures the Stage read last (U1)
+        root->setProperty ("picker", roomPicker->describe());
+        {
+            auto* po = new DynamicObject();   // the room's plate (Design/09-rooms.md R3)
+            po->setProperty ("shown", plate->isVisible());
+            po->setProperty ("name", plateName);
+            po->setProperty ("count", plateCount);
+            po->setProperty ("change", words::changeRoomDots);
+            po->setProperty ("enabled", ! recordingNow());
+            po->setProperty ("helpName", plate->getProperties()[ui::helpNameId].toString());
+            po->setProperty ("help", plate->getProperties()[ui::helpTextId].toString());
+            po->setProperty ("voiceOver", plate->getTitle());
+            po->setProperty ("rect", rectIn (*plate, plate->getLocalBounds(), *window));
+            root->setProperty ("plate", var (po));
+            auto* no = new DynamicObject();   // a scene refused for the room (R5)
+            no->setProperty ("shown", refusedNotice->isVisible());
+            no->setProperty ("text", refusedNotice->text);
+            no->setProperty ("button", refusedNotice->move.getButtonText());
+            no->setProperty ("buttonHelp", refusedNotice->move.getProperties()[ui::helpTextId].toString());
+            no->setProperty ("rect", rectIn (*refusedNotice, refusedNotice->getLocalBounds(), *window));
+            root->setProperty ("refusedNotice", var (no));
+            root->setProperty ("saidStays", saidStays);
+        }
         root->setProperty ("roomView", room.describe());
         File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
     }

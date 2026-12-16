@@ -114,14 +114,18 @@ try:
     mid = (y0 + y1) // 2
     words_band = (mid - int(40 * k), mid + int(50 * k))
     off, lit = [], 0
+    pr = (d.get('plate') or {}).get('rect') if (d.get('plate') or {}).get('shown') else None   # (the room's plate at its top left: Design/09-rooms.md R8)
+    on_plate = lambda x, y: pr is not None and pr['x'] * k - 2 <= x <= (pr['x'] + pr['w']) * k + 2 and pr['y'] * k - 2 <= y <= (pr['y'] + pr['h']) * k + 2
+    check('the room\'s plate stands at the plain room\'s top left too (R8: %s)' % (pr,), pr is not None and abs(pr['x'] - r['x'] - 12) <= 1)
     for y in range(y0, y1, 3):
         for x in range(x0, x1, 3):
             p = rows[y][x]
+            if on_plate(x, y): continue
             if words_band[0] <= y <= words_band[1]:
                 lit += max(p) > 0x60
             elif max(abs(p[i] - BG0[i]) for i in range(3)) > 3:
                 off.append((x, y, p))
-    check('the room is dark everywhere outside the words (%d of its points are not ui::bg0%s)' % (len(off), ': first %s' % (off[:3],) if off else ''), not off)
+    check('the room is dark everywhere outside the words and the plate (%d of its points are not ui::bg0%s)' % (len(off), ': first %s' % (off[:3],) if off else ''), not off)
     check('...and the words are drawn in its middle (%d light points there)' % lit, lit > 50)
     print('        picture: %s (%d x %d; the room %d,%d to %d,%d) - look at it' % (SHOTS + '/01-plain-room.png', w, h, x0, y0, x1, y1))
 

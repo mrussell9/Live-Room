@@ -26,6 +26,10 @@ public:
     void showPlugins();                          // the list, its search field ready to type in
     void showPlayer();
     void startAdding (const String& place);      // "What do they play?"; place: the free place it was asked from, or empty
+    /** A saved player asked for in a full room (File > Saved players): the adding page says so, naming them, with the move
+        to the bigger room, after which they are added as saved (Design/09-rooms.md R4). */
+    void wantSaved (const String& uid);
+    bool roomFull() const;                       // the adding page shows "The Small room is full" in place of the tiles (R4)
     void addKind (InstrumentType, bool acoustic);
     bool adding() const                          { return page == Page::add; }
     bool settingUp() const                       { return newId != 0; }   // somebody just added, not yet Done
@@ -45,6 +49,7 @@ public:
     // what the Stage does for it
     std::function<void (int instrumentId)> onSelect, onOpenPlugin, onDrumNotes, onAskToRemove;
     std::function<void (int instrumentId)> onAdded;                                  // a new player, already in the band
+    std::function<void (int playerId)> onOpenPlayer;                                  // a full room's "Yash's gear" link: their gear
     std::function<void()> onHatPedal, onFinished, onCancelled, onClosePlugin;         // onClosePlugin: as the back button, while the plugin shows
     std::function<bool()> pluginShown;                                                // the plugin is shown beside the sidebar: Open reads Close (U2)
     /** After a switch (Engine::chooseLive made `nowId` live and put `wasId` on standby): said under the instruments, with a
@@ -88,6 +93,9 @@ private:
     void ampPictureChanged (bool changed);       // after a click in Amp picture: the line that only the picture changed
     String soundNow() const;
     void layAdd();
+    int layFull();                               // a full room, in place of the tiles (R4): the height used
+    void moveToBigger();                         // the full page's button: the band moved to the bigger room (then a saved player added)
+    void addSaved (const String& uid);
     void layBar();
     void changePlugin (int instrumentId, std::optional<PluginDescription>);   // none: No plugin
     void showHeadphonesMenu (Rectangle<int> screenArea);
@@ -116,6 +124,8 @@ private:
     String lookSaidFor, changedTo;              // what the sound was when lookSaid was said; the plugin the sound changed to
     int changedId = 0;                           // the instrument whose sound was changed here last, while it is shown
     String switchSaid;                           // "Yash now plays the acoustic. The electric is on standby."
+    String movedSaid;                            // "The band is in the Big room now.", over the tiles until the next press (R4)
+    String savedWanted;                          // the saved player a full room's page is for (empty: a new player)
     int switchBack = 0;                          // the instrument its link makes live again
     String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
     int ampOpenFor = 0;                          // the instrument whose Amp picture is open (V3: folded again on Done, another instrument, or leaving Gear)
