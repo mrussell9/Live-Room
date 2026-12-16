@@ -91,6 +91,12 @@ juce::String runTests (const juce::File& bytes, const juce::File& report)
    #endif
     root->setProperty ("priority", "made and ended");
 
+   #if JUCE_WINDOWS
+    // the address the phone panel shows, and every address it was chosen from (Tests/remote_quiet_phone.py)
+    root->setProperty ("phoneAddresses", phoneAddresses().joinIntoString (" "));
+    root->setProperty ("everyAddress", describeAddresses());
+   #endif
+
     return report.replaceWithText (juce::JSON::toString (keep)) ? juce::String() : juce::String ("the report could not be written");
 }
 } // namespace platform

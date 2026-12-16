@@ -6,15 +6,21 @@
 #ifndef NOMINMAX
  #define NOMINMAX
 #endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include <bcrypt.h>
 #include <psapi.h>
+
+#pragma comment (lib, "iphlpapi.lib")   // (GetAdaptersAddresses: phoneAddresses below)
 
 #include "../Platform.h"
 
 /*  WINDOWS' BODIES of what Source/Platform.h declares for every system: its part (1) and its part (2), platform::
     (docs/windows-port-plan.md, step W1: "it compiles"). Part (3) is the Mac's alone and has no body here. Part (4),
-    at the end, is Windows' alone (step W2: the data folder, and the test-build guard's question).
+    at the end, is Windows' alone (step W2: the data folder, and the test-build guard's question; step W4: the
+    phones' connections and the address they are shown).
 
     Written on the Windows desktop in step W1 and COMPILED AND LINKED ONLY: Live Room was not started in that step,
     so nothing below had run. Tests/platform_seam.py (`--test-platform`) is the check of part (2): it passed on the
@@ -280,5 +286,152 @@ bool standsInFolderNamed (const juce::String& program, const juce::String& folde
     CloseHandle (file);
 
     return length > 0 && length < (DWORD) real.size() && pathHasFolderNamed (juce::String (real.data()), folder);
+}
+} // namespace platform
+
+//==============================================================================
+// (4) Windows only, step W4 ("a phone connects by its address"): Remote.cpp's two socket calls and the address shown
+
+namespace
+{
+bool containsAnyOf (const juce::String& text, std::initializer_list<const char*> words)
+{
+    for (auto* w : words)
+        if (text.containsIgnoreCase (w))
+            return true;
+
+    return false;
+}
+
+struct Candidate
+{
+    juce::String address, adapter, description, passedOver;   // (passedOver empty: a phone could reach it)
+    int rank = 0;
+};
+
+// Every IPv4 address of every adapter, as Windows lists them (its own order breaks a tie in rank).
+std::vector<Candidate> everyAddress()
+{
+    std::vector<Candidate> found;
+    std::vector<char> buffer (16384);
+
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        auto size = (ULONG) buffer.size();
+        const auto result = GetAdaptersAddresses (AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST
+                                                  | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr,
+                                                  reinterpret_cast<IP_ADAPTER_ADDRESSES*> (buffer.data()), &size);
+        if (result == ERROR_BUFFER_OVERFLOW)
+        {
+            buffer.resize ((size_t) size + 4096);
+            continue;
+        }
+
+        if (result != NO_ERROR)
+            return found;
+
+        for (auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*> (buffer.data()); a != nullptr; a = a->Next)
+        {
+            const juce::String name (a->FriendlyName), description (a->Description);
+
+            for (auto* u = a->FirstUnicastAddress; u != nullptr; u = u->Next)
+            {
+                if (u->Address.lpSockaddr == nullptr || u->Address.lpSockaddr->sa_family != AF_INET)
+                    continue;
+
+                char text[INET_ADDRSTRLEN] = {};
+                inet_ntop (AF_INET, &reinterpret_cast<sockaddr_in*> (u->Address.lpSockaddr)->sin_addr, text, sizeof (text));
+
+                Candidate c { juce::String (text), name, description, {}, 0 };
+                const auto& ip = c.address;
+                const auto second = ip.fromFirstOccurrenceOf (".", false, false).getIntValue();
+
+                if (a->OperStatus != IfOperStatusUp)
+                    c.passedOver = "not connected";
+                else if (a->IfType == IF_TYPE_SOFTWARE_LOOPBACK || ip.startsWith ("127."))
+                    c.passedOver = "this computer only";
+                else if (a->IfType == IF_TYPE_TUNNEL)
+                    c.passedOver = "a tunnel";
+                else if (ip.startsWith ("169.254."))
+                    c.passedOver = "made up by Windows (no network gave it an address)";
+                else if (containsAnyOf (name + " " + description,
+                                        { "vEthernet", "Hyper-V", "WSL", "VirtualBox", "VMware", "Virtual", "VPN", "TAP-",
+                                          "Tailscale", "ZeroTier", "Hamachi", "Radmin", "WireGuard", "OpenVPN", "Docker",
+                                          "Npcap", "Loopback", "Bluetooth" }))
+                    c.passedOver = "a virtual adapter, VPN or Bluetooth by its name";
+                else
+                {
+                    const auto isPrivate = ip.startsWith ("10.") || ip.startsWith ("192.168.")
+                                        || (ip.startsWith ("172.") && second >= 16 && second <= 31);
+
+                    c.rank = (a->FirstGatewayAddress != nullptr ? 8 : 0)
+                           + (a->IfType == IF_TYPE_IEEE80211 || a->IfType == IF_TYPE_ETHERNET_CSMACD ? 4 : 0)
+                           + (isPrivate ? 2 : 0)
+                           + (ip.startsWith ("192.168.") ? 1 : 0);
+                }
+
+                found.push_back (c);
+            }
+        }
+
+        break;
+    }
+
+    return found;
+}
+}
+
+namespace platform
+{
+// WRITTEN (step W4; Tests/remote_quiet_phone.py). Windows' SO_SNDTIMEO takes a DWORD of milliseconds where the Mac's
+// takes a timeval. What it does in practice is small on both systems: JUCE's read (Remote.cpp's readRequest) makes
+// the connection non-blocking, and from then on it is sendAll's own limits that end a reply to a phone that has
+// stopped reading. This holds the first moments, before the request is read, the same as on the Mac.
+void sendPatience (int socket, int milliseconds)
+{
+    const DWORD patience = (DWORD) juce::jmax (1, milliseconds);
+    setsockopt ((SOCKET) socket, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*> (&patience), (int) sizeof (patience));
+}
+
+// WRITTEN (step W4; Tests/remote_quiet_phone.py sees the phone hang up at once, not after the two seconds' wait).
+void noMoreToSend (int socket)
+{
+    ::shutdown ((SOCKET) socket, SD_SEND);
+}
+
+// WRITTEN (step W4; Tests/remote_quiet_phone.py, step 5: ten phones that reset mid-page held four cores for the
+// whole fifteen seconds before this).
+bool sendWouldWait()
+{
+    return WSAGetLastError() == WSAEWOULDBLOCK;
+}
+
+// WRITTEN (step W4; Tests/remote_quiet_phone.py holds it against ipconfig). Windows' own adapter list, asked each time
+// (the phone panel asks when it opens). Which adapter is virtual Windows says only through WMI (MSFT_NetAdapter's
+// Virtual), too dear for this; the names say it for the common ones, and the rank puts a real Wi-Fi or wired port
+// with a way out ahead of anything else that is left.
+juce::StringArray phoneAddresses()
+{
+    auto found = everyAddress();
+    std::stable_sort (found.begin(), found.end(), [] (const Candidate& a, const Candidate& b) { return a.rank > b.rank; });
+
+    juce::StringArray best;
+
+    for (const auto& c : found)
+        if (c.passedOver.isEmpty())
+            best.addIfNotAlreadyThere (c.address);
+
+    return best;
+}
+
+juce::String describeAddresses()
+{
+    juce::StringArray lines;
+
+    for (const auto& c : everyAddress())
+        lines.add (c.address + "  " + c.adapter + "  (" + c.description + ")  "
+                   + (c.passedOver.isEmpty() ? "taken, rank " + juce::String (c.rank) : "passed over: " + c.passedOver));
+
+    return lines.joinIntoString ("\n");
 }
 } // namespace platform

@@ -142,6 +142,36 @@ bool standsInFolderNamed (const juce::String& program, const juce::String& folde
     or "refused". Windows has no call that says the second back. What a MeasuringPriority did and undid is read
     from it. Any thread. */
 juce::String threadStanding();
+
+/** "Never wait long on a quiet phone" (Remote::run, on the server's thread, for each connection as it is taken):
+    a send on that connection gives up after that many milliseconds, so a phone that has stopped reading cannot hold
+    a server thread. Windows' SO_SNDTIMEO, a count of milliseconds (the Mac gives it a timeval, in Remote.cpp). A
+    send to a connection the phone has closed returns an error on Windows, with no signal: nothing more is needed
+    for the Mac's SO_NOSIGPIPE. Any thread. */
+void sendPatience (int socket, int milliseconds);
+
+/** "We have no more to send" (Remote::serve, on a server thread, once the reply is out): the phone sees the end of
+    the reply at once and hangs up, and the wait that follows ends then. Windows' shutdown with SD_SEND (the Mac's
+    SHUT_WR, in Remote.cpp). Any thread. */
+void noMoreToSend (int socket);
+
+/** Asked straight after a send on this thread returned an error (Remote.cpp's sendAll): whether it was only "the
+    outgoing buffer is full, try again" (WSAEWOULDBLOCK), the one error worth waiting out. Any other (the phone
+    reset the connection, it is gone) ends the reply at once: Windows then still says the connection may be written
+    to, so waiting for room would turn into a loop that spins for the whole patience. Any thread. */
+bool sendWouldWait();
+
+/** The PC's addresses on the room's network, as phones would type them ("192.168.1.190"), best first; empty with
+    no network a phone could reach. For Remote::address, which shows the first. IPv4 only, from adapters that are
+    up; never a loopback or a self-made (169.254) address, never a tunnel, and never an adapter that by its name is
+    a virtual one (Hyper-V's and WSL's vEthernet, VirtualBox, VMware, VPNs and the like: phones on the Wi-Fi cannot
+    reach those). Ahead: an adapter with a way out (a default gateway), Wi-Fi or a wired port, a private address,
+    192.168 first as on the Mac. Any thread; it asks Windows each time. */
+juce::StringArray phoneAddresses();
+
+/** For `--test-platform` alone (Tests/remote_quiet_phone.py): every IPv4 address of every adapter, one per line,
+    as "<address>  <adapter's name>  (<its description>)  <taken, with its rank | passed over, and why>". */
+juce::String describeAddresses();
 } // namespace platform
 
 #endif

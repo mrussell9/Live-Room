@@ -10,8 +10,8 @@
 #include "Studio/Studio.h"
 #include <csignal>
 #if JUCE_WINDOWS
- #include "Platform.h"   // (SHA-256 is asked of platform:: there. Windows has no SIGPIPE; Bonjour and the two socket calls
-                         //  below are left out until the plan's steps W4 and W10: docs/windows-port-plan.md 2.2)
+ #include "Platform.h"   // (SHA-256, the two socket calls and the address shown are asked of platform:: there. Windows
+                         //  has no SIGPIPE; Bonjour is left out until the plan's step W10: docs/windows-port-plan.md 2.2)
 #else
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/socket.h>
@@ -119,6 +119,11 @@ bool sendAll (StreamingSocket& socket, const void* content, size_t size)
             sent += (size_t) wrote;
             continue;
         }
+
+       #if JUCE_WINDOWS     // (a phone that has gone: Windows still calls the connection writable, so waiting would spin)
+        if (wrote < 0 && ! platform::sendWouldWait())
+            return false;
+       #endif
 
         if (Time::getMillisecondCounter() > deadline || socket.waitUntilReady (false, 1000) < 0)
             return false;
@@ -947,6 +952,9 @@ String Remote::address() const
     if (boundPort == 0)
         return {};
 
+   #if JUCE_WINDOWS     // (a PC often has virtual adapters beside its Wi-Fi: Hyper-V's, WSL's, a VPN's. Windows' own list says which is which)
+    const auto best = platform::phoneAddresses()[0];
+   #else
     String best;
 
     for (const auto& ip : IPAddress::getAllAddresses (false))
@@ -959,6 +967,7 @@ String Remote::address() const
         if (best.isEmpty() || text.startsWith ("192.168."))
             best = text;
     }
+   #endif
 
     return best.isEmpty() ? String() : "http://" + best + ":" + String (boundPort);
 }
@@ -1161,7 +1170,9 @@ void Remote::run()
             continue;
         }
 
-       #if ! JUCE_WINDOWS   // (step W4 writes Windows' form of "never wait long on a quiet phone": SO_SNDTIMEO takes milliseconds there)
+       #if JUCE_WINDOWS     // (the same patience; Windows' SO_SNDTIMEO takes milliseconds, and it has no SIGPIPE to keep off)
+        platform::sendPatience (connection->getRawSocketHandle(), 3000);
+       #else
         const int on = 1;
         setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof (on));
 
@@ -1180,7 +1191,9 @@ void Remote::serve (StreamingSocket& socket)
 
     // Finish politely: say we have nothing more to send, then wait for the phone to hang up, so a long
     // reply isn't cut short on a slow connection by closing while it is still on its way.
-   #if ! JUCE_WINDOWS   // (step W4 writes Windows' form of "we have no more to send": SD_SEND. Until then the wait below runs its two seconds or until the phone hangs up)
+   #if JUCE_WINDOWS
+    platform::noMoreToSend (socket.getRawSocketHandle());   // (SD_SEND)
+   #else
     ::shutdown (socket.getRawSocketHandle(), SHUT_WR);
    #endif
     char rest[512];
