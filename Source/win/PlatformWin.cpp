@@ -12,6 +12,7 @@
 #include <iphlpapi.h>
 #include <bcrypt.h>
 #include <psapi.h>
+#include <dxgi1_4.h>
 
 #pragma comment (lib, "iphlpapi.lib")   // (GetAdaptersAddresses: phoneAddresses below)
 
@@ -433,5 +434,70 @@ juce::String describeAddresses()
                    + (c.passedOver.isEmpty() ? "taken, rank " + juce::String (c.rank) : "passed over: " + c.passedOver));
 
     return lines.joinIntoString ("\n");
+}
+} // namespace platform
+
+//==============================================================================
+// (4) the rooms' memory figures for the test aids (docs/windows-port-plan.md 2.3.1, point 5; step W6). Written and run
+// in W6: Tests/stage_rooms.py and Tests/stage_still.py print them.
+namespace platform
+{
+static bool processMemory (PROCESS_MEMORY_COUNTERS_EX& counters)
+{
+    counters = {};
+    counters.cb = (DWORD) sizeof (counters);
+    return GetProcessMemoryInfo (GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*> (&counters), (DWORD) sizeof (counters)) != 0;
+}
+
+juce::int64 privateCommit()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters;
+    return processMemory (counters) ? (juce::int64) counters.PrivateUsage : -1;
+}
+
+juce::int64 peakPrivateCommit()
+{
+    PROCESS_MEMORY_COUNTERS_EX counters;   // (PeakPagefileUsage: the highest private commit, by Windows' own older name for it)
+    return processMemory (counters) ? (juce::int64) counters.PeakPagefileUsage : -1;
+}
+
+// What DXGI says this process holds on each graphics adapter (QueryVideoMemoryInfo is of the calling process): the
+// card's own memory and the shared system memory it uses, added, over every adapter.
+juce::int64 graphicsMemory()
+{
+    IDXGIFactory1* factory = nullptr;
+
+    if (FAILED (CreateDXGIFactory1 (__uuidof (IDXGIFactory1), (void**) &factory)) || factory == nullptr)
+        return -1;
+
+    juce::int64 total = 0;
+    auto any = false;
+    IDXGIAdapter1* adapter = nullptr;
+
+    for (UINT i = 0; factory->EnumAdapters1 (i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i)
+    {
+        IDXGIAdapter3* three = nullptr;
+
+        if (SUCCEEDED (adapter->QueryInterface (__uuidof (IDXGIAdapter3), (void**) &three)) && three != nullptr)
+        {
+            for (auto group : { DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL })
+            {
+                DXGI_QUERY_VIDEO_MEMORY_INFO info {};
+
+                if (SUCCEEDED (three->QueryVideoMemoryInfo (0, group, &info)))
+                {
+                    total += (juce::int64) info.CurrentUsage;
+                    any = true;
+                }
+            }
+
+            three->Release();
+        }
+
+        adapter->Release();
+    }
+
+    factory->Release();
+    return any ? total : -1;
 }
 } // namespace platform

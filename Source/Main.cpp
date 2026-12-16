@@ -2,6 +2,9 @@
 #include "DrumNotesPanel.h"
 #include "Amp.h"
 #include "Looks.h"
+#if JUCE_WINDOWS
+ #include "win/StagePixels.h"   // (--test-stage-pixels: the rooms' pixel loops, step W6)
+#endif
 
 /** The console look: flat controls with a 1 px outline that are either lit or unlit, in place of JUCE's stock
     look (Design/02-direction.md; the tokens are in MainComponent.h). A control picks a variant with
@@ -768,6 +771,20 @@ public:
             quit();
             return;
         }
+
+       #if JUCE_WINDOWS
+        // `--test-stage-pixels <report.json>`: the rooms' pixel loops on Windows (Source/win/StagePixels.h; the plan's
+        // 2.3.1, point 5 step 1), on known pictures, with no window, no catalogue and no band (Tests/stage_pixels.py).
+        // Only in a test copy.
+        if (const auto pixelsTest = getCommandLineParameterArray().indexOf ("--test-stage-pixels");
+            pixelsTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        {
+            const auto problem = stage::pixels::runTests (File (getCommandLineParameterArray()[pixelsTest + 1]));
+            std::cout << (problem.isEmpty() ? String ("PIXELS done") : "PIXELS " + problem) << std::endl;
+            quit();
+            return;
+        }
+       #endif
 
         // `--test-looks <cases.json> <answers.json>`: which amp and pedalboard an instrument shows in the rooms, by table
         // (looks::rigFor, Looks.h), with no window and no band (Tests/amp_looks.py). Only in a test copy.

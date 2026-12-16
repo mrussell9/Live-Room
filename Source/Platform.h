@@ -172,6 +172,15 @@ juce::StringArray phoneAddresses();
 /** For `--test-platform` alone (Tests/remote_quiet_phone.py): every IPv4 address of every adapter, one per line,
     as "<address>  <adapter's name>  (<its description>)  <taken, with its rank | passed over, and why>". */
 juce::String describeAddresses();
+
+/** For the rooms' memory figures in the test aids alone (docs/windows-port-plan.md 2.3.1, point 5; stage::measureRooms
+    and the Stage's dump): beside memoryFootprint, which is the private working set and may fall whenever Windows
+    takes pages out of it, this process's private commit (Task Manager's "Commit size": all it holds, in memory or
+    not), the highest that has been, and the graphics card memory it holds (DXGI, every adapter, the card's own and
+    the shared added), where a painted picture's second copy is. -1 when it cannot be said. Any thread. */
+juce::int64 privateCommit();
+juce::int64 peakPrivateCommit();
+juce::int64 graphicsMemory();
 } // namespace platform
 
 #endif
