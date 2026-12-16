@@ -2239,7 +2239,7 @@ void Remote::apply (Engine& engine, const var& command)
         if (kind == "source" && action == "attach" && owner != nullptr)
             engine.attach (*owner, InstrumentType::vocals, false, true);   // an audio source: a tablet, a phone, a player
         else if (known && action == "addMember")
-            engine.addMember (type, acoustic);
+            engine.addPlayer (type, acoustic);   // (nothing is made in a full room: Engine::canAddPlayer. What the page is told is step P1's, docs/rooms-plan.md section 9)
         else if (known && owner != nullptr
                  && (type != InstrumentType::vocals || (owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr)))
             engine.attach (*owner, type, acoustic);
@@ -2298,7 +2298,7 @@ void Remote::apply (Engine& engine, const var& command)
     else if (action == "plainMember" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: a member with no plugin and no input, for measuring the engine itself
-        engine.addMember (InstrumentType::vocals);
+        engine.addPlayer (InstrumentType::vocals);   // (a player: the room's limit holds for it as for any; a test copy's band is in the Big room unless it moved)
     }
     else if (action == "pretendTake" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {

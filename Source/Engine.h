@@ -712,7 +712,11 @@ public:
     OwnedArray<Member> members;
 
     Member* find (int id) const;
-    Member& addMember (InstrumentType, bool acoustic = false);   // a guitar is electric unless told otherwise
+    /** A new player, who plays that (a guitar is electric unless told otherwise). The one door every new player comes
+        through (the Gear sidebar's adding, the phone's addMember; a saved player and a scene ask the same question):
+        nullptr, and nothing made (no Member, no graph node, no slot), when the band's room is full (canAddPlayer).
+        An instrument for a player who is already here is `attach`, which the room never refuses. */
+    Member* addPlayer (InstrumentType, bool acoustic = false);
     void removeMember (int id);          // also removes any microphone that belongs to them
 
     /*  Saved members. A member can be saved (their instruments, plugins and settings as they are at that
@@ -723,7 +727,7 @@ public:
     Array<SavedMember> savedMembers() const;         // those not in the room at the moment
     void saveMember (int id);                        // saves the member as they are now (replacing an earlier save)
     bool isSaved (const Member&) const;
-    Member* addSavedMember (const String& uid);      // brings one back; nullptr if there is no such member
+    Member* addSavedMember (const String& uid);      // brings one back; nullptr if there is no such member, or the band's room is full (canAddPlayer: asked before anything of theirs is made)
     void forgetSavedMember (const String& uid);
 
     /*  Places in the room (docs/stage-photoreal-plan.md 1.4 to 1.8, Design/03-stage.md P5 and P6; the rules are in
@@ -733,9 +737,85 @@ public:
         by setStation (Stands at), by a change of kind (someone who takes up the drums, or puts them down) and by that seating. Only the
         picture: none of these change the sound or the mixes, and phones see only /state's station. Message thread.
     */
-    /** The band's room: one of stage::rooms(), whose table of places every rule here is judged by. The Big room, until
-        the band can choose another (docs/rooms-plan.md step E2). */
+    /*  THE BAND'S ROOM (docs/rooms-plan.md sections 4, 6 and 7; Design/09-rooms.md).
+
+        The band plays in one of stage::rooms(): the Solo room (one player), the Small room (up to 4) or the Big room
+        (no limit; eight have a place in the picture). The room is the band's, kept in its file (`stageRoom` on the
+        root of session.xml), and it is only a picture and a limit on how many PLAYERS the band has: nothing about
+        the sound, the mixes, the phones' mixes or recording depends on it. Instruments, microphones and audio sources
+        are never counted and never refused by it. Everything here is message thread only, and nothing here is on, or
+        read by, the audio thread: no node, connection, gain, send, slot or atomic depends on the room.
+
+        A band file with no stageRoom, or with one this build does not know, is the Big room (as every band was
+        before there were three). A new band (no session.xml, or one that could not be read) is under the Big room's
+        rules until a room is chosen: roomChosen() is false, which is when the Stage shows its picker, and the first
+        setRoom answers it (the Big room too). The engine gives numbers and answers; the words are the Stage's and
+        the phone page's. */
     const stage::Plan& room() const                         { return *bandRoom; }
+    bool roomChosen() const                                 { return roomIsChosen; }
+    int playerCount() const;                                // players (ownerId == 0): never their instruments, microphones or audio sources
+    bool canAddPlayer() const;                              // room().most == 0 || playerCount() < room().most
+    /** The room the Stage offers when this one is full: the smallest room bigger than the band's that would hold one
+        player more. nullptr in the Big room (there is none bigger, and it is never full). */
+    const stage::Plan* biggerRoom() const;
+    /** The smallest room that holds the band's number and seats everyone; where no room seats everyone (two
+        drummers), the smallest that holds the number and seats the most. nullptr for an empty band: the app cannot
+        know a band's size before anyone is added. Never moves anything. */
+    const stage::Plan* suggestedRoom() const;
+
+    enum class RoomMove
+    {
+        ok,
+        same,                  // it is the band's room already (and the room has been chosen): nothing to do
+        unknownRoom,           // not a room of this build
+        tooManyPlayers,        // the room holds fewer players than the band has: the engine removes nobody
+        recording              // the band is recorded or counted in: press Stop first
+    };
+    struct RoomFit
+    {
+        RoomMove answer = RoomMove::unknownRoom;
+        int players = 0, most = 0;               // the band's players; how many that room holds (0: no limit)
+        StringArray notSeated;                   // who would have no place there by their kind (two drummers in the Small room): they would be
+        std::vector<stage::Kind> notSeatedKind;  // "Not in the room", and the move is still made. Their kinds, in the same order
+                                                 // (for `same`: who is not in the room now; empty for tooManyPlayers and unknownRoom)
+    };
+    /** What setRoom would answer, and who would have no place there. Changes nothing: the picker asks it for every card.
+        The answers in order: unknownRoom; tooManyPlayers (outside a take); same (the band's own room, also during a
+        take: whoever greys every card then asks pluginChangesAllowed() as well); recording; ok. A new band's first
+        choice answers `recording` during a take like any move (Record take works while the picker is up). */
+    RoomFit canSetRoom (const String& roomId) const;
+    /** Moves the band to that room: sets the room, empties every player's place and seats the band by the new room's
+        orders, in the band's order (places are not carried from room to room; "now stands at" is not said: everyone
+        moved, on purpose). Everything else a player has is untouched: no Member is made or removed, no graph node
+        is added, removed or rewired, no gain, send, slot, mix or plugin is handed anything, and there is no touch()
+        and no updateMixer (as setStation: only `stageRoom` and `station` change, and both are only a picture).
+        Refused (nothing changes) for a room that holds fewer players than the band has, while the band is recorded
+        or counted in, for the band's own room and for an unknown one. A new band that chooses the Big room, whose
+        rules it was under already, keeps the places set meanwhile. One step in the Stage's undo list (undoMove:
+        "Undo move to the Big room"), which can be taken back while the band has the same players and still fits the
+        earlier room, and not during a take. The first choice of a new band's room (roomChosen() was false) is not a
+        step: there is no room to go back to. */
+    RoomMove setRoom (const String& roomId);
+
+    /** How a scene stands to the band's room: how many players it has, how many the room holds (0: no limit), and
+        the smallest room that holds the scene's players (the band's own when it fits). A scene with more players
+        than the room holds is refused whole by recallScene, at any time (sceneRefusedNow). */
+    struct SceneFit
+    {
+        int players = 0, most = 0;
+        const stage::Plan* roomFor = nullptr;   // never nullptr for a scene that exists (the Big room holds any)
+        bool fits() const                       { return most <= 0 || players <= most; }
+    };
+    SceneFit sceneFit (int index) const;
+    /** Set with `refusal` when the last scene was refused because the room holds fewer players than it has (scene >= 0),
+        for the Stage's notice and its one button (Design/09-rooms.md R5). The sentence in `notice` has a refusal's
+        usual eight seconds on the status line; this (and `refusal`) stays until forgetRefusal, so a notice that must
+        stay "until the next click or scene change" is drawn from this and ended with forgetRefusal(). Forgotten also
+        by the next recall, by setRoom and its undo (the numbers would no longer be true) and when a scene is deleted
+        or reordered (`scene` is a number in the setlist). Whoever moves the band and then recalls copies it first. */
+    struct RoomRefusal { int scene = -1, players = 0, most = 0; String roomId; };   // roomId: sceneFit's roomFor
+    RoomRefusal roomRefusal;
+
     stage::Kind stationKind (const Member& player) const;   // from everything they have: a kit, else keys, else a guitar or bass, else a singer
     bool bassFirst (const Member& player) const;            // a guitar-and-bass player whose main instrument is a bass
     static bool notInRoom (const Member& player)            { return player.ownerId == 0 && player.station.isEmpty(); }
@@ -747,8 +827,12 @@ public:
         a take is recorded: only the picture changes. Returns why not, or ok (same: nothing to do). */
     stage::Move setStation (Member& player, const String& station);
     bool canUndoMove() const;
-    String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"; for an amp picture "Undo amp picture of Electric"
+    String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"; for an amp picture "Undo amp picture of Electric"; for a room "Undo move to the Big room"
     bool undoMove();
+    /** The last step is a move to another room that cannot be taken back now (the band has changed since, or a take is
+        running): the Stage's "Can't undo the move" (Design/09-rooms.md R2.8), which canUndoMove() == false alone
+        cannot tell from "nothing to undo". */
+    bool roomUndoBlocked() const;
     /** How an instrument looks in the rooms (Member::model, read for its type by stage::itemFor). Only a picture:
         no sound, mix, phone or take reads it. Refuses a picture its type does not have (an electric guitar is not
         given the acoustic's, nor the other way: that is another instrument), and any change while the
@@ -1100,7 +1184,12 @@ public:
 
     int addScene();                      // snapshots the band as a new scene at the end of the setlist
     void updateScene (int index);        // overwrites a scene with the band as it is now
-    /*  Why this scene cannot be recalled now, or nothing. While the band is recorded or counted in a scene is
+    /*  Why this scene cannot be recalled now, or nothing. At any time: a scene with more players than the band's room
+        holds ("Harbour lights was not recalled: it has 5 players, and the Small room holds 4.", or "... and the Solo
+        room holds one player."; never half a scene,
+        and a recall never changes the room: sceneFit has the numbers and the room that would hold it). During a
+        take the take's own reasons below come first (such a scene adds a player, which they refuse).
+        While the band is recorded or counted in a scene is
         recalled as at any other time unless the take could not survive it: it would load, change or remove a
         player's plugin (another than the one running, none where there is one, one where there is none, or the same
         one where it is missing or failed and would be loaded), add or remove a player or an instrument (or bring one
@@ -1118,6 +1207,9 @@ public:
     void moveScene (int index, int delta);
 
 private:
+    Member& addMember (InstrumentType, bool acoustic = false);   // the maker of any Member: addPlayer after its question of the room, and attach (never refused)
+    String sceneRefusal (int index, bool& forRoom) const;   // sceneRefusedNow, and whether the reason is the room's limit
+    String sceneRefusedByTake (const Scene&) const;         // its reasons that hold only while the band is recorded or counted in (asked only then)
     void load();
     // (a scene is the band without its velocity curves: those are the members' own, whatever scene is recalled)
     std::unique_ptr<XmlElement> createBandXml (const String& tag, bool withVelocityCurves = true) const;
@@ -1150,14 +1242,20 @@ private:
         static AmpPicture of (const Member& m)          { return { m.ampHead, m.ampCab, m.ampBoard, m.amp }; }
         bool operator== (const AmpPicture& o) const     { return head == o.head && cab == o.cab && board == o.board && amp == o.amp; }
     };
-    struct StationMove   // pictureTo >= 0: a picture step; ampStep: an amp picture step (uid: the instrument's, in both)
+    struct StationMove   // pictureTo >= 0: a picture step; ampStep: an amp picture step (uid: the instrument's, in both); roomTo: a move to another room
     {
         String uid, otherUid, from, to;
         int pictureFrom = -1, pictureTo = -1;
         bool ampStep = false;
         AmpPicture ampFrom {}, ampTo {};
+        String roomFrom {}, roomTo {};                          // a room step (setRoom): the room ids before and after...
+        std::vector<std::pair<String, String>> seatsFrom {};    // ...and every player's (uid, place) before it, in the band's order
+
+        bool roomStep() const   { return roomTo.isNotEmpty(); }
     };
-    const stage::Plan* bandRoom = &stage::bigRoom();   // never nullptr
+    const stage::Plan* bandRoom = &stage::bigRoom();   // the band's room (one of stage::rooms()); never nullptr
+    bool roomIsChosen = false;           // false for a new band until its room is chosen (load: true for every band that has a file)
+    std::vector<stage::Player> seatedIn (const stage::Plan&) const;   // the band as it would be seated in that room from nothing (setRoom's seating, and what canSetRoom and suggestedRoom ask)
     std::vector<StationMove> moveUndo;   // Stands at's moves, setPicture's steps and the amp picture's, the last at the back
     void addAmpStep (const Member& instrument, const AmpPicture& from);
     std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)

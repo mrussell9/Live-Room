@@ -440,7 +440,15 @@ void GearSidebar::addKind (InstrumentType type, bool acoustic)
     }
 
     // in the band at once, with nothing chosen for them that they would not notice (T7): the bar asks for the rest
-    auto& m = engine.addMember (type, acoustic);
+    // (The room's limit is the engine's: in a full room nothing is made. The page that says so and offers the bigger
+    //  room in place of these tiles is step U3 (Design/09-rooms.md R4); until it is built no room but the Big room,
+    //  which is never full, can be chosen on the Mac.)
+    auto* added = engine.addPlayer (type, acoustic);
+
+    if (added == nullptr)
+        return;
+
+    auto& m = *added;
 
     if (wish.isNotEmpty())
         engine.standAtIfFree (m, wish);

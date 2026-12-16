@@ -3481,7 +3481,10 @@ String StagePanel::test (const StringArray& w)
         }
         else
         {
-            added (engine.addMember (type).id);
+            if (auto* m = engine.addPlayer (type))   // (nullptr: the band's room is full, and nothing was made)
+                added (m->id);
+            else
+                return "the room is full: no player was added\n";
         }
     }
     else if (verb == "remove")

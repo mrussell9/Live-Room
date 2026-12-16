@@ -54,6 +54,12 @@
                                     places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
                                     places <file.json> (each player's station, notInRoom, kind; the undo; the last notice;
                                     every instrument's amp picture as chosen and as the rooms draw it, looks::rigOf);
+                                    the band's room (docs/rooms-plan.md; Engine.h): room <room id> (Engine::setRoom: a move, or a
+                                    new band's choice), roomfit <room id> <file.json> (Engine::canSetRoom), addplayer <type>
+                                    (Engine::addPlayer), addsaved <uid>, scenefit <scene> <file.json> (Engine::sceneFit), save
+                                    (the band's file written now, Engine::save, not a few seconds after the change); the
+                                    places dump has the room under "band", a scene refused for it under "roomRefusal", and the
+                                    counts of Members, graph nodes and slots under "made";
                                     amp pictures (Looks.h): look <instrument> <head|-> <cab|-> <board|-> (Engine::setAmpLook,
                                     - for not chosen), ampshown <instrument> <on|off> (Engine::setAmpShown);
                                     pieces <catalogue folder> <file.json> (the band laid out on that catalogue's spots by
@@ -790,6 +796,66 @@ private:
         {
             lastMove = engine.undoMove() ? "undone" : "nothing";
         }
+        else if (verb == "save")
+        {
+            // save: writes the band's file now (Engine::save), as the timed save does a few seconds after a change
+            engine.save();
+        }
+        else if (verb == "room")
+        {
+            // room <room id>: moves the band to that room, or chooses a new band's (Engine::setRoom); the answer
+            // ("ok", "same", "unknownRoom", "tooManyPlayers", "recording") goes in the places dump as lastMove
+            lastMove = roomWord (engine.setRoom (w[1]));
+        }
+        else if (verb == "roomfit")
+        {
+            // roomfit <room id> <file.json>: what a move there would answer, and who would have no place (Engine::canSetRoom). Changes nothing
+            const auto fit = engine.canSetRoom (w[1]);
+            auto* root = new DynamicObject();
+            Array<var> out;
+
+            for (int i = 0; i < fit.notSeated.size(); ++i)
+            {
+                auto* o = new DynamicObject();
+                o->setProperty ("name", fit.notSeated[i]);
+                o->setProperty ("kind", stage::kindName (fit.notSeatedKind[(size_t) i]));
+                out.add (var (o));
+            }
+
+            root->setProperty ("answer", roomWord (fit.answer));
+            root->setProperty ("players", fit.players);
+            root->setProperty ("most", fit.most);
+            root->setProperty ("notSeated", out);
+            File (w.joinIntoString (" ", 2).unquoted()).replaceWithText (JSON::toString (var (root)));
+            return {};
+        }
+        else if (verb == "addplayer")
+        {
+            // addplayer <type number>: a new player through the engine's one door (Engine::addPlayer; drums 0, guitar 1,
+            // bass 2, keys 3, vocals 4). lastMove: "added <id>", or "refused" when the band's room is full
+            auto* m = engine.addPlayer ((InstrumentType) jlimit (0, 4, w[1].getIntValue()));
+            lastMove = m != nullptr ? "added " + String (m->id) : String ("refused");
+        }
+        else if (verb == "addsaved")
+        {
+            // addsaved <uid>: a saved player (Engine::addSavedMember). lastMove: "added <id>", or "refused" (no such
+            // player, or the band's room is full)
+            auto* m = engine.addSavedMember (w[1]);
+            lastMove = m != nullptr ? "added " + String (m->id) : String ("refused");
+        }
+        else if (verb == "scenefit")
+        {
+            // scenefit <scene index> <file.json>: how that scene stands to the band's room (Engine::sceneFit). Changes nothing
+            const auto fit = engine.sceneFit (w[1].getIntValue());
+            auto* root = new DynamicObject();
+            root->setProperty ("players", fit.players);
+            root->setProperty ("most", fit.most);
+            root->setProperty ("fits", fit.fits());
+            root->setProperty ("room", fit.roomFor != nullptr ? fit.roomFor->roomId : String());
+            root->setProperty ("refused", engine.sceneRefusedNow (w[1].getIntValue()));
+            File (w.joinIntoString (" ", 2).unquoted()).replaceWithText (JSON::toString (var (root)));
+            return {};
+        }
         else if (verb == "places")
         {
             // places <file.json>: every player's place (StagePlaces.h), the undo, and what the engine last said
@@ -842,10 +908,47 @@ private:
             }
 
             root->setProperty ("canUndo", engine.canUndoMove());
+            root->setProperty ("roomUndoBlocked", engine.roomUndoBlocked());
             root->setProperty ("undoName", engine.undoMoveName());
             root->setProperty ("lastMove", lastMove);
             root->setProperty ("notice", engine.notice);
             root->setProperty ("room", engine.room().roomId);
+
+            {
+                // the band's room (Engine.h, "the band's room"): what the Stage's picker, its plate and the phones' /state will read
+                auto* band = new DynamicObject();
+                band->setProperty ("id", engine.room().roomId);
+                band->setProperty ("name", engine.room().name);
+                band->setProperty ("holds", engine.room().most);
+                band->setProperty ("players", engine.playerCount());
+                band->setProperty ("chosen", engine.roomChosen());
+                band->setProperty ("full", ! engine.canAddPlayer());
+                band->setProperty ("bigger", engine.biggerRoom() != nullptr ? engine.biggerRoom()->roomId : String());
+                band->setProperty ("suggested", engine.suggestedRoom() != nullptr ? engine.suggestedRoom()->roomId : String());
+                band->setProperty ("currentScene", engine.currentScene);
+                root->setProperty ("band", var (band));
+
+                auto* refused = new DynamicObject();   // the last scene refused for the room (scene -1: none)
+                refused->setProperty ("scene", engine.roomRefusal.scene);
+                refused->setProperty ("players", engine.roomRefusal.players);
+                refused->setProperty ("most", engine.roomRefusal.most);
+                refused->setProperty ("room", engine.roomRefusal.roomId);
+                root->setProperty ("roomRefusal", var (refused));
+
+                // what a refusal must leave as it was: how many Members, graph nodes and mixer slots there are
+                auto* made = new DynamicObject();
+                Array<var> slots;
+
+                for (auto* m : engine.members)
+                    slots.add (m->slot);
+
+                made->setProperty ("members", engine.members.size());
+                made->setProperty ("nodes", engine.audioGraph().getNumNodes());
+                made->setProperty ("connections", (int) engine.audioGraph().getConnections().size());
+                made->setProperty ("slots", slots);
+                root->setProperty ("made", var (made));
+            }
+
             File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
             return {};
         }
@@ -990,6 +1093,20 @@ private:
     }
 
     String lastMove;   // (the last station or undomove's answer)
+
+    static String roomWord (Engine::RoomMove m)
+    {
+        switch (m)
+        {
+            case Engine::RoomMove::ok:              return "ok";
+            case Engine::RoomMove::same:            return "same";
+            case Engine::RoomMove::unknownRoom:     return "unknownRoom";
+            case Engine::RoomMove::tooManyPlayers:  return "tooManyPlayers";
+            case Engine::RoomMove::recording:       return "recording";
+        }
+
+        return {};
+    }
 
     static String moveWord (stage::Move m)
     {

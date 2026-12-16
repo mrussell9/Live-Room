@@ -1167,6 +1167,15 @@ Member& Engine::addMember (InstrumentType type, bool acoustic)
     return *m;
 }
 
+Member* Engine::addPlayer (InstrumentType type, bool acoustic)
+{
+    // The room's limit, asked before anything is made: refused means nothing happened (no Member, no node, no slot).
+    if (! canAddPlayer())
+        return nullptr;
+
+    return &addMember (type, acoustic);
+}
+
 Array<Member*> Engine::attachmentsOf (int ownerId) const
 {
     Array<Member*> result;
@@ -1448,6 +1457,28 @@ bool Engine::canUndoMove() const
 
     const auto& last = moveUndo.back();
 
+    if (last.roomStep())   // a move to another room: while the band is still in that room, has the same players and fits the earlier one; not during a take
+    {
+        auto* earlier = stage::room (last.roomFrom);
+
+        if (earlier == nullptr || room().roomId != last.roomTo || ! pluginChangesAllowed()
+            || ! earlier->holds (playerCount()) || playerCount() != (int) last.seatsFrom.size())
+            return false;
+
+        for (auto& [uid, place] : last.seatsFrom)
+        {
+            auto here = false;
+
+            for (auto* m : members)
+                here = here || (m->ownerId == 0 && m->uid == uid);
+
+            if (! here)
+                return false;
+        }
+
+        return true;
+    }
+
     if (last.pictureTo >= 0 || last.ampStep)   // a picture, or an amp picture: while the instrument is here and still looks as that step left it
     {
         if (! pluginChangesAllowed())
@@ -1480,12 +1511,21 @@ bool Engine::canUndoMove() const
     return last.from.isEmpty() || playerAt (last.from) == nullptr;
 }
 
+bool Engine::roomUndoBlocked() const
+{
+    return ! moveUndo.empty() && moveUndo.back().roomStep() && ! canUndoMove();
+}
+
 String Engine::undoMoveName() const
 {
     if (! canUndoMove())
         return {};
 
     const auto& last = moveUndo.back();
+
+    if (last.roomStep())   // "Undo move to the Big room" (Design/09-rooms.md R2.8)
+        if (auto* to = stage::room (last.roomTo))
+            return "Undo move to the " + to->name;
 
     for (auto* m : members)
         if ((last.pictureTo >= 0 || last.ampStep) ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
@@ -1499,14 +1539,39 @@ bool Engine::undoMove()
 {
     if (! canUndoMove())
     {
-        if (! moveUndo.empty())
-            moveUndo.pop_back();   // (the room has changed since: that move cannot be taken back)
+        // (the room has changed since: that move cannot be taken back. A move to another room that is only waiting
+        //  for Stop is kept: it can be taken back when the take is over)
+        if (! moveUndo.empty() && ! (moveUndo.back().roomStep() && ! pluginChangesAllowed()))
+            moveUndo.pop_back();
 
         return false;
     }
 
     const auto last = moveUndo.back();
     moveUndo.pop_back();
+
+    if (last.roomStep())
+    {
+        // Back to the earlier room, everyone where they stood there. As setRoom: only the room and the places change.
+        forgetRefusal();                          // (as setRoom: a scene refused for the room the band now leaves)
+        bandRoom = stage::room (last.roomFrom);   // (canUndoMove: it is a room of this build)
+
+        for (auto* m : members)
+            if (m->ownerId == 0)
+            {
+                m->station = {};
+
+                for (auto& [uid, place] : last.seatsFrom)
+                    if (uid == m->uid)
+                        m->station = place;
+            }
+
+        seatedOnce = false;   // (put back on purpose: nothing to say)
+        seatEveryone();       // (a place a player can no longer stand at, after a change of kind, gives the order)
+        dirty = true;
+        sendChangeMessage();
+        return true;
+    }
 
     if (last.ampStep)
     {
@@ -1658,6 +1723,187 @@ void Engine::standAtIfFree (Member& player, const String& station)
     seatEveryone();
     dirty = true;
     sendChangeMessage();
+}
+
+//==============================================================================
+// The band's room (Engine.h; docs/rooms-plan.md sections 4, 6 and 7). Message thread only: the room is a picture and a
+// limit on the number of players, and nothing below makes, removes or rewires a node or stores a value the audio thread reads.
+int Engine::playerCount() const
+{
+    auto count = 0;
+
+    for (auto* m : members)
+        count += m->ownerId == 0 ? 1 : 0;
+
+    return count;
+}
+
+bool Engine::canAddPlayer() const
+{
+    return room().most <= 0 || playerCount() < room().most;
+}
+
+const stage::Plan* Engine::biggerRoom() const
+{
+    auto past = false;   // (stage::rooms() is smallest first: only the rooms after the band's are bigger)
+
+    for (auto& r : stage::rooms())
+    {
+        if (past && r.holds (playerCount() + 1))
+            return &r;
+
+        past = past || &r == bandRoom;
+    }
+
+    return nullptr;
+}
+
+std::vector<stage::Player> Engine::seatedIn (const stage::Plan& plan) const
+{
+    Array<Member*> players;
+    auto band = bandForSeating (*this, players);
+
+    for (auto& p : band)
+        p.station = {};   // (places are not carried from room to room: docs/rooms-plan.md 7.2)
+
+    stage::seat (plan, band);
+    return band;
+}
+
+const stage::Plan* Engine::suggestedRoom() const
+{
+    const auto players = playerCount();
+
+    if (players == 0)
+        return nullptr;
+
+    const stage::Plan* best = nullptr;
+    auto fewestOut = 0;
+
+    for (auto& r : stage::rooms())   // smallest first, so of two that seat as many the smaller is kept
+    {
+        if (! r.holds (players))
+            continue;
+
+        auto out = 0;
+
+        for (auto& p : seatedIn (r))
+            out += p.station.isEmpty() ? 1 : 0;
+
+        if (best == nullptr || out < fewestOut)
+        {
+            best = &r;
+            fewestOut = out;
+        }
+    }
+
+    return best;   // (never nullptr here: the Big room holds any number)
+}
+
+Engine::RoomFit Engine::canSetRoom (const String& roomId) const
+{
+    RoomFit fit;
+    fit.players = playerCount();
+    auto* target = stage::room (roomId);
+
+    if (target == nullptr)
+        return fit;   // (unknownRoom)
+
+    fit.most = target->most;
+    const auto own = target == bandRoom && roomIsChosen;
+
+    if (! own && ! target->holds (fit.players) && pluginChangesAllowed())
+    {
+        fit.answer = RoomMove::tooManyPlayers;
+        return fit;
+    }
+
+    // who would have no place there by their kind (for the band's own room: who has none now)
+    Array<Member*> players;
+    const auto now = bandForSeating (*this, players);
+    const auto there = own ? now : seatedIn (*target);
+
+    for (int i = 0; i < players.size(); ++i)
+        if (there[(size_t) i].station.isEmpty())
+        {
+            fit.notSeated.add (players[i]->name);
+            fit.notSeatedKind.push_back (there[(size_t) i].kind);
+        }
+
+    // (during a take every card says the same thing, whatever else is true of it: Design/09-rooms.md R2.3)
+    fit.answer = own ? RoomMove::same : ! pluginChangesAllowed() ? RoomMove::recording : RoomMove::ok;
+    return fit;
+}
+
+Engine::RoomMove Engine::setRoom (const String& roomId)
+{
+    const auto fit = canSetRoom (roomId);
+
+    if (fit.answer != RoomMove::ok)
+        return fit.answer;   // (refused: nothing has changed)
+
+    if (roomIsChosen)   // (a new band's first choice is not a step: there is no room to go back to)
+    {
+        StationMove step;
+        step.roomFrom = room().roomId;
+        step.roomTo = roomId;
+
+        for (auto* m : members)
+            if (m->ownerId == 0)
+                step.seatsFrom.push_back ({ m->uid, m->station });
+
+        moveUndo.push_back (std::move (step));
+
+        if (moveUndo.size() > 50)
+            moveUndo.erase (moveUndo.begin());
+    }
+
+    forgetRefusal();   // (a scene refused for the room that was: its notice and its button's numbers are no longer true)
+
+    // The room, and where everyone stands in it: nothing else. No Member is made or removed, no node, connection, gain,
+    // send, slot or mix is touched, and there is no touch(): updateMixer reads nothing a room changes (as setStation).
+    auto* target = stage::room (roomId);
+    const auto moved = target != bandRoom;   // (false: a new band choosing the Big room, whose rules it was under already)
+    bandRoom = target;
+    roomIsChosen = true;
+
+    if (moved)   // (a first choice of the room the band is in keeps the places set meanwhile)
+    {
+        for (auto* m : members)
+            m->station = {};
+
+        seatedOnce = false;   // (everyone moved, on purpose: "now stands at" is not said for this one pass)
+        seatEveryone();
+    }
+
+    dirty = true;
+    sendChangeMessage();
+    return RoomMove::ok;
+}
+
+Engine::SceneFit Engine::sceneFit (int index) const
+{
+    SceneFit fit;
+    fit.most = room().most;
+    auto* scene = scenes[index];
+
+    if (scene == nullptr)
+        return fit;
+
+    for (auto* e : scene->band->getChildWithTagNameIterator ("Member"))
+        fit.players += e->getIntAttribute ("owner", 0) == 0 ? 1 : 0;
+
+    if (room().holds (fit.players))
+    {
+        fit.roomFor = bandRoom;
+        return fit;
+    }
+
+    for (auto& r : stage::rooms())   // smallest first
+        if (fit.roomFor == nullptr && r.holds (fit.players))
+            fit.roomFor = &r;
+
+    return fit;
 }
 
 void Engine::rememberLevels()
@@ -1831,6 +2077,11 @@ Member* Engine::addSavedMember (const String& uid)
     for (auto* m : members)   // already here
         if (m->ownerId == 0 && m->uid == uid)
             return m;
+
+    // A saved player is a player: refused in a full room, before a number is given out or anything of theirs is made
+    // (docs/rooms-plan.md 6.1). Whoever calls asks canAddPlayer() to tell this from "no such player".
+    if (! canAddPlayer())
+        return nullptr;
 
     // They come back with new numbers (the old ones may have been reused since), so anything that refers
     // to one of their own things by number is renumbered to match.
@@ -4061,6 +4312,12 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
     mainOutput = band.getIntAttribute ("mainOutput", stereoOutput);
 
+    // A band or a scene saved in another room: its places are that room's, and are dropped (docs/rooms-plan.md 5.4), so
+    // whoever it brings in is seated by this room's orders. (No place id is in two rooms, so an id from elsewhere would
+    // give the order in any case: this is the second lock on the same door.) The room itself never follows a Band:
+    // `stageRoom` is read as the band's room in load() only, and recalling a scene never changes the room.
+    const auto otherRoomsPlaces = band.getStringAttribute ("stageRoom") != room().roomId;
+
     Array<int> wanted, unwanted, noAmpSpot;   // noAmpSpot: whose saved form has no place for an amp in the first room's row (ampX)
 
     for (auto* e : band.getChildWithTagNameIterator ("Member"))
@@ -4098,6 +4355,9 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
         nextId = jmax (nextId, id + 1);
         readMember (*m, *e, band, withVelocityCurves);
+
+        if (otherRoomsPlaces)
+            m->station = {};
 
         if (e->getDoubleAttribute ("ampX", -1.0) < 0.0)   // (read for the rule below only: no Member holds it any more)
             noAmpSpot.add (m->id);
@@ -4206,12 +4466,38 @@ static bool sameSamples (const superior::Kit& a, const superior::Kit& b)
 
 String Engine::sceneRefusedNow (int index) const
 {
+    auto forRoom = false;
+    return sceneRefusal (index, forRoom);
+}
+
+String Engine::sceneRefusal (int index, bool& forRoom) const
+{
+    forRoom = false;
     auto* scene = scenes[index];
 
-    if (scene == nullptr || pluginChangesAllowed())
+    if (scene == nullptr)
         return {};
 
-    const auto& band = *scene->band;
+    // During a take the take's own reasons come first (sceneRefusedByTake, below: a scene with too many players for the
+    // room adds a player, which they refuse with "Press Stop first.").
+    if (const auto why = pluginChangesAllowed() ? String() : sceneRefusedByTake (*scene); why.isNotEmpty())
+        return why;
+
+    // At any time: a scene with more players than the band's room holds is refused whole, before anything is touched
+    // (docs/rooms-plan.md 7.4; the words are Design/09-rooms.md R5's). The Big room refuses none.
+    if (const auto fit = sceneFit (index); ! fit.fits())
+    {
+        forRoom = true;
+        return scene->name + " was not recalled: it has " + String (fit.players) + " players, and the " + room().name
+             + " holds " + (fit.most == 1 ? String ("one player") : String (fit.most)) + ".";
+    }
+
+    return {};
+}
+
+String Engine::sceneRefusedByTake (const Scene& scene) const
+{
+    const auto& band = *scene.band;
     const auto saved = [&band] (int id) -> const XmlElement*
     {
         for (auto* e : band.getChildWithTagNameIterator ("Member"))
@@ -4290,6 +4576,8 @@ String Engine::sceneRefusedNow (int index) const
 
 void Engine::forgetRefusal()
 {
+    roomRefusal = {};
+
     if (const auto said = std::exchange (refusal, String()); said.isNotEmpty() && said == notice)   // (not somebody else's, put there since)
     {
         notice.clear();
@@ -4302,10 +4590,19 @@ bool Engine::recallScene (int index)
 {
     forgetRefusal();
 
-    if (const auto why = sceneRefusedNow (index); why.isNotEmpty())
+    auto forRoom = false;
+
+    if (const auto why = sceneRefusal (index, forRoom); why.isNotEmpty())
     {
         notice = refusal = why;   // (the same words for the keys, the setlist's buttons and a test copy's `scene`)
         noticeUntil = Time::getMillisecondCounterHiRes() + 8000.0;
+
+        if (forRoom)   // (and not for the take, whose reasons come first): what the Stage's notice needs for its one button
+        {
+            const auto fit = sceneFit (index);
+            roomRefusal = { index, fit.players, fit.most, fit.roomFor != nullptr ? fit.roomFor->roomId : String() };
+        }
+
         sendChangeMessage();
         return false;
     }
@@ -4344,6 +4641,7 @@ void Engine::deleteScene (int index)
 {
     if (isPositiveAndBelow (index, scenes.size()))
     {
+        forgetRefusal();   // (roomRefusal names a scene by its number, which this changes)
         scenes.remove (index);
         currentScene = currentScene == index ? -1 : currentScene > index ? currentScene - 1 : currentScene;
         touch();
@@ -4356,6 +4654,7 @@ void Engine::moveScene (int index, int delta)
 
     if (isPositiveAndBelow (index, scenes.size()) && isPositiveAndBelow (target, scenes.size()))
     {
+        forgetRefusal();   // (roomRefusal names a scene by its number, which this changes)
         scenes.swap (index, target);
         currentScene = currentScene == index ? target : currentScene == target ? index : currentScene;
         touch();
@@ -4429,6 +4728,9 @@ void Engine::save()
         root->setAttribute ("studioColourScheme", studioColourScheme);
         root->setAttribute ("anyPlugin", anyPlugin);
 
+        if (! roomIsChosen)   // (a new band saved before its room is chosen: the picker is shown again; never written otherwise)
+            root->setAttribute ("roomNotChosen", true);
+
         for (auto* scene : scenes)
         {
             auto* e = root->createNewChildElement ("Scene");
@@ -4493,6 +4795,20 @@ void Engine::load()
             noticeUntil = Time::getMillisecondCounterHiRes() + 30000.0;
         }
 
+        // A new band (no file, or one that could not be read and started empty): the Big room's rules until a room is
+        // chosen, which is when the Stage shows its picker (docs/rooms-plan.md section 4 and 10.1).
+        bandRoom = &stage::bigRoom();
+        roomIsChosen = false;
+
+        // A test copy only (its own data folder): LIVEROOM_TEST_ROOM names the room such a band starts in, as if the
+        // picker had been answered, so a check that starts on an empty folder is not met by it (Tests/lr.py start).
+        if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+            if (auto* asked = stage::room (SystemStats::getEnvironmentVariable ("LIVEROOM_TEST_ROOM", {})))
+            {
+                bandRoom = asked;
+                roomIsChosen = true;
+            }
+
         return;
     }
 
@@ -4505,8 +4821,16 @@ void Engine::load()
     // A band saved before places, or for another room: everyone is seated again (by the orders of preference), and the
     // file is copied aside before it is first written (see save). Each has its own name, so a band that has come through
     // both keeps both copies.
+    //
+    // The band's room is the file's stageRoom (docs/rooms-plan.md section 4): one of this build's three, or else the Big
+    // room, where every band was before there were three (no stageRoom: a band from before places; woodroom-a, or an id
+    // this build does not know: "another room", its stations dropped). A band that never changes room is written back
+    // with the attribute it had. Only a new band's file says roomNotChosen.
     const auto savedRoom = root->getStringAttribute ("stageRoom");
-    const auto otherRoom = savedRoom.isNotEmpty() && savedRoom != room().roomId;
+    const auto* knownRoom = stage::room (savedRoom);
+    bandRoom = knownRoom != nullptr ? knownRoom : &stage::bigRoom();
+    roomIsChosen = ! root->getBoolAttribute ("roomNotChosen", false);
+    const auto otherRoom = savedRoom.isNotEmpty() && knownRoom == nullptr;
     stationBackupDue = savedRoom.isEmpty() ? "session.xml.before-stations" : otherRoom ? "session.xml.before-" + room().roomId : String();
 
     if (otherRoom)
