@@ -1362,7 +1362,7 @@ function addRefresh() {
 function chooseNewMember() {
   if (roomFull()) return;
   openChoices('Add a player', [
-    { heading: 'Saved members', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => addPlayer({ a: 'addSaved', uid: m.uid }) })) },
+    { heading: 'Saved players', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => addPlayer({ a: 'addSaved', uid: m.uid }) })) },
     { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => addPlayer({ a: 'addMember', type, acoustic }) })) }
   ], roomFull);
 }
