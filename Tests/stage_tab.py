@@ -281,7 +281,7 @@ try:
     def unrecorded():
         run('do stagetab pick unrecorded on', 'wait 300')
         d = dump()
-        d['over the room'] = d['notice']
+        d['over the room'] = d.get('notice', '')   # (the Stage writes nothing over the room: the sign has the list, S3.1)
         d['notice'] = '\n'.join(needs()['list'])   # (the list behind the sign: every one of them, with the reason)
         left_out = {(owner(m['player'])['name'], rig(r['id'])['label']) for m in d['markers'] for r in m['rows'] if not r['standby'] and not r['records']}
         recorded = {(owner(m['player'])['name'], rig(r['id'])['label']) for m in d['markers'] for r in m['rows'] if r['records']}
@@ -290,7 +290,7 @@ try:
     d, left_out, recorded = unrecorded()
     said = d['notice']
     check('Studio would leave out Pat\'s electric (%s)' % sorted(left_out), ('Pat', 'Electric') in left_out)
-    check('the list names every one of them, and nothing is written over the room (%r)' % said, all(named(said, w, l) for w, l in left_out) and d['over the room'] == '' and d['noticeRect'] is None)
+    check('the list names every one of them, and nothing is written over the room (%r)' % said, all(named(said, w, l) for w, l in left_out) and d['over the room'] == '' and d.get('noticeRect') is None)
     check('...and none that would be recorded (%s)' % sorted(recorded), not any(named(said, w, l) for w, l in recorded))
     check('...with the reason the marker gives: "Pat\'s electric (no input chosen)"', "Pat's electric is not being recorded: no input chosen." in said)
     check('...a standby instrument is not named (Yash\'s acoustic)', not named(said, 'Yash', 'Acoustic'))
@@ -328,7 +328,7 @@ try:
     run('do stagetab pick unrecorded off', 'wait 400')
     d = dump()
     check('at Stop the list says "will not be" instead (%r)' % needs()['list'], needs()['list'] and not any('not being recorded' in t for t in needs()['list']))
-    check('at Stop it goes, and the rows read as before (%r)' % mrow(d, PR)['line'], d['notice'] == '' and d['noticeRect'] is None and 'not being recorded' not in mrow(d, PR)['line'])
+    check('at Stop it goes, and the rows read as before (%r)' % mrow(d, PR)['line'], d.get('notice', '') == '' and d.get('noticeRect') is None and 'not being recorded' not in mrow(d, PR)['line'])
 
     # --- their gear: names
     SR = new[0]['rig'][0]['id']
@@ -365,7 +365,7 @@ try:
     check('on No input again it is left out again, the same sentence as before', rig(electric)['input'] == -1 and d3['notice'] == d['notice'] and ('Yash', 'Electric') in left3)
     run('do stagetab pick unrecorded off', 'wait 300')
     d = dump()
-    check('at Stop its row reads "No input chosen" again (%r)' % mrow(d, electric)['line'], d['notice'] == '' and mrow(d, electric)['line'] == 'No input chosen' and mrow(d, electric)['dot'] == 'orange')
+    check('at Stop its row reads "No input chosen" again (%r)' % mrow(d, electric)['line'], d.get('notice', '') == '' and mrow(d, electric)['line'] == 'No input chosen' and mrow(d, electric)['dot'] == 'orange')
     run('do stagetab live %d' % acoustic, 'wait 500')
     row = mrow(dump(), electric)
     check('on standby, the missing input is grey, not orange (%r, %s)' % (row['line'], row['dot']), not rig(electric)['live'] and row['line'] == 'No input chosen' and row['dot'] == 'grey')

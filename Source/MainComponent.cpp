@@ -7,7 +7,6 @@
 #include "MixerPanel.h"
 #include "StagePanel.h"
 #include "StageArt.h"
-#include "PluginEmbedTrial.h"   // EMBED TRIAL
 #include "AmpPage.h"
 
 namespace
@@ -1778,13 +1777,6 @@ MainComponent::MainComponent()
     }
    #endif
 
-    // EMBED TRIAL (PluginEmbedTrial.h): only in a test copy started with LIVEROOM_EMBED_TRIAL=1
-    if (PluginEmbedTrial::wanted())
-    {
-        embedTrial = std::make_unique<PluginEmbedTrial> (engine, stage->room, *this, [this] { return stage->selected(); }, [this] (int id) { stage->select (id); });
-        engine.editors.onLeavingStage = [this] (int id) { embedTrial->pluginGoing (id); };
-    }
-
     // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
         MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
@@ -1805,8 +1797,6 @@ MainComponent::~MainComponent()
    #endif
 
     setApplicationCommandManagerToWatch (nullptr);
-    engine.editors.onLeavingStage = nullptr;   // EMBED TRIAL
-    embedTrial.reset();               // (its editors go before the Stage and the engine do)
     studioView.reset();   // (it listens to the engine, so it goes first)
     engine.studio().removeChangeListener (this);
     engine.removeChangeListener (this);
@@ -2132,7 +2122,7 @@ void MainComponent::updateNeeds()
 {
     // S3.1: a take must not lose a player unnoticed. This player's first, then whoever a take would lose, in the strip's
     // order. The Studio tab has no Record take (its Record is the armed tracks), so before a band take it says nothing.
-    if (stage == nullptr || recordBand == nullptr || needsSign == nullptr || ! stage->screens)
+    if (stage == nullptr || recordBand == nullptr || needsSign == nullptr)
         return;
 
     const auto take = stage->take();
@@ -2490,11 +2480,11 @@ void MainComponent::tabChanged()
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
     // the selection goes with the switch, both ways (one instrument selected on the Stage is that channel in the Mixer)
-    // (nobody selected on the Stage, Player settings closed: nobody on the Mixes tab either, so coming back does not open it)
+    // (nobody selected on the Stage, the whole room: nobody on the Mixes tab either, so coming back does not open a screen)
     const auto handOver = show && ! mixerShown;
 
-    // (with a player's screen: only while one is open. The whole room stays the whole room: revision S)
-    if (! show && mixerShown && mixer->selected() != 0 && (! stage->screens || stage->selected() != 0))
+    // (only while a player's screen is open. The whole room stays the whole room: revision S)
+    if (! show && mixerShown && mixer->selected() != 0 && stage->selected() != 0)
         stage->select (mixer->selected());
 
     mixerShown = show;
@@ -2528,12 +2518,6 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
 
 bool MainComponent::testWindow (const StringArray& words, String& result)
 {
-    if (words[0] == "embed" && embedTrial != nullptr)   // EMBED TRIAL: embed <verb> ... (PluginEmbedTrial::test)
-    {
-        result = embedTrial->test (words);
-        return true;
-    }
-
     if (words[0] == "hover")   // hover <x> <y> (window coordinates): as if the pointer rested there, for the help line
     {
         const Point<int> at (words[1].getIntValue(), words[2].getIntValue());

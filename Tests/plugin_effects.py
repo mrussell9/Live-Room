@@ -97,7 +97,7 @@ f = lr.WORK + '/empty_session.xml'; os.makedirs(lr.WORK, exist_ok=True); open(f,
 lr.fixture_band(f, real_plugins=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-os.environ.pop('LIVEROOM_EMBED_TRIAL', None); os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
+os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
 lr.start(wait_for_kit=False); time.sleep(2); settle()
 try:
     say('Mac locked: %s' % locked())

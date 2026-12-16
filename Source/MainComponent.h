@@ -343,9 +343,6 @@ public:
     Point<float> lastPointer { -1.0f, -1.0f };
     std::function<String (int ownerId, const String& place)> refusalOf;   // why a player cannot be dropped at a place ("Mason plays drums.")
     int selectedMemberId = 0;                                          // the selected instrument (selectedId is its player)
-    /** The Add player sheet: every free place it could seat its player at lit, `chosen` with the 2 pt edge and an offer
-        reading `label` (empty places: nothing lit). */
-    void lightPlaces (const StringArray& places, const String& chosen, const String& label);
     /** Stands at's highlighted row: that place lit as a drop target, the player there outlined; and the player's own
         place with its dashed edge while the menu is open (empty: nothing). */
     void lightMenuPlace (int ownerId, const String& place);
@@ -383,8 +380,6 @@ private:
     std::vector<Tag> tags;                             // in-room players' name tags, as last drawn (nearest last)
     int hoverOwner = 0, hoverMember = 0, hoverPiece = -1;
     String hoverFree;                                  // a free place under the pointer (offered)
-    StringArray litPlaces;                             // the Add player sheet's places
-    String litChosen, litLabel;
     int menuOwner = 0;                                 // Stands at's menu is open for this player...
     String menuPlace;                                  // ...with this place highlighted
     std::map<int, double> flashes;                     // tags lit since (ms)
@@ -722,7 +717,6 @@ private:
     String takeWords;                  // recordingWords, worked out once a take is under way (it does not change while it runs)
     bool takeWordsFixed = false;
     int ticks = 0;
-    std::unique_ptr<class PluginEmbedTrial> embedTrial;   // EMBED TRIAL (PluginEmbedTrial.h): null unless a test copy asks for it
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

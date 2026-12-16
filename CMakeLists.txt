@@ -37,22 +37,19 @@ juce_generate_juce_header(LiveRoom)
 
 # The sources only one platform builds, each named where it stands in the list below. Source/Platform.h declares
 # every function that has a body for each platform, and says which the shared code calls.
-# Mac: a player's plugin window standing in the Stage (PluginScreen), the trial that came before it (PluginEmbedTrial),
-# the room pictures composed with CoreGraphics (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
+# Mac: a player's plugin window standing in the Stage (PluginScreen), the room pictures composed with CoreGraphics
+# (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
 # Windows: Source/win/ (the plan's 2.1 and 2.3, step W1): PlatformWin.cpp answers what Platform.h asks of every
-# platform, StageArtWin.cpp is the room with no pictures, PluginScreenWin.cpp and PluginEmbedTrialWin.cpp say "not
-# here" so that the shared lines which ask for a plugin's place and for the trial link as they are.
+# platform, StageArtWin.cpp is the room with no pictures, PluginScreenWin.cpp says "not here" so that the shared
+# lines which ask for a plugin's place link as they are.
 if(APPLE)
-    set(LIVEROOM_EMBED_TRIAL   Source/PluginEmbedTrial.cpp)
     set(LIVEROOM_PLUGIN_SCREEN Source/PluginScreen.cpp)
     set(LIVEROOM_STAGE_ART     Source/StageArt.cpp)
     set(LIVEROOM_NATIVE
-        Source/PluginEmbedTrial.mm
         Source/PluginScreen.mm
         Source/Snapshot.mm
         Source/mac/PlatformMac.cpp)
 elseif(WIN32)
-    set(LIVEROOM_EMBED_TRIAL   Source/win/PluginEmbedTrialWin.cpp)   # (the trial is not here: wanted() answers no)
     set(LIVEROOM_PLUGIN_SCREEN Source/win/PluginScreenWin.cpp)       # (a place that answers no: a plugin opens in its own window)
     set(LIVEROOM_STAGE_ART     Source/win/StageArtWin.cpp)
     set(LIVEROOM_NATIVE        Source/win/PlatformWin.cpp)
@@ -64,7 +61,6 @@ target_sources(LiveRoom PRIVATE
     Source/Main.cpp
     Source/Engine.cpp
     Source/PluginEditors.cpp
-    ${LIVEROOM_EMBED_TRIAL}       # EMBED TRIAL (with the .mm below)
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
@@ -80,7 +76,6 @@ target_sources(LiveRoom PRIVATE
     Source/StageTint.cpp          # (a pedal's paint, docs/room-pedals-plan.md section 6: shared, plain C++)
     Source/StageRoom.cpp
     Source/Credits.cpp
-    Source/InspectorList.cpp
     Source/Remote.cpp
     Source/DrumNotes.cpp
     Source/DrumNotesPanel.cpp

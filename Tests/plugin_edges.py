@@ -132,7 +132,7 @@ def begin(band=True):
     lr.fixture_band(f, real_plugins=True)
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    os.environ.pop('LIVEROOM_EMBED_TRIAL', None); os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
+    os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
     pid = lr.start(wait_for_kit=False); time.sleep(2); settle(); return pid
 def restart():
     """quit (the way the helper does, which gives the copy time to save) and start again on the same data"""
@@ -161,8 +161,8 @@ def part_scenes():
         check('...nothing changed: Tone King runs and does not load', rigs()[G]['plugin'] == TK and not rigs()[G].get('loading') and d['scene'] == 0, (rigs()[G]['plugin'], d['scene']))
     d = stagedump(); pl = d['screen']['plugin']
     say('        (the refusal is Engine::notice, drawn in the window\'s status line at the bottom, not by the Stage: its place is not in the Stage dump)')
-    say('        with the refusal showing: Stage notice rect %s; the plugin view live %s, host views in sight %s, covers %s' % (d['noticeRect'], pl['live'], pl['hostViewsVisible'], pl.get('covers')))
-    nr = d['noticeRect']; area = pl.get('inWindow') or pl.get('areaInWindow')
+    say('        with the refusal showing: Stage notice rect %s; the plugin view live %s, host views in sight %s, covers %s' % (d.get('noticeRect'), pl['live'], pl['hostViewsVisible'], pl.get('covers')))
+    nr = d.get('noticeRect'); area = pl.get('inWindow') or pl.get('areaInWindow')
     if nr and pl['live'] and area:
         over = not (nr['x'] + nr['w'] <= area['x'] or area['x'] + area['w'] <= nr['x'] or nr['y'] + nr['h'] <= area['y'] or area['y'] + area['h'] <= nr['y'])
         check('the notice does not lie over a live plugin view (the rule: whatever would cover it hides it first)', not over, (nr, area, pl['live']))
@@ -345,7 +345,7 @@ def part_remove():
     lr.cmd(a='removeMember', owner=B, id=B, wait=1.0); st = stage()
     check('the player whose editor is kept hidden removed by a phone: alive, the editor let go', alive() and B not in rigs() and B not in kept(st), (kept(st),))
     lr.cmd(a='removeMember', owner=X, id=X, wait=1.0); time.sleep(0.5); d = stagedump()
-    check('and the player whose plugin is showing, removed by a phone: alive, the screen does not hold a plugin (screen %s)' % d['screens'], alive() and X not in rigs() and not d['screen']['plugin']['live'], (d['screen']['plugin']['live'], d['screens']))
+    check('and the player whose plugin is showing, removed by a phone: alive, the screen does not hold a plugin (plugin screens %s)' % d['screen']['plugin'].get('screens'), alive() and X not in rigs() and not d['screen']['plugin']['live'], (d['screen']['plugin']['live'], d['screen']['plugin'].get('screens')))
     # own window
     Y = add_player('Guitar', TK); settle(); lr.cmd(a='window', id=Y, wait=1.5)
     say('        (the window was asked for by a phone; the rig row has no field that says it opened: the next check is only that removing the player with it open is survived)')

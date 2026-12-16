@@ -181,17 +181,6 @@ void RoomComponent::flashTag (int ownerId)
     repaint();
 }
 
-void RoomComponent::lightPlaces (const StringArray& places, const String& chosen, const String& label)
-{
-    if (litPlaces == places && litChosen == chosen && litLabel == label)
-        return;
-
-    litPlaces = places;
-    litChosen = chosen;
-    litLabel = label;
-    repaint();
-}
-
 void RoomComponent::lightMenuPlace (int ownerId, const String& place)
 {
     if (menuOwner == ownerId && menuPlace == place)
@@ -695,14 +684,6 @@ void RoomComponent::artPaint (Graphics& g)
         if (menuPlace.isNotEmpty() && acceptsDrop (menuOwner, menuPlace, &swapOutline))
             patch (menuPlace, 0.26f, Edge::wide, ui::sel);
     }
-    else if (! litPlaces.isEmpty())
-    {
-        for (auto& place : litPlaces)
-            if (place != litChosen)
-                patch (place, 0.14f, Edge::thin, rim);
-
-        patch (litChosen, 0.26f, Edge::wide, ui::sel);
-    }
     else if (hoverFree.isNotEmpty())
     {
         patch (hoverFree, 0.18f, Edge::thin, rim);
@@ -852,9 +833,7 @@ void RoomComponent::artPaint (Graphics& g)
 
     if (dragged == nullptr && menuPlayer == nullptr)
     {
-        if (! litPlaces.isEmpty() && litChosen.isNotEmpty())
-            offer (litChosen, litLabel);
-        else if (hoverFree.isNotEmpty())
+        if (hoverFree.isNotEmpty())
             if (auto* place = cat.place (hoverFree))
                 offer (hoverFree, offerWords (place->kind));
     }
@@ -1026,9 +1005,6 @@ var RoomComponent::describe() const
     }
     o->setProperty ("selected", selectedId);
     o->setProperty ("selectedMember", selectedMemberId);
-    o->setProperty ("lit", litPlaces);
-    o->setProperty ("litChosen", litChosen);
-    o->setProperty ("litLabel", litLabel);
     o->setProperty ("menuOwner", menuOwner);
     o->setProperty ("menuPlace", menuPlace);
     o->setProperty ("dragging", dragging());

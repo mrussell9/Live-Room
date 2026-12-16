@@ -65,7 +65,7 @@ try:
 
     print('== the live room')
     d = dump()
-    check('the app opens on the live room: no screen, no thin strip', d['screens'] and not d['screen']['open'] and not d['screen']['visible'] and d['thin'] is None and d['selected'] == 0)
+    check('the app opens on the live room: no screen, no thin strip', not d['screen']['open'] and not d['screen']['visible'] and d['thin'] is None and d['selected'] == 0)
     check('its help line says what a click and a drag do', d['idleHelp'] == 'Click a player: their gear. Double-click: their sound. Drag a player to move them.', d['idleHelp'])
     shot('01-whole-room')
 

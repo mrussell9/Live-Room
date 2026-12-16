@@ -141,8 +141,8 @@ try:
     d = dump()
     run('do stagetab windowdump %s/window.json' % DRIVE)
     left = json.load(open(DRIVE + '/window.json'))['needs']
-    check('while recording, the list behind the sign names Yash\'s electric, and nothing is written over the room (%s, %r)' % (left['list'], d['notice']),
-          any(t.startswith("Yash's electric is not being recorded: no input chosen.") for t in left['list']) and d['notice'] == '' and left['sign'].endswith('left out'))
+    check('while recording, the list behind the sign names Yash\'s electric, and nothing is written over the room (%s, %r)' % (left['list'], d.get('notice', '')),
+          any(t.startswith("Yash's electric is not being recorded: no input chosen.") for t in left['list']) and d.get('notice', '') == '' and left['sign'].endswith('left out'))
     run('do stagetab pick unrecorded off', 'wait 300')
     lr.cmd(a='input', id=el['id'], ch=el['input'], wait=0.4)
     # a player whose mix plays from nowhere: the marker says so

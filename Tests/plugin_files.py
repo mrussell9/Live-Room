@@ -97,7 +97,7 @@ def start():
         if not others(): break
         time.sleep(1)
     os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
-    os.environ.pop('LIVEROOM_EMBED_TRIAL', None); os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
+    os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
     pid = lr.start(wait_for_kit=False); time.sleep(2); settle(); return pid
 
 # ---- the files ------------------------------------------------------------------------------------------------
