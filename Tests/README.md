@@ -23,6 +23,7 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     python3 Tests/umc_six_amps.py --dry-run   # P7, the room check (docs/room-check-d8-p7.md): six amps, Superior Drummer, boards at the band's limit, every Doubler on, scenes and footswitches, ten minutes on the band's interface at 64 samples (no --dry-run), muted; --dry-run is 20 s on the Mac's own output at 512. Refuses while the installed app or another copy runs. Low Power Mode (optional): run it on battery with the mode turned on by the owner (never by a script) and `--label`
     python3 Tests/umc_guitar_doubler.py --dry-run   # D8, guided by the keyboard, unmuted on the interface: counts of the Doubler's attacks for each way of playing, which way to move the detector; only counts and notes are kept, no audio
     python3 Tests/amp_wide_path.py            # the built-in amp reads its sounds from a folder named with letters beyond ASCII (on Windows a narrow path lost them: docs/windows-port-plan.md 2.2)
+    python3 Tests/denormal_blocks.py          # denormals on the audio thread (docs/windows-port-plan.md 2.5): a song of its own whose clips are numbers below a float's ordinary form; what a device block costs with them against ordinary clips, and on Windows the Main mix holds nothing but 0 (the whole block runs with them off there); a band of its own, muted (no kit needed)
 
 Don't rebuild while a copy is running: relinking the app stops the copy.
 
