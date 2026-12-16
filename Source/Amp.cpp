@@ -4,6 +4,13 @@
 
 #if JUCE_WINDOWS
  #include "Platform.h"   // (what the Mac's three headers below are for is asked of platform:: there: Source/win/PlatformWin.cpp)
+ // Windows: the whole program is built for a processor with AVX2 (CMakeLists.txt, LIVEROOM_ARCH; docs/windows-port-plan.md
+ // 2.5.1), and this line stops a build that is not. A file's own options only add to its target's, so it speaks for
+ // every file of the target LiveRoom, JUCE's among them. Source/win/NamBuiltAs.cpp says the same for Core's target,
+ // and Source/win/StartCheck.c is the one file built the other way.
+ #ifndef __AVX2__
+  #error "Live Room for Windows is built with /arch:AVX2 on the whole program (docs/windows-port-plan.md 2.5.1): this file is being built without it."
+ #endif
 #else
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
@@ -18,6 +25,12 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 #include "NAM/activations.h"
+
+#if JUCE_WINDOWS
+ // Eigen lays its types out by what the compiler is told: lined up to 32 bytes with AVX2, as Core's objects are built
+ // (Source/win/NamBuiltAs.cpp has the same line). 16 here would be two layouts in one program, and no word said.
+ static_assert (EIGEN_MAX_ALIGN_BYTES == 32, "Eigen in Amp.cpp is not laid out for AVX2 (32 bytes): docs/windows-port-plan.md 2.5.1, point 4");
+#endif
 
 namespace amp
 {

@@ -14,9 +14,10 @@
 # there (clang-cl, found by Tests/win_tools.py) and the options the app's own Release build gives Core, so the
 # program costs what the app's amp costs. Two things are other there:
 #   - heap calls are not counted yet (step W5): the heap column says -1, "not counted", and that is not a problem
-#   - `--avx2` builds the same program for processors with AVX2 (/arch:AVX2: the question of the plan's 2.5), into
-#     files of its own beside the plain ones; `--asan` is not offered
-#     python Tests/amp_bench.py --avx2      # as the first line, built with /arch:AVX2
+#   - it is built for a processor with AVX2 (/arch:AVX2), as the whole app is there since the owner's decision of
+#     2026-12-15 (the plan's 2.5.1). `--plain` builds the same program without, into files of its own beside the
+#     others, for the comparison only: nothing a friend gets is built that way. `--asan` is not offered
+#     python Tests/amp_bench.py --plain     # as the first line, built without /arch:AVX2
 import json, os, subprocess, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amp_models
@@ -32,7 +33,9 @@ else:
     WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')) + '/amp-bench'
 
 def build_windows(name, flags, sources):
-    """Windows: the same sources through clang-cl with the app's own Release options (win_tools.APP_RELEASE) and `flags`"""
+    """Windows: the same sources through clang-cl with the app's own Release options (win_tools.APP_RELEASE, which
+    name AVX2; without it for `--plain`) and `flags`"""
+    release = [o for o in win_tools.APP_RELEASE if o != win_tools.APP_ARCH or '--plain' not in sys.argv]
     out = WORK + '/' + name + '.exe'
     newest = max(os.path.getmtime(s) for s in sources)
     if os.path.exists(out) and os.path.getmtime(out) > newest: return out
@@ -40,7 +43,7 @@ def build_windows(name, flags, sources):
     os.makedirs(WORK + '/obj-' + name, exist_ok=True)
     for s in sources:
         o = WORK + '/obj-' + name + '/' + os.path.basename(s) + '.obj'; objects.append(o)
-        jobs.append(subprocess.Popen([win_tools.clang_cl()] + win_tools.APP_RELEASE + ['/DNAM_SAMPLE_FLOAT', '/DNAM_ENABLE_A2_FAST', '/I' + CORE, '/I' + CORE + '/NAM',
+        jobs.append(subprocess.Popen([win_tools.clang_cl()] + release + ['/DNAM_SAMPLE_FLOAT', '/DNAM_ENABLE_A2_FAST', '/I' + CORE, '/I' + CORE + '/NAM',
                                       '-imsvc', CORE + '/Dependencies/nlohmann', '-imsvc', EIGEN, '/w', '/c', s, '/Fo' + o] + flags))
     for j in jobs:
         if j.wait() != 0: sys.exit('the benchmark did not compile')
@@ -94,9 +97,10 @@ if __name__ == '__main__':
         sys.exit(code)
     all_rows = {}
     builds = (('bench-O3', ['-O3']), ('bench-Ofast', ['-O3', '-ffast-math']))
-    if WIN:   # (the app's Release options are in build_windows: /O2, which this compiler reads as the Mac's -O3)
-        avx2 = ['/arch:AVX2'] if '--avx2' in sys.argv else []
-        builds = (('bench-O3' + ('-avx2' if avx2 else ''), avx2), ('bench-Ofast' + ('-avx2' if avx2 else ''), avx2 + ['/clang:-ffast-math']))
+    if WIN:   # (the app's Release options are in build_windows: /O2, which this compiler reads as the Mac's -O3, and /arch:AVX2
+              #  unless --plain. Each way has files of its own, named for it: a program built one way is never taken for the other)
+        way = '-plain' if '--plain' in sys.argv else '-avx2'
+        builds = (('bench-O3' + way, []), ('bench-Ofast' + way, ['/clang:-ffast-math']))
     for name, flags in builds:
         rows, code = run(build(name, flags), files, quick)
         all_rows[name] = rows
@@ -105,11 +109,12 @@ if __name__ == '__main__':
         if 'error' not in r and r['instances'] == 1 and r['block'] == 64 and not r['paced']:
             print('%-18s %-6s %-40s load %.1f ms, size and warm up %.1f ms, any rate: %d, made for %d Hz, finite %d, peak %.3f' % (
                 r['file'], r['size'], r['kind'][-40:], r['loadMs'], r['resetMs'], r['supportsAnyRate'], r['expectedRate'], r['finite'], r['peak']))
-    results = WORK + ('/results-avx2.json' if WIN and '--avx2' in sys.argv else '/results.json')
+    results = WORK + ('/results-plain.json' if WIN and '--plain' in sys.argv else '/results.json')
     json.dump(all_rows, open(results, 'w'), indent=1)
     if WIN:   # (-1 in the heap column: not counted on Windows yet, which is not a heap call; anything else there is)
         bad = [r for rows in all_rows.values() for r in rows if 'error' in r or not r['finite'] or r['heapCalls'] != -1]
-        print('\n%s (results in %s)' % ('every model ran, finite; HEAP CALLS NOT COUNTED on Windows yet (step W5)' if not bad else 'PROBLEMS: %d rows' % len(bad), results))
+        print('\n%s (built %s; results in %s)' % ('every model ran, finite; HEAP CALLS NOT COUNTED on Windows yet (step W5)' if not bad else 'PROBLEMS: %d rows' % len(bad),
+              'PLAIN, without /arch:AVX2: not what the app is' if '--plain' in sys.argv else 'with /arch:AVX2, as the app is', results))
         sys.exit(1 if bad else 0)
     bad = [r for rows in all_rows.values() for r in rows if 'error' in r or not r['finite'] or r['heapCalls']]
     print('\n%s (results in %s)' % ('every model ran, finite, with no heap call while processing' if not bad else 'PROBLEMS: %d rows' % len(bad), WORK + '/results.json'))

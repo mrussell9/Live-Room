@@ -27,8 +27,16 @@ def llvm_bin():
 def clang_cl(): return os.path.join(llvm_bin(), 'clang-cl.exe')
 def clangxx(): return os.path.join(llvm_bin(), 'clang++.exe')
 
+# Which processor Live Room for Windows is built for: one with AVX2, the whole program (CMakeLists.txt, LIVEROOM_ARCH;
+# docs/windows-port-plan.md 2.5.1). clang-cl reads /arch:AVX2 as "-target-cpu haswell", tuned for no processor in
+# particular; APP_ARCH_CLANGXX is the same said to clang++.exe (asked of both with -###, 2026-12-15). A check that
+# builds a program of its own builds it this way too: with the switch the compiler makes a multiply and an add one
+# instruction, rounded once, so a plain program's last bits and its cost are not the app's.
+APP_ARCH = '/arch:AVX2'
+APP_ARCH_CLANGXX = ['-march=haswell', '-mtune=generic']
+
 # What the app's Release build gives every file of Neural Amp Modeler's Core (build-drums/LiveRoomNam.vcxproj, the
 # Release configuration, as CMake wrote it from CMakeLists.txt): optimised for speed, Microsoft's runtime linked
-# in, C++ exceptions, C++20, sources read as UTF-8. A program that is to cost what the app's amp costs starts from
-# these.
-APP_RELEASE = ['/nologo', '/std:c++20', '/O2', '/Ob2', '/EHsc', '/MT', '/GR', '/utf-8', '/DNDEBUG', '/DNOMINMAX', '/DWIN32_LEAN_AND_MEAN']
+# in, C++ exceptions, C++20, sources read as UTF-8, built for a processor with AVX2. A program that is to cost what
+# the app's amp costs starts from these.
+APP_RELEASE = ['/nologo', '/std:c++20', '/O2', '/Ob2', '/EHsc', '/MT', '/GR', '/utf-8', '/DNDEBUG', '/DNOMINMAX', '/DWIN32_LEAN_AND_MEAN', APP_ARCH]
