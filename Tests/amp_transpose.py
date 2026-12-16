@@ -147,7 +147,7 @@ def build():
         # (the same compiler and the Mac's own options, through clang++.exe; Microsoft's runtime linked in, and its
         #  word about fopen, which is no warning of ours, switched off)
         out += '.exe'
-        clang = [win_tools.clangxx(), '-std=c++20', '-D_CRT_SECURE_NO_WARNINGS', '-fms-runtime-lib=static']
+        clang = [win_tools.clangxx(), '-std=c++20', '-D_CRT_SECURE_NO_WARNINGS', '-fms-runtime-lib=static'] + win_tools.APP_ARCH_CLANGXX   # (for AVX2, as the app is: the plan's 2.5.1)
     else:
         clang = ['clang++', '-std=c++20', '-mmacosx-version-min=12.0']
     if os.path.exists(out) and os.path.getmtime(out) > max(os.path.getmtime(s) for s in sources): return out

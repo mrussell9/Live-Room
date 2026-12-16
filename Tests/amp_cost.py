@@ -167,7 +167,7 @@ def main():
     check('every file is measured and added, each time in a third of a second or less unslowed', all(P[n]['ok'] and P[n]['added'] and P[n]['seconds'] < 0.45 and A[n]['seconds'] < 0.45 for n in names),
           [(n, P[n]['error'], round(P[n]['seconds'], 2)) for n in names])
     ref = plain['reference']
-    if WIN:   # (the Mac's bar is Apple silicon's. A PC of 2019 built plain, a Ryzen 5 3600X with SSE2, takes 82 us for the same work, measured in step W3: three times a Mac's)
+    if WIN:   # (the Mac's bar is Apple silicon's. A PC of 2019, a Ryzen 5 3600X, takes 76 us for the same work built for AVX2 as the app is there, and took 82 us built plain; both measured in step W3: three times a Mac's)
         check('the reference work costs 5 to 250 us a piece of 64 on this PC (%.1f us)' % (ref * PIECE_US), 5.0 <= ref * PIECE_US <= 250.0, ref)
     else:
       check('the reference work costs 5 to 50 us a piece of 64 on this Mac (%.1f us)' % (ref * PIECE_US), 5.0 <= ref * PIECE_US <= 50.0, ref)

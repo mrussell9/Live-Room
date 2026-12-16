@@ -56,9 +56,10 @@ LISTEN = REPO + '/build-art/doubler-listen-2'
 NEAREST, FARTHEST, DRAWN, FADE, FIND, WAIT = 5.0, 30.0, 10.0, 3.0, 2.0, 80.0          # the plan's figures, in ms (5e section 2)
 CUTS_PRINT = '24540edfe21e2dbc'      # the run of `sameBitsHoweverCut` as it came out when the detector last changed (2026-12-13, step D1d:
                                      # the difference taken twice, two samples apart; bec11cd9ecad050e with the first detector, 2026-12-12)
-if WIN:   # (Windows: the same run as clang 19 compiles it for x86-64 with the options in build(), seen twice in step W3, 2026-12-15. Another
-          #  processor's arithmetic and another maths library give other last bits: not another detector. The Mac's print is the line above.)
-    CUTS_PRINT = '61ef22e3beacb446'
+# (Windows, docs/windows-port-plan.md 2.5.1: the program is built for a processor with AVX2, as the whole app is there, and the print is then
+#  the Mac's own, the line above: seen four times, clang 19.1.5, a Ryzen 5 3600X, 2026-12-15. With AVX2 the compiler makes a multiply and
+#  an add one instruction, rounded once, as the Mac's always has. Built plain, as it was for a few hours of step W3, the same run gave
+#  61ef22e3beacb446: that build is no longer made, and its print is held against nothing.)
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -73,7 +74,7 @@ def build():
         # (the same compiler and the Mac's own options, through clang++.exe; Microsoft's runtime linked in, and its
         #  word about fopen, which is no warning of ours, switched off)
         out += '.exe'
-        clang = [win_tools.clangxx(), '-std=c++20', '-D_CRT_SECURE_NO_WARNINGS', '-fms-runtime-lib=static']
+        clang = [win_tools.clangxx(), '-std=c++20', '-D_CRT_SECURE_NO_WARNINGS', '-fms-runtime-lib=static'] + win_tools.APP_ARCH_CLANGXX   # (for AVX2, as the app is: the plan's 2.5.1)
     else:
         clang = ['clang++', '-std=c++20', '-mmacosx-version-min=12.0']
     done = subprocess.run(clang + ['-O3', '-DNDEBUG', '-Wall', '-Wextra', '-Wshadow', '-Wconversion', '-Wno-sign-conversion',

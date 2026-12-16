@@ -60,6 +60,21 @@ BEFORE_TRANSPOSE = 'b479ae159e0831ec'
 # to AmpTest.cpp; twice, the same): the transposer stands before the board, and the cutting of the loop after it for
 # the board's stages may not move one bit of what it gives (docs/nam-plan.md 5c section 12, 5d section 11).
 BEFORE_BOARD_DOWN = '33dc3951897317f2'
+if sys.platform == 'win32':
+    # WINDOWS (docs/windows-port-plan.md 2.5.1, step W3). The four prints above are the Mac's: Apple silicon, Apple's
+    # Clang, Apple's maths library. A PC gives other last bits for the same source, and no Windows build exists of the
+    # commits the Mac's prints were made from (the port began after them). So the Windows prints are of the first
+    # Windows build made by the rule: the whole program with /arch:AVX2 (clang-cl 19.1.5, the Release build, a Ryzen 5
+    # 3600X, 2026-12-15), the same in two runs. From that build on they hold the amp to its bits as the Mac's do; that
+    # it is the amp from before the Input knob, Transpose and the board is known on Windows only by way of the Mac,
+    # which proves it of the same source. They are never made from a plain build and never held against one's (a plain
+    # build of the same day gave 71fcb479c94365e5, f02c2b217a2cb22b, 23cf1e7ba59650b2 and 01d3aacc60be5b14: with the
+    # switch a multiply and an add are one instruction, rounded once). Seen on that one processor only: Microsoft's
+    # maths library picks its own way through exp and the like by the processor it runs on, and another make's may
+    # give other last bits. Made again only as the Mac's are: on purpose, and said here.
+    BEFORE_INPUT = {'plain': '2bec5f4c8fd93ac1', 'boosted': 'dac0f9297de4497f'}
+    BEFORE_TRANSPOSE = '5a9016959ae41b8e'
+    BEFORE_BOARD_DOWN = '670f9ac75bde45a8'
 fails = []
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | ' + str(detail)) if detail != '' else '')); sys.stdout.flush()
@@ -573,7 +588,7 @@ def pedals(p):
     say('          as timed %s; the reference beside it %s; this Mac\'s reference after them %.3f' % (', '.join('%.3f' % c for c in timed), ', '.join('%.3f' % c for c in beside), v['referenceAfterFive']))
     rt = v['referenceTimedOfOneFile']
     say('          the reference\'s own lowest window in each %s' % ', '.join('%.3f' % c for c in rt))
-    if sys.platform == 'win32':   # (the Mac's bar is Apple silicon's: a Ryzen 5 3600X built plain takes 82 us for the same work, Tests/amp_cost.py)
+    if sys.platform == 'win32':   # (the Mac's bar is Apple silicon's: a Ryzen 5 3600X takes 76 us for the same work, built for AVX2 as the app is there; 82 us built plain. Tests/amp_cost.py)
         check('the reference was timed beside each (5 to 250 us a piece of 64 on a PC: %.1f us), and this PC\'s is no higher than the lowest it was timed at in any of them' % (min(rt) * 13.3333),
               len(rt) == 5 and 5.0 <= min(rt) * 13.3333 <= 250.0 and v['referenceAfterFive'] <= min(rt) + 1e-12, (rt, v['referenceAfterFive']))
     else:
