@@ -66,7 +66,28 @@ def build_windows(amp_source):
     for name, known in words.items():
         if said(compiling, name) not in known: return None, 'build-drums compiles with %s "%s", which this test does not know' % (name, said(compiling, name)), ''
         options.append(known[said(compiling, name)])
-    if '/arch:' in project and '/arch:' not in said(compiling, 'AdditionalOptions') + said(amp.group(1), 'AdditionalOptions', own=True): return None, 'build-drums gives some file an /arch: that this test does not read', ''
+    # Which processor the app is built for (docs/windows-port-plan.md 2.5.1, point 4). CMake's Visual Studio generator
+    # does not write /arch:AVX2 as those words: it writes the setting EnableEnhancedInstructionSet. Read here, or this
+    # test would compile its copy of Amp.cpp plain and link it to Core's and JUCE's objects built for AVX2, with no
+    # word said: two layouts of Eigen's types in one program. The rule is the whole program one way, so the test
+    # stops where the build is not: a file with a setting of its own, Core's project built another way than the
+    # app's, the words /arch: or a -m option anywhere they are not read from, or a setting it does not know.
+    arch_words = {'': [], 'NotSet': [], 'AdvancedVectorExtensions2': ['/arch:AVX2']}
+    arch = said(compiling, 'EnableEnhancedInstructionSet')
+    if arch not in arch_words: return None, 'build-drums compiles with EnableEnhancedInstructionSet "%s", which this test does not know' % arch, ''
+    own_arch = [name for name, body in re.findall(r'<ClCompile Include="([^"]*)">(.*?)</ClCompile>', project, re.S) if 'EnableEnhancedInstructionSet' in body]
+    if own_arch: return None, 'build-drums gives %s an instruction set of its own: the whole program is built one way or this test does not stand for it' % os.path.basename(own_arch[0].replace('\\', '/')), ''
+    try: core = open(BUILD + '/LiveRoomNam.vcxproj', encoding='utf-8').read()
+    except OSError: return None, 'build-drums has no LiveRoomNam.vcxproj', ''
+    core_release = re.search(r"<ItemDefinitionGroup Condition=\"'\$\(Configuration\)\|\$\(Platform\)'=='Release\|x64'\">(.*?)</ItemDefinitionGroup>", core, re.S)
+    core_arch = said(core_release.group(1), 'EnableEnhancedInstructionSet') if core_release else None
+    if core_arch != arch: return None, 'build-drums builds Core with EnableEnhancedInstructionSet "%s" and the app with "%s": they must be the same' % (core_arch, arch), ''
+    read_options = said(compiling, 'AdditionalOptions') + ' ' + said(amp.group(1), 'AdditionalOptions', own=True)
+    for text, whose in ((project, 'LiveRoom'), (core, 'LiveRoomNam')):
+        loose = [w for w in re.findall(r'/arch:\S+|/clang:-m\S+|(?<![\w/-])-m(?:avx|fma|bmi|sse|arch|cpu|tune)\S*', unescape(text)) if w not in read_options or whose != 'LiveRoom']
+        if loose: return None, 'build-drums/%s.vcxproj gives some file "%s", which this test does not read' % (whose, loose[0]), ''
+    options += arch_words[arch]
+    say('  --    built for the processor the app is built for: %s' % (arch_words[arch][0] if arch_words[arch] else 'no instruction set named (plain)'))
     options += shlex.split(said(compiling, 'AdditionalOptions').replace('%(AdditionalOptions)', ''))
     options += shlex.split(said(amp.group(1), 'AdditionalOptions', own=True).replace('%(AdditionalOptions)', '')) + ['/external:W0']
     for d in (said(compiling, 'PreprocessorDefinitions') + ';' + said(amp.group(1), 'PreprocessorDefinitions', own=True)).split(';'):
