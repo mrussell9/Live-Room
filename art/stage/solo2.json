@@ -617,7 +617,7 @@
  "stations": [
   {
    "id": "solo",
-   "name": "Solo room",
+   "name": "Middle",
    "kind": "floor",
    "spots": [
     {
@@ -746,24 +746,6 @@
   "lamp": null,
   "trunking": true,
   "gobo": null,
-  "rack": {
-   "pos": [
-    1.6500000000000001,
-    3.0
-   ],
-   "turn": -8,
-   "slots": 5
-  },
-  "wall": [
-   [
-    -1.6500000000000001,
-    3.3
-   ]
-  ],
-  "cases": [
-   1.55,
-   3.98
-  ],
   "zones": {
    "side": [
     [
@@ -784,13 +766,6 @@
    ],
    "backAbsorbers": true
   },
-  "stools": {
-   "solo": [
-    0.62,
-    0.28,
-    20
-   ]
-  },
   "light": {
    "cove": 70,
    "coveKelvin": 3000,
@@ -798,6 +773,88 @@
    "down": 1.4,
    "track": 1.0,
    "sconce": 1.0
+  }
+ },
+ "places": {
+  "note": "A1 (docs/rooms-plan.md section 3.5, 2026-12-16): the Solo room's table of places for the engine (E1): one place, taking anyone; every order is that place. Fields as in small.json's places.",
+  "room": "solo-a",
+  "name": "Solo room",
+  "most": 1,
+  "strip": [
+   "solo"
+  ],
+  "stations": [
+   {
+    "id": "solo",
+    "name": "Middle",
+    "takes": [
+     "drum",
+     "stringed",
+     "keys",
+     "vocal"
+    ]
+   }
+  ],
+  "prefer": {
+   "drums": [
+    "solo"
+   ],
+   "guitar": [
+    "solo"
+   ],
+   "bass": [
+    "solo"
+   ],
+   "keys": [
+    "solo"
+   ],
+   "vocals": [
+    "solo"
+   ]
+  },
+  "stools": {
+   "solo": {
+    "spot": "solo.stool",
+    "pos": [
+     -0.92,
+     2.83
+    ],
+    "yaw": 20
+   }
+  }
+ },
+ "storage": {
+  "note": "A1: as small.json's storage.",
+  "rack": {
+   "spot": "store.rack",
+   "slots": 5,
+   "pos": [
+    1.6,
+    3.0
+   ],
+   "turn": -6
+  },
+  "wall": [
+   {
+    "spot": "store.wall1",
+    "pos": [
+     -1.6500000000000001,
+     3.3
+    ],
+    "yaw": -90
+   }
+  ],
+  "cases": {
+   "spot": "store.cases",
+   "pos": [
+    1.55,
+    3.98
+   ],
+   "bag": [
+    -0.42,
+    0.0,
+    -90
+   ]
   }
  }
 }

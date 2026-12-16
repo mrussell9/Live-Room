@@ -90,6 +90,40 @@
   },
 
   "placesNote": "The places (2026-12-09, the owner: 8 places, the drum riser and 7 floor places): each station is one place, ready to become the app's place table. id: the study's id (code); place: the architect's id; name: what a person reads (Back, Middle or Front, then left or right, as seen in the whole room); takes: the riser takes drummers only, every floor place takes anyone else. A floor place has a spot for every kind of gear (stand, amp, mic and keys; keys stands where the stand, amp and board would, so a keyboard player has keys and a mic, anyone else a stand, an amp, a board and a mic); every spot and every board variant fit at once (stage_study.py checks). The board lies in front of the stand (boards: forward, side, turn), or where boards.<id>.pos puts it (the front middle places: at the player's feet, behind the mic).",
+  "storage": {
+    "note": "A1 (docs/rooms-plan.md section 3.5, 2026-12-16): the Big room's storage area, in the back-left corner between Back left's place and the back wall, left of the riser; added to the floor that is there (the plate is not rendered again). Spots as in small.json's storage: store.rack (9 slots, slot 1 at the rack's front-right end, turned 60 degrees off the left wall's line so it runs from the corner toward the riser, the instruments leaning toward the back wall), store.wall1 (one keyboard against the back wall, its front to the room, yaw 180), store.cases (the drum cases in front of the rack's left end, the cymbal bag along the rack's front). No stool spots in this room (rooms-plan 13).",
+    "rack": {
+      "spot": "store.rack",
+      "slots": 9,
+      "pos": [
+        -2.6,
+        7.62
+      ],
+      "turn": 60
+    },
+    "wall": [
+      {
+        "spot": "store.wall1",
+        "pos": [
+          -1.52,
+          8.05
+        ],
+        "yaw": 180
+      }
+    ],
+    "cases": {
+      "spot": "store.cases",
+      "pos": [
+        -3.5,
+        7.3
+      ],
+      "bag": [
+        0.665,
+        -0.06,
+        150
+      ]
+    }
+  },
   "stations": [
     { "id": "d1", "place": "d1", "name": "Drum riser", "where": "Centre, at the back, on the riser", "takes": "drummer", "kind": "drum", "spots": [ { "id": "d1.kit", "kind": "kit", "pos": [0.0, 6.00, 0.20], "yaw": 0 },
       { "id": "d1.mic", "kind": "mic", "pos": [-0.62, 6.72, 0.20], "yaw": 0 } ] },

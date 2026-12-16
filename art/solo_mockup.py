@@ -2,6 +2,9 @@
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P art/solo_mockup.py -- <out dir> <band> [samples] [width] [GPU|CPU] [views...]
 
+SOLO_ROOM=small|solo2|study picks the room file (study: the Big room, its own walls kept, for the storage check of A1);
+SOLO_STORED='{"rack": [...], "keys": 1, "cases": true}' puts that in storage in place of the room file's "stored".
+
 The room is art/build_room.py on art/stage/solo.json with art/lookdev.py's look (as art/stage_study.py builds the live
 room), furnished by art/solo_room.py. band: one of solo.json's "bands" (drummer, guitarist, ...): the one place filled
 that way, the whole picture rendered as one (no layers). Refuses to render while the band's installed app is running.
@@ -40,14 +43,16 @@ sys.argv = saved
 scene, R, B, G = STUDY["scene"], STUDY["R"], STUDY["B"], STUDY["G"]
 import lookdev, solo_room
 
-solo_room.furnish(B, G, scene, R.get("stored", {}).get(BAND, {}))     # the stools too, at the live guitar and bass places
+STORED = json.loads(os.environ["SOLO_STORED"]) if os.environ.get("SOLO_STORED") else R.get("stored", {}).get(BAND, {})
+solo_room.furnish(B, G, scene, STORED)           # the stools too, at the live guitar and bass places
 parts = lookdev.apply.parts
-for o in parts["dressing"]:                      # the drummer's glass on the riser's corner: no riser here
+OWN = bool(R.get("mockup"))                      # a room of solo_room's own (not the Big room, SOLO_ROOM=study)
+for o in parts["dressing"] if OWN else []:       # the drummer's glass on the riser's corner: no riser here
     o.hide_render = True
-if not any(s.endswith(".kit") for s in R["band"]):
+if OWN and not any(s.endswith(".kit") for s in R["band"]):
     for o in parts["overheads"]:                 # the overheads stand with the kit
         o.hide_render = True
-for o in bpy.data.objects:                       # the overheads' leads ran to the live room's stage box: off
+for o in bpy.data.objects if OWN else []:        # the overheads' leads ran to the live room's stage box: off
     if o.name.startswith("lead_overhead"):
         o.hide_render = True
 bpy.context.view_layer.update()

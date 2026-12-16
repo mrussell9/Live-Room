@@ -40,7 +40,8 @@ def furnish(B, G, scene, stored=None):
     brass = pbr("solo_brass", (0.55, 0.38, 0.14), rough=0.35, metallic=1.0)
 
     MK = R.get("mockup", {})
-    MODE = MK.get("walls", "zoned")
+    MODE = MK.get("walls", "zoned" if MK else "none")        # slats, zoned, or none: the room's own walls kept (the Big room's storage check)
+    ST = R.get("storage") or {}              # the storage area's spots (docs/rooms-plan.md, A1); the mock-up's keys if absent
     # ---------------------------------------------------------------- the back wall: the live room's pieces off
     off = ("booth_", "rec_sign", "slats_back", "cloth_back", "dado_back", "stagebox", "wallplate_back",
            "lead_multicore", "lead_overhead", "wallbox", "boothpendant")
@@ -48,11 +49,11 @@ def furnish(B, G, scene, stored=None):
         off += ("qrd_", "trap_")
     else:
         off += ("slats_left", "slats_right", "cloth_left", "cloth_right", "panel_left", "panel_right")
-    for o in list(scene.objects):
+    for o in list(scene.objects) if MODE != "none" else []:
         if o.name.startswith(off) or \
                 (o.parent is not None and o.parent.name.startswith(("stagebox", "wallplate_back", "xlr_socket", "wallbox"))):
             o.hide_render = True
-    for o in list(scene.objects):          # everything under a hidden top (the stage box's sockets and the like)
+    for o in list(scene.objects) if MODE != "none" else []:          # everything under a hidden top (the stage box's sockets and the like)
         p = o.parent
         while p is not None:
             if p.hide_render and p.name.startswith(("stagebox", "wallplate_back", "wallbox")):
@@ -72,7 +73,7 @@ def furnish(B, G, scene, stored=None):
         red.node_tree.nodes["lr_tiled"].inputs[2].default_value = (0.24, 0.03, 0.025, 1)
     frame_m = bpy.data.materials.get("door") or wood
     for o in scene.objects:
-        if o.name.startswith("trap_") and o.type == "MESH":
+        if o.name.startswith("trap_") and o.type == "MESH" and MODE != "none":
             o.data.materials.clear()
             o.data.materials.append(dark)
 
@@ -124,7 +125,7 @@ def furnish(B, G, scene, stored=None):
         mod.count, mod.use_relative_offset, mod.use_constant_offset = int(2 * hw / pitch), False, True
         mod.constant_offset_displace = (pitch, 0, 0)
         box((2 * hw, 0.03, H - top), (0, depth - 0.05, (H + top) / 2), m=wood, name="solo_head")
-    else:
+    elif MODE == "zoned":
         # zoned (owner, 2026-12-15: nothing on top of the slats): the back wall is the diffuser in the middle and an
         # absorber either side set flush in walnut, the corner traps beyond; the side walls run slats, then a walnut
         # section with absorbers flush in it, then slats again
@@ -173,16 +174,28 @@ def furnish(B, G, scene, stored=None):
                 continue
             if z0 < a1 - 1e-4 and a0 < z1 - 1e-4 and pedals.overlap(P, Q):
                 raise SystemExit("SOLO ROOM: %s stands in %s" % (name, n2))
+        if not name.startswith("the place"):          # inside the floor, clear of the corner traps
+            uf = R["room"]["usableFloor"]
+            for px_, py_ in P:
+                if not (uf["x"][0] - 1e-3 <= px_ <= uf["x"][1] + 1e-3 and uf["y"][0] - 1e-3 <= py_ <= uf["y"][1] + 1e-3):
+                    raise SystemExit("SOLO ROOM: %s stands in a wall (%.3f, %.3f)" % (name, px_, py_))
+                for t_ in R["treatment"].get("cornerTraps", []):
+                    sx_ = -1 if t_["corner"] == "back-left" else 1
+                    if (hw - sx_ * px_) + (depth - py_) < t_["face"] - 1e-3:
+                        raise SystemExit("SOLO ROOM: %s stands in the %s bass trap" % (name, t_["corner"]))
         taken.append((name, P, z0, z1))
 
     # the places: a kit's footprint always (where a kit can stand, it is kept clear), and whatever is live at the others
+    # (A1, 2026-12-16: every spot of every place is claimed, whatever is live, so the storage area and the stools are
+    # checked against all that can ever stand at a place; a place's own spots are one or another, never all at once)
     live = R.get("band", {}) or {}
+    own = {}
     for st in R["stations"]:
-        kits = ["the place (%s)" % x["id"] for x in st["spots"] if x["kind"] == "kit"]
+        names = ["the place (%s)" % x["id"] for x in st["spots"]]
         for s in sorted(st["spots"], key=lambda x: x["kind"] != "kit"):
             fp = s.get("footprint", R["kinds"][s["kind"]]["footprint"])
-            if s["kind"] == "kit" or s["id"] in live:      # a rig at a kit's place stands inside the kit's outline
-                claim("the place (" + s["id"] + ")", s["pos"][0], s["pos"][1], fp[0], fp[1], s.get("yaw", 0), 0, fp[2], ignore=kits)
+            own[s["id"]] = names
+            claim("the place (" + s["id"] + ")", s["pos"][0], s["pos"][1], fp[0], fp[1], s.get("yaw", 0), 0, fp[2], ignore=names)
 
     # ---------------------------------------------------------------- instruments: one import of each, then linked copies
     sources = {}
@@ -331,7 +344,7 @@ def furnish(B, G, scene, stored=None):
         neighbour (and toward the rack's front end), its edge toward the room; the lower edge of the body in a padded slot
         of the cradle, the neck in a padded yoke on the top bar, each leaning back in its own plane toward the wall."""
         import numpy as np
-        rk = MK.get("rack", {})
+        rk = ST.get("rack") or MK.get("rack", {})
         RX, RY = rk.get("pos", (1.66, 3.62))               # local +X (the rack's length, where the faces look) toward the
         RYAW = -90.0 + rk.get("turn", RACK_TURN)           # front of the room; local +Y (the lean) toward the wall
         n_slots, gap = rk.get("slots", 5), 0.055
@@ -483,7 +496,7 @@ def furnish(B, G, scene, stored=None):
     # a cable run: trunking along the foot of the back and side walls, and a wall plate on the back wall
     trunk_m = pbr("solo_trunking", (0.03, 0.03, 0.032), rough=0.5)
     wall = depth - (0.12 if MODE != "slats" else 0.05)
-    if MK.get("trunking", True):
+    if MK.get("trunking", MODE != "none"):
         box((2 * hw - 0.02, 0.05, 0.035), (0, wall - 0.025, 0.0175), m=trunk_m, bev=0.004, name="solo_trunking")
         for sg in (-1, 1):
             box((0.05, depth - 0.4, 0.035), (sg * (hw - T - 0.025), depth / 2 + 0.15, 0.0175), m=trunk_m, bev=0.004, name="solo_trunking")
@@ -497,41 +510,54 @@ def furnish(B, G, scene, stored=None):
     # only what the player has; nothing at all when they have nothing else
     stored = stored or {}
     # the keyboard, when the player has one and it is not live: against the left wall, under the absorbers
-    for n_, (kx, ky) in enumerate(MK.get("wall", [[lwall + 0.30, 3.78]])[:int(stored.get("keys", 0))]):
-        claim("keyboard %d" % (n_ + 1), kx, ky, 0.55, 1.45, 0, 0, 1.1)
-        with group("solo_keys", (kx, ky, 0.0), (0, 0, radians(-90))):     # its front toward the room's middle (+X)
+    walls = [(w["pos"], w.get("yaw", -90)) for w in ST["wall"]] if ST.get("wall") else \
+        [(p_, -90) for p_ in MK.get("wall", [[lwall + 0.30, 3.78]])]
+    for n_, ((kx, ky), kyaw) in enumerate(walls[:int(stored.get("keys", 0))]):
+        claim("keyboard %d" % (n_ + 1), kx, ky, 1.45, 0.55, kyaw, 0, 1.1)
+        with group("solo_keys", (kx, ky, 0.0), (0, 0, radians(kyaw))):     # -90: its front toward +X; 180: toward the camera
             G["builder"]("keys")()
 
     # the kit, when the player has one and it is not live: three drum cases stacked by the right wall, the cymbal bag
     # leaning on them
     if stored.get("cases"):
-        dx_, cy = MK.get("cases", (rwall - 0.30, 4.78))
+        dx_, cy = ST["cases"]["pos"] if ST.get("cases") else MK.get("cases", (rwall - 0.30, 4.78))
+        bx_, by_, byaw = (ST.get("cases") or {}).get("bag", (-0.42, 0.0, -90))     # the cymbal bag, from the cases' centre
         drum_case(dx_, cy, 0.0, 0.27, 0.46, "black", "drum_case_a")
         drum_case(dx_ + 0.01, cy, 0.475, 0.215, 0.36, "black", "drum_case_b")
         drum_case(dx_ - 0.01, cy - 0.01, 0.85, 0.17, 0.20, "black", "drum_case_c")
-        with group("solo_cymbal_bag", (dx_ - 0.42, cy, 0.0), (radians(78), 0, radians(-90))):
+        with group("solo_cymbal_bag", (dx_ + bx_, cy + by_, 0.0), (radians(78), 0, radians(byaw))):
             cyl(0.30, 0.07, (0, 0.30, 0.0), (0, 0, 0), m=covering["black"], seg=72, bev=0.02)
             torus(0.30, 0.006, (0, 0.30, 0.0), m=edge, seg=72, rseg=8)
             box((0.10, 0.025, 0.02), (0, 0.61, 0.03), m=web, bev=0.005)
-        claim("cymbal bag", dx_ - 0.38, cy, 0.18, 0.62, 0, 0, 0.62)
+        claim("cymbal bag", dx_ + bx_, cy + by_, 0.26, 0.62, byaw + 90, 0, 0.62)
 
     # the player's other guitars and basses: a three-slot floor rack by the right wall, turned 10 degrees toward the room,
     # each instrument in its own model and finish, facing the room; none when there are none; beyond three, the first three
-    rack = list(stored.get("rack", []))[:MK.get("rack", {}).get("slots", 5)]
+    rack = list(stored.get("rack", []))[:(ST.get("rack") or MK.get("rack", {})).get("slots", 5)]
     if rack:
         build_rack(rack)
 
     # a stool at each guitar or bass place that is live (owner, 2026-12-15): beside the stand, on the outside
+    # (A1: the stool is the spot <place>.stool of the room file's "places", where it stands in the room; the mock-up's
+    # offsets from the stand if absent)
+    stools = (R.get("places") or {}).get("stools", {})
     for st in R["stations"]:
         sid = st["id"] + ".stand"
-        if sid in live and st["id"] in MK.get("stools", {}):
+        if sid not in live:
+            continue
+        if st["id"] in stools:
+            (x_, y_), yaw_ = stools[st["id"]]["pos"], stools[st["id"]]["yaw"]
+        elif st["id"] in MK.get("stools", {}):
             ax, dy, yaw = MK["stools"][st["id"]][:3]       # ax: away from the room's middle line (negative: toward it)
             sp = next(x for x in st["spots"] if x["id"] == sid)
             sgn = 1 if sp["pos"][0] > 0.05 else -1
-            x_, y_ = sp["pos"][0] + sgn * ax, sp["pos"][1] + dy
-            kit = [x for x in st["spots"] if x["kind"] == "kit"]       # where a kit can stand, a rig stands instead
-            claim("stool at " + st["id"], x_, y_, 0.44, 0.44, 0, 0, 0.8, ignore=["the place (%s)" % k["id"] for k in kit])
-            player_stool(G, x_, y_, -sgn * yaw)
+            x_, y_, yaw_ = sp["pos"][0] + sgn * ax, sp["pos"][1] + dy, -sgn * yaw
+        else:
+            continue
+        # against everything that can stand at the other places, and what is live at its own
+        mine = ["the place (%s)" % x["id"] for x in st["spots"] if x["id"] not in live]
+        claim("stool at " + st["id"], x_, y_, 0.44, 0.44, 0, 0, 0.8, ignore=mine)
+        player_stool(G, x_, y_, yaw_)
 
     session_light(MK.get("light"), R, scene, box, pbr)
     for o in bpy.data.objects:            # no mirror image of the big soft lights in lacquer and chrome

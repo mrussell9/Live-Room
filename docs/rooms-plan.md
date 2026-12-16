@@ -91,6 +91,67 @@ The letter in a room id is the version of its table of places, as `woodroom-a` a
 
 Place names in the two new rooms ("Left", "Front", "Back middle" or the like) wait for the art: they say where, never what for, and the ux-designer and the stage-artist set them from the approved picture, as R1 did for the eight.
 
+### 3.5 A1, as fixed by the art
+
+Stage-artist, 2026-12-16, from the mock-ups the owner approved that day (the lit round). The tables live in the room files, for E1 to copy into `Source/StagePlaces.cpp` and for `Tests/stage_places.py` to hold against: `places` and `storage` in `art/stage/small.json` and `art/stage/solo2.json`, `storage` in `art/stage/study.json`. In the new rooms the art's id of a place is its place id (no second id, unlike `g1` for `l2`). `takes` uses the code's kind names. `art/solo_room.py` builds the storage area, the stools and its checks from these blocks.
+
+**The Solo room** (`solo2.json`, room id `solo-a`, holds 1)
+
+| Place | Name | Takes | Strip |
+|---|---|---|---|
+| `solo` | Middle | drum, stringed, keys, vocal | `solo` |
+
+Every order (drums, guitar, bass, keys, vocals) is `solo`.
+
+**The Small room** (`small.json`, room id `small-a`, holds 4)
+
+| Place | Name | Takes | Where |
+|---|---|---|---|
+| `sm1` | Back middle | drum, stringed, keys, vocal | the kit's place, back centre |
+| `sm2` | Front left | stringed, keys, vocal | stand at x -2.0, y 3.75, amp against the left wall |
+| `sm3` | Front right | stringed, keys, vocal | the mirror of `sm2` |
+| `sm4` | Front middle | stringed, keys, vocal | left of the kit's line, nearest the camera |
+
+Band strip, left to right as seen: `sm2`, `sm4`, `sm1`, `sm3`.
+
+| Order | Places, first choice first |
+|---|---|
+| drums | `sm1` |
+| guitar | `sm3`, `sm2`, `sm4`, `sm1` |
+| bass | `sm2`, `sm3`, `sm4`, `sm1` |
+| keys | `sm4`, `sm2`, `sm3`, `sm1` |
+| vocals | `sm4`, `sm2`, `sm3`, `sm1` |
+
+These seat the approved pictures as drawn (four-piece: drums `sm1`, bass `sm2`, guitar `sm3`, keys `sm4`; three-piece: drums, guitar `sm3`, singer `sm4`). The names are the art's; the ux-designer settles them ("Front middle" was "Front" in the mock-up's file).
+
+**The kit's place takes anyone (5.3): yes, the recommended form.** A guitar rig, a bass rig, a keyboard and a microphone each fit at `sm1`, with the other three places full, the stool included. Checked by the build's outline check (every spot of every place claimed at once, nothing inside anything) and by four low-res renders from the home camera (`build-art/rooms-a1/small/`, 1000 x 600, 16 samples, 7 to 9 s each): `a1Guitar` (a Les Paul on the stand, a generic 4x12 stack, the stool, a mic), `a1Bass` (a PJ bass and a generic 4x10 stack, the stool), `a1Keys` (the keyboard on its stand and a mic), `a1Mic` (a mic alone). Each reads as a player's place at the back of the room. The rig's amp stands behind the stand toward the back wall and hides nothing of the front places.
+
+**Storage spots** (rooms-plan 11, 12). Slot 1 is the rack's front end, the end nearest the camera. `pos` is in metres, x across the room, y away from the camera.
+
+| Spot | Solo room | Small room | Big room |
+|---|---|---|---|
+| `store.rack` (the frame) | right wall, (1.60, 3.00), turned 6 degrees toward the room | right wall toward the back, (2.52, 5.45), turned 15 degrees | the back-left corner, (-2.60, 7.62), running from the corner toward the riser, turned 60 degrees off the left wall's line |
+| `store.rack1` to `store.rack<n>` | 5 slots | 7 slots | 9 slots |
+| `store.wall<n>` (a keyboard) | `store.wall1`, left wall, (-1.65, 3.30), side-on | `store.wall1` (-2.65, 5.55) and `store.wall2` (-2.09, 5.55), left wall, side-on | `store.wall1`, against the back wall behind the riser's left end, (-1.52, 8.05), its front to the room |
+| `store.cases` (cases and cymbal bag, one picture) | back-right corner, (1.55, 3.98) | back-right corner, (2.55, 6.50) | in front of the rack's left end, (-3.50, 7.30), the bag along the rack's front |
+| Rack size | 0.81 m long, slots 0.168 m apart | 1.15 m, the same pitch | 1.48 m, the same pitch |
+
+**Stools** (`<place>.stool`, rooms-plan 13), in the Solo and Small rooms only:
+
+| Spot | Stands at | Turn |
+|---|---|---|
+| `solo.stool` | (-0.92, 2.83) | 20 |
+| `sm1.stool` | (-0.97, 5.38) | 20 |
+| `sm2.stool` | (-1.38, 3.87) | 20 |
+| `sm3.stool` | (1.38, 3.87) | -20 |
+| `sm4.stool` | (-1.52, 2.98) | 20 |
+
+Each stool is checked against everything that can stand at the other places and what is live at its own.
+
+**The Big room's storage area needs no new plate.** It stands on floor that is clear in the plate (behind Back left's place, left of the riser, in front of the back wall's slats and clear of the corner bass trap), and nothing in the room changes for it: no light is added or moved. It is drawn as layers over the plate, like every piece, with its own shadow layers. Checked by low-res renders from the catalogue's home camera (`views.home_a`) in `build-art/rooms-a1/study/`: the room empty but for a full storage area (nine instruments, a keyboard, the cases), and the owner's band of eight with the same storage, plus a view from above and a close view. In the empty room all three read: the rack's nine instruments sideways like books, the cases with the bag, the keyboard behind the riser's left end. With the band of eight, the rack still reads between Back left's bass and the kit; the cases are hidden behind Back left's 8x10 (the largest rig: a smaller amp shows them); the keyboard shows behind the kit's left side, partly behind the hi-hat and overhead stand. The outline check holds the rack, the keyboard, the cases and the bag clear of every spot of all eight places, of the walls and of the bass trap.
+
+**Changes to the approved mock-ups' positions, found by the new wall check** (none visible at the home camera): the Small room's rack moved 0.10 m off the right wall and 0.15 m forward and its cases 0.10 m forward (the rack's back foot and a case reached a few centimetres into the wall); the Solo room's rack moved 0.05 m off the right wall and turned 6 degrees instead of 8, its back foot having reached 3.6 cm into the slats.
+
 ## 4. Where the chosen room is kept
 
 **In the band's file: `stageRoom` on the root of `session.xml`.** It is already written there, already read at load, and already means "the room these stations belong to". From now on it is also the band's choice.
@@ -153,7 +214,7 @@ If `sm1` took a drummer only, a four-piece with no drummer (two guitars, bass, a
 - It cannot fire in the Solo room (one place).
 - A drag in the Small room can now meet `Move::otherCannotSwap` (a guitarist dropped on a drummer at `sm1`: the drummer cannot stand on the floor). The enum has kept that answer "for a room where they could not"; the ux-designer checks the Stage has words for it.
 
-**If the art cannot fit a guitar's rig, a keyboard and a microphone at the kit's place**, the fallback is `sm1` for a drummer only, with no change to seating: the room then shows at most three players who are not drummers, and the picker's suggestion (10.3) sends such a four-piece to the Big room. The Solo mock-up already draws all of those at one place, so the recommended form should be within reach. The stage-artist says which.
+**If the art cannot fit a guitar's rig, a keyboard and a microphone at the kit's place**, the fallback is `sm1` for a drummer only, with no change to seating: the room then shows at most three players who are not drummers, and the picker's suggestion (10.3) sends such a four-piece to the Big room. The Solo mock-up already draws all of those at one place, so the recommended form should be within reach. The stage-artist says which. **Answered by A1 (3.5): the recommended form. A rig, a keyboard and a microphone each fit at `sm1`.**
 
 ### 5.4 Ids never shared
 

@@ -904,7 +904,7 @@
   },
   {
    "id": "sm4",
-   "name": "Front",
+   "name": "Front middle",
    "kind": "floor",
    "spots": [
     {
@@ -992,7 +992,7 @@
  ],
  "band": {},
  "bands": {
-  "note": "the mock-up's line-ups (owner, 2026-12-15)",
+  "note": "the mock-up's line-ups (owner, 2026-12-15); a1*: A1's check (2026-12-16), the kit's place holding a guitar rig, a bass rig, a keyboard or a microphone alone, with generic amps",
   "smEmpty": {},
   "smFour": {
    "sm1.kit": "drums_blue",
@@ -1012,6 +1012,42 @@
    "sm1.kit": "drums_blue",
    "sm3.stand": "lespaul",
    "sm3.amp": "nolly_crunch_crunch"
+  },
+  "a1Guitar": {
+   "sm2.stand": "pbass",
+   "sm2.amp": "nam_bass_2x12",
+   "sm3.stand": "strat",
+   "sm3.amp": "nam_bright_2x12",
+   "sm1.stand": "lespaul",
+   "sm1.amp": "nam_dark_4x12",
+   "sm1.mic": "mic",
+   "sm4.mic": "mic"
+  },
+  "a1Bass": {
+   "sm2.stand": "pbass",
+   "sm2.amp": "nam_bass_2x12",
+   "sm3.stand": "strat",
+   "sm3.amp": "nam_bright_2x12",
+   "sm1.stand": "pjbass",
+   "sm1.amp": "nam_bass_4x10",
+   "sm4.keys": "keys"
+  },
+  "a1Keys": {
+   "sm2.stand": "pbass",
+   "sm2.amp": "nam_bass_2x12",
+   "sm3.stand": "strat",
+   "sm3.amp": "nam_bright_2x12",
+   "sm1.keys": "keys",
+   "sm1.mic": "mic",
+   "sm4.mic": "mic"
+  },
+  "a1Mic": {
+   "sm2.stand": "pbass",
+   "sm2.amp": "nam_bass_2x12",
+   "sm3.stand": "strat",
+   "sm3.amp": "nam_bright_2x12",
+   "sm1.mic": "mic",
+   "sm4.keys": "keys"
   }
  },
  "stored": {
@@ -1041,6 +1077,33 @@
    ],
    "keys": 2,
    "cases": false
+  },
+  "a1Guitar": {
+   "rack": [
+    "es335",
+    "acoustic"
+   ],
+   "keys": 1
+  },
+  "a1Bass": {
+   "rack": [
+    "strat"
+   ],
+   "cases": true
+  },
+  "a1Keys": {
+   "rack": [
+    "lespaul"
+   ]
+  },
+  "a1Mic": {
+   "rack": [
+    "es335",
+    "pjbass",
+    "strat"
+   ],
+   "keys": 1,
+   "cases": true
   }
  },
  "mockup": {
@@ -1051,50 +1114,6 @@
   ],
   "trunking": false,
   "gobo": null,
-  "rack": {
-   "pos": [
-    2.62,
-    5.6
-   ],
-   "turn": -15,
-   "slots": 7
-  },
-  "wall": [
-   [
-    -2.6500000000000004,
-    5.55
-   ],
-   [
-    -2.0900000000000003,
-    5.55
-   ]
-  ],
-  "cases": [
-   2.55,
-   6.6
-  ],
-  "stools": {
-   "sm2": [
-    -0.62,
-    0.12,
-    20
-   ],
-   "sm3": [
-    -0.62,
-    0.12,
-    20
-   ],
-   "sm4": [
-    0.62,
-    0.28,
-    20
-   ],
-   "sm1": [
-    0.62,
-    0.28,
-    20
-   ]
-  },
   "light": {
    "cove": 40,
    "coveKelvin": 3000,
@@ -1102,6 +1121,162 @@
    "down": 1.1,
    "track": 1.0,
    "sconce": 1.0
+  }
+ },
+ "places": {
+  "note": "A1 (docs/rooms-plan.md section 3.5, 2026-12-16): the Small room's table of places for the engine (E1), copied into Source/StagePlaces.cpp. strip: the band strip's order, left to right as seen. takes: Kind names (drum, stringed, keys, vocal). prefer: each kind's order of preference; every order names every place that takes that kind; the drummers' is sm1 alone and every other order ends with sm1 (it takes a drummer first, anyone when there is no drummer: rooms-plan 5.3). Ids: art id = place id. Names: the art's, for the ux-designer to settle. stools: the spot <place>.stool, drawn with a guitar or bass on that place's stand (rooms-plan 13): where it stands in the room, and its turn in degrees.",
+  "room": "small-a",
+  "name": "Small room",
+  "most": 4,
+  "strip": [
+   "sm2",
+   "sm4",
+   "sm1",
+   "sm3"
+  ],
+  "stations": [
+   {
+    "id": "sm1",
+    "name": "Back middle",
+    "takes": [
+     "drum",
+     "stringed",
+     "keys",
+     "vocal"
+    ]
+   },
+   {
+    "id": "sm2",
+    "name": "Front left",
+    "takes": [
+     "stringed",
+     "keys",
+     "vocal"
+    ]
+   },
+   {
+    "id": "sm3",
+    "name": "Front right",
+    "takes": [
+     "stringed",
+     "keys",
+     "vocal"
+    ]
+   },
+   {
+    "id": "sm4",
+    "name": "Front middle",
+    "takes": [
+     "stringed",
+     "keys",
+     "vocal"
+    ]
+   }
+  ],
+  "prefer": {
+   "drums": [
+    "sm1"
+   ],
+   "guitar": [
+    "sm3",
+    "sm2",
+    "sm4",
+    "sm1"
+   ],
+   "bass": [
+    "sm2",
+    "sm3",
+    "sm4",
+    "sm1"
+   ],
+   "keys": [
+    "sm4",
+    "sm2",
+    "sm3",
+    "sm1"
+   ],
+   "vocals": [
+    "sm4",
+    "sm2",
+    "sm3",
+    "sm1"
+   ]
+  },
+  "stools": {
+   "sm1": {
+    "spot": "sm1.stool",
+    "pos": [
+     -0.97,
+     5.38
+    ],
+    "yaw": 20
+   },
+   "sm2": {
+    "spot": "sm2.stool",
+    "pos": [
+     -1.38,
+     3.87
+    ],
+    "yaw": 20
+   },
+   "sm3": {
+    "spot": "sm3.stool",
+    "pos": [
+     1.38,
+     3.87
+    ],
+    "yaw": -20
+   },
+   "sm4": {
+    "spot": "sm4.stool",
+    "pos": [
+     -1.52,
+     2.98
+    ],
+    "yaw": 20
+   }
+  }
+ },
+ "storage": {
+  "note": "A1: the storage area's spots (rooms-plan 11, 12). rack: store.rack (the frame) and store.rack1..store.rack<slots>, slot 1 at the rack's front end (nearest the camera); pos: the rack's origin (the cradle's line), turn: degrees off the wall's line toward the room. wall: store.wall<n>, a keyboard on its X stand, yaw -90 against the left wall (its front to the room's middle). cases: store.cases, the three drum cases and the cymbal bag (bag: its place from the cases' centre and its turn). Shared by the band, filled player by player.",
+  "rack": {
+   "spot": "store.rack",
+   "slots": 7,
+   "pos": [
+    2.52,
+    5.45
+   ],
+   "turn": -15
+  },
+  "wall": [
+   {
+    "spot": "store.wall1",
+    "pos": [
+     -2.6500000000000004,
+     5.55
+    ],
+    "yaw": -90
+   },
+   {
+    "spot": "store.wall2",
+    "pos": [
+     -2.0900000000000003,
+     5.55
+    ],
+    "yaw": -90
+   }
+  ],
+  "cases": {
+   "spot": "store.cases",
+   "pos": [
+    2.55,
+    6.5
+   ],
+   "bag": [
+    -0.42,
+    0.0,
+    -90
+   ]
   }
  }
 }
