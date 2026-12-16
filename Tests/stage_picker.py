@@ -215,7 +215,7 @@ try:
     run('do engine room ' + SMALL, 'wait 900'); do('anyclick')
     check('four players, the Small room (%s)' % engine_places()['band']['id'], engine_places()['band']['id'] == SMALL)
     do('scene recall 0', 700); d = dump(); n = d['refusedNotice']
-    check('a five-player scene refused: the notice over the room (%r)' % n['text'], n['shown'] and n['text'] == 'Harbour lights was not recalled: it has 5 players, and the Small room holds 4.', n)
+    check('a five-player scene refused: the notice over the room (%r)' % n['text'], n['shown'] and n['text'] == "Can't switch to Harbour lights: it was saved with 5 players, and the Small room holds 4.", n)
     check('...with its button %r and help %r' % (n['button'], n['buttonHelp']), n['button'] == 'Move the band to the Big room' and n['buttonHelp'].startswith('Then Harbour lights is recalled.'))
     check('...right of the plate, not over it', n['rect']['x'] >= d['plate']['rect']['x'] + d['plate']['rect']['w'] + 9 or n['rect']['y'] >= d['plate']['rect']['y'] + d['plate']['rect']['h'], (n['rect'], d['plate']['rect']))
     shot('12-refused-scene-1240.png')

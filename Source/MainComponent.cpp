@@ -2333,7 +2333,9 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
     stage->refresh();
     mixer->refresh();
     resized();
-    const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil;
+    // (a scene refused for the room is said once, by the Stage's notice over the room, while that shows: R5)
+    const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil
+                         && ! (engine.notice == engine.refusal && engine.roomRefusal.scene >= 0 && stage->refusedSceneShown());
     statusText = engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : String();
     updateHelpLine();
 }

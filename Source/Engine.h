@@ -1190,7 +1190,7 @@ public:
     int addScene();                      // snapshots the band as a new scene at the end of the setlist
     void updateScene (int index);        // overwrites a scene with the band as it is now
     /*  Why this scene cannot be recalled now, or nothing. At any time: a scene with more players than the band's room
-        holds ("Harbour lights was not recalled: it has 5 players, and the Small room holds 4.", or "... and the Solo
+        holds ("Can't switch to Harbour lights: it was saved with 5 players, and the Small room holds 4.", or "... and the Solo
         room holds one player."; never half a scene,
         and a recall never changes the room: sceneFit has the numbers and the room that would hold it). During a
         take the take's own reasons below come first (such a scene adds a player, which they refuse).

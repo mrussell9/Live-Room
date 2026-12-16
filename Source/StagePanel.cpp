@@ -305,7 +305,7 @@ const String changeRoomDots = String::fromUTF8 ("Change room\xe2\x80\xa6");
 // a scene refused for the room (R5)
 String sceneRefused (const String& scene, int players, const stage::Plan& room)
 {
-    return scene + " was not recalled: it has " + playersWords (players) + ", and the " + room.name + " holds " + (room.most == 1 ? String ("one player") : String (room.most)) + ".";
+    return "Can't switch to " + scene + ": it was saved with " + playersWords (players) + ", and the " + room.name + " holds " + (room.most == 1 ? String ("one player") : String (room.most)) + ".";
 }
 String moveThenRecall (const String& scene)    { return "Then " + scene + " is recalled." + dot + "Click"; }
 
@@ -2285,6 +2285,7 @@ bool StagePanel::recordingNow() const
 }
 
 bool StagePanel::roomPickerShown() const   { return roomPicker != nullptr && roomPicker->isVisible(); }
+bool StagePanel::refusedSceneShown() const { return refusedNotice != nullptr && refusedNotice->isShowing(); }
 
 void StagePanel::showRoomPicker()
 {

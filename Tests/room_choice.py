@@ -429,8 +429,8 @@ def scene_test():
         before = what_sounds(); seats = stations(places())
         lr.cmd(a='scene', n=0, wait=0.8)
         d = places()
-        check('recalling Scene 1 is refused, with no take running: "Scene 1 was not recalled: it has 5 players, and the Small room holds 4."',
-              d['notice'] == 'Scene 1 was not recalled: it has 5 players, and the Small room holds 4.', d['notice'])
+        check('recalling Scene 1 is refused, with no take running: "Can\'t switch to Scene 1: it was saved with 5 players, and the Small room holds 4."',
+              d['notice'] == "Can't switch to Scene 1: it was saved with 5 players, and the Small room holds 4.", d['notice'])
         check('...whole: the same four players at the same places, the room and the current scene as they were',
               stations(d) == seats and d['room'] == SMALL and band(d)['currentScene'] == 1 and what_sounds() == before, (stations(d), band(d)))
         check('...and the engine says what the Stage\'s button needs: which scene, both numbers, the room that holds it',
@@ -467,8 +467,8 @@ def scene_test():
         lr.cmd(a='scene', n=-1, wait=0.5)   # Scene 3: Yash alone
         lr.cmd(a='scene', n=1, wait=0.8)
         d = places()
-        check('Scene 2 is refused in the Solo room: "Scene 2 was not recalled: it has 4 players, and the Solo room holds one player."',
-              d['notice'] == 'Scene 2 was not recalled: it has 4 players, and the Solo room holds one player.' and len(d['players']) == 1, d['notice'])
+        check('Scene 2 is refused in the Solo room: "Can\'t switch to Scene 2: it was saved with 4 players, and the Solo room holds one player."',
+              d['notice'] == "Can't switch to Scene 2: it was saved with 4 players, and the Solo room holds one player." and len(d['players']) == 1, d['notice'])
         check('...the room that holds it is the Small room', d['roomRefusal'] == {'scene': 1, 'players': 4, 'most': 1, 'room': SMALL}, d['roomRefusal'])
         lr.cmd(a='scene', n=0, wait=0.8)
         d = places()
@@ -482,12 +482,12 @@ def scene_test():
         check('Scene 2 refused again', places()['roomRefusal']['scene'] == 1)
         run('do stagetab scene move 0 1')   # (Scene 1 and Scene 2 change places in the setlist)
         d = places()
-        check('when the setlist is reordered the refusal is forgotten (it names a scene by its number)', d['roomRefusal']['scene'] == -1 and 'was not recalled' not in d['notice'], (d['roomRefusal'], d['notice']))
+        check('when the setlist is reordered the refusal is forgotten (it names a scene by its number)', d['roomRefusal']['scene'] == -1 and "Can't switch" not in d['notice'], (d['roomRefusal'], d['notice']))
         lr.cmd(a='scene', n=0, wait=0.8)   # (Scene 2 is now the first)
         check('Scene 2 refused once more, by its new number', places()['roomRefusal'] == {'scene': 0, 'players': 4, 'most': 1, 'room': SMALL}, places()['roomRefusal'])
         check('the band moves to the Small room', move(SMALL) == 'ok')
         d = places()
-        check('...and the refusal is forgotten: its numbers were the Solo room\'s', d['roomRefusal']['scene'] == -1 and 'was not recalled' not in d['notice'], (d['roomRefusal'], d['notice']))
+        check('...and the refusal is forgotten: its numbers were the Solo room\'s', d['roomRefusal']['scene'] == -1 and "Can't switch" not in d['notice'], (d['roomRefusal'], d['notice']))
         lr.cmd(a='scene', n=1, wait=0.8)   # (Scene 1, five players: refused in the Small room)
         check('Scene 1 refused in the Small room', places()['roomRefusal'] == {'scene': 1, 'players': 5, 'most': 4, 'room': BIG}, places()['roomRefusal'])
         run('do engine undomove')

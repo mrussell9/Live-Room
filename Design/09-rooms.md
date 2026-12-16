@@ -201,12 +201,12 @@ The click runs `setRoom (biggerRoom())` and then `addSavedMember`, as one step f
 
 `recallScene` refuses it whole and puts the reason in the Stage's existing notice over the room. The notice gains one button, for this case only, and while it carries the button it stays until the next click or scene change (not 8 s: a band mid-set must not lose it):
 
-> ● Harbour lights was not recalled: it has 5 players, and the Small room holds 4. [ **Move the band to the Big room** ]
+> ● Can't switch to Harbour lights: it was saved with 5 players, and the Small room holds 4. [ **Move the band to the Big room** ]
 
 - The click moves the band and then recalls the scene. The button's help: "**Move the band to the Big room.** Then Harbour lights is recalled. · Click".
 - Page Down, the setlist's rows and **Back to saved** all lead to the same notice. Nothing of the scene is applied before the click.
-- A phone whose scene recall is refused shows: "Harbour lights was not recalled: it has 5 players, and the Small room holds 4. Move the band to the Big room on the computer." (mobile-app, from the engine's refusal words.)
-- The Solo room says "Harbour lights was not recalled: it has 3 players, and the Solo room holds one player." and offers the Small room if the scene has up to 4 players, else the Big room. The button always names the smallest room that holds the scene.
+- A phone whose scene recall is refused shows: "Can't switch to Harbour lights: it was saved with 5 players, and the Small room holds 4. Move the band to the Big room on the computer." (mobile-app, from the engine's refusal words.)
+- The Solo room says "Can't switch to Harbour lights: it was saved with 3 players, and the Solo room holds one player." and offers the Small room if the scene has up to 4 players, else the Big room. The button always names the smallest room that holds the scene.
 
 ## R6. Dragging and places in the Small room
 
@@ -320,7 +320,7 @@ Read from the spec and the mock-up's words (not its pictures).
 2. The player-against-instrument paragraph is now above the move button, with a link to each player's gear.
 3. "Rack" reads as an effects rack: now **guitar rack** everywhere.
 4. "Not shown… the guitar rack is full" sounded like a lost instrument: it now ends "It plays as normal when it is live."
-5. The refused scene: "Harbour lights was not recalled: …"; the notice stays until the next click or scene change while it carries the button; the phone gets the same sentence.
+5. The refused scene: "Can't switch to Harbour lights: …"; the notice stays until the next click or scene change while it carries the button; the phone gets the same sentence.
 6. The plate's **Change room…** has an ellipsis; the first-start message stays until the next click.
 8. The grey card says how far off the band is: "The band has 3, 2 too many."
 9. The phone's sentence says where on the computer.

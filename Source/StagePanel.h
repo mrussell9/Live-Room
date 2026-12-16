@@ -67,6 +67,7 @@ public:
     void showRoomPicker();             // Change room (a player's screen goes first: it is reached from the live room)
     void closeRoomPicker();            // ‹ Live room, Escape: nothing changed
     bool roomPickerShown() const;
+    bool refusedSceneShown() const;    // the refused scene's notice is over the room (the window's status line leaves it out)
     void chooseRoom (const String& roomId);   // a card's button: the first choice, or a move
     void showAddSaved (const String& uid);    // a saved player who cannot come into a full room: Add player's page says so (R4)
     void moveForRefusedScene();        // the refused scene's button: the band moved to the room that holds it, then the scene recalled

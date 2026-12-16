@@ -4527,7 +4527,7 @@ String Engine::sceneRefusal (int index, bool& forRoom) const
     if (const auto fit = sceneFit (index); ! fit.fits())
     {
         forRoom = true;
-        return scene->name + " was not recalled: it has " + String (fit.players) + " players, and the " + room().name
+        return "Can't switch to " + scene->name + ": it was saved with " + String (fit.players) + " players, and the " + room().name
              + " holds " + (fit.most == 1 ? String ("one player") : String (fit.most)) + ".";
     }
 
