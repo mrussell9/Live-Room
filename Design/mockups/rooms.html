@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live Room: rooms, the room picker and Change room (Design/09-rooms.md)</title><link rel="stylesheet" href="tokens.css">
+<!-- For the team. Design/09-rooms.md is the spec; this draws its frames at their real widths.
+     The room pictures are STAND-INS: the Small and Solo rooms are the stage-artist's approved mock-ups
+     (build-art/handoff, 2026-12-16), the Big room an older render. The app shows each catalogue's preview.jpg,
+     and no picture at all where there is none (frame h).
+     Query: ?only=<frame letter> shows one frame with no captions, for screenshots. -->
+<style>
+*{box-sizing:border-box} html,body{margin:0;background:#060606} body{font:13px/1.35 Inter,-apple-system,sans-serif;color:var(--lr-text-1)}
+button{font:inherit;color:inherit;cursor:pointer}
+.mk{padding:18px 16px 8px;color:#b4b4b4;font-size:12px;max-width:1440px;margin:0 auto;line-height:1.5} .mk b{color:#e8e8e8;font-size:13px}
+.bare .mk{display:none}
+.win{position:relative;margin:0 auto 28px;display:flex;flex-direction:column;overflow:hidden;background:var(--lr-bg-1);outline:1px solid #333}
+.bare .win{margin:0}
+/* shell strip */
+.sh{height:36px;flex:none;display:flex;align-items:center;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line);position:relative;white-space:nowrap;font-size:12px;color:var(--lr-text-2)}
+.sh .lg{width:18px;height:18px;margin:0 10px 0 70px;flex:none;border:1.6px solid #e8e8e8;border-radius:4px;position:relative} .sh .lg:after{content:"";position:absolute;left:4px;top:4px;width:7px;height:7px;border-radius:50%;background:#e5533d}
+.tb{align-self:stretch;display:flex} .tb span{display:flex;align-items:center;padding:0 14px;font-size:14px;color:var(--lr-text-2);border-right:1px solid var(--lr-line);position:relative} .tb span.on{background:var(--lr-bg-1);color:var(--lr-text-1)} .tb span.on:after{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--lr-lit)}
+.sh .g{flex:1} .sh .it{padding:0 12px;display:flex;align-items:center;gap:6px;border-left:1px solid var(--lr-line);align-self:stretch}
+.dt{width:8px;height:8px;border-radius:50%;background:#555;display:inline-block;flex:none} .dt.ok{background:var(--lr-ok)} .dt.rec{background:var(--lr-rec)} .dt.w{background:var(--lr-warn)}
+.om{width:90px;height:6px;background:linear-gradient(90deg,var(--lr-meter-lo) 0 60%,var(--lr-bg-0) 60%)}
+/* toolbar */
+.bar{height:32px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;background:var(--lr-bg-3);border-bottom:1px solid var(--lr-line);white-space:nowrap;overflow:hidden;font-size:12px}
+.b{height:22px;padding:0 9px;border:1px solid var(--lr-line-ctl);border-radius:2px;background:var(--lr-bg-4);display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex:none;color:var(--lr-text-1);font-size:12px}
+.b:hover{background:var(--lr-bg-5)} .b.def{background:var(--lr-lit);color:var(--lr-text-on-lit);font-weight:600} .b.def:hover{background:var(--lr-lit-hover)}
+.b.flat{background:none;border-color:transparent;color:var(--lr-text-2)} .b.flat:hover{color:var(--lr-text-1);background:var(--lr-bg-4)}
+.b.off{color:var(--lr-text-off);background:var(--lr-bg-3);pointer-events:none}
+.b.recb{height:26px;width:130px;justify-content:center;color:var(--lr-rec);font-size:13px} .b.recb.on{background:var(--lr-rec);color:#fff}
+.sel{height:22px;padding:0 20px 0 8px;border:1px solid var(--lr-line-ctl);border-radius:2px;background:var(--lr-bg-4);display:inline-flex;align-items:center;position:relative;flex:none;overflow:hidden;color:var(--lr-text-1)}
+.sel:after{content:"";position:absolute;right:8px;top:9px;border:3.5px solid transparent;border-top-color:var(--lr-text-3)} .sel.off{color:var(--lr-text-off);background:var(--lr-bg-3)}
+.dv{width:1px;align-self:stretch;background:var(--lr-line);margin:0 7px} .bar .g{flex:1} .lab{color:var(--lr-text-3);margin:0 4px}
+.beats{display:inline-flex;gap:4px;margin-left:6px} .beats i{width:14px;height:8px;border-radius:1px;background:var(--lr-bg-4)} .beats i:first-child{background:var(--lr-lit)}
+/* main */
+.main{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.room{position:relative;flex:1;min-height:0;overflow:hidden;background:#0b0907}
+.room>img.ph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 62%}
+.tag{position:absolute;transform:translateX(-50%);height:20px;padding:0 7px;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:rgba(34,34,34,.92);font-size:13px;line-height:18px;white-space:nowrap}
+/* the room's plate: Change room's home */
+.rp{position:absolute;left:12px;top:10px;height:24px;display:flex;align-items:center;border:1px solid var(--lr-line);border-radius:2px;background:rgba(34,34,34,.92);font-size:12px;white-space:nowrap;cursor:pointer;padding:0}
+.rp>span{padding:0 9px;display:flex;align-items:center;gap:6px;height:100%} .rp b{font-weight:600;color:var(--lr-text-1)} .rp i{font-style:normal;color:var(--lr-text-3)}
+.rp>span+span{border-left:1px solid #3a3a3a;color:var(--lr-text-1)} .rp:hover>span+span,.rp.hov>span+span{background:var(--lr-bg-5)} .rp.hov{outline:1px solid var(--lr-text-3)}
+.rp.off>span+span{color:var(--lr-text-off)}
+/* the notice over the room (existing) */
+.nt{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:5px 6px 5px 12px;background:rgba(34,34,34,.96);border:1px solid var(--lr-warn);border-radius:2px;white-space:nowrap}
+.nt .dt{background:var(--lr-warn)}
+/* band strip */
+.strip{flex:none;display:flex;gap:6px;padding:6px 8px;background:var(--lr-bg-1);border-top:1px solid var(--lr-line);height:96px}
+.mkr{flex:0 1 230px;min-width:0;border:1px solid var(--lr-line);border-left:3px solid var(--c);border-radius:2px;background:var(--lr-bg-2)}
+.mkr h5{margin:0;height:24px;display:flex;align-items:center;padding:0 6px 0 8px;font-size:14px;background:var(--lr-bg-3);gap:6px} .mkr h5 small{margin-left:auto;font-size:12px;font-weight:400;color:var(--lr-text-2)}
+.mkr p{margin:0;padding:4px 8px 0;display:flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px;color:var(--lr-text-2)} .mkr p .m{width:16px;height:16px;border-radius:2px;background:var(--lr-bg-4);font-size:10px;display:inline-flex;align-items:center;justify-content:center;font-weight:600}
+.mkr p .mt{flex:1;height:3px;background:linear-gradient(90deg,var(--lr-meter-lo) 0 var(--l,40%),var(--lr-bg-0) var(--l,40%))}
+.mkr p.sb{color:var(--lr-text-off)} .mkr p.sb .dt{background:none;box-shadow:inset 0 0 0 1px #777}
+.empty{flex:1;display:flex;align-items:center;justify-content:center;gap:12px;color:var(--lr-text-2)}
+/* help line */
+.help{height:22px;flex:none;display:flex;align-items:center;padding:0 10px;background:var(--lr-bg-3);border-top:1px solid var(--lr-line);color:var(--lr-text-2);font-size:12px;white-space:nowrap;overflow:hidden;gap:8px} .help b{color:var(--lr-text-1)} .help .g{flex:1} .help kbd{font:inherit;color:var(--lr-text-1)}
+/* ---------- the picker ---------- */
+.pk{position:absolute;inset:0;background:var(--lr-bg-1);display:flex;flex-direction:column}
+.pkh{height:32px;flex:none;display:flex;align-items:center;gap:10px;padding:0 6px;background:var(--lr-bg-2);border-bottom:1px solid var(--lr-line)} .pkh .t{font-size:14px;font-weight:600}
+.pkb{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px 24px 18px}
+.pkb h2{margin:0;font-size:14px;font-weight:600;color:var(--lr-text-1)} .pkb .sub{margin:5px 0 16px;color:var(--lr-text-2);text-align:center;max-width:700px}
+.pkb .sub.stop{color:var(--lr-text-1)} .pkb .sub.stop:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lr-rec);margin-right:7px}
+.cards{display:flex;gap:16px;justify-content:center;width:100%}
+.rc{flex:0 1 var(--cw,360px);min-width:0;display:flex;flex-direction:column;background:var(--lr-bg-2);border:1px solid var(--lr-line);border-radius:3px;overflow:hidden;position:relative;cursor:pointer}
+.rc:hover{background:var(--lr-bg-3)} .rc.focus{outline:1px solid var(--lr-sel);outline-offset:1px}
+.rc.here{cursor:default} .rc.here:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--lr-lit);z-index:1}
+.rc .im{position:relative;aspect-ratio:5/3;background:#111;overflow:hidden;flex:none} .rc .im img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.rc .bd{padding:10px 12px 12px;display:flex;flex-direction:column;gap:3px;flex:1}
+.rc .mark{height:16px;font-size:12px;font-weight:600;color:var(--lr-text-1);display:flex;align-items:center;gap:6px}
+.rc .mark.sg:before{content:"";width:0;height:0;border-left:5px solid var(--lr-lit);border-top:4px solid transparent;border-bottom:4px solid transparent}
+.rc .mark.hr:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lr-lit)}
+.rc .nm{font-size:14px;font-weight:600;color:var(--lr-text-1)} .rc .ln{color:var(--lr-text-2)} .rc .why{font-size:12px;color:var(--lr-text-3);margin-top:2px}
+.rc .act{margin-top:auto;padding-top:10px;display:flex;align-items:center;min-height:32px} .rc .act .b{height:24px;padding:0 12px}
+.rc .act .is{color:var(--lr-text-2);font-size:12px}
+.rc.no{cursor:default;background:var(--lr-bg-2)} .rc.no .im img{opacity:.35;filter:grayscale(.6)} .rc.no .nm,.rc.no .ln{color:var(--lr-text-off)}
+.rc.no .why{color:var(--lr-text-2)}
+.hint{margin-top:14px;color:var(--lr-text-3);font-size:12px}
+.plain .rc .im{display:none}
+/* equipment room + sidebar (Add player) */
+.split{flex:1;min-height:0;display:flex}
+.eqv{flex:1;position:relative;background:radial-gradient(ellipse at 50% 80%,#3a2a1c 0,#17110b 55%,#0a0806 100%)}
+.eqv p{position:absolute;left:0;right:0;bottom:24px;text-align:center;color:#8c8c8c;font-size:12px}
+.side{width:320px;flex:none;background:var(--lr-bg-2);border-left:1px solid var(--lr-line);display:flex;flex-direction:column}
+.side .hd{height:30px;flex:none;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--lr-line);font-size:14px;font-weight:600} .side .hd i{margin-left:auto;font-style:normal;font-weight:400;font-size:13px;color:var(--lr-text-2)}
+.side .in{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.side h4{margin:0;font-size:14px;font-weight:600}
+.side p{margin:0;color:var(--lr-text-2);line-height:1.45} .side p.s{font-size:12px;color:var(--lr-text-3)} .side a{color:var(--lr-text-1);text-decoration:underline;cursor:pointer}
+.side .b.big{height:28px;justify-content:center;font-size:13px}
+.rule{height:1px;background:var(--lr-line-soft);margin:6px 0}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px} .tiles span{height:72px;border-radius:2px;background:var(--lr-bg-4);display:flex;align-items:flex-end;justify-content:center;padding-bottom:6px;font-size:13px}
+.ok-line{font-size:12px;color:var(--lr-text-2);display:flex;align-items:center;gap:7px} .ok-line:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--lr-text-2)}
+/* gear rows (storage words) */
+.gear{display:flex;gap:16px;padding:16px;justify-content:center;flex-wrap:wrap}
+.gear .side{height:auto} .gear .sec{padding:8px 12px 10px;border-bottom:1px solid var(--lr-line)} .gear .sec h5{margin:0 0 6px;font-size:12px;color:var(--lr-text-2)}
+.row{display:flex;align-items:center;gap:10px;height:44px;padding:0 8px 0 6px;border:1px solid transparent;border-radius:3px} .row.is{background:var(--lr-sel-row);border-color:#4b7f90}
+.row .th{width:44px;height:34px;border-radius:2px;background:#3a3a3a;flex:none} .row .t{flex:1;min-width:0} .row .t b{display:block;font-weight:500} .row .t small{font-size:12px;color:var(--lr-text-3)} .row u{font-size:12px;color:var(--lr-text-1)} .row .lv{font-size:12px;color:var(--lr-text-1);display:flex;gap:5px;align-items:center}
+.gnote{font-size:12px;color:var(--lr-text-3);padding:4px 8px 2px 60px;line-height:1.4}
+.cap{font-size:12px;color:#8c8c8c;text-align:center;margin-top:4px}
+</style></head><body class="lr">
+<div id="out"></div>
+<script>
+const Q = new URLSearchParams(location.search), ONLY = Q.get('only');
+if (ONLY) document.body.classList.add('bare');
+const IMG = { solo: 'img/rooms-solo.jpg', small: 'img/rooms-small.jpg', big: 'img/stage-t-room.jpg' };
+const ROOMS = [
+  { id: 'solo', name: 'Solo room', line: 'For one player, with all their instruments.' },
+  { id: 'small', name: 'Small room', line: 'For a band of up to 4 players.' },
+  { id: 'big', name: 'Big room', line: 'For a band of any size. Eight players have a place in the picture.' } ];
+const BAND3 = [ ['Mason', 'drums', 'Drums', 'Vocals'], ['Yash', 'guitar', 'Electric', 'Vocals', '~Acoustic'], ['John', 'bass', 'Bass', '~Electric'] ];
+const BAND4 = [ ...BAND3, ['Ana', 'keys', 'Keys'] ];
+
+function shell (rec) {
+  return `<div class="sh"><span class="lr-lights"><i></i><i></i><i></i></span><span class="lg"></span><span class="tb"><span class="on">Stage</span><span>Mixes</span><span>Studio</span></span><span class="g"></span>
+  <span class="it">${rec ? '<span class="dt rec"></span><b style="color:#e8e8e8">Take 4</b>&nbsp;Quiet 8856&nbsp;<b style="color:#e8e8e8">0:42</b>&nbsp;<span class="b" style="height:20px">Stop</span>' : '<span class="dt"></span>Not recording'}</span>
+  <span class="it"><span class="dt ok"></span>48 kHz · 5.8 ms</span><span class="it">Phones 3</span><span class="it">Output <span class="om"></span> −3.0 dB</span><span class="it">⚙</span></div>`;
+}
+function toolbar (o) {
+  const e = o.empty, r = o.rec;
+  return `<div class="bar"><span class="b${r ? ' off' : ''}">+&nbsp; Add player</span><span class="dv"></span>
+  <span class="b${e ? ' off' : ''}" style="width:22px;padding:0;justify-content:center">‹</span><span class="sel${e ? ' off' : ''}" style="width:190px">${e ? 'No scenes yet' : '1&nbsp; Verse riff'}</span><span class="b${e ? ' off' : ''}" style="width:186px">${e ? 'Next' : 'Next: 2&nbsp; Harbour lights ›'}</span><span class="dv"></span>
+  <span class="b" style="width:26px;padding:0;justify-content:center">♩</span><span class="sel" style="width:82px;margin-left:2px">120.0 bpm</span><span class="b" style="width:38px;margin-left:2px">4/4</span><span class="b" style="width:40px;margin-left:2px">Tap</span><span class="beats"><i></i><i></i><i></i><i></i></span>
+  <span class="g"></span><span class="lab">Song</span><span class="sel" style="width:150px">Quiet 8856</span>&nbsp;<span class="b recb${r ? ' on' : ''}">${r ? 'Stop' : '● Record take'}</span></div>`;
+}
+function marker (p, notIn) {
+  const c = `var(--lr-id-${p[1] === 'guitar' ? 'guitar' : p[1]})`;
+  const rows = p.slice(2).map((s, i) => s[0] === '~' ? `<p class="sb"><span class="dt"></span>${s.slice(1)}<span style="margin-left:auto">standby</span></p>` : `<p><span class="dt ok"></span>${s}<span class="m">M</span><span class="mt" style="--l:${30 + i * 15}%"></span></p>`).join('');
+  return `<div class="mkr" style="--c:${c}"><h5>${p[0]}<small>🎧 Mix</small></h5>${rows}${notIn ? '<p style="color:var(--lr-text-2)">Not in the room: the place for a kit is taken.</p>' : ''}</div>`;
+}
+function strip (band) {
+  if (!band.length) return `<div class="strip" style="height:64px"><div class="empty">No players yet <span class="b">+&nbsp; Add player</span></div></div>`;
+  return `<div class="strip">${band.map(p => marker(p)).join('')}</div>`;
+}
+function help (l, r) { return `<div class="help">${l}<span class="g"></span>${r || 'All changes saved'}</div>`; }
+
+// one card. st: {here, sug, no, why, notSeated, first, rec, moving, focus}
+function card (room, st, plain) {
+  const cls = ['rc', st.here ? 'here' : '', st.no || st.rec ? 'no' : '', st.focus ? 'focus' : ''].join(' ');
+  const mark = st.here ? '<div class="mark hr">The band is here</div>' : st.sug ? `<div class="mark sg">${st.sug}</div>` : '<div class="mark"></div>';
+  let act;
+  if (st.here) act = '';
+  else if (st.no || st.rec) act = '';
+  else if (st.moving) act = `<span class="b def" style="pointer-events:none">Moving…</span>`;
+  else act = `<span class="b${st.sug ? ' def' : ''}">${st.first ? 'Choose' : 'Move the band here'}</span>`;
+  return `<div class="${cls}">${plain ? '' : `<div class="im"><img src="${IMG[room.id]}" alt=""></div>`}<div class="bd">${mark}<div class="nm">${room.name}</div><div class="ln">${room.line}</div>${st.why ? `<div class="why">${st.why}</div>` : ''}<div class="act">${act}</div></div></div>`;
+}
+function picker (o) {
+  const head = o.first ? '' : `<div class="pkh"><span class="b flat">‹&nbsp; Live room</span><span class="t">Change room</span></div>`;
+  const h = o.first ? 'Choose a room for the band' : 'Move the band to another room';
+  const sub = o.rec ? '<p class="sub stop">Not while recording: press Stop first.</p>'
+    : o.first ? '<p class="sub">The room is the picture of where the band plays, and how many players it holds. It does not change how anyone sounds. You can change it later.</p>'
+    : '<p class="sub">Nobody sounds any different: everyone keeps their instruments, sound and mixes, and songs and takes are not touched. Each player gets a place in the new room; drag them to change it.</p>';
+  const cards = ROOMS.map((r, i) => card(r, Object.assign({ first: o.first, rec: o.rec }, o.st[i] || {}), o.plain)).join('');
+  return `<div class="pk${o.plain ? ' plain' : ''}">${head}<div class="pkb"><h2>${h}</h2>${sub}<div class="cards" style="--cw:${o.cw}px">${cards}</div>${o.hint ? `<p class="hint">${o.hint}</p>` : ''}</div></div>`;
+}
+function stage (o) {
+  return `${shell(o.rec)}${toolbar(o)}<div class="main"><div class="room">${o.room || ''}</div>${strip(o.band)}</div>${help(o.help, o.right)}`;
+}
+function smallRoom (plate, extra) {
+  return `<img class="ph" src="${IMG.small}" alt="">
+  <span class="tag" style="--c:var(--lr-id-drums);left:51%;top:64%">Mason</span><span class="tag" style="--c:var(--lr-id-keys);left:31%;top:84%">Ana</span>
+  <span class="tag" style="--c:var(--lr-id-guitar);left:14%;top:74%">Yash</span><span class="tag" style="--c:var(--lr-id-bass);left:84%;top:80%">John</span>${plate}${extra || ''}`;
+}
+function plate (name, count, o = {}) {
+  return `<div class="rp${o.hov ? ' hov' : ''}${o.off ? ' off' : ''}"><span><b>${name}</b><i>${count}</i></span><span>Change room…</span></div>`;
+}
+
+const FRAMES = [
+ { id: 'a', w: 1240, h: 760, cap: '<b>a. First start, a new band, 1240 x 760.</b> Shown over the Stage until a room is chosen. No band yet, so nothing is suggested: the hint says how to get a suggestion. The band strip, the toolbar, the menus and the phones work around it.',
+   html: () => stage({ empty: true, band: [], room: picker({ first: true, cw: 360, st: [{}, {}, {}], hint: 'Not sure? Add your players first (Add player, below), and the room that fits them is marked Suggested.' }),
+     help: '<b>Choose a room for the band.</b> Left and Right to move between rooms · Return to choose' }) },
+ { id: 'b', w: 1440, h: 900, cap: '<b>b. First start, three players already added (from a phone or Add player), 1440 x 900.</b> The Small room is marked Suggested and its Choose is the Return button. Every card can still be chosen.',
+   html: () => stage({ band: BAND3, room: picker({ first: true, cw: 400, st: [{ why: 'Holds one player. The band has 3, 2 too many.', no: true }, { sug: 'Suggested for 3 players', focus: true }, {}] }),
+     help: '<b>Small room.</b> For a band of up to 4 players. Suggested: it fits all 3 of yours. · Click or Return: choose' }) },
+ { id: 'c', w: 1240, h: 760, cap: '<b>c. Change room\'s home: the room\'s plate, top left of the live room, 1240 x 760.</b> The Small room with four players: it is full. Pointing at the plate fills the help line. The plate is only in the live room, never in a player\'s screen. (The room picture is the approved mock-up; its name tags are placed by eye.)',
+   html: () => stage({ band: BAND4, room: smallRoom(plate('Small room', '4 of 4 players, full', { hov: true })),
+     help: '<b>Small room.</b> Holds up to 4 players, and the band has 4. · Click: change room · File menu: Change room…' }) },
+ { id: 'd', w: 1240, h: 760, cap: '<b>d. Change room, from the plate or File &gt; Change room…, 1240 x 760.</b> The band of four is in the Small room. The Solo room cannot take them and says why; the Big room can. "‹ Live room" and Escape go back with nothing changed.',
+   html: () => stage({ band: BAND4, room: picker({ cw: 360, st: [{ no: true, why: 'Holds one player. The band has 4, 3 too many.' }, { here: true }, { focus: true }] }),
+     help: '<b>Big room.</b> For a band of any size. Everyone keeps their instruments, sound and mixes. · Click or Return: move the band here · Escape: back' }) },
+ { id: 'e', w: 1440, h: 900, cap: '<b>e. Change room at 1440 x 900, a band with two drummers in the Big room.</b> The Small room holds four players, so it is offered, but one drummer would have no place there; the card says so and stays choosable.',
+   html: () => stage({ band: [...BAND3, ['Ben', 'drums', 'Drums']], room: picker({ cw: 400, st: [{ no: true, why: 'Holds one player. The band has 4, 3 too many.' }, { why: 'Ben would not be in the picture: the Small room has one place for a kit. Ben still plays, hears and records as normal.' }, { here: true }] }),
+     help: '<b>Small room.</b> For a band of up to 4 players. · Click or Return: move the band here · Escape: back' }) },
+ { id: 'f', w: 1240, h: 760, cap: '<b>f. During a take.</b> Every card is grey and the line under the heading says why. The plate\'s Change room is grey too, with the same words in its help.',
+   html: () => stage({ rec: true, band: BAND4, room: picker({ rec: true, cw: 360, st: [{ why: 'Holds one player. The band has 4, 3 too many.' }, { here: true }, {}] }),
+     help: '<b>Change room.</b> Not while recording: press Stop first.' }) },
+ { id: 'g', w: 1240, h: 760, cap: '<b>g. The room is full: Add player in the Small room, 1240 x 760.</b> Add player is never grey for this. It opens the equipment room as always (T7), and the sidebar says why in place of "What do they play?". One click moves the band; the page then goes on to "What do they play?".',
+   html: () => `${shell()}${toolbar({})}<div class="main"><div class="split"><div class="eqv"><p>The equipment room, with an empty front (stand-in)</p></div><div class="side"><div class="hd">Add player<i>Cancel</i></div><div class="in">
+     <h4>The Small room is full</h4><p>It holds 4 players, and the band has 4.</p>
+     <p class="s">Does someone already in the band also sing or play something else? Don't add them again: give them another instrument in their gear. <a>Mason's gear</a> · <a>Yash's gear</a> · <a>John's gear</a> · <a>Ana's gear</a></p><div class="rule"></div>
+     <span class="b def big">Move the band to the Big room</span><p class="s">Nobody sounds any different: everyone keeps their instruments, sound and mixes, and songs and takes are not touched. Then you add the new player here.</p>
+     </div></div></div>${strip(BAND4)}</div>${help('<b>Move the band to the Big room.</b> Holds a band of any size. Only the picture and where everyone stands change. · Click or Return')}` },
+ { id: 'g2', w: 1240, h: 760, cap: '<b>g2. Just after the move.</b> The adding page goes on where it was, with one grey line on top until the next click. The live room behind is now the Big room. Edit &gt; Undo move to the Big room (Cmd Z) takes it back.',
+   html: () => `${shell()}${toolbar({})}<div class="main"><div class="split"><div class="eqv"><p>The equipment room, with an empty front (stand-in)</p></div><div class="side"><div class="hd">Add player<i>Cancel</i></div><div class="in">
+     <p class="ok-line">The band is in the Big room now.</p><h4>What do they play?</h4><div class="tiles"><span>Electric</span><span>Acoustic</span><span>Bass</span><span>Drums</span><span>Keys</span><span>Vocals</span></div><p class="s">They can have more than one instrument: add those next.</p>
+     </div></div></div>${strip(BAND4)}</div>${help('', 'The band moved to the Big room. Cmd Z: undo')}` },
+ { id: 'g3', w: 1240, h: 760, cap: '<b>g3. The Solo room is full.</b> The offer is the Small room, and the instrument line names the one player.',
+   html: () => `${shell()}${toolbar({})}<div class="main"><div class="split"><div class="eqv"><p>The equipment room, with an empty front (stand-in)</p></div><div class="side"><div class="hd">Add player<i>Cancel</i></div><div class="in">
+     <h4>The Solo room is for one player</h4><p>Yash plays here.</p>
+     <p class="s">Does Yash also sing or play something else? Don't add Yash again: open <a>Yash's gear</a> and add another instrument or a microphone there.</p><div class="rule"></div>
+     <span class="b def big">Move the band to the Small room</span><p class="s">Nobody sounds any different: Yash keeps every instrument, sound and mix, and songs and takes are not touched. Then you add the new player here.</p>
+     </div></div></div>${strip([BAND3[1]])}</div>${help('<b>Move the band to the Small room.</b> Holds up to 4 players. · Click or Return')}` },
+ { id: 'g4', w: 1240, h: 760, cap: '<b>g4. A saved player in a full room</b> (File &gt; Saved players &gt; Sam, or Saved players on the adding page). Same page; the button moves the band and then adds Sam as saved.',
+   html: () => `${shell()}${toolbar({})}<div class="main"><div class="split"><div class="eqv"><p>The equipment room, with an empty front (stand-in)</p></div><div class="side"><div class="hd">Add player<i>Cancel</i></div><div class="in">
+     <h4>The Small room is full</h4><p>It holds 4 players, and the band has 4. To add Sam, move the band to a bigger room.</p>
+     <span class="b def big">Move the band to the Big room</span><p class="s">Nobody sounds any different, and songs and takes are not touched. Then Sam is added, as saved.</p>
+     </div></div></div>${strip(BAND4)}</div>${help('<b>Move the band to the Big room.</b> Then Sam is added. · Click or Return')}` },
+ { id: 'i', w: 1440, h: 900, cap: '<b>i. A scene with more players than the room holds, recalled with Page Down.</b> Refused whole, in the Stage\'s existing notice, which gains the move as a button. A click moves the band and then recalls the scene.',
+   html: () => stage({ band: BAND4, room: smallRoom(plate('Small room', '4 of 4 players, full'), `<div class="nt"><span class="dt"></span>Harbour lights was not recalled: it has 5 players, and the Small room holds 4.<span class="b">Move the band to the Big room</span></div>`),
+     help: '<b>Move the band to the Big room.</b> Then Harbour lights is recalled. · Click' }) },
+ { id: 'h', w: 1240, h: 760, cap: '<b>h. No room pictures</b> (Windows until W6, a damaged install). The picker is its words alone, never a drawn stand-in. Everything works.',
+   html: () => stage({ empty: true, band: [], room: picker({ first: true, plain: true, cw: 300, st: [{}, {}, {}], hint: 'Not sure? Add your players first (Add player, below), and the room that fits them is marked Suggested.' }),
+     help: '<b>Choose a room for the band.</b> Left and Right to move between rooms · Return to choose' }) },
+ { id: 'j', w: 1240, h: 420, cap: '<b>j. Storage in Gear\'s words.</b> The grey line under the chosen instrument\'s row, for an instrument put away in the live room (left), and for one the rack has no room for (right). Pointing at a stored instrument in the live room: "<b>Yash\'s acoustic,</b> on the rack, on standby. · Click: Yash\'s gear".',
+   html: () => {
+     const side = (note) => `<div class="side"><div class="hd" style="border-left:3px solid var(--lr-id-guitar)">Yash</div><div class="sec"><h5>Instruments</h5>
+       <div class="row"><span class="th"></span><span class="t"><b>Electric</b><small>Archetype Nolly X</small></span><span class="lv"><span class="dt ok"></span>Live</span></div>
+       <div class="row is"><span class="th"></span><span class="t"><b>Acoustic</b><small>standby</small></span><u>Make live</u></div><div class="gnote">${note}</div>
+       <div class="row"><span class="th"></span><span class="t"><b>Vocals</b><small>Direct</small></span><span class="lv"><span class="dt ok"></span>Live</span></div></div></div>`;
+     return `<div class="gear">${side('Put away on the guitar rack in the live room.')}${side('Not shown in the live room: the guitar rack is full. It plays as normal when it is live.')}</div>`; } },
+];
+
+const out = document.getElementById('out');
+for (const f of FRAMES) {
+  if (ONLY && ONLY !== f.id) continue;
+  out.insertAdjacentHTML('beforeend', `<div class="mk">${f.cap}</div><div class="win" id="f-${f.id}" style="width:${f.w}px;height:${f.h}px">${f.html()}</div>`);
+}
+</script>
+</body></html>
