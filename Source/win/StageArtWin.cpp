@@ -450,8 +450,8 @@ std::shared_ptr<Art::Frame> Art::build (const Request& rq)
             o.area = at.getSmallestIntegerContainer().expanded (pad);
             const auto aw = o.area.getWidth(), ah = o.area.getHeight();
             const auto a = alphaWithin (*drawn[i], o.area);
-            auto thin = ring (a, aw, ah, jmax (1, roundToInt (rq.scale)), 100);
-            auto thick = ring (a, aw, ah, jmax (2, roundToInt (2.0f * rq.scale)), 100);
+            auto thin = pixels::ring (a, aw, ah, jmax (1, roundToInt (rq.scale)), 100);   // (the shared ring's answer, faster: StagePixels.h)
+            auto thick = pixels::ring (a, aw, ah, jmax (2, roundToInt (2.0f * rq.scale)), 100);
 
             for (auto j : nearer)
             {

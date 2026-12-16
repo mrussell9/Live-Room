@@ -1,4 +1,10 @@
 #include "StagePixels.h"
+#include "../StageArtCommon.h"
+
+#if defined (_M_X64) || defined (__x86_64__)
+ #include <immintrin.h>
+ #define LIVEROOM_PIXELS_SSE2 1   // (every x64 processor has SSE2: no check at run time)
+#endif
 
 /*  See StagePixels.h. Every loop here runs on the art's thread (Source/win/StageArtWin.cpp), low priority, or in the
     test aid; none on the audio thread, none on the message thread while a window is up.
@@ -20,6 +26,11 @@ double lanczos3 (double x)
     const auto px = MathConstants<double>::pi * x;
     return 3.0 * std::sin (px) * std::sin (px / 3.0) / (px * px);
 }
+
+/*  A sum rounded to a byte's value as std::lround would round it (half away from nought), for what the clamp after it
+    keeps: equal for every sum at or above nought, and nought or below for every sum below it. In double, so that a
+    float just under a half does not round up; without lround's call, which was a tenth of a picture's time. */
+inline int rounded (float v)   { return (int) ((double) v + 0.5); }
 }
 
 /*  Each output pixel o is the source sampled at its centre, (o + 0.5 - at) / k - 0.5 in source pixels (k: output
@@ -144,6 +155,33 @@ bool scaleWith (Rows& source, const Axis& ax, const Axis& ay, uint8* out, int ou
                 const auto c = ax.count[(size_t) x];
                 const auto* wt = ax.weights.data() + ax.offset[(size_t) x];
                 const auto* s = src + (size_t) (ax.first[(size_t) x] - ax.lowest) * CH;
+
+               #if LIVEROOM_PIXELS_SSE2
+                if constexpr (CH == 4)
+                {
+                    // the four channels side by side: the same products added in the same order as the loop below,
+                    // so the same floats to the last bit. Fused where the program is built for FMA (/arch:AVX2,
+                    // CMakeLists.txt), because there the compiler fuses the loop below and the vertical pass too
+                    const auto zero = _mm_setzero_si128();
+                    auto acc = _mm_setzero_ps();
+
+                    for (int t = 0; t < c; ++t, s += 4)
+                    {
+                        int four;
+                        memcpy (&four, s, 4);
+                        const auto px = _mm_unpacklo_epi16 (_mm_unpacklo_epi8 (_mm_cvtsi32_si128 (four), zero), zero);
+                       #if defined (__FMA__)
+                        acc = _mm_fmadd_ps (_mm_set1_ps (wt[t]), _mm_cvtepi32_ps (px), acc);
+                       #else
+                        acc = _mm_add_ps (acc, _mm_mul_ps (_mm_set1_ps (wt[t]), _mm_cvtepi32_ps (px)));
+                       #endif
+                    }
+
+                    _mm_storeu_ps (to, acc);
+                    continue;
+                }
+               #endif
+
                 float acc[CH] = {};
 
                 for (int t = 0; t < c; ++t, s += CH)
@@ -173,14 +211,14 @@ bool scaleWith (Rows& source, const Axis& ax, const Axis& ay, uint8* out, int ou
         {
             if constexpr (CH == 1)
             {
-                to[i] = (uint8) jlimit (0, 255, (int) std::lround (sum[i]));
+                to[i] = (uint8) jlimit (0, 255, rounded (sum[i]));
             }
             else
             {
-                const auto a = jlimit (0, 255, (int) std::lround (sum[i + 3]));   // (premultiplied: no colour above its alpha)
+                const auto a = jlimit (0, 255, rounded (sum[i + 3]));   // (premultiplied: no colour above its alpha)
 
                 for (int ch = 0; ch < 3; ++ch)
-                    to[i + (size_t) ch] = (uint8) jlimit (0, a, (int) std::lround (sum[i + (size_t) ch]));
+                    to[i + (size_t) ch] = (uint8) jlimit (0, a, rounded (sum[i + (size_t) ch]));
 
                 to[i + 3] = (uint8) a;
             }
@@ -260,6 +298,76 @@ void fadedOver (uint8* d, const uint8* s, int n, double darkness)
         dark[3] = (uint8) a;
         over (d, dark, 1);
     }
+}
+
+/*  The same answer as the shared stage::ring (Source/StageArtCommon.cpp), byte for byte, in a few passes in place of
+    one look at every point of the pen for every pixel outside: a pixel outside is on the ring when, on some row dy
+    away, an inside pixel lies within the pen's half-width on that row, and each row's nearest inside pixel to the left
+    or right is found once for all the rows that ask. */
+std::vector<uint8> ring (const std::vector<uint8>& a, int w, int h, int r, int threshold)
+{
+    std::vector<uint8> out ((size_t) jmax (0, w * h), 0);
+
+    if (w <= 0 || h <= 0)
+        return out;
+
+    // the pen's half-width on each row from -r to r (a round pen: dx x dx + dy x dy <= r x r + r), -1 where it has none
+    std::vector<int> half ((size_t) (2 * r + 1), -1);
+
+    for (int dy = -r; dy <= r; ++dy)
+        for (int dx = r; dx >= 0; --dx)
+            if (dx * dx + dy * dy <= r * r + r)
+            {
+                half[(size_t) (dy + r)] = dx;
+                break;
+            }
+
+    // each pixel's distance along its row to the nearest inside pixel, at most r + 1
+    const auto far = jmin (255, r + 1);
+    std::vector<uint8> near ((size_t) (w * h));
+
+    for (int y = 0; y < h; ++y)
+    {
+        const auto* in = a.data() + (size_t) y * (size_t) w;
+        auto* d = near.data() + (size_t) y * (size_t) w;
+        auto last = far;
+
+        for (int x = 0; x < w; ++x)
+        {
+            last = in[x] > threshold ? 0 : jmin (far, last + 1);
+            d[x] = (uint8) last;
+        }
+
+        last = far;
+
+        for (int x = w - 1; x >= 0; --x)
+        {
+            last = d[x] == 0 ? 0 : jmin (far, last + 1);
+            d[x] = (uint8) jmin ((int) d[x], last);
+        }
+    }
+
+    for (int y = 0; y < h; ++y)
+    {
+        const auto* mine = near.data() + (size_t) y * (size_t) w;
+        auto* o = out.data() + (size_t) y * (size_t) w;
+
+        for (int dy = -r; dy <= r; ++dy)
+        {
+            const auto ny = y + dy, reach = half[(size_t) (dy + r)];
+
+            if (ny < 0 || ny >= h || reach < 0)
+                continue;
+
+            const auto* other = near.data() + (size_t) ny * (size_t) w;
+
+            for (int x = 0; x < w; ++x)
+                if (other[x] <= reach && mine[x] != 0)
+                    o[x] = 255;
+        }
+    }
+
+    return out;
 }
 
 void channelOf (const uint8* bgra, uint8* out, int n, int channel)
@@ -388,6 +496,102 @@ String runTests (const File& report)
         const uint8 s[4] = { 0, 0, 0, 0 };
         over (d, s, 1);
         check ("nothing over a pixel leaves it", d[0] == 7 && d[1] == 8 && d[2] == 9 && d[3] == 255);
+    }
+
+    // 5. the ring gives what the shared stage::ring gives, byte for byte: blobs, lines, single points and pixels at
+    //    the edges, at every pen from 1 to 6
+    for (int r = 1; r <= 6; ++r)
+    {
+        const int w = 97, h = 61;
+        std::vector<uint8> a ((size_t) (w * h), 0);
+
+        for (int blob = 0; blob < 7; ++blob)
+        {
+            const auto cx = random.nextInt (w), cy = random.nextInt (h), rad = 1 + random.nextInt (12);
+
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= rad * rad)
+                        a[(size_t) (y * w + x)] = (uint8) (90 + random.nextInt (166));
+        }
+
+        for (int dot = 0; dot < 40; ++dot)
+            a[(size_t) random.nextInt (w * h)] = (uint8) random.nextInt (256);
+
+        for (int x = 0; x < w; ++x)
+            a[(size_t) x] = (uint8) (x % 3 == 0 ? 255 : 0);   // (the top edge)
+
+        for (int y = 0; y < h; ++y)
+            a[(size_t) (y * w + w - 1)] = (uint8) (y % 5 == 0 ? 200 : 0);   // (the right edge)
+
+        const auto shared = stage::ring (a, w, h, r, 100), mine = ring (a, w, h, r, 100);
+        auto differ = 0;
+
+        for (size_t i = 0; i < shared.size(); ++i)
+            differ += shared[i] != mine[i] ? 1 : 0;
+
+        check ("the ring with a pen of " + String (r) + " is the shared ring's, byte for byte", differ == 0, differ);
+    }
+
+    // 6. the scaler's sums rounded as lround rounds them, over every reduction of a random picture (four channels):
+    //    the same bytes as a plain loop of lround
+    {
+        const int w = 211, h = 97;
+        std::vector<uint8> src ((size_t) (w * h * 4));
+
+        for (size_t i = 0; i < src.size(); i += 4)
+        {
+            const auto al = (uint8) random.nextInt (256);
+            src[i + 3] = al;
+
+            for (int c = 0; c < 3; ++c)
+                src[i + (size_t) c] = (uint8) random.nextInt (al + 1);
+        }
+
+        auto worst = 0;
+
+        for (const double r : { 1.37, 1.75, 2.6 })
+        {
+            const auto ow = (int) std::ceil (w / r), oh = (int) std::ceil (h / r);
+            const juce::Rectangle<double> at (0.3, 0.2, w / r, h / r);
+            std::vector<uint8> dst ((size_t) (ow * oh * 4));
+            scale (src.data(), w, h, 4, dst.data(), ow, oh, at);
+
+            // the plain loop: each sum in double from the same float weights, in the same order
+            const auto ax = Axis::make (ow, at.getX(), at.getWidth(), w), ay = Axis::make (oh, at.getY(), at.getHeight(), h);
+
+            for (int y = 0; y < oh; ++y)
+                for (int x = 0; x < ow; ++x)
+                {
+                    if (ax.count[(size_t) x] == 0 || ay.count[(size_t) y] == 0)
+                        continue;
+
+                    float acc[4] = {};
+
+                    for (int ty = 0; ty < ay.count[(size_t) y]; ++ty)
+                    {
+                        float row[4] = {};
+                        const auto sy = ay.first[(size_t) y] + ty;
+
+                        for (int tx = 0; tx < ax.count[(size_t) x]; ++tx)
+                            for (int c = 0; c < 4; ++c)
+                                row[c] += ax.weights[(size_t) (ax.offset[(size_t) x] + tx)] * (float) src[((size_t) sy * (size_t) w + (size_t) (ax.first[(size_t) x] + tx)) * 4 + (size_t) c];
+
+                        for (int c = 0; c < 4; ++c)
+                            acc[c] += ay.weights[(size_t) (ay.offset[(size_t) y] + ty)] * row[c];
+                    }
+
+                    const auto al = jlimit (0, 255, (int) std::lround (acc[3]));
+
+                    for (int c = 0; c < 4; ++c)
+                    {
+                        const auto want = c == 3 ? al : jlimit (0, al, (int) std::lround (acc[c]));
+                        worst = jmax (worst, std::abs (want - (int) dst[((size_t) y * (size_t) ow + (size_t) x) * 4 + (size_t) c]));
+                    }
+                }
+        }
+
+        check ("the scaler's bytes are a plain loop's with lround, at reductions 1.37, 1.75 and 2.6", worst == 0, worst);
     }
 
     auto* root = new DynamicObject();

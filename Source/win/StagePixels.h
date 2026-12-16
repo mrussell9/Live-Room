@@ -73,6 +73,11 @@ void over (juce::uint8* d, const juce::uint8* s, int n);
     `darkness`): each colour s x (1 - darkness) + colour x a x darkness; a stays. */
 void fadedOver (juce::uint8* d, const juce::uint8* s, int n, double darkness);
 
+/** A piece's outline: the pixels outside it (alpha at or below `threshold`) within a round pen of radius r of a pixel
+    inside, 255, else 0. The shared stage::ring's answer byte for byte (checked by runTests), in time that does not
+    grow with the pen's area. */
+std::vector<juce::uint8> ring (const std::vector<juce::uint8>& a, int w, int h, int r, int threshold);
+
 /** One channel out of four (3: the alpha). */
 void channelOf (const juce::uint8* bgra, juce::uint8* out, int n, int channel);
 
