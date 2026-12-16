@@ -55,6 +55,7 @@ def once(args, timeout=120):
     env.pop('LIVEROOM_STUDIO_TEST', None)
     lr.refuse_if_another_copy()
     p = subprocess.Popen([lr.APP] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    lr._procs[p.pid] = p   # (Windows: lr._halt waits for a copy through its Popen object; the Mac's never reads this)
     try: return p.communicate(timeout=timeout)[0]
     except subprocess.TimeoutExpired:
         lr._halt(p.pid); raise

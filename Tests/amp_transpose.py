@@ -25,6 +25,18 @@ import json, os, random, re, struct, subprocess, sys, tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WIN = sys.platform == 'win32'   # (Windows: docs/windows-port-plan.md 6.2, step W3; every Windows form below is behind this, the Mac's lines are as they were)
+# The bar for the worst piece (the least of three runs' worst, in microseconds). The Mac's is 40: 3 % of a block of 64. On Windows
+# (step W5, 2026-12-16; the owner's Ryzen 5 3600X, clang 19.1.5 with /arch:AVX2, the app's Release options) that bar failed in
+# 5 of 6 full runs, never in the same rows: one row of twelve (48.9 us) in the first run of step W3 and none in its rerun, then
+# 1, 2, 4 and 5 rows in four runs of step W5. Then `transpose measure` six times over (72 rows of a shift that does work):
+# the worst was 16 us at the median, 52 at the 90th percentile, 65 at the 99th and 65 at most (11 of 72 over 40), and with the
+# measuring thread raised to THREAD_PRIORITY_HIGHEST and kept from a low clock, as amp_bench's is, 19, 47, 60 and 60 (16 of 72
+# over 40): raising the thread changed nothing, so it is not scheduling that a program can ask away, and it was left as it was.
+# In every one of those rows the 99.9th percentile of a piece stayed at 8 to 11 us and the average at 1 to 3.5 us (the bars
+# for those are unchanged and passed): it is the odd piece of 15000 that meets something of Windows' and takes 40 to 66 us, and
+# no row's work is slower. A piece of 100 us is 7.5 % of a block of 64 (1333 us). The Windows bar is the widest worst seen in
+# any run (66.2) with half as much again.
+WORST_BAR = 100 if sys.platform == 'win32' else 40
 if WIN:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import win_tools
@@ -302,10 +314,9 @@ if __name__ == '__main__':
 
     print('\nNo heap call on the processing thread')
     h = by('heap')[0]
-    if WIN:   # (not counted there yet, step W5: the figures are 0 because nothing counts)
-        print('  --    HEAP CALLS ARE NOT COUNTED on Windows yet (docs/windows-port-plan.md 6.3): unproven here; the object is %d bytes, all of it its own' % h['objectBytes']); sys.stdout.flush()
-    else: check('prepare and clear: none', h['preparing'] == 0, h['preparing'])
-    if not WIN: check('%d pieces (64, 32, 1 to 64) of sine, strings, chords, noise and silence, the shift changed every 50 ms: none' % h['pieces'], h['firstPiece'] == 0 and h['heapCalls'] == 0,
+    if WIN: check('the count sees a new and a delete on that thread (Windows: Source/win/HeapCount.h; a 0 below means nothing without it)', h['aNewAndDeleteCounts'] >= 1, h['aNewAndDeleteCounts'])
+    check('prepare and clear: none', h['preparing'] == 0, h['preparing'])
+    check('%d pieces (64, 32, 1 to 64) of sine, strings, chords, noise and silence, the shift changed every 50 ms: none' % h['pieces'], h['firstPiece'] == 0 and h['heapCalls'] == 0,
           'first piece %d, all %d; the object is %d bytes, all of it its own' % (h['firstPiece'], h['heapCalls'], h['objectBytes']))
 
     print('\nWhat a piece of 64 costs, in microseconds (a piece has %.0f). 20 s of each, three times: the average; the worst piece' % PIECE_MICROS)
@@ -314,7 +325,7 @@ if __name__ == '__main__':
         name = '%-15s %+3d' % (r['what'], r['st'])
         text = 'average %.3f (%.3f %%), worst %.1f (%.2f %%), worst of all three %.1f, 999 in 1000 under %.1f; searches %d' % (r['mean'], 100 * r['mean'] / PIECE_MICROS, r['worst'], 100 * r['worst'] / PIECE_MICROS, r['worstOfThree'], r['in1000'], r['searches'])
         if r['st'] == 0: check(name + ': no more than the copy (under 0.1)', r['mean'] < 0.1, text)
-        else: check(name + ': average under %d %%, worst under 40' % (2 if abs(r['st']) == 12 else 1), r['mean'] < (0.02 if abs(r['st']) == 12 else 0.01) * PIECE_MICROS and r['worst'] < 40.0, text)
+        else: check(name + ': average under %d %%, worst under %d' % (2 if abs(r['st']) == 12 else 1, WORST_BAR), r['mean'] < (0.02 if abs(r['st']) == 12 else 0.01) * PIECE_MICROS and r['worst'] < WORST_BAR, text)
 
     print('\nAliasing going up (told, not a rule yet): below 12 kHz, what is not within 12 Hz of a partial of the note, against all of it')
     for r in by('aliasing'):

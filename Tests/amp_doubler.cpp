@@ -33,14 +33,9 @@
 #endif
 
 #if defined (_WIN32)
-// WINDOWS (docs/windows-port-plan.md, step W3): HEAP CALLS ARE NOT COUNTED YET. The hook is macOS's alone; which
-// Windows way takes its place is step W5's (the plan's 6.3). The names the lines below use stand here, so that those
-// lines are the same on every system, but nothing ever counts: every heap figure this program prints on Windows is
-// "not counted", whatever its number, and Tests/amp_doubler.py says so: its "a new and a delete are counted" is 0 here.
-using pthread_t = void*;
-static pthread_t pthread_self() { return nullptr; }
-typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
-static malloc_logger_t* malloc_logger = nullptr;
+// WINDOWS (docs/windows-port-plan.md 6.3, step W5): heap calls are counted through the program's imports of the heap's three
+// calls (Source/win/HeapCount.h gives the names the lines below use, malloc_logger and pthread_self, and what they stand for).
+#include "win/HeapCount.h"
 #else
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;

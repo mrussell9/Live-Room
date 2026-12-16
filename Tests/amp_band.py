@@ -65,7 +65,9 @@ def say(text=''): print(text); sys.stdout.flush()
 
 def start_when_free():
     for _ in range(900):
-        if not subprocess.run('ps -axo command | grep "MacOS/Live Room" | grep -v grep | grep build-drums', shell=True, capture_output=True, text=True).stdout.strip(): break
+        if lr.WIN:   # (Windows: its own list of test copies, never the installed app; docs/windows-port-plan.md 6.1)
+            if not lr.running_test_copies(): break
+        elif not subprocess.run('ps -axo command | grep "MacOS/Live Room" | grep -v grep | grep build-drums', shell=True, capture_output=True, text=True).stdout.strip(): break
         time.sleep(1)
     shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE); os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
     return lr.start(wait_for_kit=False)
@@ -931,7 +933,8 @@ def main():
     # (the whole window as the system draws it: the amp's own page is a native view, which a picture the app draws of itself leaves empty)
     if os.path.exists(SHOT): os.remove(SHOT)
     run('do tab stage', 'wait 800', 'do stagetab activate %d' % G, 'wait 2000', 'do stagetab screen plugin windowshot ' + SHOT, 'wait 600')
-    check('a picture of the guitarist\'s gear with the amp chosen was written (to be looked at)', os.path.exists(SHOT) and os.path.getsize(SHOT) > 10000, SHOT)
+    if lr.WIN: say('  --    not checked on Windows (step W5): `windowshot` is the native view as macOS draws it (captureNativeView, the plugin screen\'s part, which Windows has no form of until step W10); the pictures of the screens are the plan\'s 6.2 item 5, later')
+    else: check('a picture of the guitarist\'s gear with the amp chosen was written (to be looked at)', os.path.exists(SHOT) and os.path.getsize(SHOT) > 10000, SHOT)
     say('        ' + SHOT)
     run('do stagetab screen gear press Change...', 'wait 1200', 'shot ' + SHOT.replace('.png', '-list.png'))
     say('        ' + SHOT.replace('.png', '-list.png'))
