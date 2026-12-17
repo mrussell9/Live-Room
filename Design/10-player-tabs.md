@@ -419,4 +419,4 @@ Gone from the card: section titles, "Hears through Outputs", Ear protection, the
 
 **Left out on purpose:** tuner, solo, plugin knobs, presets, gain, the player's mix strips, Main mix level and pan, choosing outputs, Remove. The band's click and tempo stay in the footer.
 
-**For the beginner-advocate:** (1) a click on a dim chip makes it live here, while on a player's tab a chip only selects (glossary Live / Standby): is the difference clear, or should the card need a double-click too? (2) a bare **M** on the card means Mute for everyone (glossary keeps the bare M for the phone-free desktop chip mark; the phone never shows it); (3) whether the counters need words; (4) More me as the only spelled label.
+**For the beginner-advocate:** (1) a click on a dim chip makes it live here, while on a player's tab a chip only selects (glossary Live / Standby): is the difference clear, or should the card need a double-click too? (2) a bare **M** on the card means Mute for everyone (the glossary uses a small blue M on a chip for it, but a strip's M means Muted in this mix); (3) whether the counters need words; (4) More me as the only spelled label.
