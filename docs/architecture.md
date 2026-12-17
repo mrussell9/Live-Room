@@ -43,11 +43,12 @@ audioIn ch (or secondIn ch for inputs >= Engine::secondInputBase = 1000)
 - Mono plugin output (1 channel) feeds both gain inputs. Multi-pair instruments: every pair is summed into gain 0-1 so the whole kit is heard, and also wired to `OutputTap` for per-pair recording.
 - Stereo pair inputs (`Member::takesPair()`: audio sources and drums with `moduleSound`): `inputChannel` and `inputRight` go straight to gain 0/1, bypassing the feed and plugin (`hearsModule()`). The Studio does not record these through the feed.
 - `studioMix` out 0-1 -> master in 0-1 and -> master send slot `Engine::studioSlot` (= `maxSlots - 1` = 23).
+- `MemberFeed` is also where an instrument's input is metered (`readInputPeak`): the samples as the interface gives them, before the plugin. An input pair that goes past the feed (above) is metered at the top of its `GainProcessor` instead (`setMetersInput`, set by `Engine::rewire` for exactly that wiring).
 - `MemberFeed` passes input and MIDI through unchanged when idle; while the timeline rolls it can replace live MIDI with the member's MIDI track (section 7), and it hosts the dry/MIDI recording taps. It also applies velocity curves (`VelocityTable`) and the hi-hat pedal table (`HatPedalTable`) to all MIDI before the plugin (`MemberFeed::shapeVelocities`).
 
 `GainProcessor::processBlock` order (keep it: section 3 depends on it):
 
-1. `wetSink` tap: after the plugin, before any volume or pan. This is what a take records.
+1. `wetSink` tap: after the plugin, before any volume or pan. This is what a take records. Then, only for a member whose input pair comes straight to this stage, its input meter (`inputPeak`): the samples as they arrive, before everything below.
 2. Track trim (`setTrim`: the volume and pan of a MIDI track playing through this member).
 3. Copy to the send channels 2-3 through the mute gate (`gate`, 30 ms), and that copy's own peak (`sendPeak`, read with `readSendPeak`): what the players' mixes are given.
 4. The Main mix volume and pan on 0-1: one gain for each side (`gainL`, `gainR`, set together by `setGain (left, right)`), each ramped over 30 ms by its own `SmoothedValue`; mute drives both to 0. At the centre the two gains are the same number.
@@ -92,6 +93,7 @@ Constants (`Engine.h`): `maxSlots = 24` mixer slots, `maxMixes = 8` monitor mixe
 |---|---|---|
 | `Member::level` (`GainProcessor::readPeak`) | after the Main mix volume and pan | the channel's meter in the Main mix |
 | `Member::sendLevel` (`readSendPeak`) | on the send copy: before the Main mix volume and pan, after "muted for everyone" | the channel's meter in a player's mix (a channel turned down in the room still shows) |
+| `Member::inputLevel`, `inputClipped` (`MemberFeed::readInputPeak`; `GainProcessor::readInputPeak` for an input pair that goes past the feed) | on the instrument's input as the interface gives it: before the plugin, any level and any mute. Nothing for an instrument with no input. `inputClipped` is set when a sample at `Member::inputClipAt` (0.999) or above came in while the instrument was not on standby, and stays until the screen that shows it clears it or another input is chosen (`Engine::forgetInputMeter`) | the Stage's Input page: Loudest, the bar, the last 30 seconds, the Clip light (setting the interface's Gain knob) |
 | `Member::mixMeter` (`readMixPeak`) | a player's mix after its limiter | the mix's own meter |
 | `Member::mixLimiterDb` (`readMixReduction`) | that mix's limiter, dB of reduction | the mix's own limiter light |
 | `Engine::masterLevel`, `limiterDb` | the Main mix after its limiter | the shell's Output meter and Lim |

@@ -93,6 +93,47 @@ try:
     d = dump()
     check('Plugins: the electric\'s built-in amp, the plugin place shows it', d['screen']['shown'] == MIKE and 'Neural Amp Modeler' in d['pluginHead'], (d['screen'].get('shown'), d['pluginHead']))
 
+    print('== the input meter: what comes in, before the plugin')
+    # The engine meters an instrument's input before its plugin (studio::MemberFeed::readInputPeak -> Member::inputLevel),
+    # and the Input page shows that. A made-up signal stands in for the socket (the Studio's test aid, inside the copy,
+    # which is muted: nothing is heard).
+    do('section input', 400)
+    d = dump()['input']
+    check('the dump has the engine\'s figure for what comes in, the sound after the plugin, and the Clip light',
+          all(isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool) for k in ('level', 'after', 'bar', 'loudest')) and isinstance(d.get('clipped'), bool), d)
+    gain = 'Gain %d' % (rigs()[MIKE]['input'] + 1)
+    check('the electric plays through a plugin and its bar is what comes in: Loudest, Aim here, the words about %s' % gain,
+          d['trueInput'] and d['shows'] == 'input' and d['caption'] == 'Loudest' and d['aimHere'] and gain in d['gainWords'] and 'before Neural Amp Modeler' in d['gainWords'], d)
+    lr.studio('signal', member=MIKE, mode='silence', wait=2.0)
+    do('input clip', 200)
+    d = dump()['input']
+    check('nothing coming in: the meter is at its floor (%.1f dB), the bar empty, the Clip light out' % d['level'], d['level'] <= -99.9 and d['bar'] < 0.01 and not d['clipped'] and not d['clipLight'], d)
+    lr.studio('signal', member=MIKE, mode='sine', level=0.25, frequency=440, wait=1.0)   # 0.25 is -12.04 dB
+    d = dump()['input']
+    check('a tone of -12 dB coming in: the meter reads %.2f dB, the bar stands there (%.3f), no Clip' % (d['level'], d['bar']),
+          abs(d['level'] + 12.04) < 0.2 and abs(d['bar'] - (1 - 12.04 / 60)) < 0.01 and not d['clipped'] and not d['clipLight'], d)
+    do('switch mute', 2000)
+    d = dump()['input']
+    check('muted for everyone: the sound after the plugin is gone (%.1f dB); what comes in still reads %.2f dB' % (d['after'], d['level']),
+          rigs()[MIKE]['muted'] and d['after'] <= -99.9 and abs(d['level'] + 12.04) < 0.2, d)
+    do('switch mute', 400)
+    lr.studio('signal', member=MIKE, mode='sine', level=1.0, frequency=440, wait=0.8)
+    d = dump()['input']
+    check('full scale coming in (%.2f dB): the Clip light' % d['level'], d['clipped'] and d['clipLight'] and d['level'] > -0.1, d)
+    lr.studio('signal', member=MIKE, mode='silence', wait=2.0)
+    d = dump()['input']
+    check('...stays lit when the sound has gone', d['clipped'] and d['clipLight'] and d['level'] <= -99.9, d)
+    do('input clip', 300)
+    d = dump()['input']
+    check('...until the light is clicked', not d['clipped'] and not d['clipLight'], d)
+    lr.studio('signal', member=MIKE, mode='off', wait=0.3)
+    check('...and the electric is not left muted', not rigs()[MIKE]['muted'])
+    do('tab %d' % ANA, 400); do('section input', 400)
+    d = dump()['input']
+    check('Ana\'s keys are played over MIDI: nothing comes in to meter, the bar is the sound after the plugin',
+          not d['trueInput'] and d['shows'] == 'afterPlugin' and d['caption'] == 'Sound after the plugin' and not d['aimHere'] and d['level'] <= -99.9, d)
+    do('tab %d' % MIKE, 400); do('section plugins', 400)
+
     print('== a chip is only a selection (the beginner-advocate\'s MUST 4)')
     do('instrument %d' % ACOUSTIC, 500)
     d = dump(); r = rigs()

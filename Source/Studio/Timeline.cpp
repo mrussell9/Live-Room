@@ -1612,6 +1612,18 @@ void MemberFeed::endNotes (MidiBuffer& out, bool everyChannel)
     used = bent = pressured = 0;
 }
 
+/*  The input meter (readInputPeak). Audio thread: one pass over the block's samples and one atomic, nothing else.
+    A not-a-number never passes the comparison; an infinity does, and the reader shows it as nothing.
+*/
+void MemberFeed::meterInput (const float* in, int n) noexcept
+{
+    const auto range = FloatVectorOperations::findMinAndMax (in, n);
+    const auto loudest = jmax (-range.getStart(), range.getEnd());
+
+    if (loudest > inputPeak.load (std::memory_order_relaxed))
+        inputPeak.store (loudest, std::memory_order_relaxed);
+}
+
 void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     const Timeline::Stopwatch watch (timeline);
@@ -1637,6 +1649,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         && test.mode.load (std::memory_order_relaxed) == TestSignal::off
         && drySink.load (std::memory_order_relaxed) == nullptr && midiSink.load (std::memory_order_relaxed) == nullptr)
     {
+        meterInput (in, n);
         buffer.copyFrom (1, 0, in, n);
         lastSnapshot = b.snapshot;
         shapeVelocities (midi);
@@ -1668,6 +1681,8 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
             sinePhase = std::fmod (sinePhase, MathConstants<double>::twoPi);
         }
     }
+
+    meterInput (in, n);   // (after the test aid: a made-up signal is metered as the input it stands for)
 
     // The recording tap for the bare input.
     if (auto* sink = drySink.load (std::memory_order_acquire))

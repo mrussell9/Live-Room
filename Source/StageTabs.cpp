@@ -893,12 +893,23 @@ public:
 
         for (auto* c : std::initializer_list<Component*> { &field, &pads, &pedal, &monitor, &module, &choose, &name, &live, &standby, &remove })
             addChildComponent (c);
+
+        clipLight.onClick = [this] { clearClip(); };
+        addAndMakeVisible (clipLight);
     }
+
+    /** The place of the Clip light, which paint() draws: a click puts the light out, and it has the help line. */
+    struct ClipLight final : public Component
+    {
+        std::function<void()> onClick;
+        void mouseDown (const MouseEvent&) override   { if (onClick != nullptr) onClick(); }
+    };
 
     pt::MenuField field;
     pt::Button pads, pedal, monitor, choose, live, standby, remove;
     pt::Switch module;
     TextEditor name;
+    ClipLight clipLight;
     String shownName;
     Rectangle<int> left, right, meterArea, statusArea, gainArea, historyArea;
     ui::PeakHold hold;
@@ -915,10 +926,58 @@ public:
         return m != nullptr && (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0));
     }
 
-    bool trueInput() const   // the bar is what comes in: Direct (no plugin) only, tonight (Design/10 4.3; Phase 1b: every plugin)
+    /*  The bar is what comes in on the instrument's input, before its plugin (Member::inputLevel; Design/10 4.3,
+        Phase 1b): every instrument that is not played over MIDI. A MIDI instrument has no input to meter: its bar is
+        the sound after the plugin (Member::sendLevel).
+    */
+    bool trueInput() const
+    {
+        return stage.instrument() != nullptr && ! midi();
+    }
+
+    bool hasInput() const    // ...and an input is chosen: the Aim here band and the words about the interface's Gain knob
     {
         auto* m = stage.instrument();
-        return m != nullptr && ! m->plugin && m->inputChannel >= 0;
+        return trueInput() && m->inputChannel >= 0;
+    }
+
+    String caption() const   { return trueInput() ? "Loudest" : "Sound after the plugin"; }
+
+    /*  The Gain knob's name as it is printed on the interface ("Gain 1"; a pair has two). An input of a second device
+        has no number of the interface's: "the gain". */
+    String gainName() const
+    {
+        auto* m = stage.instrument();
+        const auto numbered = [] (int channel) { return channel >= 0 && channel < Engine::secondInputBase; };
+
+        if (m == nullptr || ! numbered (m->inputChannel))
+            return "the gain";
+
+        const auto pair = m->takesPair() && numbered (m->inputRight) && (m->source || m->hearsModule());
+        return "Gain " + String (m->inputChannel + 1) + (pair ? " and Gain " + String (m->inputRight + 1) : String());
+    }
+
+    String gainWords() const   // the words in the box under the bar (hasInput)
+    {
+        auto* m = stage.instrument();
+        auto* p = stage.player();
+
+        if (m == nullptr || p == nullptr)
+            return {};
+
+        return "Turn " + gainName() + " on the front of the interface while " + p->name + " plays as loud as they will. Stop when the loudest notes reach the band. "
+               "If CLIP lights, turn it back a little and click the light to clear it. "
+             + (m->plugin ? "The bar shows the " + longName (stage.engine, *m).toLowerCase() + " as " + (needs::isMany (stage.engine, *m) ? "they come" : "it comes") + " in, before " + needs::soundName (*m) + ": nothing in the plugin moves it."
+                          : String ("Live Room has no gain of its own for an input."));
+    }
+
+    void clearClip()   // a click on the Clip light
+    {
+        if (auto* m = stage.instrument())
+            m->inputClipped = false;
+
+        clipped = false;
+        repaint (meterArea.expanded (0, 40));
     }
 
     void commitName()
@@ -982,6 +1041,8 @@ public:
         remove.text = m->ownerId == 0 ? "Remove " + m->name + "..." : "Remove " + stage.engine.instrumentName (*m) + "...";
         remove.setVisible (true);
         remove.setEnabled (! stage.recording());
+        ui::setHelp (clipLight, "Clip light", trueInput() ? "Lit after the sound coming in was too loud for the interface and distorted. Turn " + gainName() + " on the interface back a little, then click the light to clear it."
+                                                          : String ("Lit after the sound got too loud and distorted. Click to clear."));
         ui::setHelp (remove, remove.text, m->ownerId == 0 ? "This is " + m->name + "'s first instrument: removing it removes " + m->name + " and everything of theirs." : "Removes this instrument; " + m->name + " keeps the rest.");
         resized();
         repaint();
@@ -994,12 +1055,21 @@ public:
         if (m == nullptr || ! isVisible())
             return;
 
-        const auto now = m->standby ? 0.0f : m->sendLevel;
+        // what comes in, before the plugin; for an instrument played over MIDI, the sound after the plugin
+        const auto input = trueInput();
+        const auto now = m->standby ? 0.0f : input ? m->inputLevel : m->sendLevel;
         const auto at = pt::meterAt (now);
         const auto peak = hold.update (at);
         const auto db = Decibels::gainToDecibels (now, -100.0f);
         loudest = jmax (loudest - 0.15f, db);   // (the big read-out falls back slowly)
-        clipped = clipped || now >= 0.999f;
+
+        // the Clip light: the input's own, kept by the engine from the samples as they came in (Member::inputClipped),
+        // so it is lit by the interface's input and by nothing the plugin or a level does
+        if (const auto lit = input ? m->inputClipped : clipped || now >= 0.999f; lit != clipped)
+        {
+            clipped = lit;
+            repaint (meterArea.expanded (0, 40));
+        }
 
         if (at > 0.2f)
         {
@@ -1065,8 +1135,9 @@ public:
         }
 
         meterArea = l.removeFromTop (30);
+        clipLight.setBounds (meterArea.withLeft (meterArea.getRight() - 40).withBottom (meterArea.getBottom() + 6).withTop (meterArea.getY() - 8));
         l.removeFromTop (40);   // the scale and Aim here
-        gainArea = trueInput() ? l.removeFromTop (92) : l.removeFromTop (40);
+        gainArea = hasInput() ? l.removeFromTop (108) : l.removeFromTop (40);
         l.removeFromTop (24);
 
         // the status line at the panel's foot, the last 30 seconds taking every pixel between (nothing floats in an
@@ -1118,9 +1189,9 @@ public:
         g.drawText (isMidi ? "The MIDI device the " + what + is + " played from." : "The socket on the audio interface the " + what + is + " plugged into.",
                     field.getBounds().withX (field.getRight() + 28).withRight (l.getRight() - 230), Justification::centredLeft, true);
 
-        // the read-out: Loudest (what comes in, Direct), or the sound after the plugin
+        // the read-out: Loudest (what comes in, before the plugin), or for a MIDI instrument the sound after the plugin
         const auto readout = Rectangle<int> (l.getRight() - 220, field.getY() - 26, 220, 60);
-        pt::drawLabel (g, trueInput() ? "Loudest" : "Sound after the plugin", readout.withHeight (18), pt::text1, Justification::centredRight);
+        pt::drawLabel (g, caption(), readout.withHeight (18), pt::text1, Justification::centredRight);
         pt::drawValue (g, loudest <= -99.0f ? String::fromUTF8 ("\xe2\x80\x93") : String (loudest, 1), "dB", readout.withTrimmedTop (20), Justification::right, pt::big());
 
         // the bar: -60 to 0 dB, a peak line, Aim here (-18 to -6) where the bar is what comes in, the latching Clip light
@@ -1129,7 +1200,7 @@ public:
         g.setColour (pt::meterWell);
         g.fillRect (bar);
 
-        if (trueInput())
+        if (hasInput())
         {
             const auto x1 = bar.getX() + roundToInt (bar.getWidth() * (1.0f - 18.0f / 60.0f)), x2 = bar.getX() + roundToInt (bar.getWidth() * (1.0f - 6.0f / 60.0f));
             g.setColour (Colours::white.withAlpha (0.10f));
@@ -1149,7 +1220,7 @@ public:
             g.drawText (String (db), Rectangle<float> (x - 16.0f, (float) bar.getBottom() + 7.0f, 32.0f, 14.0f), Justification::centred, false);
         }
 
-        if (trueInput())
+        if (hasInput())
         {
             const auto x = (float) bar.getX() + (float) bar.getWidth() * (1.0f - 12.0f / 60.0f);
             pt::drawLabel (g, "Aim here", Rectangle<float> (x - 50.0f, (float) bar.getBottom() + 24.0f, 100.0f, 14.0f).toNearestInt(), pt::text2, Justification::centred, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
@@ -1160,7 +1231,7 @@ public:
         pt::drawLabel (g, "Clip", clip.withTrimmedTop (16).withHeight (14).translated (0, 2).expanded (6, 0), pt::text3, Justification::centred, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 
         // where the gain is
-        if (trueInput())
+        if (hasInput())
         {
             auto box = gainArea;
             g.setColour (pt::line2);
@@ -1171,17 +1242,13 @@ public:
             pt::drawLabel (g, "The gain is the knob on the interface", box.removeFromTop (22), pt::text1);
             g.setColour (pt::text2);
             g.setFont (pt::body());
-            const auto input = m->inputChannel >= 0 ? "Gain " + String (m->inputChannel + 1) : String ("the gain");
-            g.drawFittedText ("Turn " + input + " on the front of the interface while " + p->name + " plays as loud as they will. Stop when the loudest notes reach the band. "
-                              "If CLIP lights, turn it back a little. Live Room has no gain of its own for an input.", box, Justification::topLeft, 3);
+            g.drawFittedText (gainWords(), box, Justification::topLeft, 3, 1.0f);   // (wrapped, never squeezed into fewer lines)
         }
-        else if (! isMidi)
+        else if (! isMidi)   // no input chosen: nothing comes in to show
         {
             g.setColour (pt::text3);
             g.setFont (pt::body());
-            const auto input = m->inputChannel >= 0 ? "Input " + String (m->inputChannel + 1) : String ("this input");
-            g.drawFittedText ("The bar shows the sound after " + needs::soundName (*m) + ". If the sound is weak or crackles, check the Gain knob for " + input + " on the interface.",
-                              gainArea.withTrimmedLeft (2), Justification::centredLeft, 2);
+            g.drawFittedText ("No input is chosen: choose the socket above, and the bar shows what comes in.", gainArea.withTrimmedLeft (2), Justification::centredLeft, 2);
         }
         else if (! m->plugin)
         {
@@ -1199,7 +1266,7 @@ public:
             g.setColour (pt::bg0);
             g.fillRect (graph);
 
-            if (trueInput())
+            if (hasInput())
             {
                 const auto y1 = graph.getBottom() - graph.getHeight() * (1.0f - 6.0f / 60.0f), y2 = graph.getBottom() - graph.getHeight() * (1.0f - 18.0f / 60.0f);
                 g.setColour (Colours::white.withAlpha (0.06f));
@@ -3218,12 +3285,18 @@ String StageTabs::test (const StringArray& w)
 
         question->exitModalState (w[1].getIntValue());
     }
-    else if (verb == "input")   // input choose <item text>: the Comes in on menu, chosen as if clicked
+    else if (verb == "input")   // input choose <item text>: the Comes in on menu, chosen as if clicked; input clip: the Clip light, clicked
     {
         auto* m = instrument();
 
         if (m == nullptr)
             return "no instrument";
+
+        if (w[1] == "clip")   // input clip: the Clip light, clicked
+        {
+            inputPage->clearClip();
+            return {};
+        }
 
         menuTarget = m->id;
         picker->refresh();
@@ -3353,7 +3426,24 @@ String StageTabs::test (const StringArray& w)
         auto* input = new DynamicObject();
         input->setProperty ("field", inputPage->field.text);
         input->setProperty ("visible", inputPage->isVisible());
-        input->setProperty ("trueInput", inputPage->trueInput());
+        input->setProperty ("trueInput", inputPage->trueInput());   // the bar is what comes in, before the plugin
+
+        if (auto* m = instrument())
+        {
+            // the engine's own figures (dB, -100 for nothing), whatever the page shows: before the plugin, and after it
+            input->setProperty ("level", Decibels::gainToDecibels (m->inputLevel, -100.0f));
+            input->setProperty ("clipped", m->inputClipped);
+            input->setProperty ("after", Decibels::gainToDecibels (m->sendLevel, -100.0f));
+            input->setProperty ("stageMeter", static_cast<GainProcessor*> (m->gainNode->getProcessor())->isMeteringInput());   // its input pair goes past the feed: metered at its volume stage
+            // ...and what the page shows of them
+            input->setProperty ("shows", inputPage->trueInput() ? "input" : "afterPlugin");
+            input->setProperty ("caption", inputPage->caption());
+            input->setProperty ("bar", inputPage->level);
+            input->setProperty ("loudest", inputPage->loudest);
+            input->setProperty ("clipLight", inputPage->clipped);
+            input->setProperty ("aimHere", inputPage->hasInput());
+            input->setProperty ("gainWords", inputPage->hasInput() ? inputPage->gainWords() : String());
+        }
         o->setProperty ("input", var (input));
         auto* output = new DynamicObject();
         Array<var> rows;

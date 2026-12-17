@@ -1062,6 +1062,72 @@ public:
                 volume.readSendPeak();
                 runStrip (24);
                 says ("muted for everyone, it shows nothing", volume.readSendPeak() == 0.0f);
+
+                // The input meter of a channel whose input pair comes straight to this stage (GainProcessor::setMetersInput;
+                // every other channel's is its feed's, checked in a test copy: Tests/stage_tabs.py). Lines of their own
+                // (INPUTMETER), read by Tests/input_meter.py; the MIXPAN lines above are as they were.
+                const auto meterSays = [] (const String& what, bool good, const String& detail = {})
+                {
+                    std::cout << "INPUTMETER " << what << (detail.isNotEmpty() ? " (" + detail + ")" : String()) << ": " << (good ? "ok" : "WRONG") << std::endl;
+                };
+
+                const auto whileOff = volume.readInputPeak();   // (25 blocks of the tone have gone through with it off)
+                volume.setMetersInput (true);
+                runStrip (25);
+                const auto mutedAndDown = volume.readInputPeak(), readAgain = volume.readInputPeak();
+                meterSays ("off, it keeps nothing", whileOff == 0.0f, String (whileOff, 3));
+                meterSays ("on, it shows the signal as it arrives, with the channel muted for everyone and turned right down", mutedAndDown > 0.49f && mutedAndDown <= 0.5f, String (mutedAndDown, 4));
+                meterSays ("a reading takes it: the next is nothing until more arrives", readAgain == 0.0f, String (readAgain, 3));
+                volume.setTrim (0.25f, 0.25f);   // (a recorded MIDI track's own level, applied after the meter)
+
+                for (int block = 26; block < 30; ++block)
+                    runStrip (block);
+
+                volume.readInputPeak();
+                runStrip (30);
+                const auto trimmed = volume.readInputPeak();
+                meterSays ("it is before a recorded track's own level too", trimmed > 0.49f && trimmed <= 0.5f, String (trimmed, 4));
+                volume.setMetersInput (false);
+                runStrip (31);
+                meterSays ("off again, nothing", volume.readInputPeak() == 0.0f);
+
+                // ...and it only listens: two stages set alike, one metering, give the same bytes on all four channels
+                GainProcessor plain, metering;
+                AudioBuffer<float> a (4, 512), b (4, 512);
+                auto sameBytes = true;
+
+                for (auto* stage2 : { &plain, &metering })
+                {
+                    stage2->setPlayConfigDetails (2, 4, 48000.0, 512);
+                    stage2->setGain (gain, gain * 0.5f);
+                    stage2->prepareToPlay (48000.0, 512);
+                }
+
+                metering.setMetersInput (true);
+
+                for (int block = 0; block < 8; ++block)
+                {
+                    if (block == 4)   // (a mute on the way: ramps running in both)
+                        for (auto* stage2 : { &plain, &metering })
+                            stage2->setMuted (true);
+
+                    for (auto* buffer2 : { &a, &b })
+                    {
+                        buffer2->clear();
+
+                        for (int i = 0; i < 512; ++i)
+                            for (int ch = 0; ch < 2; ++ch)
+                                buffer2->setSample (ch, i, (ch == 0 ? 0.5f : 0.3f) * std::sin ((float) (block * 512 + i) * 0.05f));
+                    }
+
+                    plain.processBlock (a, midi);
+                    metering.processBlock (b, midi);
+
+                    for (int ch = 0; ch < 4; ++ch)
+                        sameBytes = sameBytes && std::memcmp (a.getReadPointer (ch), b.getReadPointer (ch), 512 * sizeof (float)) == 0;
+                }
+
+                meterSays ("metering changes no sample: two stages set alike, one metering, give the same bytes", sameBytes);
             }
 
             quit();

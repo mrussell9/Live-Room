@@ -70,6 +70,16 @@ public:
     float readPeak()              { return peak.exchange (0.0f); }       // after the Main mix volume and pan
     float readSendPeak()          { return sendPeak.exchange (0.0f); }   // what the players' mixes are given: before that volume and pan, after mute
 
+    /*  The input meter of a member whose input pair comes straight to this stage, past the feed and any plugin (a
+        stereo audio source, a kit module's own sound: Engine::rewire). What arrives here is then the interface's own
+        signal, and with this on its largest sample is kept, before the trim and the mute. Everyone else's input meter
+        is the feed's (studio::MemberFeed::readInputPeak) and this stays off: one relaxed load a block, nothing run.
+        Set by Engine::rewire (message thread) and read by the audio thread; the peak is read by Engine::updateMeters.
+    */
+    void setMetersInput (bool on) { metersInput.store (on, std::memory_order_relaxed); }
+    bool isMeteringInput() const  { return metersInput.load (std::memory_order_relaxed); }   // (as last set: tests)
+    float readInputPeak()         { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
+
     /*  For the Studio. `wetSink` records what comes in (after the plugin, before any volume); `stemSink` takes
         what goes out, when the timeline is exported track by track. The trim is the volume and pan of the
         recorded track that is playing through this member's plugin (1, 1 when none is).
@@ -106,6 +116,8 @@ private:
     std::atomic<float> trimL { 1.0f }, trimR { 1.0f };
     float trimNowL = 1.0f, trimNowR = 1.0f;
     std::atomic<float> mainPlayedSide { 0.0f };    // 0 or 1: what `playedSide` is ramped to
+    std::atomic<bool> metersInput { false };       // setMetersInput
+    std::atomic<float> inputPeak { 0.0f };         // audio thread: load, compare, store; message thread: exchange (readInputPeak)
     SmoothedValue<float> playedSide { 0.0f };      // the audio thread's own
 };
 
@@ -547,6 +559,15 @@ struct Member
     std::unique_ptr<DocumentWindow> window;
     float level = 0.0f;                  // smoothed meter value for the UI: after the Main mix volume and pan
     float sendLevel = 0.0f;              // the same for what the players' mixes are given: before the Main mix volume and pan, after mute
+    /*  The input meter: what comes in on the instrument's input as the interface gives it, before the plugin and before
+        any level or mute (studio::MemberFeed::readInputPeak; for an input pair that goes past the feed,
+        GainProcessor::readInputPeak). Nothing for an instrument with no input. Smoothed as the two above. The clip
+        light is lit by Engine::updateMeters when a sample at inputClipAt or above came in while the instrument was
+        not on standby, and stays lit until whoever shows it puts it out (message thread: the Stage's Input page, on a click).
+    */
+    float inputLevel = 0.0f;
+    bool inputClipped = false;
+    static constexpr float inputClipAt = 0.999f;   // (a converter at full scale gives 1 - 2^-23 at 24 bits, 1 - 2^-15 at 16)
 
     bool isInstrumentPlugin() const      { return plugin && plugin->isInstrument; }
 
@@ -858,6 +879,7 @@ public:
 
     void setInput (Member&, int channel);
     void setInputPair (Member&, int left, int right);
+    void forgetInputMeter (Member&);   // the input meter and its Clip light start afresh (another socket was chosen)
     void setModuleSound (Member&, bool on);   // drums: the module's own sound in place of the plugin's   // an audio source in stereo: two inputs, heard left and right
 
     /*  A second audio device listened to beside the band's interface (an e-drum module sending its own sound

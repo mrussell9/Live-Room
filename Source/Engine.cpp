@@ -353,6 +353,19 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     if (auto* sink = wetSink.load (std::memory_order_acquire))
         sink->push (buffer.getArrayOfReadPointers(), jmin (2, buffer.getNumChannels()), n);
 
+    // The input meter of a member whose input pair comes straight here (setMetersInput): the samples as they arrive,
+    // before the trim and the mute. Off for everyone else, whose input the feed meters before the plugin.
+    if (metersInput.load (std::memory_order_relaxed))
+    {
+        auto in = 0.0f;
+
+        for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
+            in = jmax (in, buffer.getMagnitude (ch, 0, n));
+
+        if (in > inputPeak.load (std::memory_order_relaxed))
+            inputPeak.store (in, std::memory_order_relaxed);
+    }
+
     // A recorded track playing through this member's plugin has a volume and pan of its own.
     if (const auto wantL = trimL.load (std::memory_order_relaxed), wantR = trimR.load (std::memory_order_relaxed);
         (wantL != 1.0f || wantR != 1.0f || trimNowL != 1.0f || trimNowR != 1.0f) && buffer.getNumChannels() >= 2)
@@ -2036,7 +2049,20 @@ void Engine::setInputPair (Member& m, int left, int right)
     m.inputChannel = left;
     m.inputRight = right;
     rewire (m);
+    forgetInputMeter (m);
     touch();
+}
+
+/*  The input meter and its Clip light are about the socket the instrument comes in on: when another is chosen, what
+    the old one showed is forgotten (a light about an input no longer used would send a player to the wrong Gain
+    knob). Message thread, as Engine::updateMeters, the meters' one reader, is.
+*/
+void Engine::forgetInputMeter (Member& m)
+{
+    static_cast<studio::MemberFeed*> (m.feedNode->getProcessor())->readInputPeak();
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->readInputPeak();
+    m.inputLevel = 0.0f;
+    m.inputClipped = false;
 }
 
 void Engine::setModuleSound (Member& m, bool on)
@@ -2192,6 +2218,7 @@ void Engine::setInput (Member& m, int channel)
     m.inputChannel = channel;
     m.inputRight = -1;
     rewire (m);
+    forgetInputMeter (m);
     touch();
 }
 
@@ -2283,6 +2310,8 @@ void Engine::rewire (Member& m)
     updateMidiRoutes();   // (a plugin just given or taken away changes who is played over MIDI)
     const auto gainId = m.gainNode->nodeID;
     const auto feedId = m.feedNode->nodeID;
+    auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
+    stage->setMetersInput (false);   // (before the wires change: its input meter is the feed's unless the pair below is wired)
 
     for (auto& c : graph.getConnections())
         if (c.source.nodeID == gainId || c.destination.nodeID == gainId
@@ -2315,6 +2344,12 @@ void Engine::rewire (Member& m)
         graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
         graph.addConnection ({ from (m.inputChannel), { gainId, 0 } });
         graph.addConnection ({ from (m.inputRight), { gainId, 1 } });
+        // The block being made now may still run the wiring from before (JUCE hands the audio thread the new wiring at
+        // the top of a block): its stage could be given a plugin's output, and one loud block of that would light the
+        // Input page's Clip, which stays lit. So the meter is switched on once that block is done: message thread,
+        // at most one block, and no wait at all when no block is being made. (Architect's review, realtime-rules 3.8.)
+        timeline.waitForAudioThread();
+        stage->setMetersInput (true);
         return;
     }
 
@@ -3084,6 +3119,21 @@ void Engine::updateMeters()
 
         if (m->sendLevel < 0.0005f)
             m->sendLevel = 0.0f;
+
+        // What comes in, before the plugin: the feed's meter, or the volume stage's for an input pair that goes past
+        // the feed (only one of the two is ever given anything; both are taken so that neither keeps an old peak).
+        // The clip light is set from the same reading: a block's peak can only go unread behind a larger one that
+        // was read (realtime-rules 3.1), so a sample at full scale is never missed.
+        const auto fromFeed = finite (static_cast<studio::MemberFeed*> (m->feedNode->getProcessor())->readInputPeak());
+        const auto fromStage = finite (stage->readInputPeak());
+        const auto in = jmax (fromFeed, fromStage);
+        m->inputLevel = jmax (in, m->inputLevel * 0.85f);
+
+        if (m->inputLevel < 0.0005f)
+            m->inputLevel = 0.0f;
+
+        if (in >= Member::inputClipAt && ! m->standby)   // (on standby nothing of it is heard or recorded, and its page shows no level)
+            m->inputClipped = true;
     }
 
     // A Doubler switched since the gains were last pushed (docs/nam-plan.md 5e, section 5): whoever sets the switch

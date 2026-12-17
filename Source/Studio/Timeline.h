@@ -553,6 +553,14 @@ public:
     */
     void audition (int note, int velocity)        { auditionAsked.store (((uint32) (note & 0x7f) << 8) | (uint32) (velocity & 0x7f) | 0x10000u); }
 
+    /** The input meter: the largest sample that came in on the member's input since the last call, as the interface
+        gives it, before the plugin and before any level or mute (a made-up test signal counts as the input it stands
+        for). A meter like every other (docs/realtime-rules.md 3.1): the audio thread loads, compares and stores, and
+        the one reader, Engine::updateMeters on the message thread, takes it with exchange. A member whose input pair
+        goes past the feed has its input meter in its volume stage (GainProcessor::readInputPeak).
+    */
+    float readInputPeak()                         { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
+
     // test aids
     TestSignal test;
     void setTestNotes (Timeline&, std::shared_ptr<const TestNotes>);
@@ -583,6 +591,7 @@ private:
     void shapeVelocities (MidiBuffer&) noexcept;
     void noteSent (const uint8* bytes) noexcept;
     void log (int64 at, const uint8* bytes, bool fromTrack) noexcept;
+    void meterInput (const float* in, int n) noexcept;
 
     Timeline& timeline;
     const int memberId;
@@ -591,6 +600,7 @@ private:
     std::shared_ptr<const VelocityTable> heldVelocityTable;   // message thread: keeps the one in use alive
     std::atomic<const HatPedalTable*> hatPedalTable { nullptr };
     std::shared_ptr<const HatPedalTable> heldHatPedalTable;
+    std::atomic<float> inputPeak { 0.0f };     // audio thread: load, compare, store; message thread: exchange (readInputPeak)
     std::atomic<uint32> auditionAsked { 0 };
     int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
     int64 auditionLeft = 0;
