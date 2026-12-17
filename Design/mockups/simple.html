@@ -180,8 +180,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .prob{position:absolute;left:0;right:0;top:calc(100% + 9px);display:flex;justify-content:center;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
 .prob.r{color:var(--pt-rec)} .prob.m{color:var(--pt-mute)} .prob.w{color:var(--pt-warn)}
 
-.b-in{width:150px;height:132px;padding:16px 14px 14px 18px;gap:14px}
-.b-in .l{flex:1;display:flex;flex-direction:column;justify-content:space-between;color:var(--pt-text-1)}
+.b-in{width:150px;height:132px;padding:13px 14px 14px 16px;gap:14px}
+.b-in .l{flex:1;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;color:var(--pt-text-1)}
 .b-in .big{font-size:30px;font-weight:700;color:var(--pt-text-1);line-height:1;letter-spacing:.02em}
 .b-in .big small{font-size:13px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-3);margin-right:4px}
 .b-in .m{display:flex;flex-direction:column;align-items:center;gap:7px;width:12px}
@@ -202,11 +202,70 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
   box-shadow:inset 0 0 0 1.5px var(--pt-line-2),0 3px 8px rgba(0,0,0,.45);position:relative;cursor:pointer}
 .node:hover{color:var(--pt-text-1);box-shadow:inset 0 0 0 1.5px var(--pt-text-3)}
 .node.on{background:var(--pt-mute);color:#fff;box-shadow:0 0 14px rgba(76,141,255,.5)}
-.fork{width:64px;height:176px;flex:none}
-.outs{height:176px;display:flex;flex-direction:column;justify-content:space-between;flex:none}
-.b-out{width:252px;height:78px;padding:0 14px 0 16px;align-items:center;gap:14px;color:var(--pt-text-1)}
+.fork{width:64px;height:184px;flex:none}
+.outs{height:184px;display:flex;flex-direction:column;justify-content:space-between;flex:none}
+.b-out{width:262px;height:86px;padding:9px 14px 0 16px;flex-direction:column;gap:4px;color:var(--pt-text-1)}
+.b-out .row{display:flex;align-items:center;gap:14px}
+.btag{font-size:9.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap;line-height:1}
+.btag.pc{color:var(--pid)}
 .b-out .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
 .b-out.off{color:var(--pt-warn)}
+/* E2: the output lives in the Headphones (and Main mix) block: socket pair, problem as dot + one word */
+.b-out .op{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+.opp{display:flex;align-items:center;gap:6px;height:28px;padding:0 9px 0 7px;border-radius:7px;background:var(--pt-bg-2);box-shadow:inset 0 0 0 1px var(--pt-line-2);font-size:15px;font-weight:700;color:var(--pt-text-1);white-space:nowrap}
+.opp.ro{background:none;box-shadow:inset 0 0 0 1px var(--pt-line)}
+.opp.bad{color:var(--pt-text-3);text-decoration:line-through;text-decoration-color:var(--pt-warn)}
+.opw{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-warn);white-space:nowrap}
+.b-out .bv.w{color:var(--pt-warn)}
+/* the output picker: the interface's output sockets, a strip across the top of the headphones panel */
+.opwrap{flex:none;padding:16px 18px 0;display:flex;justify-content:center}
+.opick{display:flex;align-items:flex-end;gap:14px;padding:12px 18px 12px;border-radius:10px;background:linear-gradient(180deg,#2c2c2c,#242424);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 4px 12px rgba(0,0,0,.45)}
+.og{width:112px;display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer}
+.og .ss{display:flex;gap:12px}
+.og .sk{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;font-weight:700;color:var(--pt-text-3)}
+.og .sk i{width:30px;height:30px;border-radius:50%;background:#111;box-shadow:inset 0 0 0 4px #3a3a3a,inset 0 0 0 5px #111;display:flex;align-items:center;justify-content:center}
+.og .sk i:after{content:"";width:8px;height:8px;border-radius:50%;background:#000;box-shadow:inset 0 0 0 1.5px #444}
+.og .ot{position:relative;align-self:stretch;height:34px;border-radius:7px;background:var(--pt-bg-3);box-shadow:inset 0 2px 0 var(--id),inset 0 0 0 1px var(--pt-line-2);display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.og .ot .ci{color:var(--id)}
+.og:hover .ot{background:var(--pt-bg-4)}
+.og.you .sk i{box-shadow:inset 0 0 0 4px #3a3a3a,inset 0 0 0 5px #111,0 0 0 2px var(--pt-text-1)}
+.og.you .ot{background:var(--pt-bg-5);box-shadow:inset 0 2px 0 var(--id),inset 0 0 0 2px var(--pt-text-1)}
+.og .ck{position:absolute;top:-8px;right:-8px;width:18px;height:18px;border-radius:50%;background:var(--pt-bg-2);color:var(--pt-ok);box-shadow:inset 0 0 0 1.5px var(--pt-ok);display:flex;align-items:center;justify-content:center}
+.og.free .ot{background:none;box-shadow:inset 0 0 0 1.5px var(--pt-line-2);border:0;color:var(--pt-text-3);outline:1.5px dashed var(--pt-line-2);outline-offset:-1.5px}
+.og.free .ot{box-shadow:none}
+.og.offg{width:64px}
+.og.offg .pw{height:43px;display:flex;align-items:center;color:var(--pt-text-2)}
+.og.offg .ot{box-shadow:inset 0 0 0 1px var(--pt-line-2)}
+.ogsep{width:1px;align-self:stretch;background:var(--pt-line-2);margin:4px 0}
+.opick.gone .og{opacity:.35}
+.opick.gone .og.you{opacity:1}
+.og.you.miss .sk i{box-shadow:inset 0 0 0 4px #3a3a3a,inset 0 0 0 5px #111}
+.og.you.miss .ot{background:none;box-shadow:none;outline:1.5px dashed var(--pt-warn);outline-offset:-1.5px;color:var(--pt-warn)}
+.og.you.miss .ck{display:none}
+.b-amp .dic{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:12px;font-weight:500;color:var(--pt-text-3);white-space:nowrap}
+.mm-l{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.12em;color:var(--pt-text-3);white-space:nowrap;margin-top:-4px}
+.short .opwrap{padding:10px 18px 0}
+.short .opick{padding:7px 14px;gap:10px}
+.short .og{width:100px;gap:5px}
+.short .og .sk{flex-direction:row;gap:5px}
+.short .og .sk i{width:22px;height:22px;box-shadow:inset 0 0 0 3px #3a3a3a,inset 0 0 0 4px #111}
+.short .og.you .sk i{box-shadow:inset 0 0 0 3px #3a3a3a,inset 0 0 0 4px #111,0 0 0 2px var(--pt-text-1)}
+.short .og .sk i:after{width:6px;height:6px}
+.short .og .ot{height:26px}
+.short .og.offg .pw{height:22px}
+.short .og.offg .pw svg{width:18px;height:18px}
+.short .hps{padding:10px 18px 12px}
+.short .st{gap:5px;padding:7px 6px 7px}
+.short .st .si svg{width:18px;height:18px}
+.short .st .sm{height:22px}
+.short .st .sv{font-size:13px}
+.short .mine{gap:8px}
+.short .mine .tile{gap:5px;padding:6px}
+.short .mine .vol{gap:6px;padding:8px 6px}
+.short .mine .clkb{height:40px}
+.short .mine .vol .fval{font-size:18px}
+.fhead .fo{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:var(--pt-text-1)}
+.six .fhead{gap:5px}.six .fhead .fo{font-size:12px}
 
 /* the detail of the chosen block */
 .det{position:relative;flex:1;min-height:0;margin:18px 24px 18px;border-radius:12px;background:var(--pt-bg-3);box-shadow:inset 0 0 0 1px var(--pt-line);display:flex;flex-direction:column}
@@ -249,7 +308,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .chosen{display:flex;flex-direction:column;align-items:center;gap:10px}
 
 /* headphones: the player's mix, compact */
-.hps{flex:1;min-height:0;display:flex;padding:18px 18px 18px 18px;gap:18px}
+.hps{flex:1;min-height:0;display:flex;padding:14px 18px 16px 18px;gap:18px}
 .strips{flex:1;display:flex;gap:8px;min-width:0}
 .st{flex:1;max-width:150px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:9px;padding:12px 8px 10px;border-radius:9px;background:var(--pt-bg-4);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
 .st.own{background:color-mix(in srgb,var(--id) 10%,var(--pt-bg-4));box-shadow:inset 0 2px 0 var(--id)}
@@ -316,6 +375,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .bmix.off>.rcol,.bmix.off .fbody,.bmix.off .fval{opacity:.3}
 .fcol{flex:1.1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:10px}
 .fhead{display:flex;align-items:center;gap:8px;color:var(--pt-text-2);justify-content:center}
+.ftag{font-size:9px;font-weight:800;letter-spacing:.16em;color:var(--pt-text-3);margin-bottom:-4px;white-space:nowrap}
 .bmix.off .fhead{color:var(--pt-warn)}
 .fval{font-size:22px;font-weight:600;color:var(--pt-text-1);line-height:1;white-space:nowrap}
 .fval.w{color:var(--pt-warn)}
@@ -374,6 +434,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
   <label>Screen <select id="rscreen"><option value="mike-amp">Mike: amp chosen</option><option value="sam-input">Sam: input chosen (DI)</option><option value="mike-hp">Mike: headphones chosen</option><option value="band">Band cards</option></select></label>
   <label>Window <select id="rsize"><option value="1440x900">1440 x 900</option><option value="1240x760">1240 x 760</option><option value="1920x1080">1920 x 1080</option></select></label>
   <label><input type="checkbox" id="rsix"> Six players (adds Lea and Tom)</label>
+  <label>Mike's output <select id="routs"><option value="ok">3-4, fine</option><option value="missing">Interface unplugged</option><option value="shared">Shared with Sam</option><option value="off">Off</option></select></label>
 </div>
 <div class="win" id="win"></div>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -418,6 +479,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
  <symbol id="e-comp" viewBox="0 0 24 24"><path d="M3 12h18M12 2.5v6M8.8 5.5 12 8.5l3.2-3M12 21.5v-6M8.8 18.5l3.2-3 3.2 3"/></symbol>
  <symbol id="e-spk" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><circle cx="12" cy="14.5" r="4"/><circle cx="12" cy="14.5" r="1"/><circle cx="12" cy="6.8" r="1.6"/></symbol>
  <symbol id="e-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+ <symbol id="e-sp0" viewBox="0 0 24 24"><path d="M5 9.5h3.5L13 5.5v13l-4.5-4H5z"/><path d="M16.5 9.5a3.5 3.5 0 0 1 0 5"/></symbol>
  <symbol id="e-vol" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
  <symbol id="e-moreme" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M19 15V5M16 8l3-3 3 3"/></symbol>
  <symbol id="e-song" viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
@@ -436,7 +498,7 @@ const ic = (id, s=24, cls='ic') => `<svg class="${cls}" width="${s}" height="${s
 const dbTo01 = (db, lo=-60, hi=6) => Math.max(0, Math.min(1, (db - lo) / (hi - lo)));
 const fmtDb = d => (d>0?'+':'') + d.toFixed(1);
 const vm = (v, cls='', aim=false) => `<div class="vm ${cls}" style="--full:${v>0?(100/v).toFixed(1)+'%':'100%'}">${aim?'<span class="aim"></span>':''}<i style="height:${Math.round(v*100)}%"></i></div>`;
-const S = {screen:'mike-amp', w:1440, h:900, six:false};
+const S = {screen:'mike-amp', w:1440, h:900, six:false, outs:'ok'};
 
 /* ---------- the band (made up; Design/10 Revisions B-D). One record per player, read by the tab and the card. ----------
    Every value is one the engine keeps today, except fx (the effects chain after the amp or DI: planned, Revision D). */
@@ -495,30 +557,42 @@ function playerHead(p, x){
 }
 function chain(p, x, sel){
   const mu = x.muted ? ' mu' : '';
-  const inB = `<div class="blk b-in${sel==='in'?' sel':''}" title="Input ${x.input}: the socket on the interface. Click for gain.">
-      <div class="l">${ic('e-jack',30)}<span class="big"><small>IN</small>${x.input}</span></div>
-      <div class="m"><span class="led${x.clip?' on':''}" title="Clip light"></span>${vm(x.lv,'',true)}</div>
-      ${x.clip?'<span class="prob r"><span class="dot rec"></span>Clipped</span>':''}</div>`;
+  const inB = `<div class="blk b-in${sel==='in'?' sel':''}" title="Input ${x.input}: the socket on the interface it plugs into. Click for gain.">
+      <div class="l"><span class="btag">Input</span>${ic('e-jack',30)}<span class="big">${x.input}</span></div>
+      <div class="m"><span class="led${x.clip?' on':''}" title="Clip light"></span>${vm(S.outs==='missing'?0:x.lv,'',true)}</div>
+      ${S.outs==='missing'?'<span class="prob w"><span class="dot warn"></span>Missing</span>':x.clip?'<span class="prob r"><span class="dot rec"></span>Clipped</span>':''}</div>`;
   const amp = x.mode==='di'
     ? `<div class="blk b-amp di${sel==='amp'?' sel':''}" title="DI: the ${x.n.toLowerCase()} as it comes in, no amp. Click to switch to AMP.">
         <div class="top2"><span class="ai">${ic('e-di',34)}</span><span style="color:var(--pt-text-3)">${ic('e-lock',16)}</span></div>
-        <span class="bigl">DI</span></div>`
+        <div><span class="bigl">DI</span><div class="dic"><svg width="46" height="14" viewBox="0 0 46 14"><path d="M1 7 C4 1,7 1,10 7 S16 13,19 7 S25 1,28 7 S34 13,37 7 S43 1,45 7" fill="none" stroke="var(--pt-text-3)" stroke-width="1.6" stroke-linecap="round"/></svg>plain ${x.n.toLowerCase()}</div></div></div>`
     : `<div class="blk b-amp${sel==='amp'?' sel':''}" title="Amp: ${x.plugin}, ${x.preset}. Click for its window.">
         <div class="top2"><span class="ai">${ic('e-amp',34)}</span></div>
         <div><span class="bigl">AMP</span><div class="bn" style="margin-top:6px;color:var(--pt-text-2);font-weight:500;font-size:13px">${x.plugin}</div></div></div>`;
   const fx = x.fx.map(([k,n])=>`<div class="blk b-fx" title="${n}: click for its window. Drag to reorder."><span>${ic(FX[k],30)}</span><span class="bl"${n.length>8?' style="font-size:10px;letter-spacing:.08em"':''}>${n}</span></div>`).join('');
-  const knobv = db => knob(dbTo01(db,-40,6),40,dbTo01(0,-40,6));
+  const gone = S.outs==='missing';
+  const pairState = S.outs==='missing' ? ['bad','Missing'] : S.outs==='shared' ? ['','Shared'] : S.outs==='off' ? ['off','Off'] : null;
+  const opw = w => `<span class="opw"><span class="dot warn"></span>${w}</span>`;
+  const hpOp = S.outs==='off' ? opw('Off')
+    : `<span class="opp${gone?' bad':''}">${ic('e-jack',16)}${p.out}</span>${pairState?opw(pairState[1]):''}`;
+  const hpTip = S.outs==='off' ? `${p.name} hears nothing: no headphone sockets chosen. Click to choose.`
+    : gone ? `Sockets ${p.out} are missing: the audio interface is unplugged.`
+    : S.outs==='shared' ? `Sockets ${p.out} are shared: Sam plays from them too. Click to choose others.`
+    : `${p.name}'s headphones: how loud (${fmtDb(p.mix)} dB), plugged into sockets ${p.out}. Click to choose sockets and set the mix.`;
   const outs = `<div class="outs">
-      <div class="blk b-out${sel==='main'?' sel':''}" title="${x.n} in the Main mix (the speakers and every take's starting level). Drag the knob.">${ic('e-spk',32)}
-        <div class="t"><span class="bl">Main mix</span><span class="bv">${fmtDb(x.main)}<small>dB</small></span></div>${knobv(x.main)}</div>
-      <div class="blk b-out${sel==='hp'?' sel':''}" title="${p.name}'s headphones: ${x.n} in ${p.name}'s mix. Click for the whole mix.">${ic('s-hp',32)}
-        <div class="t"><span class="bl">Headphones</span><span class="bv">${fmtDb(x.hp)}<small>dB</small></span></div>${knobv(x.hp)}</div></div>`;
+      <div class="blk b-out${sel==='main'?' sel':''}" title="Main mix: ${x.n} in it at ${fmtDb(x.main)} dB (drag the number). The speakers play from sockets 1-2: set on the Main mix tab.">
+        <span class="btag">Speakers output</span><div class="row">${ic('e-spk',32)}
+        <div class="t"><span class="bl">Main mix</span><span class="bv">${fmtDb(x.main)}<small>dB</small></span></div>
+        <div class="op"><span class="opp ro${gone?' bad':''}">${ic('e-jack',16)}1-2</span>${gone?opw('Missing'):''}</div></div></div>
+      <div class="blk b-out${sel==='hp'?' sel':''}" style="--pid:${ID[p.kind]}" title="${hpTip}">
+        <span class="btag pc">${p.name}'s output</span><div class="row"><span${S.outs==='off'?' class="warnc"':''}>${ic(S.outs==='off'?'s-hp-off':'s-hp',32)}</span>
+        <div class="t"><span class="bl">Headphones</span><span class="bv${S.outs==='off'?' w':''}">${fmtDb(p.mix)}<small>dB</small></span></div>
+        <div class="op">${hpOp}</div></div></div></div>`;
   const forkCol = x.muted ? 'var(--pt-mute)' : '#6a6a6a', dash = x.muted ? ' stroke-dasharray="6 5"' : '';
-  const fork = `<svg class="fork" viewBox="0 0 64 176"><path d="M0 88 C 30 88, 26 39, 58 39 M0 88 C 30 88, 26 137, 58 137" fill="none" stroke="${forkCol}" stroke-width="2"${dash}/>
-      <path d="M57 34 l7 5 -7 5z M57 132 l7 5 -7 5z" fill="${forkCol}"/></svg>`;
+  const fork = `<svg class="fork" viewBox="0 0 64 184"><path d="M0 92 C 30 92, 26 43, 58 43 M0 92 C 30 92, 26 141, 58 141" fill="none" stroke="${forkCol}" stroke-width="2"${dash}/>
+      <path d="M57 38 l7 5 -7 5z M57 136 l7 5 -7 5z" fill="${forkCol}"/></svg>`;
   return `<div class="chain" id="chain">${inB}<i class="ln"></i>${amp}<i class="ln"></i>
      <div class="fxg">${fx}<span class="b-add" title="Add an effect (reverb, delay, EQ...)">${ic('s-plus',18)}</span></div><i class="ln"></i>
-     <div class="node${x.muted?' on':''}" title="Mute for everyone (M): nobody hears ${x.n}">${ic('e-mute',24)}${x.muted?'<span class="prob m" style="top:62px">Muted</span>':''}</div>
+     <div class="node${x.muted?' on':''}" title="${x.muted?'Muted for everyone: click to unmute (M)':'Mute for everyone (M): nobody hears '+x.n}">${ic(x.muted?'e-mute':'e-sp0',24)}${x.muted?'<span class="prob m" style="top:62px">Muted</span>':''}</div>
      ${fork}${outs}</div>`;
 }
 function detAmp(p, x){
@@ -555,17 +629,17 @@ function detInput(p, x){
 }
 function stripsFor(p){
   const ch = [
-    {who:'Mike', type:'guitar', own:p.id==='mike', db:0.0, lv:.62},
-    {who:'Mike', type:'guitar', own:p.id==='mike', sb:true, db:-3.0, lv:0, n:'Acoustic'},
-    {who:'Sam', type:'bass', db:-3.0, lv:.58},
-    {who:'Yash', type:'drums', db:-1.5, lv:0},
-    {who:'Ana', type:'keys', db:-6.0, lv:.40},
-    {who:'Ana', type:'vocals', db:-4.0, lv:.30, m:true},
-    {who:'Song', song:true, db:-8.0, lv:0},
+    {who:'Mike', n:'Electric', type:'guitar', own:p.id==='mike', db:0.0, lv:.62},
+    {who:'Mike', n:'Acoustic', type:'guitar', own:p.id==='mike', sb:true, db:-3.0, lv:0},
+    {who:'Sam', n:'Bass', type:'bass', db:-3.0, lv:.58},
+    {who:'Yash', n:'Drums', type:'drums', db:-1.5, lv:0},
+    {who:'Ana', n:'Keys', type:'keys', db:-6.0, lv:.40},
+    {who:'Ana', n:'Mic', type:'vocals', db:-4.0, lv:.30, m:true},
+    {who:'Song', n:'Song', song:true, db:-8.0, lv:0},
   ];
   const t = d => (dbTo01(d,-40,6)*100).toFixed(1)+'%';
-  return ch.map(c=>`<div class="st${c.own?' own':''}${c.sb?' sb':''}" style="--id:${c.song?'var(--pt-text-2)':ID[c.type]}" title="${c.song?'The song playing back':c.who+(c.sb?' (Acoustic, standby)':'')} in ${p.name}'s headphones">
-     <span class="si">${ic(c.song?'e-song':ICON[c.type],24)}</span><span class="sn">${c.who}</span>
+  return ch.map(c=>`<div class="st${c.own?' own':''}${c.sb?' sb':''}" style="--id:${c.song?'var(--pt-text-2)':ID[c.type]}" title="${c.song?'The song playing back':c.who+"'s "+c.n+(c.sb?' (standby)':'')} in ${p.name}'s headphones">
+     <span class="si">${ic(c.song?'e-song':ICON[c.type],24)}</span><span class="sn">${c.n}</span>
      <div class="sbody"><div class="slot sm8 zero" style="--z:${t(0)}"><div class="fill" style="height:${t(c.db)}"></div><div class="cap s" style="bottom:${t(c.db)}"></div></div><div class="mtr">${vm(c.lv)}</div></div>
      <span class="sv">${fmtDb(c.db)}</span><span class="sm${c.m?' on':''}" title="${c.m?'Muted in this mix: click to hear it again':'Muted in this mix: only '+p.name+' stops hearing it'}">M</span></div>`).join('');
 }
@@ -576,14 +650,27 @@ function hpFader(db, mm, loud, scale=true){
     <div class="mtr">${mm.map(v=>vm(v,loud?'held':'')).join('')}</div>`;
 }
 function detHp(p, x){
-  return `<div class="det" id="det"><div class="hps"><div class="strips">${stripsFor(p)}</div>
+  return `<div class="det" id="det">${picker(p)}<div class="hps"><div class="strips">${stripsFor(p)}</div>
     <div class="mine">
       <div class="vol" title="${p.name}'s headphones: how loud (Mix level)">${ic('s-hp',26)}<div class="fbody">${hpFader(p.mix,p.mm,p.loud)}</div><span class="fval">${fmtDb(p.mix)}<span class="unit"> dB</span></span></div>
-      <div class="tile" title="More me: ${p.name}'s own sound louder than the rest, in these headphones only">${ic('e-moreme',24)}${knob(dbTo01(p.more,-12,12),64,0.5)}<span class="v">${fmtDb(p.more)}</span></div>
+      <div class="tile" title="More me: ${p.name}'s own sound louder than the rest, in these headphones only">${ic('e-moreme',24)}<span class="mm-l">More me</span>${knob(dbTo01(p.more,-12,12),S.h<800?44:64,0.5)}<span class="v">${fmtDb(p.more)}</span></div>
       <div class="tile" style="gap:12px">
-        <span class="clkb${p.click?' on':''}" title="${p.name} hears the click">${ic('s-metro',24)}<span class="bl"></span></span>
-        <span class="outchip" title="Where the headphones plug in: Outputs ${p.out}. Click to change.">${ic('e-jack',18)}<small>OUT</small>${p.out}</span></div>
+        <span class="clkb${p.click?' on':''}" title="${p.name} hears the click">${ic('s-metro',24)}<span class="bl"></span></span></div>
     </div></div></div>`;
+}
+function picker(p){
+  const gone = S.outs==='missing';
+  const pairs = [['1-2','Speakers','var(--pt-text-1)',null],['3-4','Mike',ID.guitar,'mike'],['5-6','Sam',ID.bass,'sam'],['7-8','Yash',ID.drums,'yash'],['9-10',null,'var(--pt-line-2)',null]];
+  const og = ([pr,who,col,id]) => {
+    const [a,b] = pr.split('-'), you = id===p.id, free = !who;
+    const tip = you ? (gone?`Sockets ${pr} are missing: the audio interface is unplugged`:`${p.name} plays from sockets ${pr}`) : free ? `Free: click to move ${p.name} to sockets ${pr}` : who==='Speakers' ? 'The speakers (Main mix): set on the Main mix tab' : `${who}'s headphones: click to share them`;
+    return `<div class="og${you?' you':''}${free?' free':''}${you&&gone?' miss':''}" style="--id:${col}" title="${tip}">
+      <div class="ss"><span class="sk">${a}<i></i></span><span class="sk">${b}<i></i></span></div>
+      <div class="ot">${you&&gone?'<span class="dot warn"></span>Missing':(free?'Free':who)}${you&&!gone?`<span class="ck">${ic('s-check',12)}</span>`:''}</div></div>`;
+  };
+  return `<div class="opwrap"><div class="opick${gone?' gone':''}" title="The interface's output sockets: click a pair to plug ${p.name}'s headphones into it">
+    ${pairs.map(og).join('')}<span class="ogsep"></span>
+    <div class="og offg" title="Off: ${p.name} hears nothing"><span class="pw">${ic('s-power',22)}</span><div class="ot">Off</div></div></div></div>`;
 }
 function playerPage(){
   const [pid, sel] = S.screen.split('-');
@@ -620,8 +707,8 @@ function bcard(q){
     <div class="bins">${q.src.map(x=>mini(q,x)).join('')}</div>
     <div class="mute${muted?' on':''}" title="${muted?'Muted for everyone: click to unmute':'Mute for everyone: nobody hears '+q.name}">${ic('e-mute',22)}${muted?'Muted':'Mute'}</div>
     <div class="bmix${off?' off':''}">
-      <div class="fcol" title="${off?q.name+' hears nothing: no headphones chosen':q.name+"'s headphones: how loud"}">
-        <div class="fhead">${ic(off?'s-hp-off':(q.loud?'s-hp-loud':'s-hp'),22)}</div>
+      <div class="fcol" title="${off?q.name+' hears nothing: no headphone sockets chosen. Click to choose.':q.name+"'s output: headphones on sockets "+q.out+', how loud'}">
+        <span class="ftag">OUTPUT</span><div class="fhead">${ic(off?'s-hp-off':(q.loud?'s-hp-loud':'s-hp'),22)}${off?'':`<span class="fo" title="Plugged into sockets ${q.out}">${ic('e-jack',13)}${q.out}</span>`}</div>
         <div class="fbody">${hpFader(q.mix,q.mm,q.loud)}</div>
         <div class="fval${q.loud?' w':''}">${fmtDb(q.mix)}<span class="unit"> dB</span></div></div>
       <div class="rcol">
@@ -646,26 +733,27 @@ function band(){ const all = PLAYERS(); return bandRow() + `<div class="bwrap"><
 /* ---------- render ---------- */
 function render(){
   const win = document.getElementById('win');
-  win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400); win.classList.toggle('six', S.six && S.screen==='band');
+  win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400); win.classList.toggle('short', S.h < 800); win.classList.toggle('six', S.six && S.screen==='band');
   win.style.setProperty('--ins-h', S.h < 800 ? '164px' : '172px');
   const help = S.screen==='band' ? 'Hover for what it does. Click a name for the rest.' : 'Click a block to see it below. Hover for what it does.';
   win.innerHTML = topBar() + tabs() + (S.screen==='band' ? band() : playerPage()) + footer(help);
   const sel = win.querySelector('.blk.sel'), det = document.getElementById('det');
   if (sel && det) { let x = sel.offsetLeft + sel.offsetWidth/2; det.style.setProperty('--cx', (x + 0) + 'px'); }
 }
-function sync(){ const q = new URLSearchParams(); q.set('screen',S.screen); if (S.w!==1440) q.set('size',S.w+'x'+S.h); if (S.six) q.set('six',1); if (document.body.classList.contains('bare')) q.set('bare',1); if (document.documentElement.style.zoom) q.set('x2',1); history.replaceState(null,'','#'+q); }
+function sync(){ const q = new URLSearchParams(); q.set('screen',S.screen); if (S.w!==1440) q.set('size',S.w+'x'+S.h); if (S.six) q.set('six',1); if (S.outs!=='ok') q.set('outs',S.outs); if (document.body.classList.contains('bare')) q.set('bare',1); if (document.documentElement.style.zoom) q.set('x2',1); history.replaceState(null,'','#'+q); }
 function load(){
   const q = new URLSearchParams(location.hash.slice(1));
   if (q.get('screen')) S.screen = q.get('screen');
   if (q.get('size')) { const [w,h] = q.get('size').split('x').map(Number); S.w=w; S.h=h; }
-  S.six = !!q.get('six');
+  S.six = !!q.get('six'); if (q.get('outs')) S.outs = q.get('outs');
   if (q.get('bare')) document.body.classList.add('bare');
   if (q.get('x2')) document.documentElement.style.zoom = 2;
-  rscreen.value = S.screen; rsize.value = S.w+'x'+S.h; rsix.checked = S.six;
+  rscreen.value = S.screen; rsize.value = S.w+'x'+S.h; rsix.checked = S.six; routs.value = S.outs;
 }
 rscreen.addEventListener('change', e => { S.screen = e.target.value; render(); sync(); });
 rsize.addEventListener('change', e => { const [w,h]=e.target.value.split('x').map(Number); S.w=w; S.h=h; render(); sync(); });
 rsix.addEventListener('change', e => { S.six=e.target.checked; render(); sync(); });
+routs.addEventListener('change', e => { S.outs=e.target.value; render(); sync(); });
 load(); render();
 function topBar(){
   return `<div class="top">
@@ -681,7 +769,7 @@ function topBar(){
 function footer(help){
   return `<div class="foot"><div class="fi">${ic('s-metro',14)}Click <span style="color:var(--pt-text-3)">off</span></div><div class="fi">Tap <span style="color:var(--pt-text-1)">120.0 BPM</span></div>
     <div class="fi">4/4 <span class="beats"><i class="on"></i><i></i><i></i><i></i></span></div><div class="fi">${ic('s-phone',14)}Phones <span style="color:var(--pt-text-1)">2</span></div>
-    <div class="help">${help}</div><div class="fi">${S.unplugged?'<span class="dot warn"></span><span class="warnc">MacBook speakers · 48 kHz</span>':'<span class="dot ok"></span>Audio interface · 48 kHz · 5.8 ms'}</div><div class="fi">${ic('s-gear',14)}</div></div>`;
+    <div class="help">${help}</div><div class="fi">${S.outs==='missing'?'<span class="dot warn"></span><span class="warnc">MacBook speakers · 48 kHz</span>':'<span class="dot ok"></span>Audio interface · 48 kHz · 5.8 ms'}</div><div class="fi">${ic('s-gear',14)}</div></div>`;
 }
 
 /* ---------- drawn controls ---------- */
