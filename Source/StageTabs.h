@@ -26,7 +26,7 @@ public:
     explicit StageTabs (Engine&);
     ~StageTabs() override;
 
-    enum class Page { input, plugins, mix, output };   // a player's tab: the block shown (input, plugins = AMP, output); mix is shown as output there
+    enum class Page { input, plugins, mix, output, effect };   // a player's tab: the block shown (input, plugins = AMP, output, one of the effects); mix is shown as output there
     static constexpr int mainTab = 0, addTab = -1, bandTab = -3;
 
     void paint (Graphics&) override;
@@ -63,6 +63,7 @@ public:
     void showTab (int playerIdOrMain);  // 0 the Main mix, -1 Add player, -3 the Band, else a player
     void showPage (Page);
     void chooseInstrument (int memberId);   // the chip: selection only (Design/10 D4; it never makes it live)
+    void showEffect (int effectId);         // one of the chosen instrument's effects, in the window at the right
 
 private:
     class TabRow;
@@ -70,6 +71,7 @@ private:
     class ChainView;
     class InputPage;
     class PluginsPage;
+    class EffectPage;
     class HeadphonesPanel;
     class OutputPage;
     class BandPage;
@@ -82,6 +84,7 @@ private:
     friend class ChainView;
     friend class InputPage;
     friend class PluginsPage;
+    friend class EffectPage;
     friend class HeadphonesPanel;
     friend class OutputPage;
     friend class BandPage;
@@ -120,6 +123,20 @@ private:
     void showAdvanced (Component* target);      // a player's tab: Advanced (rename, standby, MIDI monitor, keep a copy, remove)
     void toggleBandMute (int playerId);         // a Band card's Mute: every live instrument of theirs, for everyone
     void layoutContent();
+
+    // An instrument's effects (Design/10 Revision F; Engine::addEffect and the rest). All through the engine's calls;
+    // a refusal is said in the help line. Adding, removing, moving and changing are refused while the band is recorded
+    // (effectsLocked); on and off are not, except for an effect that delays the sound and cannot bypass itself.
+    bool effectsLocked() const;
+    bool effectsOffered (const Member&) const;       // its effects are in its sound (not a pair heard straight)
+    Member::Effect* shownEffect() const;             // the effect shown on the right, if that is what is shown
+    void showEffectChooser (Component* target, int replacing = 0);   // "+" (or Change...): the effect plugins to choose from
+    void addChosenEffect (const PluginDescription&, int replacing);
+    bool removeEffectNow (int effectId);
+    bool moveEffectTo (int effectId, int to);
+    bool switchEffect (int effectId, bool on);
+    void showEffectMenu (int effectId, Component* target);   // right-click on an effect in the chain
+    String effectWords (const Member::Effect&) const;        // its name, as the chain writes it
     void stepInstrument (int direction);
     void stepTab (int direction);
 
@@ -128,6 +145,7 @@ private:
     String tabName;                       // the name of the player whose tab is open, as last seen (they may go)
     Page page = Page::mix;
     Page playerPage = Page::plugins;          // the block a player tab shows (kept from tab to tab)
+    int effectId = 0;                         // Page::effect: which of the instrument's effects (its number)
     std::map<int, int> chosen;                // per player: the chip chosen
     bool stale = true, pretendTake = false;
     String shownStructure, said;
@@ -141,6 +159,7 @@ private:
     std::unique_ptr<ChainView> chain;
     std::unique_ptr<InputPage> inputPage;
     std::unique_ptr<PluginsPage> pluginsPage;
+    std::unique_ptr<EffectPage> effectPage;
     std::unique_ptr<HeadphonesPanel> headphonesPanel;
     std::unique_ptr<OutputPage> outputPage;
     std::unique_ptr<BandPage> bandPage;
@@ -153,6 +172,7 @@ private:
     int menuTarget = 0;
     std::unique_ptr<ChannelControls> picker;
     StringArray lastMenu;                     // (a test copy: the last menu's items)
+    Array<PluginDescription> chooserItems;    // (the effect chooser's choices, as last offered)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StageTabs)
 };

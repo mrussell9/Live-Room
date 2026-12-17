@@ -249,7 +249,8 @@ inline void drawButton (Graphics& g, Rectangle<int> area, const String& text, bo
 //==============================================================================
 /** The line icons (drawn for Live Room on a 24 grid, scaled to the area; 1.75 px at 24). */
 enum class Icon { input, plugins, mix, output, speaker, guitar, acoustic, bass, drums, keys, voice, source, plus, more, headphones, phone, settings, metronome, scene, chevronLeft, chevronRight, chevronDown, window, check, play, stop,
-                  socket, amp, diBox, module, speakerOn, speakerMuted, moreMe, midi, headphonesOff, band, power, expand, wave, person, turnBack };
+                  socket, amp, diBox, module, speakerOn, speakerMuted, moreMe, midi, headphonesOff, band, power, expand, wave, person, turnBack,
+                  effect, delay, reverb, compressor, eq, drive, close, lock };
 
 inline void drawIcon (Graphics& g, Icon icon, Rectangle<float> area, Colour colour, float stroke = 1.75f)
 {
@@ -349,6 +350,16 @@ inline void drawIcon (Graphics& g, Icon icon, Rectangle<float> area, Colour colo
             break;
         case Icon::person:     circle (12, 8, 4); arc (12, 22, 8, -pi * 0.5f, pi * 0.5f); break;
         case Icon::turnBack:   arc (12, 12, 7.5f, -pi * 0.9f, pi * 0.55f); line (5, 6, 4.4f, 10.6f); line (4.4f, 10.6f, 8.8f, 9.6f); break;
+        // an instrument's effects (Design/mockups/chain-left.html): a pedal, and the kinds a name tells
+        case Icon::effect:     rect (5, 3, 14, 18, 2.5f); circle (12, 8.5f, 2.5f); rect (8.5f, 14.5f, 7, 3.5f, 1); break;
+        case Icon::delay:      line (3, 6, 3, 18); line (8, 8, 8, 16); line (12.5f, 9.5f, 12.5f, 14.5f); line (16.5f, 10.5f, 16.5f, 13.5f); line (20, 11.3f, 20, 12.7f); break;
+        case Icon::reverb:     circle (5, 12, 1.4f); arc (5, 12, 5, pi * 0.25f, pi * 0.75f); arc (5, 12, 9.5f, pi * 0.28f, pi * 0.72f); arc (5, 12, 14, pi * 0.3f, pi * 0.7f); break;
+        case Icon::compressor: line (12, 2.5f, 12, 9); line (8.5f, 6, 12, 9.5f); line (15.5f, 6, 12, 9.5f); line (4, 12, 20, 12);
+                               line (12, 21.5f, 12, 15); line (8.5f, 18, 12, 14.5f); line (15.5f, 18, 12, 14.5f); break;
+        case Icon::eq:         line (6, 4, 6, 20); line (12, 4, 12, 20); line (18, 4, 18, 20); rect (4, 13, 4, 3, 1); rect (10, 7, 4, 3, 1); rect (16, 11, 4, 3, 1); break;
+        case Icon::drive:      p.startNewSubPath (P (3, 15)); p.lineTo (P (7, 15)); p.lineTo (P (9, 7)); p.lineTo (P (15, 7)); p.lineTo (P (17, 15)); p.lineTo (P (21, 15)); break;
+        case Icon::close:      line (6, 6, 18, 18); line (18, 6, 6, 18); break;
+        case Icon::lock:       rect (5.5f, 11, 13, 10, 2); arc (12, 11, 4, -pi * 0.5f, pi * 0.5f); line (8, 11, 8, 8.5f); line (16, 11, 16, 8.5f); break;
     }
 
     g.setColour (colour);
@@ -372,6 +383,20 @@ inline Icon iconFor (const Member& m)
     }
 
     return Icon::guitar;
+}
+
+/** The icon for an effect, from its plugin's name and kind (a pedal when the name says nothing). */
+inline Icon iconForEffect (const PluginDescription& d)
+{
+    const auto words = (d.name + " " + d.category + " " + d.descriptiveName).toLowerCase();
+    const auto has = [&] (std::initializer_list<const char*> list) { for (auto* w : list) if (words.contains (w)) return true;  return false; };
+
+    if (has ({ "delay", "echo", "tape" }))                               return Icon::delay;
+    if (has ({ "reverb", "verb", "hall", "plate", "room", "spring" }))   return Icon::reverb;
+    if (has ({ "comp", "limit", "squeez", "dynamics" }))                 return Icon::compressor;
+    if (has ({ "eq", "equal", "filter", "tone" }))                       return Icon::eq;
+    if (has ({ "drive", "dist", "fuzz", "boost", "sat" }))               return Icon::drive;
+    return Icon::effect;
 }
 
 /** While a pt strip is painting, ChannelStrip and ui::drawMeter draw in this look (set by ChannelStrip::paint when its

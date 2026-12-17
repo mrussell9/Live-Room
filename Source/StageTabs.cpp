@@ -6,6 +6,7 @@
 #include "AmpPage.h"
 #include "PluginParameters.h"
 #include "Studio/Studio.h"
+#include "Platform.h"
 
 /*  THE STAGE AS PLAYER TABS (Design/10-player-tabs.md). Read StageTabs.h first. Every control here calls an engine setter
     the rest of the app already uses (Design/10 section 9); what the engine cannot back is not drawn. */
@@ -797,28 +798,6 @@ void drawSmallLabel (Graphics& g, const String& text, Rectangle<int> area, Colou
     pt::drawLabel (g, text, area, colour, j, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f));
 }
 
-/** A wire with an arrowhead at its end. */
-void drawWire (Graphics& g, const Path& path, Point<float> end, float angle, Colour colour, bool dashed)
-{
-    Path stroke;
-
-    if (dashed)
-    {
-        const float dashes[] { 6.0f, 4.0f };
-        PathStrokeType (1.5f).createDashedStroke (stroke, path, dashes, 2);
-    }
-    else
-    {
-        PathStrokeType (1.5f).createStrokedPath (stroke, path);
-    }
-
-    g.setColour (colour);
-    g.fillPath (stroke);
-    Path head;
-    head.addTriangle (0.0f, 0.0f, -8.0f, -4.5f, -8.0f, 4.5f);
-    g.fillPath (head, AffineTransform::rotation (angle).translated (end));
-}
-
 /** "1-2", "9", "" for off: an output code in the fewest words. */
 String pairText (int code)
 {
@@ -848,46 +827,188 @@ String inputNumber (const Engine& engine, const Member& m)
 }
 
 //==============================================================================
-/** THE CHAIN (Design/10 Revision E1 and E2): the chosen instrument's signal path, drawn. INPUT > AMP (DI, its plugin, or ?)
-    > the mute node > a fork to SPEAKERS OUTPUT and the player's OUTPUT. A click on a block shows its panel under the chain
-    (the notch points at it); the mute node is Mute for everyone; Speakers output goes to the Main mix tab. The room between
-    the amp and the mute node is kept for the effects blocks (not in the engine yet: nothing is drawn there but the wire). */
+namespace
+{
+/** The window at the right of the chain (Design/10 Revision F): a panel whose left edge is open where the chosen block
+    of the chain joins it, like a tab (`join`: that block's top and bottom, in the panel's own y). */
+void drawWindowFrame (Graphics& g, Rectangle<int> area, Range<int> join)
+{
+    const auto box = area.toFloat();
+    g.setColour (pt::bg3);
+    g.fillRoundedRectangle (box, pt::cornerCard + 2.0f);
+    g.setColour (pt::line);
+    g.drawRoundedRectangle (box.reduced (0.5f), pt::cornerCard + 2.0f, 1.0f);
+
+    if (! join.isEmpty())
+    {
+        g.setColour (pt::bg3);
+        g.fillRect (Rectangle<int> (area.getX(), join.getStart() + 1, 2, join.getLength() - 2));
+    }
+}
+
+/** A downward wire with its arrowhead (the chain's column). */
+void drawDownWire (Graphics& g, float x, float top, float bottom, Colour colour, bool dashed = false, bool head = true)
+{
+    if (bottom - top < 2.0f)
+        return;
+
+    Path line;
+    line.startNewSubPath (x, top);
+    line.lineTo (x, bottom - (head ? 6.0f : 0.0f));
+    Path stroke;
+
+    if (dashed)
+    {
+        const float dashes[] { 6.0f, 5.0f };
+        PathStrokeType (2.0f).createDashedStroke (stroke, line, dashes, 2);
+    }
+    else
+    {
+        PathStrokeType (2.0f).createStrokedPath (stroke, line);
+    }
+
+    g.setColour (colour);
+    g.fillPath (stroke);
+
+    if (head)
+    {
+        Path h;
+        h.addTriangle (x - 5.0f, bottom - 7.0f, x + 5.0f, bottom - 7.0f, x, bottom);
+        g.fillPath (h);
+    }
+}
+}
+
+//==============================================================================
+/** THE CHAIN (Design/10 Revision F, Design/mockups/chain-left.html): the chosen instrument's signal path down a column at
+    the left. INPUT (socket, number, a thin meter with its aim band, the clip light) > AMP (DI, its plugin, or ?) > its
+    effects, one row each (dim when off), and + for another > the mute node > a fork down a spine into SPEAKERS OUTPUT
+    and the player's OUTPUT. A click on a block shows it in the window at the right, which the chosen block joins like
+    a tab; the mute node is Mute for everyone; Speakers output goes to the Main mix tab. An effect is dragged up or down
+    to move it, and right-clicked for its menu. */
 class StageTabs::ChainView final : public pt::Tipped
 {
 public:
     explicit ChainView (StageTabs& s)  : stage (s)   { setRepaintsOnMouseActivity (true); }
 
-    static constexpr int notchGap = 18;
-    Rectangle<int> panel, inputBox, ampBox, speakersBox, outputBox;
+    static constexpr int padRight = 14;   // (between a block and the window; the chosen block runs across it)
+    struct Fx { int id = 0; Rectangle<int> area; };
+    Rectangle<int> inputBox, ampBox, addBox, speakersBox, outputBox;
+    std::vector<Fx> fx;
     Rectangle<float> node;
+    float forkTop = 0.0f, spineX = 0.0f;
     float shownLevel = -1.0f;
-    bool shownClip = false;
+    bool shownClip = false, compact = false;
+    String shownShape;
+    int dragId = 0, dragTo = -1, dragY = 0;
+    bool dragging = false;
 
-    enum class Part { none, input, amp, mute, speakers, output };
+    enum class Part { none, input, amp, effect, add, mute, speakers, output };
 
-    void resized() override
+    Member* instrument() const   { return stage.instrument(); }
+
+    /** What decides where the blocks are: the effects (number and order) and whether + shows. */
+    String shape() const
     {
-        panel = getLocalBounds().withTrimmedBottom (notchGap);
-        const auto k = jlimit (0.80f, 1.0f, (float) panel.getWidth() / 1392.0f);
-        auto inner = panel.reduced (roundToInt (28 * k), 0);
-        const auto blockH = jmin (132, panel.getHeight() - 64);
-        const auto y = panel.getCentreY() - blockH / 2 - 4;
-        inputBox = { inner.getX(), y, roundToInt (150 * k), blockH };
-        ampBox = { inputBox.getRight() + roundToInt (108 * k), y, roundToInt (232 * k), blockH };
-        const auto outW = roundToInt (262 * k), gap = 13;
-        const auto outH = (panel.getHeight() - 3 * gap) / 2;
-        speakersBox = { inner.getRight() - outW, panel.getY() + gap, outW, outH };
-        outputBox = speakersBox.translated (0, outH + gap);
-        node = Rectangle<float> (52.0f, 52.0f).withCentre ({ (float) speakersBox.getX() - 116.0f * k, (float) panel.getCentreY() });
+        String s;
+
+        if (auto* m = instrument())
+        {
+            s << m->id << ":" << (int) addShown (*m) << ":";
+
+            for (auto& e : m->effects)
+                s << e.id << ",";
+        }
+
+        return s + ":" + String (getHeight());
     }
 
-    Part partAt (Point<int> p) const
+    bool addShown (const Member& m) const
     {
-        if (inputBox.contains (p))                                            return Part::input;
-        if (ampBox.contains (p))                                              return Part::amp;
-        if (node.expanded (4.0f).contains (p.toFloat()))                      return Part::mute;
-        if (speakersBox.contains (p))                                         return Part::speakers;
-        if (outputBox.contains (p))                                           return Part::output;
+        return stage.effectsOffered (m) && (int) m.effects.size() < Member::mostEffects;
+    }
+
+    void resized() override   { layout(); }
+
+    void layout()
+    {
+        shownShape = shape();
+        fx.clear();
+        auto* m = instrument();
+
+        if (m == nullptr)
+            return;
+
+        const auto w = getWidth() - padRight;
+        const auto H = getHeight();
+        const auto n = stage.effectsOffered (*m) ? (int) m->effects.size() : 0;
+        const auto add = addShown (*m);
+        const auto pads = 12 + 12;
+
+        // full size first; a short window (1240 x 760 with four effects) has the smaller one
+        struct Sizes { int in, amp, fx, fxGap, add, node, ob, obGap, fork, arrowMin, arrowMax; };
+        const Sizes full  { 88, 66, 40, 8, 30, 42, 76, 10, 22, 14, 40 };
+        const Sizes small { 74, 56, 32, 6, 26, 36, 62, 8, 18, 10, 30 };
+        const auto arrows = (n > 0 || add) ? 3 : 2;
+        const auto fixedOf = [&] (const Sizes& z) { return z.in + z.amp + n * z.fx + jmax (0, n - 1) * z.fxGap + (add ? (n > 0 ? z.fxGap : 0) + z.add : 0) + z.node + z.fork + 2 * z.ob + z.obGap; };
+        compact = H - pads - fixedOf (full) - arrows * full.arrowMin < 0;
+        const auto& z = compact ? small : full;
+        const auto spare = jmax (0, H - pads - fixedOf (z));
+        const auto arrow = jlimit (z.arrowMin, z.arrowMax, spare / arrows);
+        const auto under = jmax (0, spare - arrows * arrow);   // (what is left: between the mute node and the fork, so the outputs stand at the bottom)
+
+        auto y = 12;
+        inputBox = { 0, y, w, z.in };              y += z.in + arrow;
+        ampBox = { 0, y, w, z.amp };               y += z.amp;
+
+        if (n > 0 || add)
+            y += arrow;
+
+        for (int i = 0; i < n; ++i)
+        {
+            fx.push_back ({ m->effects[(size_t) i].id, { 0, y, w, z.fx } });
+            y += z.fx + (i + 1 < n ? z.fxGap : 0);
+        }
+
+        if (add)
+        {
+            y += n > 0 ? z.fxGap : 0;
+            addBox = { 0, y, w, z.add };
+            y += z.add;
+        }
+        else
+        {
+            addBox = {};
+        }
+
+        y += arrow;
+        node = Rectangle<float> ((float) z.node, (float) z.node).withCentre ({ (float) w * 0.5f, (float) y + (float) z.node * 0.5f });
+        y += z.node + under;
+        forkTop = (float) y;
+        y += z.fork;
+        spineX = 9.0f;
+        speakersBox = { 24, y, w - 24, z.ob };     y += z.ob + z.obGap;
+        outputBox = { 24, y, w - 24, z.ob };
+    }
+
+    Part partAt (Point<int> p, int* which = nullptr) const
+    {
+        if (inputBox.contains (p))                          return Part::input;
+        if (ampBox.contains (p))                            return Part::amp;
+
+        for (const auto& f : fx)
+            if (f.area.contains (p))
+            {
+                if (which != nullptr)
+                    *which = f.id;
+
+                return Part::effect;
+            }
+
+        if (addBox.contains (p))                            return Part::add;
+        if (node.expanded (4.0f).contains (p.toFloat()))    return Part::mute;
+        if (speakersBox.contains (p))                       return Part::speakers;
+        if (outputBox.contains (p))                         return Part::output;
         return Part::none;
     }
 
@@ -897,6 +1018,7 @@ public:
         {
             case Page::input:    return inputBox;
             case Page::plugins:  return ampBox;
+            case Page::effect:   for (const auto& f : fx) if (f.id == stage.effectId) return f.area;  return {};
             case Page::mix:
             case Page::output:   return outputBox;
         }
@@ -904,12 +1026,21 @@ public:
         return {};
     }
 
+    /** The chosen block's top and bottom: where the window's left edge is open. */
+    Range<int> join() const   { const auto b = chosenBox(); return b.isEmpty() ? Range<int>() : Range<int> (b.getY(), b.getBottom()); }
+
     void tick()
     {
-        auto* m = stage.instrument();
+        auto* m = instrument();
 
         if (m == nullptr || ! isVisible())
             return;
+
+        if (shape() != shownShape)   // (an effect added, removed or moved, from a phone or a scene too: the column, and the window's join)
+        {
+            stage.layoutPages();
+            repaint();
+        }
 
         const auto level = pt::meterAt (m->standby ? 0.0f : stage.midiPlayed (*m) ? m->sendLevel : m->inputLevel);
 
@@ -917,158 +1048,226 @@ public:
         {
             shownLevel = level;
             shownClip = m->inputClipped;
-            repaint (inputBox.expanded (4, 40));
+            repaint (inputBox.expanded (4));
         }
+    }
+
+    /** A block: a dark card; the chosen one is the window's colour and runs on into it, with a white edge at its left. */
+    void drawCard (Graphics& g, Rectangle<int> area, bool chosen, bool over, bool dashed = false, Colour dashColour = pt::warn) const
+    {
+        if (chosen)
+        {
+            const auto joined = area.withRight (getWidth()).toFloat();
+            Path p;
+            p.addRoundedRectangle (joined.getX(), joined.getY(), joined.getWidth(), joined.getHeight(), pt::cornerCard + 2.0f, pt::cornerCard + 2.0f, true, false, true, false);
+            g.setColour (pt::bg3);
+            g.fillPath (p);
+            g.setColour (pt::line);
+            g.fillRect (joined.withHeight (1.0f).withTrimmedLeft (6.0f));
+            g.fillRect (joined.withTop (joined.getBottom() - 1.0f).withTrimmedLeft (6.0f));
+            g.setColour (pt::text1);
+            g.fillRoundedRectangle (joined.withWidth (3.0f), 1.5f);
+            return;
+        }
+
+        drawBlock (g, area, false, over, dashed, dashColour);
     }
 
     void paint (Graphics& g) override
     {
-        auto* m = stage.instrument();
+        auto* m = instrument();
         auto* p = stage.player();
 
         if (m == nullptr || p == nullptr)
             return;
 
         auto& engine = stage.engine;
-        g.setColour (Colour (0xff1e1e1e));
-        g.fillRoundedRectangle (panel.toFloat(), pt::cornerCard + 2.0f);
-        g.setColour (pt::line);
-        g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), pt::cornerCard + 2.0f, 1.0f);
-
-        // the notch: the panel under the chain points at the block it shows
-        {
-            const auto x = (float) chosenBox().getCentreX();
-            const auto bottom = (float) getHeight();
-            Path notch;
-            notch.addTriangle (x - 14.0f, bottom + 0.5f, x + 14.0f, bottom + 0.5f, x, bottom - 10.0f);
-            g.setColour (pt::bg3);
-            g.fillPath (notch);
-        }
-
         const auto mouse = getMouseXYRelative();
-        const auto hovered = isMouseOver() ? partAt (mouse) : Part::none;
+        int overFx = 0;
+        const auto hovered = isMouseOver() && ! dragging ? partAt (mouse, &overFx) : Part::none;
         const auto standby = m->standby;
+        const auto wire = Colour (0xff6a6a6a);
+        const auto cx = (float) (getWidth() - padRight) * 0.5f;
 
         if (standby)
             g.beginTransparencyLayer (0.45f);
 
-        // the wires: input > amp > (the effects' place) > the mute node > the two outputs
-        const auto cy = (float) inputBox.getCentreY();
-        const auto wire = pt::text3.withAlpha (0.8f);
-        {
-            Path a;
-            a.startNewSubPath ((float) inputBox.getRight(), cy);
-            a.lineTo ((float) ampBox.getX() - 2.0f, cy);
-            drawWire (g, a, { (float) ampBox.getX() - 2.0f, cy }, 0.0f, wire, false);
-            Path b;
-            b.startNewSubPath ((float) ampBox.getRight(), cy);
-            b.lineTo (node.getX() - 2.0f, node.getCentreY());
-            drawWire (g, b, { node.getX() - 2.0f, node.getCentreY() }, 0.0f, wire, false);
-        }
+        // the wires, top to bottom
+        const auto afterAmp = ! fx.empty() ? (float) fx.front().area.getY() : ! addBox.isEmpty() ? (float) addBox.getY() : node.getY();
+        drawDownWire (g, cx, (float) inputBox.getBottom() + 2.0f, (float) ampBox.getY() - 2.0f, wire);
+        drawDownWire (g, cx, (float) ampBox.getBottom() + 2.0f, afterAmp - 2.0f, wire);
 
-        for (const auto* box : { &speakersBox, &outputBox })
+        for (size_t i = 0; i + 1 < fx.size(); ++i)
+            drawDownWire (g, cx, (float) fx[i].area.getBottom(), (float) fx[i + 1].area.getY(), wire, false, false);
+
+        if (! addBox.isEmpty() && ! fx.empty())
+            drawDownWire (g, cx, (float) fx.back().area.getBottom(), (float) addBox.getY(), wire, false, false);
+
+        const auto beforeNode = ! addBox.isEmpty() ? (float) addBox.getBottom() : ! fx.empty() ? (float) fx.back().area.getBottom() : (float) ampBox.getBottom();
+
+        if (! fx.empty() || ! addBox.isEmpty())
+            drawDownWire (g, cx, beforeNode + 2.0f, node.getY() - 2.0f, wire);
+
+        // after the mute node: dashed and blue when muted for everyone
+        const auto out = m->muted ? pt::mute : wire;
+        drawDownWire (g, cx, node.getBottom(), forkTop, out, m->muted, false);
         {
-            const auto from = Point<float> (node.getRight(), node.getCentreY());
-            const auto to = Point<float> ((float) box->getX() - 2.0f, (float) box->getCentreY());
             Path f;
-            f.startNewSubPath (from);
-            f.cubicTo (from.x + (to.x - from.x) * 0.45f, from.y, from.x + (to.x - from.x) * 0.45f, to.y, to.x, to.y);
-            drawWire (g, f, to, 0.0f, m->muted ? pt::mute : wire, m->muted);
+            f.startNewSubPath (cx, forkTop);
+            f.cubicTo (cx, forkTop + (float) (speakersBox.getY() - forkTop) * 0.65f, spineX, forkTop + 4.0f, spineX, (float) speakersBox.getY());
+            f.lineTo (spineX, (float) outputBox.getCentreY());
+            Path stroke;
+
+            if (m->muted)
+            {
+                const float dashes[] { 6.0f, 5.0f };
+                PathStrokeType (2.0f).createDashedStroke (stroke, f, dashes, 2);
+            }
+            else
+            {
+                PathStrokeType (2.0f).createStrokedPath (stroke, f);
+            }
+
+            g.setColour (out);
+            g.fillPath (stroke);
+
+            for (const auto* box : { &speakersBox, &outputBox })
+            {
+                const auto y = (float) box->getCentreY();
+                g.fillRect (Rectangle<float> (spineX, y - 1.0f, (float) box->getX() - spineX - 7.0f, 2.0f));
+                Path head;
+                head.addTriangle ((float) box->getX() - 8.0f, y - 5.0f, (float) box->getX() - 8.0f, y + 5.0f, (float) box->getX() - 1.0f, y);
+                g.fillPath (head);
+            }
         }
 
         paintInput (g, *m, hovered == Part::input);
         paintAmp (g, *m, hovered == Part::amp);
+
+        for (const auto& f : fx)
+            if (f.id != dragId || ! dragging)
+                if (auto* e = m->effect (f.id))
+                    paintEffect (g, *m, *e, f.area, hovered == Part::effect && overFx == f.id);
+
+        if (! addBox.isEmpty())
+        {
+            const auto locked = stage.effectsLocked();
+            const auto over = hovered == Part::add && ! locked;
+            const auto b = addBox.toFloat().reduced (0.75f);
+            Path outline;
+            outline.addRoundedRectangle (b, 8.0f);
+            const float dashes[] { 5.0f, 4.0f };
+            PathStrokeType (1.5f).createDashedStroke (outline, outline, dashes, 2);
+            g.setColour (locked ? pt::line2.withAlpha (0.5f) : over ? pt::text3 : pt::line2.brighter (0.1f));
+            g.fillPath (outline);
+            pt::drawIcon (g, pt::Icon::plus, addBox.toFloat().withSizeKeepingCentre (16.0f, 16.0f), locked ? pt::textOff : over ? pt::text1 : pt::text3, 1.6f);
+        }
 
         // the mute node: a plain speaker; crossed and blue when muted for everyone
         g.setColour (m->muted ? pt::mute : hovered == Part::mute ? pt::bg5 : pt::bg4);
         g.fillEllipse (node);
         g.setColour (m->muted ? pt::mute.brighter (0.3f) : pt::line2);
         g.drawEllipse (node.reduced (0.75f), 1.5f);
-        pt::drawIcon (g, m->muted ? pt::Icon::speakerMuted : pt::Icon::speakerOn, node.withSizeKeepingCentre (24.0f, 24.0f), m->muted ? pt::bg0 : pt::text1, 1.6f);
+        pt::drawIcon (g, m->muted ? pt::Icon::speakerMuted : pt::Icon::speakerOn, node.withSizeKeepingCentre (20.0f, 20.0f), m->muted ? pt::bg0 : pt::text1, 1.6f);
 
         if (m->muted)
-        {
-            const auto under = Rectangle<float> (node.getCentreX() - 50.0f, node.getBottom() + 8.0f, 100.0f, 16.0f).toNearestInt();
-            drawSmallLabel (g, "Muted", under, pt::mute, Justification::centred);
-        }
+            drawSmallLabel (g, "Muted", Rectangle<float> (node.getRight() + 8.0f, node.getCentreY() - 8.0f, 60.0f, 16.0f).toNearestInt(), pt::mute);
 
         // SPEAKERS OUTPUT: the instrument's Main mix level, and where the speakers are (set on the Main mix tab)
         {
-            drawBlock (g, speakersBox, false, hovered == Part::speakers);
-            auto r = speakersBox.reduced (16, 10);
-            drawSmallLabel (g, "Speakers output", r.removeFromTop (16), pt::text3);
-            auto right = r.removeFromRight (78);
+            drawCard (g, speakersBox, false, hovered == Part::speakers);
+            auto r = speakersBox.reduced (12, compact ? 7 : 10);
+            drawSmallLabel (g, "Speakers output", r.removeFromTop (14), pt::text3);
+            r.removeFromTop (compact ? 4 : 8);
             const auto pair = pairText (engine.mainOutput);
-            auto socket = right.withSizeKeepingCentre (78, 26);
-            pt::drawIcon (g, pt::Icon::socket, socket.removeFromLeft (20).toFloat().withSizeKeepingCentre (17.0f, 17.0f), pair.isEmpty() ? pt::warn : pt::text1, 1.5f);
-            socket.removeFromLeft (6);
-            pt::drawLabel (g, pair.isEmpty() ? String ("Off") : pair, socket, pair.isEmpty() ? pt::warn : pt::text1, Justification::centredLeft, pt::numbers (15.0f, ui::Weight::bold));
-            pt::drawIcon (g, pt::Icon::speaker, r.removeFromLeft (34).toFloat().withSizeKeepingCentre (26.0f, 30.0f), pt::text1, 1.5f);
-            r.removeFromLeft (12);
-            drawSmallLabel (g, "Main mix", r.removeFromTop (16), pt::text2);
-            pt::drawValue (g, ChannelStrip::decibels (m->gainDb, false), "dB", r, Justification::left, pt::numbers (22.0f, ui::Weight::medium));
+            paintPair (g, r.removeFromRight (62), pair, pair.isEmpty() ? String ("Off") : pair, pair.isEmpty() ? pt::warn : pt::text1, true);
+            pt::drawIcon (g, pt::Icon::speaker, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (22.0f, 26.0f), pt::text1, 1.5f);
+            r.removeFromLeft (8);
+            pt::drawValue (g, ChannelStrip::decibels (m->gainDb, false), "dB", r, Justification::centredLeft, pt::numbers (compact ? 18.0f : 21.0f, ui::Weight::medium));
         }
 
         // <PLAYER>'S OUTPUT: their headphones, the level, and the sockets they play from
         {
-            drawBlock (g, outputBox, chosenBox() == outputBox, hovered == Part::output);
-            auto r = outputBox.reduced (16, 10);
-            drawSmallLabel (g, p->name + "'s output", r.removeFromTop (16), stage.colourOf (*p));
+            drawCard (g, outputBox, chosenBox() == outputBox, hovered == Part::output);
+            auto r = outputBox.reduced (12, compact ? 7 : 10);
+            auto top = r.removeFromTop (14);
             const auto [problem, colour] = outputProblem (*p);
             const auto off = p->mixOutput < 0 || p->mixIndex < 0;
-            auto right = r.removeFromRight (80);
-            const auto tight = outputBox.getHeight() < 76;   // (a short chain, at 1240 x 760: the problem runs along the top, where HEADPHONES is, the sockets under it)
 
-            if (! off)
+            // The name, then the problem after a gap: in words when they fit whole, else the dot alone
+            // (the struck socket pair below and the hover tip say the rest; the name is never squeezed into it).
+            const auto labelFont = pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f);
+            const auto name = (p->name + "'s output").toUpperCase();
+            const auto nameW = jmin (top.getWidth() - (problem.isNotEmpty() ? 18 : 0), pt::width (labelFont, name) + 2);
+            g.setColour (stage.colourOf (*p));
+            g.setFont (labelFont);
+            g.drawFittedText (name, top.removeFromLeft (nameW), Justification::centredLeft, 1, 0.7f);
+
+            if (problem.isNotEmpty())
             {
-                auto pill = right.withSizeKeepingCentre (80, problem.isEmpty() ? 34 : 26).translated (0, problem.isEmpty() ? 0 : tight ? 9 : -8);
-                g.setColour (pt::bg2);
-                g.fillRoundedRectangle (pill.toFloat(), pt::cornerControl);
-                g.setColour (pt::line2);
-                g.drawRoundedRectangle (pill.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
-                auto in = pill.reduced (9, 0);
-                pt::drawIcon (g, pt::Icon::socket, in.removeFromLeft (18).toFloat().withSizeKeepingCentre (16.0f, 16.0f), problem.isEmpty() ? pt::text1 : colour, 1.5f);
-                in.removeFromLeft (6);
-                const auto pair = stage.outputPair (*p);
-                pt::drawLabel (g, pair, in, problem.isEmpty() ? pt::text1 : colour, Justification::centredLeft, pt::numbers (15.0f, ui::Weight::bold));
+                top.removeFromLeft (8);
+                drawDot (g, { (float) top.getX() + 3.0f, (float) top.getCentreY() }, colour, 7.0f);
+                const auto words = problem.toUpperCase();
 
-                if (problem.isNotEmpty())
+                if (pt::width (labelFont, words) <= top.getWidth() - 10)
                 {
                     g.setColour (colour);
-                    g.drawLine ((float) in.getX(), (float) in.getCentreY(), (float) in.getX() + (float) pt::width (pt::numbers (15.0f, ui::Weight::bold), pair), (float) in.getCentreY(), 1.5f);
+                    g.drawText (words, top.withTrimmedLeft (10), Justification::centredLeft, false);
                 }
             }
+            r.removeFromTop (compact ? 4 : 8);
 
-            if (problem.isNotEmpty() && ! tight)
-            {
-                // (right-aligned under the sockets, and as wide as its words need: "Not connected" is wider than the pill)
-                const auto w = 18 + pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), problem.toUpperCase());
-                const auto y = right.getCentreY() - 8 + (off ? 0 : 16);
-                auto l = Rectangle<int> (right.getRight() + 4 - w, y, w, 16);
-                drawDot (g, { (float) l.getX() + 3.0f, (float) l.getCentreY() }, colour, 7.0f);
-                drawSmallLabel (g, problem, l.withTrimmedLeft (12), colour);
-            }
+            if (! off)
+                paintPair (g, r.removeFromRight (62), stage.outputPair (*p), stage.outputPair (*p), problem.isEmpty() ? pt::text1 : colour, false, problem.isNotEmpty());
 
-            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (34).toFloat().withSizeKeepingCentre (28.0f, 28.0f), off ? pt::warn : pt::text1, 1.5f);
-            r.removeFromLeft (12);
-            if (tight && problem.isNotEmpty())
-            {
-                auto l = r.removeFromTop (16).withRight (right.getRight());
-                drawDot (g, { (float) l.getX() + 3.0f, (float) l.getCentreY() }, colour, 7.0f);
-                g.setColour (colour);
-                g.setFont (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f));
-                g.drawFittedText (problem.toUpperCase(), l.withTrimmedLeft (12).withTrimmedRight (4), Justification::centredLeft, 1, 0.55f);
-            }
-            else
-            {
-                drawSmallLabel (g, "Headphones", r.removeFromTop (16), pt::text2);
-            }
-
-            pt::drawValue (g, ChannelStrip::decibels (p->mixLevelDb, false), "dB", r, Justification::left, pt::numbers (22.0f, ui::Weight::medium), p->mixTooLoud ? pt::warn : pt::text1);
+            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), off ? pt::warn : pt::text1, 1.5f);
+            r.removeFromLeft (8);
+            pt::drawValue (g, ChannelStrip::decibels (p->mixLevelDb, false), "dB", r, Justification::centredLeft, pt::numbers (compact ? 18.0f : 21.0f, ui::Weight::medium), p->mixTooLoud ? pt::warn : pt::text1);
         }
 
         if (standby)
             g.endTransparencyLayer();
+
+        // an effect being dragged: where it would go, and the effect under the mouse
+        if (dragging && dragId != 0)
+            if (auto* e = m->effect (dragId))
+            {
+                const auto targetY = dragTo <= 0 ? fx.front().area.getY() - 4 : dragTo >= (int) fx.size() ? fx.back().area.getBottom() + 3
+                                                 : (fx[(size_t) dragTo - 1].area.getBottom() + fx[(size_t) dragTo].area.getY()) / 2;
+                g.setColour (pt::text1);
+                g.fillRoundedRectangle (Rectangle<float> (0.0f, (float) targetY - 1.0f, (float) (getWidth() - padRight), 2.0f), 1.0f);
+                const auto& first = fx.front().area;
+                auto area = first.withY (jlimit (0, getHeight() - first.getHeight(), dragY - first.getHeight() / 2));
+                g.setColour (Colours::black.withAlpha (0.4f));
+                g.fillRoundedRectangle (area.toFloat().translated (0.0f, 3.0f), pt::cornerCard);
+                paintEffect (g, *m, *e, area, true);
+            }
+    }
+
+    /** The sockets a block plays from, in a small field: "1-2". */
+    static void paintPair (Graphics& g, Rectangle<int> area, const String& pair, const String& text, Colour colour, bool readOnly, bool struck = false)
+    {
+        auto pill = area.withSizeKeepingCentre (area.getWidth(), 24);
+
+        if (! readOnly)
+        {
+            g.setColour (pt::bg2);
+            g.fillRoundedRectangle (pill.toFloat(), pt::cornerControl);
+            g.setColour (pt::line2);
+            g.drawRoundedRectangle (pill.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
+        }
+
+        auto in = pill.reduced (7, 0);
+        pt::drawIcon (g, pt::Icon::socket, in.removeFromLeft (14).toFloat().withSizeKeepingCentre (13.0f, 13.0f), colour, 1.5f);
+        in.removeFromLeft (5);
+        const auto font = pt::numbers (13.0f, ui::Weight::bold);
+        pt::drawLabel (g, text, in, colour, Justification::centredLeft, font);
+
+        if (struck)
+        {
+            g.setColour (colour);
+            g.drawLine ((float) in.getX(), (float) in.getCentreY(), (float) in.getX() + (float) pt::width (font, pair), (float) in.getCentreY(), 1.5f);
+        }
     }
 
     /** What is wrong with where the player's headphones play, in a word or two, and its colour; empty when nothing is. */
@@ -1080,101 +1279,149 @@ public:
         return { {}, {} };
     }
 
+    String inputProblem (const Member& m, Colour& colour) const
+    {
+        const auto why = needs::whatIsWrong (stage.engine, m);
+        colour = pt::warn;
+
+        if (! stage.midiPlayed (m) && m.inputClipped)   { colour = pt::rec; return "Clipped"; }
+        if (why == needs::Why::input)                   return "No input";
+        if (why == needs::Why::midiDevice)              return "No device";
+        if (why == needs::Why::deviceAway)              return "Not connected";
+        return {};
+    }
+
     void paintInput (Graphics& g, const Member& m, bool over)
     {
-        auto& engine = stage.engine;
         const auto midi = stage.midiPlayed (m);
-        drawBlock (g, inputBox, chosenBox() == inputBox, over);
-        auto r = inputBox.reduced (14, 12);
-        auto top = r.removeFromTop (16);
-        drawSmallLabel (g, "Input", top, pt::text3);
-
-        if (! midi)
-            drawDot (g, { (float) top.getRight() - 4.0f, (float) top.getCentreY() }, m.inputClipped ? pt::meterClip : pt::rec.withAlpha (0.28f), 12.0f);
-
-        // the meter, at the right: what comes in (a MIDI instrument: the sound after its plugin)
-        auto meter = r.removeFromRight (8).withTrimmedTop (12);
-        pt::drawMeter (g, meter.toFloat(), jmax (0.0f, shownLevel), true);
-        r.removeFromRight (8);
-        r.removeFromTop (10);
-        pt::drawIcon (g, midi ? pt::Icon::midi : pt::Icon::socket, r.removeFromTop (30).withWidth (30).toFloat(), pt::text1, 1.6f);
-        const auto number = midi ? String ("MIDI") : inputNumber (engine, m);
-        const auto font = pt::numbers (jmin (number.length() > 3 ? 20.0f : 34.0f, (float) r.getHeight() + 4.0f), ui::Weight::medium);   // (a short chain: the number fits under the icon)
-        g.setColour (number.isEmpty() ? pt::warn : pt::text1);
-        g.setFont (font);
-        g.drawFittedText (number.isEmpty() ? String::fromUTF8 ("\xe2\x80\x93") : number, r, Justification::bottomLeft, 1, 0.7f);
-
-        // a problem, under the block
-        String problem;
-        auto colour = pt::warn;
-        const auto why = needs::whatIsWrong (engine, m);
-
-        if (! midi && m.inputClipped)               { problem = "Clipped"; colour = pt::rec; }
-        else if (why == needs::Why::input)          problem = "No input";
-        else if (why == needs::Why::midiDevice)     problem = "No device";
-        else if (why == needs::Why::deviceAway)     problem = "Not connected";
+        drawCard (g, inputBox, chosenBox() == inputBox, over);
+        auto r = inputBox.reduced (14, compact ? 8 : 11).withTrimmedLeft (chosenBox() == inputBox ? 2 : 0);
+        auto top = r.removeFromTop (14);
+        Colour colour;
+        const auto problem = inputProblem (m, colour);
 
         if (problem.isNotEmpty())
         {
-            const auto w = 20 + pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), problem.toUpperCase());
-            auto line = Rectangle<int> (inputBox.getCentreX() - w / 2, inputBox.getBottom() + 10, w, 16);
-            drawDot (g, { (float) line.getX() + 4.0f, (float) line.getCentreY() }, colour, 8.0f);
-            drawSmallLabel (g, problem, line.withTrimmedLeft (14), colour);
+            const auto w = 14 + pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), problem.toUpperCase());
+            auto l = top.removeFromRight (w);
+            drawDot (g, { (float) l.getX() + 3.0f, (float) l.getCentreY() }, colour, 7.0f);
+            drawSmallLabel (g, problem, l.withTrimmedLeft (10), colour);
         }
+
+        drawSmallLabel (g, "Input", top, pt::text3);
+        auto meterRow = r.removeFromBottom (10);
+        r.removeFromBottom (compact ? 4 : 8);
+        pt::drawIcon (g, midi ? pt::Icon::midi : pt::Icon::socket, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), pt::text1, 1.6f);
+        r.removeFromLeft (10);
+        const auto number = midi ? String ("MIDI") : inputNumber (stage.engine, m);
+        g.setColour (number.isEmpty() ? pt::warn : pt::text1);
+        g.setFont (pt::numbers (number.length() > 3 ? 18.0f : compact ? 24.0f : 28.0f, ui::Weight::bold));
+        g.drawFittedText (number.isEmpty() ? String::fromUTF8 ("\xe2\x80\x93") : number, r, Justification::centredLeft, 1, 0.6f);
+
+        // the meter across: what comes in (a MIDI instrument: the sound after its plugin), the aim band, the clip light
+        auto led = meterRow.removeFromRight (10);
+        meterRow.removeFromRight (8);
+        const auto bar = meterRow.toFloat().withSizeKeepingCentre ((float) meterRow.getWidth(), 8.0f);
+        g.setColour (pt::meterWell);
+        g.fillRoundedRectangle (bar, 2.0f);
+
+        if (! midi)
+        {
+            const auto at = [&] (float db) { return bar.getX() + bar.getWidth() * jlimit (0.0f, 1.0f, 1.0f + db / 40.0f); };
+            g.setColour (Colours::white.withAlpha (0.14f));
+            g.fillRect (Rectangle<float> (at (-18.0f), bar.getY(), at (-6.0f) - at (-18.0f), bar.getHeight()));
+        }
+
+        const auto level = jmax (0.0f, shownLevel);
+
+        if (level > 0.0f)
+        {
+            const auto lit = bar.withWidth (bar.getWidth() * level);
+            ColourGradient gradient (pt::meter, bar.getX(), 0.0f, pt::meterClip, bar.getRight(), 0.0f, false);
+            gradient.addColour (0.84, pt::meter);
+            gradient.addColour (0.86, pt::meterHot);
+            gradient.addColour (0.96, pt::meterHot);
+            g.setGradientFill (gradient);
+            g.fillRect (lit);
+        }
+
+        if (! midi)
+            drawDot (g, led.toFloat().getCentre(), m.inputClipped ? pt::meterClip : pt::rec.withAlpha (0.28f), 10.0f);
     }
 
     void paintAmp (Graphics& g, const Member& m, bool over)
     {
         auto& engine = stage.engine;
         const auto noSound = ! m.plugin && ! needs::isDirect (m);
-        drawBlock (g, ampBox, chosenBox() == ampBox, over, noSound);
-        auto r = ampBox.reduced (26, 18);
+        const auto chosen = chosenBox() == ampBox;
+        drawCard (g, ampBox, chosen, over, noSound);
+        auto r = ampBox.reduced (14, compact ? 8 : 12).withTrimmedLeft (chosen ? 2 : 0);
         const auto why = needs::whatIsWrong (engine, m);
-        const auto roomy = r.getHeight() >= 88;   // (a short chain, at 1240 x 760: the big word and its line, no icon over them)
+        const auto iconBox = r.removeFromLeft (30).toFloat().withSizeKeepingCentre (28.0f, 28.0f);
+        r.removeFromLeft (12);
+        auto words = r.withSizeKeepingCentre (r.getWidth(), jmin (r.getHeight(), 44));
+        const auto big = pt::font (compact ? 19.0f : 22.0f, ui::Weight::bold).withExtraKerningFactor (0.12f);
 
         if (noSound)   // a MIDI instrument with no plugin: no sound yet
         {
-            pt::drawLabel (g, "?", r.removeFromTop (r.getHeight() - 24), pt::warn, Justification::centredLeft, pt::font (40.0f, ui::Weight::bold));
-            pt::drawLabel (g, "No plugin", r, pt::warn, Justification::centredLeft, pt::font (13.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
+            pt::drawLabel (g, "?", iconBox.toNearestInt(), pt::warn, Justification::centred, pt::font (30.0f, ui::Weight::bold));
+            pt::drawLabel (g, "No plugin", words, pt::warn, Justification::centredLeft, pt::font (14.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
             return;
         }
 
         if (! m.plugin)   // DI: as it comes in, no amp
         {
-            if (roomy)
-            {
-                pt::drawIcon (g, pt::Icon::diBox, r.removeFromTop (30).withWidth (30).toFloat(), pt::text1, 1.6f);
-                r.removeFromTop (8);
-            }
-
-            pt::drawLabel (g, "DI", r.removeFromTop (r.getHeight() - 26), pt::text1, Justification::bottomLeft, pt::font (34.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
-            auto line = r.withTrimmedTop (4);
-            pt::drawIcon (g, pt::Icon::wave, line.removeFromLeft (34).toFloat().withSizeKeepingCentre (34.0f, 18.0f), pt::text2, 1.5f);
-            line.removeFromLeft (8);
-            g.setColour (pt::text2);
-            g.setFont (pt::font (13.0f, ui::Weight::medium));
+            pt::drawIcon (g, pt::Icon::diBox, iconBox, pt::text1, 1.6f);
+            pt::drawIcon (g, pt::Icon::lock, Rectangle<float> ((float) ampBox.getRight() - 24.0f, (float) ampBox.getY() + 8.0f, 14.0f, 14.0f), pt::text3, 1.4f);
+            pt::drawLabel (g, "DI", words.removeFromTop (words.getHeight() / 2 + 2), pt::text1, Justification::bottomLeft, big);
+            auto line = words.withTrimmedTop (4);
+            pt::drawIcon (g, pt::Icon::wave, line.removeFromLeft (26).toFloat().withSizeKeepingCentre (26.0f, 14.0f), pt::text3, 1.4f);
+            line.removeFromLeft (6);
+            g.setColour (pt::text3);
+            g.setFont (pt::font (12.0f, ui::Weight::medium));
             g.drawText ("plain " + needs::instrumentWords (engine, m), line, Justification::centredLeft, true);
             return;
         }
 
         const auto amp = (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && ! m.isInstrumentPlugin();
-        if (roomy)
-        {
-            pt::drawIcon (g, amp ? pt::Icon::amp : pt::Icon::module, r.removeFromTop (30).withWidth (30).toFloat(), pt::text1, 1.6f);
-            r.removeFromTop (8);
-        }
-
-        pt::drawLabel (g, amp ? "Amp" : "Plugin", r.removeFromTop (r.getHeight() - 26), pt::text1, Justification::bottomLeft, pt::font (amp ? 34.0f : 28.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+        pt::drawIcon (g, amp ? pt::Icon::amp : pt::Icon::module, iconBox, pt::text1, 1.6f);
+        pt::drawLabel (g, amp ? "Amp" : "Plugin", words.removeFromTop (words.getHeight() / 2 + 2), pt::text1, Justification::bottomLeft, big);
         const auto broken = why == needs::Why::missing || why == needs::Why::failed;
         g.setColour (broken ? pt::warn : pt::text2);
-        g.setFont (pt::font (13.0f, ui::Weight::medium));
+        g.setFont (pt::font (12.0f, ui::Weight::medium));
         g.drawText (m.plugin->name + (why == needs::Why::missing ? " (missing)" : why == needs::Why::failed ? " (failed)" : m.loading ? String::fromUTF8 (" \xe2\x80\xa6") : String()),
-                    r.withTrimmedTop (4), Justification::centredLeft, true);
+                    words.withTrimmedTop (4), Justification::centredLeft, true);
+    }
+
+    void paintEffect (Graphics& g, const Member& m, const Member::Effect& e, Rectangle<int> area, bool over)
+    {
+        const auto chosen = stage.page == Page::effect && stage.effectId == e.id && ! (dragging && dragId == e.id);
+        drawCard (g, area, chosen, over);
+        auto r = area.reduced (14, 0).withTrimmedLeft (chosen ? 2 : 0);
+        const auto broken = e.error.isNotEmpty();
+        const auto colour = broken ? pt::warn : ! e.on ? pt::text3 : chosen ? pt::text1 : pt::text2;
+        pt::drawIcon (g, pt::iconForEffect (e.description), r.removeFromLeft (22).toFloat().withSizeKeepingCentre (compact ? 18.0f : 20.0f, compact ? 18.0f : 20.0f),
+                      broken ? pt::warn : e.on ? pt::text1 : pt::textOff, 1.5f);
+        r.removeFromLeft (11);
+
+        const auto tag = broken ? String ("Failed") : e.loading ? String::fromUTF8 ("\xe2\x80\xa6") : ! e.on ? String ("Off") : String();
+
+        if (tag.isNotEmpty())
+        {
+            auto t = r.removeFromRight (pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), tag.toUpperCase()) + 4);
+            drawSmallLabel (g, tag, t, broken ? pt::warn : pt::text3, Justification::centredRight);
+            r.removeFromRight (6);
+        }
+
+        g.setColour (colour);
+        g.setFont (pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.12f));
+        g.drawFittedText (stage.effectWords (e).toUpperCase(), r, Justification::centredLeft, 1, 0.75f);
+        ignoreUnused (m);
     }
 
     String getTooltip() override
     {
-        auto* m = stage.instrument();
+        auto* m = instrument();
         auto* p = stage.player();
 
         if (m == nullptr || p == nullptr)
@@ -1182,17 +1429,31 @@ public:
 
         auto& engine = stage.engine;
         const auto what = needs::instrumentWords (engine, *m);
+        int which = 0;
 
-        switch (partAt (getMouseXYRelative()))
+        switch (partAt (getMouseXYRelative(), &which))
         {
             case Part::input:
                 return stage.midiPlayed (*m) ? "Input: the MIDI device the " + what + (needs::isMany (engine, *m) ? " are" : " is") + " played from. Click to choose it."
-                                             : (m->inputChannel >= 0 ? engine.inputName (m->inputChannel) : String ("No input")) + ": where the " + what + " comes in, and how loud. Click to choose it and see the level.";
+                                             : (m->inputChannel >= 0 ? engine.inputName (m->inputChannel) : String ("No input")) + ": the socket on the interface the " + what + " plugs into. Click to choose it and set the gain.";
             case Part::amp:
                 if (! m->plugin)
                     return needs::isDirect (*m) ? "DI: the " + what + " as it comes in, no amp. Click to switch to AMP."
                                                 : "No plugin: " + needs::possessive (engine, *m) + " make no sound until one is chosen. Click to choose.";
-                return m->plugin->name + ": the " + what + "'s sound. Click to see it here.";
+                return m->plugin->name + ": the " + what + "'s sound. Click for its window.";
+            case Part::effect:
+                if (auto* e = m->effect (which))
+                {
+                    if (e->error.isNotEmpty())
+                        return effectNameOf (*e) + " did not load: the sound passes it by. Click to try again or remove it.";
+
+                    return effectNameOf (*e) + (e->on ? String() : String (", off: kept, and the sound passes it by")) + ". Click for its window."
+                         + (stage.effectsLocked() ? String (" (Not moved while recording.)") : String (" Drag to move it; right-click for more."));
+                }
+                break;
+            case Part::add:
+                return stage.effectsLocked() ? String ("Add an effect: not while recording.")
+                                             : "Add an effect (reverb, delay, compressor...) after the " + String (m->plugin ? "amp" : "input") + ", up to " + String (Member::mostEffects) + ".";
             case Part::mute:
                 return m->muted ? "Muted for everyone: nobody hears the " + what + ". Click to unmute. (M)"
                                 : "Mute for everyone: nobody hears the " + what + ", in the room or in any headphones. (M)";
@@ -1203,7 +1464,7 @@ public:
                 const auto [problem, colour] = outputProblem (*p);
                 ignoreUnused (colour);
                 return p->name + "'s output: their headphones" + (p->mixOutput >= 0 ? ", on outputs " + stage.outputPair (*p) : String()) + ", at " + ChannelStrip::decibels (p->mixLevelDb) + "."
-                     + (problem == "Off" ? " Off: " + p->name + " hears nothing." : problem == "Not connected" ? " Those outputs are not on the audio device in use." : String())
+                     + (problem == "Off" ? " Off: " + p->name + " hears nothing." : problem == "Not connected" ? " Not connected: those outputs are not on the audio device in use." : String())
                      + " Click: choose the sockets, and their mix.";
             }
             case Part::none:  break;
@@ -1212,22 +1473,91 @@ public:
         return {};
     }
 
+    static String effectNameOf (const Member::Effect& e)   { return e.description.name; }
+
     void mouseMove (const MouseEvent&) override   { setTip ({}, getTooltip()); }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        dragId = 0;
+        dragging = false;
+        int which = 0;
+
+        if (! e.mods.isPopupMenu() && partAt (e.getPosition(), &which) == Part::effect)
+            dragId = which;
+    }
+
+    /** Where in the list of effects a drop at this height puts it (0 first). */
+    int placeAt (int y) const
+    {
+        int to = 0;
+
+        for (const auto& f : fx)
+            if (f.id != dragId && y > f.area.getCentreY())
+                ++to;
+
+        return to;
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragId == 0 || fx.size() < 2 || stage.effectsLocked())
+            return;
+
+        if (! dragging && e.getDistanceFromDragStart() < 5)
+            return;
+
+        dragging = true;
+        dragY = e.getPosition().y;
+        dragTo = 0;   // (the line goes before the row at this index of all of them, the one dragged among them)
+
+        for (const auto& f : fx)
+            if (dragY > f.area.getCentreY())
+                ++dragTo;
+        repaint();
+    }
 
     void mouseUp (const MouseEvent& e) override
     {
-        if (e.mouseWasDraggedSinceMouseDown() || e.mods.isPopupMenu())
-            return;
-
-        auto* m = stage.instrument();
+        auto* m = instrument();
 
         if (m == nullptr)
             return;
 
-        switch (partAt (e.getPosition()))
+        if (dragging)
+        {
+            const auto id = dragId;
+            const auto to = placeAt (e.getPosition().y);
+            dragging = false;
+            dragId = 0;
+            repaint();
+
+            if (m->effectIndex (id) != to)
+                stage.moveEffectTo (id, to);
+
+            return;
+        }
+
+        int which = 0;
+        const auto part = partAt (e.getPosition(), &which);
+
+        if (e.mods.isPopupMenu())
+        {
+            if (part == Part::effect)
+                stage.showEffectMenu (which, this);
+
+            return;
+        }
+
+        if (e.mouseWasDraggedSinceMouseDown())
+            return;
+
+        switch (part)
         {
             case Part::input:     stage.showPage (Page::input); break;
             case Part::amp:       stage.showPage (Page::plugins); break;
+            case Part::effect:    stage.showEffect (which); break;
+            case Part::add:       if (! stage.effectsLocked()) stage.showEffectChooser (this); else stage.say ("Add an effect after the take: not while recording."); break;
             case Part::mute:      stage.toggleMute (m->id); break;
             case Part::speakers:  stage.showTab (mainTab); break;
             case Part::output:    stage.showPage (Page::output); break;
@@ -1239,9 +1569,11 @@ public:
 };
 
 //==============================================================================
-/** THE INPUT PANEL (Design/10 Revision E1, simple-sam-input.png): the input chooser, a wide meter with AIM and the CLIP
-    light, and a drawing of the interface's input (its socket, INST, GAIN). A MIDI instrument: the device chooser, its
-    sound after the plugin, and the MIDI monitor. Help is in hover tips. */
+/** THE INPUT PANEL (Design/10 Revision F, chainleft-mike-input.png): the interface's input sockets in a strip, each
+    labelled by the instrument on it (a click plugs this instrument into that one), the chooser for the rest (stereo
+    pairs, a second device), a wide meter with AIM and the CLIP light, and a drawing of the interface's input (its
+    socket, INST, GAIN). A MIDI instrument: the device chooser, its sound after the plugin, and the MIDI monitor. Help is
+    in hover tips. */
 class StageTabs::InputPage final : public pt::Tipped
 {
 public:
@@ -1258,7 +1590,38 @@ public:
 
     pt::MenuField field;
     pt::Button monitor;
-    Rectangle<int> meterArea, aimArea, clipArea, card, socketArea, instArea, gainArea;
+    Rectangle<int> meterArea, aimArea, clipArea, card, socketArea, instArea, gainArea, strip;
+    Range<int> joined;   // (where the chosen block of the chain joins this window)
+
+    /** One of the interface's input sockets in the strip, and who is plugged into it. */
+    struct InSocket { int channel = 0; Rectangle<int> socket, plate; String who; Colour colour; bool free = true, mine = false, dim = false; };
+    std::vector<InSocket> inSockets;
+    int socketsLeftOut = 0;   // (more inputs than fit: those are in the chooser)
+
+    /** Who is on an input: the instruments' names (a standby one dim), the first one's colour. */
+    void whoOn (InSocket& s) const
+    {
+        auto* mine = stage.instrument();
+        StringArray names;
+        auto live = false;
+
+        for (auto* m : stage.engine.members)
+            if (! stage.midiPlayed (*m) && (m->inputChannel == s.channel || (m->takesPair() && m->inputRight == s.channel && m->inputChannel >= 0)))
+            {
+                names.add (stage.engine.instrumentName (*m));
+                live = live || ! m->standby;
+
+                if (s.colour.isTransparent())
+                    s.colour = stage.colourOf (*m);
+
+                if (m == mine)
+                    s.mine = true;
+            }
+
+        s.free = names.isEmpty();
+        s.dim = ! s.free && ! live;
+        s.who = s.free ? String ("Free") : names.joinIntoString (" + ");
+    }
     ui::PeakHold hold;
     float level = 0.0f, held = 0.0f, loudest = -100.0f;
     bool clipped = false;
@@ -1347,26 +1710,75 @@ public:
 
     void resized() override
     {
-        auto r = getLocalBounds();
-        const auto k = jlimit (0.78f, 1.0f, (float) r.getWidth() / 1392.0f);
-        auto row = r.reduced (roundToInt (40 * k), 0).withSizeKeepingCentre (r.getWidth() - roundToInt (80 * k), jmin (r.getHeight() - 40, 170));
-        field.setBounds (row.removeFromLeft (roundToInt (210 * k)).withSizeKeepingCentre (roundToInt (210 * k), 44));
-        row.removeFromLeft (roundToInt (60 * k));
+        // top to bottom (the tall window at the right of the chain): the chooser, the sockets, the meter, the drawing
+        inSockets.clear();
+        socketsLeftOut = 0;
+        auto r = getLocalBounds().reduced (32, 22);
         const auto isMidi = midi();
-        card = isMidi ? Rectangle<int>() : row.removeFromRight (roundToInt (340 * k)).withSizeKeepingCentre (roundToInt (340 * k), jmin (row.getHeight(), 160));
+        const auto tight = getHeight() < 560;
+        const auto stripH = isMidi ? 0 : tight ? 100 : 120;
+        const auto meterH = 110;
+        const auto cardH = isMidi ? 0 : tight ? 140 : 160;
+        const auto fieldH = 40;
+        const auto parts = isMidi ? 2 : 4;
+        const auto spare = r.getHeight() - fieldH - stripH - meterH - cardH;
+        const auto gap = jlimit (14, 80, spare / parts);
+        r = r.withSizeKeepingCentre (r.getWidth(), jmin (r.getHeight(), fieldH + stripH + meterH + cardH + gap * (parts - 1) + 8));
+
+        auto top = r.removeFromTop (fieldH);
+        const auto fieldW = jmin (240, top.getWidth() / 3);
+        field.setBounds (top.removeFromLeft (fieldW));
 
         if (isMidi)
         {
-            auto b = row.removeFromRight (jmax (150, monitor.idealWidth())).withSizeKeepingCentre (jmax (150, monitor.idealWidth()), pt::controlHeight);
-            monitor.setBounds (b);
+            top.removeFromLeft (16);
+            monitor.setBounds (top.removeFromLeft (jmax (150, monitor.idealWidth())).withSizeKeepingCentre (jmax (150, monitor.idealWidth()), pt::controlHeight));
         }
 
-        row.removeFromRight (roundToInt (64 * k));
-        clipArea = row.removeFromRight (64).withSizeKeepingCentre (64, 64);
-        row.removeFromRight (24);
-        meterArea = row.withSizeKeepingCentre (row.getWidth(), 44);
+        r.removeFromTop (gap);
+        strip = {};
+
+        if (! isMidi)
+        {
+            // the interface's input sockets: as many as fit, the rest through the chooser
+            const auto names = stage.engine.inputChannelNames();
+            const auto most = jmin (r.getWidth() - 24, 1060);
+            const auto columnW = jlimit (74, 128, names.size() > 0 ? most / names.size() : 128);
+            const auto shown = jmin (names.size(), most / columnW);
+            socketsLeftOut = names.size() - shown;
+            strip = r.removeFromTop (stripH).withSizeKeepingCentre (shown * columnW + 24, stripH);
+
+            if (shown == 0)
+                strip = {};
+            auto row = strip.reduced (12, 12);
+            const auto socketSize = tight ? 26 : 32;
+
+            for (int i = 0; i < shown; ++i)
+            {
+                auto column = row.removeFromLeft (columnW).reduced (6, 0);
+                InSocket s;
+                s.channel = i;
+                s.plate = column.removeFromBottom (tight ? 26 : 32);
+                column.removeFromBottom (8);
+                s.socket = column.withTrimmedTop (16).withSizeKeepingCentre (socketSize, socketSize).withY (column.getBottom() - socketSize);
+                whoOn (s);
+                inSockets.push_back (s);
+            }
+
+            r.removeFromTop (gap);
+        }
+
+        // the meter: AIM over it, the scale under it, the clip light at its right
+        auto meterBlock = r.removeFromTop (meterH);
+        meterBlock = meterBlock.withSizeKeepingCentre (jmin (meterBlock.getWidth(), 1000), meterH);
+        clipArea = meterBlock.removeFromRight (64).withSizeKeepingCentre (56, 56).translated (0, 4);
+        meterBlock.removeFromRight (20);
+        meterArea = meterBlock.withTrimmedTop (40).withHeight (44);
         aimArea = Rectangle<int> (meterArea.getX() + roundToInt (meterArea.getWidth() * positionOfDb (-18.0f)), meterArea.getY() - 36,
                                   roundToInt (meterArea.getWidth() * (positionOfDb (-6.0f) - positionOfDb (-18.0f))), 30);
+        r.removeFromTop (gap);
+
+        card = isMidi ? Rectangle<int>() : r.removeFromTop (cardH).withSizeKeepingCentre (jmin (r.getWidth(), 380), cardH);
 
         if (! card.isEmpty())
         {
@@ -1378,6 +1790,22 @@ public:
         }
     }
 
+    /** A click on a socket of the strip: this instrument comes in there. */
+    bool chooseSocket (int channel)
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr || midi() || ! isPositiveAndBelow (channel, stage.engine.inputChannelNames().size()))
+            return false;
+
+        if (m->inputChannel != channel || m->inputRight >= 0)
+            stage.engine.setInput (*m, channel);
+
+        stage.refresh();
+        fill();
+        return true;
+    }
+
     void paint (Graphics& g) override
     {
         auto* m = stage.instrument();
@@ -1385,10 +1813,68 @@ public:
         if (m == nullptr)
             return;
 
-        pt::drawPanel (g, getLocalBounds(), pt::bg3);
-        g.setColour (pt::line);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+        drawWindowFrame (g, getLocalBounds(), joined);
         const auto isMidi = midi();
+
+        // the sockets: each labelled by what is plugged in; this instrument's outlined, with a tick
+        if (! strip.isEmpty())
+        {
+            pt::drawPanel (g, strip, pt::bg2);
+            const auto mouse = getMouseXYRelative();
+
+            for (const auto& s : inSockets)
+            {
+                const auto over = isMouseOver() && (s.socket.expanded (4).contains (mouse) || s.plate.contains (mouse)) && ! s.mine;
+                g.setColour (pt::text3);
+                g.setFont (pt::numbers (12.0f, ui::Weight::medium));
+                g.drawText (String (s.channel + 1), s.socket.withY (s.socket.getY() - 20).withHeight (16).expanded (10, 0), Justification::centred, false);
+                const auto c = s.socket.toFloat();
+                g.setColour (pt::bg0);
+                g.fillEllipse (c);
+                g.setColour (s.mine ? pt::text1 : over ? pt::text2 : pt::line2.brighter (0.2f));
+                g.drawEllipse (c.reduced (1.0f), s.mine ? 2.5f : 2.0f);
+                g.setColour (pt::line2.brighter (0.3f));
+                g.drawEllipse (c.withSizeKeepingCentre (c.getWidth() * 0.3f, c.getWidth() * 0.3f), 1.5f);
+
+                const auto box = s.plate.toFloat();
+                g.setColour (over ? pt::bg5 : s.mine ? pt::bg4 : pt::bg3);
+                g.fillRoundedRectangle (box, 5.0f);
+
+                if (s.free)
+                {
+                    Path outline;
+                    outline.addRoundedRectangle (box.reduced (0.75f), 5.0f);
+                    const float dashes[] { 4.0f, 3.0f };
+                    PathStrokeType (1.0f).createDashedStroke (outline, outline, dashes, 2);
+                    g.setColour (pt::line2.brighter (0.2f));
+                    g.fillPath (outline);
+                }
+                else
+                {
+                    g.setColour (s.mine ? pt::text1 : pt::line2);
+                    g.drawRoundedRectangle (box.reduced (0.75f), 5.0f, s.mine ? 2.0f : 1.0f);
+                    g.setColour (s.colour.withMultipliedAlpha (s.dim ? 0.5f : 1.0f));
+                    g.fillRect (box.reduced (5.0f, 0.0f).withHeight (2.0f).translated (0.0f, s.mine ? 1.0f : 0.5f));
+                }
+
+                g.setColour (s.free || s.dim ? pt::text3 : pt::text1);
+                g.setFont (pt::font (s.who.length() > 12 ? 9.5f : 11.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+                g.drawFittedText (s.who.toUpperCase(), s.plate.reduced (6, 0), Justification::centred, 1, 0.6f);
+
+                if (s.mine)
+                {
+                    const auto badge = Rectangle<float> (18.0f, 18.0f).withCentre ({ box.getRight() - 1.0f, box.getY() + 1.0f });
+                    g.setColour (pt::bg2);
+                    g.fillEllipse (badge);
+                    g.setColour (pt::ok);
+                    g.drawEllipse (badge.reduced (1.0f), 1.5f);
+                    pt::drawIcon (g, pt::Icon::check, badge.reduced (4.0f), pt::ok, 2.0f);
+                }
+            }
+
+            if (socketsLeftOut > 0)
+                drawSmallLabel (g, "+" + String (socketsLeftOut) + " more in the list", strip.withY (strip.getBottom() + 4).withHeight (16), pt::text3, Justification::centredRight);
+        }
 
         // the meter: -40 to 0 dB; white, amber in the top 6 dB, red at the top
         const auto bar = meterArea.toFloat();
@@ -1506,6 +1992,15 @@ public:
             return midi() ? "The " + what + "'s sound after its plugin: no input to meter, it is played over MIDI."
                           : "What comes in on " + in + ", before the plugin. Play your loudest: the loudest notes should land in AIM.";
 
+        for (const auto& sk : inSockets)
+            if (sk.socket.expanded (4).contains (at) || sk.plate.contains (at))
+                return sk.mine ? "Input " + String (sk.channel + 1) + ": the " + what + " comes in here."
+                     : sk.free ? "Input " + String (sk.channel + 1) + ": free. Click: the " + what + " comes in here."
+                               : "Input " + String (sk.channel + 1) + ": " + sk.who + (sk.dim ? " (on standby)" : String()) + ". Click: the " + what + " comes in here too, and both hear the same socket.";
+
+        if (field.getBounds().contains (at))
+            return {};
+
         if (clipArea.contains (at))
             return "Clip: lit when the sound coming in was too loud for the interface and distorted. Turn " + gainName() + " back a little, then click to clear it.";
 
@@ -1530,6 +2025,13 @@ public:
     {
         if (clipArea.contains (e.getPosition()))
             clearClip();
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        for (const auto& sk : inSockets)
+            if ((sk.socket.expanded (4).contains (e.getPosition()) || sk.plate.contains (e.getPosition())) && ! sk.mine)
+                return (void) chooseSocket (sk.channel);
     }
 
     StageTabs& stage;
@@ -1582,6 +2084,7 @@ public:
     }
 
     PlayerScreen& plugin;
+    Range<int> joined;   // (where the chosen block of the chain joins this window)
     pt::Button change, open, previous, next, save, saveAs, back;
     pt::MenuField preset;
     Rectangle<int> bar, well, ampButton, diButton, nameArea, separator;
@@ -1648,11 +2151,12 @@ public:
 
     void resized() override
     {
+        // the thin bar, then the plugin's own window, as large as the window at the right of the chain allows (Revision F)
         auto r = getLocalBounds();
-        bar = r.removeFromTop (72).reduced (24, 0);
-        r.removeFromTop (2);
-        well = r.reduced (24, 0).withTrimmedBottom (24);
-        auto row = bar.withSizeKeepingCentre (bar.getWidth(), 48);
+        bar = r.removeFromTop (58).reduced (18, 0);
+        r.removeFromTop (8);
+        well = r.reduced (14, 0).withTrimmedBottom (14);
+        auto row = bar.withSizeKeepingCentre (bar.getWidth(), 44);
 
         if (showSwitch)
         {
@@ -1687,7 +2191,7 @@ public:
             row.removeFromRight (16);
         }
 
-        const auto nameWidth = jmin (row.getWidth() - 110, pt::width (pt::font (17.0f, ui::Weight::medium), headName) + 8);
+        const auto nameWidth = jmin (row.getWidth() - change.idealWidth() - 8, pt::width (pt::font (17.0f, ui::Weight::medium), headName) + 8);   // (Change... whole, the name cut first)
         nameArea = row.removeFromLeft (jmax (0, nameWidth));
         row.removeFromLeft (8);
         change.setBounds (row.removeFromLeft (jmin (row.getWidth(), change.idealWidth())).withSizeKeepingCentre (jmin (row.getWidth(), change.idealWidth()), pt::controlHeight));
@@ -1703,9 +2207,8 @@ public:
         if (m == nullptr)
             return;
 
-        pt::drawPanel (g, getLocalBounds(), pt::bg3);
+        drawWindowFrame (g, getLocalBounds(), joined);
         g.setColour (pt::line);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
         g.fillRect (getLocalBounds().reduced (1, 0).withY (bar.getBottom()).withHeight (1));
         const auto mouse = getMouseXYRelative();
 
@@ -1800,6 +2303,265 @@ public:
 };
 
 //==============================================================================
+/** AN EFFECT'S WINDOW (Design/10 Revision F, chainleft-sam-di.png): a thin bar (its icon and name, Change..., On, Remove,
+    Open full size) over the effect plugin's own window, in a place of its own (PluginPlace, the Studio's kind, given
+    an instrument's effect: PluginEditors' chain key). Loading, failed and in-its-own-window are said here in its place.
+    Adding, removing and changing are refused while the band is recorded (the buttons are dim and say so); On is not,
+    except for an effect that delays the sound and cannot bypass itself (the engine refuses, the line says why). */
+class StageTabs::EffectPage final : public pt::Tipped
+{
+public:
+    explicit EffectPage (StageTabs& s)  : stage (s)
+    {
+        setRepaintsOnMouseActivity (true);
+        place = PluginPlace::make (stage.engine);
+
+        if (place != nullptr)
+        {
+            addChildComponent (*place);
+            place->onChange = [this] { repaint(); };
+        }
+
+        change.text = "Change...";
+        change.outlined = false;
+        change.onClick = [this] { if (auto* e = stage.shownEffect()) stage.showEffectChooser (&change, e->id); };
+        onOff.text = "On";
+        onOff.onClick = [this] { if (auto* e = stage.shownEffect()) stage.switchEffect (e->id, ! e->on); };
+        remove.text = "Remove";
+        remove.icon = pt::Icon::close;
+        remove.onClick = [this] { if (auto* e = stage.shownEffect()) stage.removeEffectNow (e->id); };
+        open.icon = pt::Icon::expand;
+        open.outlined = false;
+        open.onClick = [this] { toggleOwnWindow(); };
+        again.text = "Load it again";
+        again.onClick = [this]
+        {
+            auto* m = stage.instrument();
+            auto* e = stage.shownEffect();
+
+            if (m != nullptr && e != nullptr && ! stage.engine.loadEffectAgain (*m, e->id))
+                stage.say (stage.effectsLocked() ? words::notWhileRecording : String ("It could not be loaded again."));
+
+            stage.refresh();
+        };
+        here.text = "Show it here";
+        here.onClick = [this] { if (auto* e = stage.shownEffect()) { stage.engine.editors.closeChainWindow (e->id); fill(); } };
+        front.text = "Bring it to the front";
+        front.outlined = false;
+        front.onClick = [this] { toggleOwnWindow(); };
+
+        for (auto* c : std::initializer_list<Component*> { &change, &onOff, &remove, &open, &again, &here, &front })
+            addChildComponent (c);
+    }
+
+    ~EffectPage() override
+    {
+        if (place != nullptr)
+        {
+            place->onChange = nullptr;
+            place->setEffect (nullptr, {});
+        }
+    }
+
+    enum class State { none, loading, failed, ownWindow, unheard, plugin };
+
+    std::unique_ptr<PluginPlace> place;
+    pt::Button change, remove, open, again, here, front;
+    pt::Switch onOff;
+    Rectangle<int> bar, well, nameArea;
+    Range<int> joined;
+    int told = 0;           // the effect the place was given last
+    String head;
+
+    State stateNow() const
+    {
+        auto* m = stage.instrument();
+        auto* e = stage.shownEffect();
+
+        if (m == nullptr || e == nullptr)                         return State::none;
+        if (e->error.isNotEmpty())                                return State::failed;
+        if (e->loading || e->processor() == nullptr)              return State::loading;
+        if (stage.engine.editors.chainWindowOpen (e->id))         return State::ownWindow;
+        if (place == nullptr || ! place->canShowEffects())        return State::ownWindow;
+        return State::plugin;
+    }
+
+    void toggleOwnWindow()
+    {
+        auto* m = stage.instrument();
+        auto* e = stage.shownEffect();
+
+        if (m == nullptr || e == nullptr || e->processor() == nullptr)
+            return;
+
+        if (told == e->id && place != nullptr)   // (one view to a plugin: the place's goes first)
+        {
+            told = 0;
+            place->setEffect (nullptr, {});
+        }
+
+        stage.engine.editors.openChainWindow (e->id, stage.engine.effectPlugin (*m, e->id), m->name + " - " + e->description.name);
+        fill();
+    }
+
+    /** The place is told what it shows: the effect while it is the plugin's state and this window is showing; nothing
+        otherwise (given back before it is hidden, as the Studio's panel does). */
+    void tellPlace()
+    {
+        if (place == nullptr)
+            return;
+
+        auto* m = stage.instrument();
+        auto* e = stage.shownEffect();
+        const auto id = isVisible() && stateNow() == State::plugin && m != nullptr && e != nullptr ? e->id : 0;
+
+        if (id == 0 && told != 0)
+        {
+            told = 0;
+            place->setEffect (nullptr, {});
+        }
+
+        place->setVisible (id != 0);
+
+        if (id != told)
+        {
+            told = id;
+            place->setEffect (stage.engine.effectPlugin (*m, id), "chain effect " + String (id));
+        }
+
+        place->setAtRest (isVisible());
+    }
+
+    /** The engine is about to let the effect go (Engine::onEffectGoing): the place gives its editor back first. */
+    void going (int effectId)
+    {
+        if (told == effectId && place != nullptr)
+        {
+            told = 0;
+            place->setEffect (nullptr, {});
+        }
+    }
+
+    void visibilityChanged() override   { tellPlace(); }
+
+    void fill()
+    {
+        auto* m = stage.instrument();
+        auto* e = stage.shownEffect();
+        const auto state = stateNow();
+        const auto locked = stage.effectsLocked();
+        const auto has = m != nullptr && e != nullptr;
+
+        head = has ? e->description.name : String();
+        change.setVisible (has);
+        change.setEnabled (! locked);
+        change.setTip ("Change...", locked ? "Change the effect after the take: not while recording." : String ("Another effect plugin in its place. This one's settings go."));
+        onOff.setVisible (has && state != State::failed);
+        onOff.on = has && e->on;
+        onOff.text = has && e->on ? "On" : "Off";
+        onOff.setTip (onOff.text, has && e->on ? "On: click to switch it off. Off, it is kept with its settings, and the sound passes it by."
+                                               : "Off: kept with its settings; the sound passes it by. Click to switch it on.");
+        remove.setVisible (has);
+        remove.setEnabled (! locked);
+        remove.setTip ("Remove", locked ? "Remove it after the take: not while recording."
+                                        : has ? "Takes " + e->description.name + " out of the chain, with its settings. (Off keeps it.)" : String());
+        open.setVisible (has && e->processor() != nullptr && state != State::ownWindow);
+        open.setTip ("Open full size", "The effect in a window of its own, as large as it likes.");
+        again.setVisible (state == State::failed);
+        again.setEnabled (! locked);
+        here.setVisible (state == State::ownWindow && has && stage.engine.editors.chainWindowOpen (e->id));
+        front.setVisible (here.isVisible());
+        resized();
+        tellPlace();
+        repaint();
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        bar = r.removeFromTop (58).reduced (18, 0);
+        r.removeFromTop (8);
+        well = r.reduced (14, 0).withTrimmedBottom (14);
+        auto row = bar.withSizeKeepingCentre (bar.getWidth(), 44);
+        open.setBounds (row.removeFromRight (40).withSizeKeepingCentre (40, 40));
+        row.removeFromRight (12);
+        remove.setBounds (row.removeFromRight (remove.idealWidth()).withSizeKeepingCentre (remove.idealWidth(), pt::controlHeight + 4));
+        row.removeFromRight (16);
+
+        if (onOff.isVisible())
+        {
+            onOff.setBounds (row.removeFromRight (84).withSizeKeepingCentre (84, 24));
+            row.removeFromRight (16);
+        }
+
+        auto left = row;
+        left.removeFromLeft (34);   // (its icon)
+        const auto nameWidth = jmin (left.getWidth() - change.idealWidth() - 8, pt::width (pt::font (17.0f, ui::Weight::medium), head) + 8);
+        nameArea = left.removeFromLeft (jmax (0, nameWidth));
+        left.removeFromLeft (8);
+        change.setBounds (left.removeFromLeft (jmin (left.getWidth(), change.idealWidth())).withSizeKeepingCentre (jmin (left.getWidth(), change.idealWidth()), pt::controlHeight));
+
+        auto c = well.withSizeKeepingCentre (jmin (well.getWidth(), 460), 150).withTrimmedTop (92);
+        auto buttons = c.removeFromTop (pt::controlHeight + 6);
+        const auto w1 = again.isVisible() ? again.idealWidth() : here.idealWidth();
+        const auto w2 = front.idealWidth();
+        auto pair = buttons.withSizeKeepingCentre (w1 + (front.isVisible() ? 12 + w2 : 0), buttons.getHeight());
+        again.setBounds (pair.removeFromLeft (w1));
+        here.setBounds (again.getBounds());
+        pair.removeFromLeft (12);
+        front.setBounds (pair.removeFromLeft (w2));
+
+        if (place != nullptr)
+            place->setBounds (well);
+    }
+
+    void paint (Graphics& g) override
+    {
+        drawWindowFrame (g, getLocalBounds(), joined);
+        g.setColour (pt::line);
+        g.fillRect (getLocalBounds().reduced (1, 0).withY (bar.getBottom()).withHeight (1));
+        auto* m = stage.instrument();
+        auto* e = stage.shownEffect();
+
+        if (m == nullptr || e == nullptr)
+            return;
+
+        const auto row = bar.withSizeKeepingCentre (bar.getWidth(), 44);
+        pt::drawIcon (g, pt::iconForEffect (e->description), row.withWidth (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), e->on ? pt::text1 : pt::textOff, 1.6f);
+        g.setColour (e->on ? pt::text1 : pt::text2);
+        g.setFont (pt::font (17.0f, ui::Weight::medium));
+        g.drawText (head, nameArea, Justification::centredLeft, true);
+
+        const auto state = stateNow();
+
+        if (state == State::plugin)
+            return;
+
+        g.setColour (pt::bg2);
+        g.fillRoundedRectangle (well.toFloat(), pt::cornerControl);
+        auto c = well.withSizeKeepingCentre (jmin (well.getWidth(), 560), 150);
+        pt::drawIcon (g, pt::iconForEffect (e->description), c.removeFromTop (40).toFloat().withSizeKeepingCentre (36.0f, 36.0f), state == State::failed ? pt::warn : pt::text3, 1.5f);
+        c.removeFromTop (12);
+        const auto title = state == State::failed    ? e->description.name + " did not load."
+                         : state == State::loading   ? "Loading " + e->description.name + String::fromUTF8 ("\xe2\x80\xa6")
+                         : state == State::ownWindow ? e->description.name + " is in a window of its own."
+                                                     : String();
+        pt::drawLabel (g, title, c.removeFromTop (24), state == State::failed ? pt::warn : pt::text1, Justification::centred, pt::font (16.0f, ui::Weight::medium));
+        g.setColour (pt::text3);
+        g.setFont (pt::body());
+        const auto line = state == State::failed    ? "The sound passes it by, so nothing goes silent. " + e->error
+                        : state == State::loading   ? String ("It is heard as soon as it has loaded.")
+                        : state == State::ownWindow ? String ("Its window is changed there; what is changed is kept.")
+                                                    : String();
+        g.drawFittedText (line, c.removeFromTop (20), Justification::centred, 1, 0.8f);
+    }
+
+    String getTooltip() override   { return getProperties()[ui::helpTextId].toString(); }
+
+    StageTabs& stage;
+};
+
+//==============================================================================
 /** THE PLAYER'S OUTPUT PANEL (Design/10 Revision E2, simple-mike-headphones.png): across the top, the interface's output
     sockets (pairs as brackets, each socket alone too), each labelled by who plays there, and Off; a click chooses where the
     player's headphones play. Under it the player's mix (the Stage's MixerPanel, laid over mixArea in its headphones form). */
@@ -1813,6 +2575,7 @@ public:
     std::vector<Socket> sockets;
     std::vector<Plate> plates;
     Rectangle<int> strip, offButton, offPlate, mixArea, note;
+    Range<int> joined;   // (where the chosen block of the chain joins this window)
     String shownState;
 
     int mixId() const   { return stage.tab > 0 ? stage.tab : 0; }
@@ -1934,9 +2697,7 @@ public:
 
     void paint (Graphics& g) override
     {
-        pt::drawPanel (g, getLocalBounds(), pt::bg3);
-        g.setColour (pt::line);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+        drawWindowFrame (g, getLocalBounds(), joined);
         auto* p = stage.player();
 
         if (p == nullptr)
@@ -2582,15 +3343,30 @@ public:
             const auto noSound = ! m.plugin && ! needs::isDirect (m);
             const auto hasBlock = m.plugin || noSound || stage.canDI (m);
 
-            if (! hasBlock)   // (a microphone with nothing after it: the wire runs straight on)
+            // its effects after the amp (or the input), in small: an icon each, dim when off (Design/10 Revision F)
+            const auto effects = stage.effectsOffered (m) ? (int) m.effects.size() : 0;
+            const auto fxStep = 18;
+            const auto blockW = hasBlock ? jmin (row.getWidth() - 20 - effects * fxStep, 48) : 0;
+            auto group = row.withSizeKeepingCentre (jmin (row.getWidth() - 12, blockW + effects * fxStep + (hasBlock && effects > 0 ? 4 : 0)), 34);
+            wire ((float) row.getX(), (float) group.getX());
+            wire ((float) group.getRight(), (float) row.getRight());
+            const auto block = group.removeFromLeft (blockW);
+
+            if (effects > 0)
             {
-                wire ((float) row.getX(), (float) row.getRight());
-                return;
+                group.removeFromLeft (hasBlock ? 4 : 0);
+
+                for (const auto& e : m.effects)
+                {
+                    const auto cell = group.removeFromLeft (fxStep).toFloat();
+                    pt::drawIcon (g, pt::iconForEffect (e.description), cell.withSizeKeepingCentre (14.0f, 14.0f),
+                                  e.error.isNotEmpty() ? pt::warn : e.on ? pt::text2 : pt::textOff, 1.3f);
+                }
             }
 
-            const auto block = row.withSizeKeepingCentre (jmin (row.getWidth() - 20, 48), 34);
-            wire ((float) row.getX(), (float) block.getX());
-            wire ((float) block.getRight(), (float) row.getRight());
+            if (! hasBlock)   // (a microphone with nothing after it: the wire runs straight on)
+                return;
+
             const auto b = block.toFloat();
 
             if (noSound)
@@ -2644,7 +3420,12 @@ public:
                             return "On standby: loaded and silent.";
 
                         const auto what = needs::instrumentWords (engine, *m);
-                        const auto sound = m->plugin ? m->plugin->name : needs::isDirect (*m) ? String ("DI: as it comes in, no amp") : String ("No plugin: no sound yet");
+                        auto sound = m->plugin ? m->plugin->name : needs::isDirect (*m) ? String ("DI: as it comes in, no amp") : String ("No plugin: no sound yet");
+
+                        if (stage.effectsOffered (*m))
+                            for (const auto& e : m->effects)
+                                sound << " > " << e.description.name << (e.on ? "" : " (off)");
+
                         return engine.instrumentName (*m) + (stage.midiPlayed (*m) ? String (", played over MIDI") : m->inputChannel >= 0 ? " on " + engine.inputName (m->inputChannel) : String (", no input")) + " > " + sound
                              + " > the speakers and " + p->name + "'s headphones." + (m->inputClipped ? " Clipped: turn the gain on the interface down a little." : String()) + " Click: " + what + "'s chain.";
                     }
@@ -3537,6 +4318,8 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
     }
 
     chain = std::make_unique<ChainView> (*this);
+    effectPage = std::make_unique<EffectPage> (*this);
+    addChildComponent (*effectPage);
     inputPage = std::make_unique<InputPage> (*this);
     headphonesPanel = std::make_unique<HeadphonesPanel> (*this);
     outputPage = std::make_unique<OutputPage> (*this);
@@ -3548,11 +4331,24 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
 
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
 
+    // an effect's plugin is about to go: its editor goes first, wherever it is (the Stage's place, its own window)
+    engine.onEffectGoing = [safe = SafePointer<StageTabs> (this), &editors = engine.editors] (int, int id)
+    {
+        if (safe != nullptr && safe->effectPage != nullptr)
+            safe->effectPage->going (id);
+
+        editors.releaseChainEffect (id);
+    };
+    engine.editors.onChainWindowClosed = [safe = SafePointer<StageTabs> (this)] { if (safe != nullptr) safe->refresh(); };
+
     refresh();
 }
 
 StageTabs::~StageTabs()
 {
+    engine.onEffectGoing = [&editors = engine.editors] (int, int id) { editors.releaseChainEffect (id); };
+    engine.editors.onChainWindowClosed = nullptr;
+    effectPage.reset();   // (its place gives its effect back)
     bandPage.reset();
     mixer.reset();
     pluginsPage.reset();   // (the plugin's place goes with the screen, after the page that holds it)
@@ -3725,6 +4521,9 @@ void StageTabs::showPage (Page p)
     if (tab > 0 && p == Page::mix)
         p = Page::output;
 
+    if (p == Page::effect && shownEffect() == nullptr)
+        p = Page::plugins;
+
     page = p;
 
     if (tab > 0)
@@ -3742,6 +4541,17 @@ void StageTabs::showMix (int playerId, bool output)
     auto* p = playerId > 0 ? engine.find (playerId) : nullptr;
     showTab (p != nullptr ? (p->ownerId != 0 ? p->ownerId : p->id) : mainTab);
     showPage (output ? Page::output : Page::mix);
+}
+
+void StageTabs::showEffect (int id)
+{
+    auto* m = instrument();
+
+    if (m == nullptr || m->effect (id) == nullptr)
+        return;
+
+    effectId = id;
+    showPage (Page::effect);
 }
 
 void StageTabs::chooseInstrument (int memberId)
@@ -4218,7 +5028,14 @@ String StageTabs::structure() const
     String text;
 
     for (auto* m : engine.members)
-        text << m->id << ":" << m->ownerId << ":" << (int) m->standby << ":" << (int) m->muted << ":" << m->name << ":" << engine.instrumentName (*m) << ",";
+    {
+        text << m->id << ":" << m->ownerId << ":" << (int) m->standby << ":" << (int) m->muted << ":" << m->name << ":" << engine.instrumentName (*m) << ":";
+
+        for (auto& e : m->effects)
+            text << e.id << (e.on ? "+" : "-") << (int) e.loading << (int) e.error.isNotEmpty() << ".";
+
+        text << ",";
+    }
 
     return text + "|" + String (tab) + "|" + String ((int) page);
 }
@@ -4266,11 +5083,18 @@ void StageTabs::update()
     if (changed)
         layoutPages();
 
+    if (tab > 0 && page == Page::effect && shownEffect() == nullptr)   // (removed, by a scene or a phone: the amp)
+        layoutPages();
+
     if (inputPage->isVisible())        inputPage->fill();
     if (pluginsPage->isVisible())      pluginsPage->fill();
+    if (effectPage->isVisible())       effectPage->fill();
     if (outputPage->isVisible())       outputPage->fill();
     if (headphonesPanel->isVisible())  headphonesPanel->fill();
     if (bandPage->isVisible())         bandPage->fill();
+
+    if (tab > 0 && chain->shape() != chain->shownShape)   // (an effect added, removed or moved: the column and the join)
+        layoutPages();
 
     chain->repaint();
     repaint();
@@ -4358,10 +5182,15 @@ void StageTabs::layoutPages()
     auto r = contentArea;
     pageRow->setBounds (r.removeFromTop (PageRow::heightFor (tab)));
     const auto player = tab > 0;
+
+    if (player && page == Page::effect && shownEffect() == nullptr)   // (that effect is gone, or another instrument is chosen)
+        page = playerPage = Page::plugins;
+
     const auto playerPage = page == Page::mix ? Page::output : page;
     chain->setVisible (player);
     inputPage->setVisible (player && playerPage == Page::input);
     pluginsPage->setVisible (player && playerPage == Page::plugins);
+    effectPage->setVisible (player && playerPage == Page::effect);
     headphonesPanel->setVisible (player && playerPage == Page::output);
     mixer->setVisible ((player && playerPage == Page::output) || (tab == mainTab && page == Page::mix));
     outputPage->setVisible (tab == mainTab && page == Page::output);
@@ -4371,15 +5200,22 @@ void StageTabs::layoutPages()
 
     if (player)
     {
-        // the chain over the chosen block's panel (Design/mockups/simple.html: 210 pt of chain at 1440 x 900)
-        auto body = r.reduced (24, 0).withTrimmedBottom (20);
-        const auto chainHeight = jlimit (176, 214, roundToInt (body.getHeight() * 0.31f));
-        chainArea = body.removeFromTop (chainHeight + ChainView::notchGap);
+        // the chain down a column at the left, the chosen block's window filling the rest (Design/mockups/chain-left.html:
+        // 236 pt of column at 1440 wide, 220 under 1400), the block joined to the window like a tab
+        auto body = r.reduced (24, 0).withTrimmedBottom (16);
+        const auto columnWidth = getWidth() < 1400 ? 220 : 236;
+        chainArea = body.removeFromLeft (columnWidth);
         detailArea = body;
         chain->setBounds (chainArea);
+        chain->layout();
+        const auto join = chain->join() + (chainArea.getY() - detailArea.getY());
+        inputPage->joined = pluginsPage->joined = effectPage->joined = headphonesPanel->joined = join;
 
-        for (auto* c : std::initializer_list<Component*> { inputPage.get(), pluginsPage.get(), headphonesPanel.get() })
+        for (auto* c : std::initializer_list<Component*> { inputPage.get(), pluginsPage.get(), effectPage.get(), headphonesPanel.get() })
+        {
             c->setBounds (detailArea);
+            c->repaint();
+        }
 
         headphonesPanel->resized();
         mixer->setBounds (headphonesPanel->mixArea + detailArea.getPosition());
@@ -4397,6 +5233,7 @@ void StageTabs::layoutPages()
 
     if (inputPage->isVisible())        inputPage->fill();
     if (pluginsPage->isVisible())      pluginsPage->fill();
+    if (effectPage->isVisible())       effectPage->fill();
     if (outputPage->isVisible())       outputPage->fill();
     if (headphonesPanel->isVisible())  headphonesPanel->fill();
     if (addPage->isVisible())          addPage->fill();
@@ -4422,10 +5259,232 @@ String StageTabs::idleHelp() const
     if (tab == addTab)
         return "Choose what they play.";
 
-    return "Click a block to see it below. Hover for what it does.";
+    return "Click a block to open it on the right. Hover for what it does.";
 }
 
 bool StageTabs::pluginMayShow() const   { return isVisible() && pluginsPage->isVisible(); }
+
+//==============================================================================
+bool StageTabs::effectsLocked() const   { return recording() || ! engine.effectChangesAllowed(); }
+bool StageTabs::effectsOffered (const Member& m) const   { return engine.effectsHeard (m); }
+
+Member::Effect* StageTabs::shownEffect() const
+{
+    auto* m = instrument();
+    return m != nullptr && effectId != 0 && effectsOffered (*m) ? m->effect (effectId) : nullptr;
+}
+
+String StageTabs::effectWords (const Member::Effect& e) const   { return e.description.name; }
+
+void StageTabs::showEffectChooser (Component* target, int replacing)
+{
+    auto* m = instrument();
+
+    if (m == nullptr || ! effectsOffered (*m))
+        return;
+
+    if (effectsLocked())
+        return say ("Not while recording: effects are added and changed between takes.");
+
+    if (replacing == 0 && (int) m->effects.size() >= Member::mostEffects)
+        return say ("At most " + String (Member::mostEffects) + " effects on one instrument.");
+
+    // the effect plugins, by name; a long list in submenus by maker (the first letters of the makers' names)
+    chooserItems = engine.effectChoicesFor (*m);
+    PopupMenu menu;
+    menu.addSectionHeader (replacing != 0 ? "Change to" : "Add an effect after the " + String (m->plugin ? "amp" : "input"));
+    lastMenu.clear();
+
+    if (chooserItems.isEmpty())
+        menu.addItem (-1, "No effect plugins are installed", false);
+
+    std::map<String, PopupMenu> byMaker;
+    const auto grouped = chooserItems.size() > 16;
+
+    for (int i = 0; i < chooserItems.size(); ++i)
+    {
+        const auto& d = chooserItems.getReference (i);
+        const auto maker = d.manufacturerName.isNotEmpty() ? d.manufacturerName : String ("Other");
+        lastMenu.add (d.name);
+
+        if (grouped)
+            byMaker[maker].addItem (i + 1, d.name);
+        else
+            menu.addItem (i + 1, d.name + (d.manufacturerName.isNotEmpty() ? "  -  " + d.manufacturerName : String()));
+    }
+
+    for (auto& [maker, sub] : byMaker)
+        menu.addSubMenu (maker, sub);
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target).withPreferredPopupDirection (PopupMenu::Options::PopupDirection::downwards),
+                        [safe = SafePointer<StageTabs> (this), replacing, memberId = m->id] (int result)
+    {
+        if (safe == nullptr || result <= 0 || safe->selected() != memberId || ! isPositiveAndBelow (result - 1, safe->chooserItems.size()))
+            return;
+
+        safe->addChosenEffect (safe->chooserItems.getReference (result - 1), replacing);
+    });
+}
+
+void StageTabs::addChosenEffect (const PluginDescription& d, int replacing)
+{
+    auto* m = instrument();
+
+    if (m == nullptr)
+        return;
+
+    const auto at = replacing != 0 ? m->effectIndex (replacing) : -1;
+
+    if (replacing != 0 && at < 0)
+        return;
+
+    const auto id = engine.addEffect (*m, d, at);
+
+    if (id == 0)
+    {
+        say (effectsLocked() ? String ("Not while recording: effects are added and changed between takes.")
+                             : (int) m->effects.size() >= Member::mostEffects ? "At most " + String (Member::mostEffects) + " effects on one instrument."
+                                                                             : d.name + " could not be added.");
+        return;
+    }
+
+    if (replacing != 0)
+        engine.removeEffect (*m, replacing);
+
+    showEffect (id);
+    refresh();
+}
+
+bool StageTabs::removeEffectNow (int id)
+{
+    auto* m = instrument();
+    auto* e = m != nullptr ? m->effect (id) : nullptr;
+
+    if (e == nullptr)
+        return false;
+
+    if (effectsLocked())
+    {
+        say ("Not while recording: remove it after the take.");
+        return false;
+    }
+
+    const auto name = e->description.name;
+    const auto index = m->effectIndex (id);
+
+    if (! engine.removeEffect (*m, id))
+    {
+        say (name + " could not be removed now.");
+        return false;
+    }
+
+    // the one before it is shown next, else the amp
+    if (page == Page::effect && effectId == id)
+    {
+        if (index > 0 && index - 1 < (int) m->effects.size())
+            showEffect (m->effects[(size_t) index - 1].id);
+        else if (! m->effects.empty())
+            showEffect (m->effects.front().id);
+        else
+            showPage (Page::plugins);
+    }
+
+    say (name + " is out of the chain.");
+    refresh();
+    return true;
+}
+
+bool StageTabs::moveEffectTo (int id, int to)
+{
+    auto* m = instrument();
+
+    if (m == nullptr || m->effect (id) == nullptr)
+        return false;
+
+    if (effectsLocked())
+    {
+        say ("Not while recording: move it after the take.");
+        return false;
+    }
+
+    const auto done = engine.moveEffect (*m, id, jlimit (0, (int) m->effects.size() - 1, to));
+
+    if (! done)
+        say ("It could not be moved now.");
+
+    refresh();
+    layoutPages();
+    return done;
+}
+
+bool StageTabs::switchEffect (int id, bool on)
+{
+    auto* m = instrument();
+    auto* e = m != nullptr ? m->effect (id) : nullptr;
+
+    if (e == nullptr)
+        return false;
+
+    const auto name = e->description.name;
+
+    if (! engine.setEffectOn (*m, id, on))
+    {
+        say ("Not while recording: " + name + " delays the sound and cannot pass it by itself, so switching it would move the take in time. Switch it after the take.");
+        return false;
+    }
+
+    refresh();
+    return true;
+}
+
+void StageTabs::showEffectMenu (int id, Component* target)
+{
+    auto* m = instrument();
+    auto* e = m != nullptr ? m->effect (id) : nullptr;
+
+    if (e == nullptr)
+        return;
+
+    const auto index = m->effectIndex (id);
+    const auto locked = effectsLocked();
+    PopupMenu menu;
+    menu.addSectionHeader (e->description.name);
+    menu.addItem (1, "Open");
+    menu.addItem (2, e->on ? "Turn off" : "Turn on", e->error.isEmpty());
+    menu.addSeparator();
+    menu.addItem (3, "Move up", ! locked && index > 0);
+    menu.addItem (4, "Move down", ! locked && index < (int) m->effects.size() - 1);
+    menu.addSeparator();
+    menu.addItem (5, "Remove", ! locked);
+    lastMenu.clear();
+
+    for (PopupMenu::MenuItemIterator it (menu); it.next();)
+        if (const auto& item = it.getItem(); item.itemID != 0 && ! item.isSectionHeader)
+            lastMenu.add (item.text + (item.isEnabled ? "" : " (dim)"));
+
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target),
+                        [safe = SafePointer<StageTabs> (this), id, index] (int result)
+    {
+        if (safe == nullptr || result <= 0)
+            return;
+
+        auto* now = safe->instrument();
+        auto* fx = now != nullptr ? now->effect (id) : nullptr;
+
+        if (fx == nullptr)
+            return;
+
+        switch (result)
+        {
+            case 1:  safe->showEffect (id); break;
+            case 2:  safe->switchEffect (id, ! fx->on); break;
+            case 3:  safe->moveEffectTo (id, index - 1); break;
+            case 4:  safe->moveEffectTo (id, index + 1); break;
+            case 5:  safe->removeEffectNow (id); break;
+            default: break;
+        }
+    });
+}
 
 void StageTabs::updateScene()
 {
@@ -4578,8 +5637,13 @@ String StageTabs::test (const StringArray& w)
 {
     update();
     const auto verb = w[0];
-    const auto pageOf = [] (const String& s) { return s == "input" ? Page::input : s == "plugins" || s == "amp" ? Page::plugins : s == "output" ? Page::output : Page::mix; };
-    const auto pageName = [this] (Page p) { return p == Page::input ? "input" : p == Page::plugins ? "plugins" : p == Page::mix && tab <= 0 ? "mix" : "output"; };
+    const auto pageOf = [] (const String& s) { return s == "input" ? Page::input : s == "plugins" || s == "amp" ? Page::plugins : s == "output" ? Page::output : s == "effect" ? Page::effect : Page::mix; };
+    const auto pageName = [this] (Page p) { return p == Page::input ? "input" : p == Page::plugins ? "plugins" : p == Page::effect ? "effect" : p == Page::mix && tab <= 0 ? "mix" : "output"; };
+    const auto mouseAt = [] (Component& c, Point<int> at, Point<int> down, bool popup = false)
+    {
+        return MouseEvent (Desktop::getInstance().getMainMouseSource(), at.toFloat(), popup ? ModifierKeys (ModifierKeys::popupMenuClickModifier) : ModifierKeys(),
+                           MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, Time::getCurrentTime(), down.toFloat(), Time::getCurrentTime(), 1, at != down);
+    };
 
     if (verb == "tab")              showTab (w[1] == "main" ? mainTab : w[1] == "add" ? addTab : w[1] == "band" ? bandTab : w[1].getIntValue());
     else if (verb == "section" || verb == "block")   showPage (pageOf (w[1]));
@@ -4630,13 +5694,128 @@ String StageTabs::test (const StringArray& w)
         if (! chain->isVisible())
             return "no chain here";
 
+        // (chain fx <n>: the n-th effect, 0 first; chain add: the +; chain menu <n>: the n-th effect right-clicked, its menu read and closed)
+        const auto n = w[2].getIntValue();
         const auto box = w[1] == "input" ? chain->inputBox : w[1] == "amp" ? chain->ampBox : w[1] == "speakers" ? chain->speakersBox : w[1] == "output" ? chain->outputBox
+                       : w[1] == "add" ? chain->addBox : (w[1] == "fx" || w[1] == "menu") ? (isPositiveAndBelow (n, (int) chain->fx.size()) ? chain->fx[(size_t) n].area : Rectangle<int>())
                        : chain->node.toNearestInt();
-        const auto at = box.getCentre().toFloat();
-        chain->mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), at, {}, MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
-                                    chain.get(), chain.get(), Time::getCurrentTime(), at, Time::getCurrentTime(), 1, false));
+
+        if (box.isEmpty())
+            return "no such block in the chain: " + w.joinIntoString (" ", 1);
+
+        const auto at = box.getCentre();
+        chain->mouseDown (mouseAt (*chain, at, at, w[1] == "menu"));
+        chain->mouseUp (mouseAt (*chain, at, at, w[1] == "menu"));
+
+        if (w[1] == "menu" || w[1] == "add")
+            PopupMenu::dismissAllActiveMenus();
     }
     else if (verb == "di")          setDI (w[1].getIntValue(), w[2] != "off");   // di <id> on|off: the AMP | DI switch
+    else if (verb == "fx")          // an instrument's effects, as the Stage's own controls do it (Design/10 Revision F)
+    {
+        auto* m = instrument();
+
+        if (m == nullptr)
+            return "no instrument";
+
+        if (w[1] == "choose" || w[1] == "change")   // fx choose <name...>: + clicked and that plugin chosen; fx change <name...>: the shown one's Change...
+        {
+            const auto replacing = w[1] == "change" ? effectId : 0;
+
+            if (w[1] == "change" && (shownEffect() == nullptr || ! effectPage->change.isEnabled()))
+                return "Change... is not there to click";
+
+            if (w[1] == "choose" && (chain->addBox.isEmpty() || effectsLocked()))
+                return chain->addBox.isEmpty() ? "no + in the chain" : "+ is dim";
+
+            showEffectChooser (chain.get(), replacing);
+            PopupMenu::dismissAllActiveMenus();
+            const auto wanted = w.joinIntoString (" ", 2);
+
+            for (const auto& d : chooserItems)
+                if (d.name == wanted)
+                {
+                    addChosenEffect (d, replacing);
+                    update();
+                    return {};
+                }
+
+            return "not offered: " + wanted;
+        }
+        else if (w[1] == "menu")    { showEffectChooser (chain.get()); PopupMenu::dismissAllActiveMenus(); }   // the chooser's items, read (dump: menu)
+        else if (w[1] == "menushot")   // fx menushot <file.png>: + clicked, and a picture of the window with the chooser open over it
+        {
+            const auto at = chain->addBox.getCentre();
+
+            if (chain->addBox.isEmpty())
+                return "no + in the chain";
+
+            chain->mouseUp (mouseAt (*chain, at, at));
+            auto* peer = getPeer();
+            auto image = peer != nullptr ? captureNativeView (peer->getNativeHandle()) : Image();
+
+            if (! image.isValid())
+                image = getTopLevelComponent()->createComponentSnapshot (getTopLevelComponent()->getLocalBounds(), true, 2.0f);
+
+            // the menu is a window of its own: drawn onto the picture where it stands
+            const auto top = getTopLevelComponent()->getScreenBounds();
+            const auto k = (float) image.getWidth() / (float) jmax (1, top.getWidth());
+
+            for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+                if (auto* c = Desktop::getInstance().getComponent (i); c != nullptr && c != getTopLevelComponent() && c->isShowing() && c->getWidth() > 40 && c->getHeight() > 40
+                                                                        && c->getScreenBounds().intersects (top) && dynamic_cast<TooltipWindow*> (c) == nullptr)
+                {
+                    const auto menu = c->createComponentSnapshot (c->getLocalBounds(), true, k);
+                    Graphics g (image);
+                    g.drawImageAt (menu, roundToInt ((float) (c->getScreenX() - top.getX()) * k), roundToInt ((float) (c->getScreenY() - top.getY()) * k));
+                    break;
+                }
+
+            PopupMenu::dismissAllActiveMenus();
+            File file (w[2]);
+            file.deleteFile();
+
+            if (FileOutputStream out (file); out.openedOk() && image.isValid())
+                PNGImageFormat().writeImageToStream (image, out);
+        }
+        else if (w[1] == "show")    showEffect (w[2].getIntValue());
+        else if (w[1] == "switch" || w[1] == "remove" || w[1] == "window" || w[1] == "here" || w[1] == "again")   // a button of the effect's window, clicked
+        {
+            auto& b = w[1] == "switch" ? static_cast<Component&> (effectPage->onOff) : w[1] == "remove" ? static_cast<Component&> (effectPage->remove)
+                    : w[1] == "window" ? static_cast<Component&> (effectPage->open) : w[1] == "here" ? static_cast<Component&> (effectPage->here) : static_cast<Component&> (effectPage->again);
+
+            if (! effectPage->isVisible() || ! b.isVisible())
+                return "that button is not showing";
+
+            if (! b.isEnabled())
+                return "that button is dim";
+
+            const auto at = b.getLocalBounds().getCentre();
+            b.mouseUp (mouseAt (b, at, at));
+        }
+        else if (w[1] == "drag")    // fx drag <n> <to>: the n-th effect dragged in the column to the place of the to-th
+        {
+            const auto from = w[2].getIntValue(), to = w[3].getIntValue();
+
+            if (! isPositiveAndBelow (from, (int) chain->fx.size()) || ! isPositiveAndBelow (to, (int) chain->fx.size()))
+                return "no such effect in the column";
+
+            const auto start = chain->fx[(size_t) from].area.getCentre();
+            const auto target = chain->fx[(size_t) to].area.getCentre() + Point<int> (0, to > from ? 6 : -6);
+            chain->mouseDown (mouseAt (*chain, start, start));
+            chain->mouseDrag (mouseAt (*chain, target, start));
+            chain->mouseUp (mouseAt (*chain, target, start));
+        }
+        else return "fx choose|change <name> | menu | show <id> | switch | remove | window | here | again | drag <n> <to>";
+    }
+    else if (verb == "insocket")    // insocket <n>: the Input panel's socket n (0 first), clicked
+    {
+        if (! inputPage->isVisible())
+            return "the Input panel is not showing";
+
+        if (! inputPage->chooseSocket (w[1].getIntValue()))
+            return "no such socket";
+    }
     else if (verb == "socket")      // socket <code>: the Output panel's socket (a single output), plate (a pair) or Off (-1), clicked
     {
         if (! headphonesPanel->isVisible())
@@ -4878,8 +6057,55 @@ String StageTabs::test (const StringArray& w)
             ch->setProperty ("outputBox", boxOf (chain->outputBox + chain->getPosition()));
         }
 
+        if (auto* m = instrument(); m != nullptr && chain->isVisible())
+        {
+            Array<var> fxs;
+
+            for (const auto& f : chain->fx)
+                if (auto* e = m->effect (f.id))
+                {
+                    auto* v = new DynamicObject();
+                    v->setProperty ("id", e->id);
+                    v->setProperty ("name", e->description.name);
+                    v->setProperty ("on", e->on);
+                    v->setProperty ("loading", e->loading);
+                    v->setProperty ("error", e->error);
+                    v->setProperty ("chosen", page == Page::effect && effectId == e->id);
+                    v->setProperty ("rect", boxOf (f.area + chain->getPosition()));
+                    fxs.add (var (v));
+                }
+
+            ch->setProperty ("effects", fxs);
+            ch->setProperty ("add", chain->addBox.isEmpty() ? var() : boxOf (chain->addBox + chain->getPosition()));
+            ch->setProperty ("addDim", effectsLocked());
+            ch->setProperty ("compact", chain->compact);
+            ch->setProperty ("join", String (chain->join().getStart()) + " " + String (chain->join().getEnd()));
+        }
+
         o->setProperty ("chain", var (ch));
-        o->setProperty ("panel", inputPage->isVisible() ? "input" : pluginsPage->isVisible() ? "amp" : headphonesPanel->isVisible() ? "output" : "");
+        o->setProperty ("window", boxOf (detailArea));
+
+        auto* ep = new DynamicObject();
+        ep->setProperty ("visible", effectPage->isVisible());
+
+        if (auto* e = shownEffect())
+        {
+            ep->setProperty ("id", e->id);
+            ep->setProperty ("head", effectPage->head);
+            ep->setProperty ("state", (int) effectPage->stateNow());
+            ep->setProperty ("on", effectPage->onOff.on);
+            ep->setProperty ("onEnabled", effectPage->onOff.isEnabled());
+            ep->setProperty ("removeEnabled", effectPage->remove.isVisible() && effectPage->remove.isEnabled());
+            ep->setProperty ("changeEnabled", effectPage->change.isVisible() && effectPage->change.isEnabled());
+            ep->setProperty ("removeTip", effectPage->remove.getTooltip());
+            ep->setProperty ("told", effectPage->told);
+            ep->setProperty ("well", boxOf (effectPage->well + effectPage->getPosition()));
+            ep->setProperty ("place", effectPage->place != nullptr ? effectPage->place->describe() : var());
+            ep->setProperty ("ownWindow", engine.editors.chainWindowOpen (e->id));
+        }
+
+        o->setProperty ("effectPanel", var (ep));
+        o->setProperty ("panel", inputPage->isVisible() ? "input" : pluginsPage->isVisible() ? "amp" : effectPage->isVisible() ? "effect" : headphonesPanel->isVisible() ? "output" : "");
         o->setProperty ("mixerCompact", mixer->isHeadphonesPanel() && mixer->isVisible());
 
         auto* input = new DynamicObject();
@@ -4901,6 +6127,19 @@ String StageTabs::test (const StringArray& w)
             input->setProperty ("clipLight", inputPage->clipped);
             input->setProperty ("aimHere", inputPage->hasInput());
             input->setProperty ("card", ! inputPage->card.isEmpty());
+            Array<var> sockets;
+
+            for (const auto& sk : inputPage->inSockets)
+            {
+                auto* v = new DynamicObject();
+                v->setProperty ("channel", sk.channel);
+                v->setProperty ("who", sk.who);
+                v->setProperty ("mine", sk.mine);
+                v->setProperty ("free", sk.free);
+                sockets.add (var (v));
+            }
+
+            input->setProperty ("sockets", sockets);
         }
 
         o->setProperty ("input", var (input));
