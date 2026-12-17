@@ -445,79 +445,70 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .oplate .tk{top:-10px;right:-8px;width:20px;height:20px;border-radius:50%;background:#1b1b1b;border:1.5px solid var(--pt-ok);display:flex;align-items:center;justify-content:center}
 .kv .lbl{white-space:nowrap}
 
-/* ===== Revision C: the Band tab, one quick card per player ===== */
-.qgrid{flex:1;min-height:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:12px;padding:4px 16px 12px}
-.qcard{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;background:linear-gradient(180deg,#262626,#202020);border:1px solid #303030;border-radius:10px;box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.05);padding:14px 14px 12px;gap:10px;overflow:hidden}
+/* ===== Revision C2: the Band tab, quick cards (glanceable: icons, states, few words; help in hover tooltips) ===== */
+.qwrap{flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;padding:28px 24px 16px;overflow:auto}
+.qgrid{display:grid;grid-template-columns:repeat(4,300px);gap:20px}
+.six .qgrid{grid-template-columns:repeat(3,300px);gap:20px 24px}
+.narrow .qgrid{grid-template-columns:repeat(4,272px);gap:16px}
+.narrow.six .qgrid{grid-template-columns:repeat(3,300px);gap:14px 20px}
+.narrow .qwrap{padding-top:16px}
+.qcard{position:relative;display:flex;flex-direction:column;gap:12px;background:var(--pt-bg-3);border:1px solid var(--pt-line);border-radius:10px;padding:14px 14px 12px;box-shadow:0 8px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04)}
 .qcard:before{content:"";position:absolute;left:14px;right:14px;top:0;height:2px;border-radius:0 0 2px 2px;background:var(--id)}
-.qcard.warn{border-color:#4a3a22}
-.qh{display:flex;align-items:flex-start;gap:10px;min-width:0;height:54px;flex:none}
-.qh .ti{width:36px;height:36px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none}
-.qname{display:flex;align-items:center;gap:4px;font-size:16px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.qh{display:flex;align-items:center;gap:10px;min-width:0}
+.qh .ti{width:32px;height:32px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none}
+.qname{display:flex;align-items:center;gap:2px;font-size:15px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap;background:none;border:0;padding:0;cursor:pointer;font-family:inherit}
 .qname svg{color:var(--pt-text-3)}
-.qname:hover svg{color:var(--pt-text-1)}
-.qstat{display:flex;align-items:flex-start;gap:6px;font-size:12px;font-weight:600;color:var(--pt-text-2);line-height:1.3;margin-top:3px}
-.qstat .dot{margin-top:4px}
-.qstat.w{color:var(--pt-warn)} .qstat.m{color:var(--pt-mute)} .qstat.r{color:var(--pt-rec)}
-.qsec{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-3);display:flex;align-items:center;gap:8px;white-space:nowrap}
-.qsec:after{content:"";flex:1;height:1px;background:var(--pt-line-2)}
-.qsrc{background:var(--pt-bg-2);border:1px solid var(--pt-line);border-radius:8px;padding:9px 10px;display:flex;flex-direction:column;gap:8px}
-.qsrc.muted{border-color:#2b4370}
-.qsrc .l1{display:flex;align-items:center;gap:8px;min-width:0}
-.qsrc .l1 .ci{color:var(--id);flex:none}
-.qsrc .l1 b{font-size:13.5px;font-weight:600;color:var(--pt-text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.qsrc .l1 .r{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
-.qlive{display:flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.1em;color:var(--pt-ok)}
-.qclip{display:flex;align-items:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.1em;color:var(--pt-text-3)}
-.qclip i{width:10px;height:10px;border-radius:50%;background:#3a1512;border:1px solid #000}
-.qclip.lit{color:var(--pt-rec)} .qclip.lit i{background:var(--pt-rec);box-shadow:0 0 8px var(--pt-rec)}
-.qm{position:relative;height:10px;border-radius:3px;background:var(--pt-meter-well);box-shadow:inset 0 0 0 1px #1c1c1c;overflow:hidden}
-.qm .aim{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.12);border-left:1px dashed rgba(255,255,255,.45);border-right:1px dashed rgba(255,255,255,.45)}
-.qm .f{position:absolute;left:2px;top:2px;bottom:2px;border-radius:1px;background:var(--pt-meter)}
-.qm .f.hot{background:linear-gradient(90deg,var(--pt-meter) 0,var(--pt-meter) 88%,var(--pt-meter-hot) 88%,var(--pt-meter-hot) 97%,var(--pt-meter-clip) 97%)}
-.qm.dim .f{background:var(--pt-text-off)}
-.qmrow{display:flex;align-items:center;gap:8px}
-.qmrow .qm{flex:1}
-.qmrow .cap{width:34px;flex:none;font-size:10px}
-.qmute{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-2);white-space:nowrap}
-.qmute.on{color:var(--pt-mute)}
-.qmute .toggle{width:30px;height:18px}
-.qmute .toggle:after{width:10px;height:10px}
-.qmute .toggle.on:after{left:14px}
-.qsb{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border:1px dashed var(--pt-line-2);border-radius:8px;min-width:0}
-.qsb .ci{color:var(--id);opacity:.55;flex:none}
-.qsb b{font-size:13px;font-weight:600;color:var(--pt-text-2);white-space:nowrap}
-.qsb small{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3)}
-.qsb .btn{height:26px;padding:0 9px;font-size:11px;margin-left:auto}
-.qnop{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--pt-warn);font-weight:600}
-.qnop .minilink{color:var(--pt-text-1)}
-.qhp{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
-.qhpb{flex:1;min-height:0;display:flex;gap:12px;background:var(--pt-bg-2);border:1px solid var(--pt-line);border-radius:8px;padding:10px 10px 8px}
-.qfz{display:flex;flex-direction:column;align-items:center;gap:6px;flex:none}
-.qfz .fz{width:auto;min-height:60px;gap:7px}
-.qfz .fval{margin-top:0}
-.qside{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
-.qside .kv{align-items:flex-start;flex-direction:row;gap:10px}
-.qrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pt-text-2);font-weight:600;white-space:nowrap}
-.qhear{font-size:11.5px;color:var(--pt-text-3);line-height:1.35}
-.qhear b{color:var(--pt-text-1);font-weight:600}
-.qoff{opacity:.38}
-.qwarnbox{border:1.5px solid var(--pt-warn);background:#2a2115;border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--pt-text-1);line-height:1.35}
-.qwarnbox b{color:var(--pt-warn)}
-.qtoo{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-warn);line-height:1.3}
-.bandsum{display:flex;align-items:center;gap:18px}
-.bandsum span{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-2);white-space:nowrap}
+.qst{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.qst.w{color:var(--pt-warn)} .qst.r{color:var(--pt-rec)} .qst.m{color:var(--pt-mute)}
+.qst .dot{width:8px;height:8px}
+.dot.mu{background:var(--pt-mute)}
+/* instruments: one segmented row; lit = live, dim = standby (a click makes it live) */
+.qseg{display:flex;gap:3px;padding:3px;background:var(--pt-bg-1);border-radius:8px}
+.qchip{position:relative;flex:1;min-width:0;height:44px;border-radius:6px;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0 8px;color:var(--pt-text-off)}
+.qchip .r1{display:flex;align-items:center;gap:7px;min-width:0}
+.qchip .r1 b{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--pt-text-3)}
+.qchip.live{background:var(--pt-bg-5);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.qchip.live .ci{color:var(--id)}
+.qchip.live .r1 b{color:var(--pt-text-1)}
+.qchip.sb .ci{opacity:.6}
+.qbar{position:relative;height:3px;border-radius:2px;background:var(--pt-meter-well);overflow:hidden}
+.qbar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--pt-meter)}
+.qbar i.hot{background:linear-gradient(90deg,var(--pt-meter) 0 82%,var(--pt-meter-hot) 82% 94%,var(--pt-meter-clip) 94%)}
+.qbar.dim i{background:var(--pt-text-off)}
+.qclip{width:7px;height:7px;border-radius:50%;background:var(--pt-rec);box-shadow:0 0 7px var(--pt-rec);flex:none}
+.qwd{width:7px;height:7px;border-radius:50%;background:var(--pt-warn);flex:none}
+.qmb{margin-left:auto;width:20px;height:18px;border-radius:4px;border:1px solid var(--pt-line-2);font-size:10px;font-weight:700;color:var(--pt-text-3);display:flex;align-items:center;justify-content:center;flex:none}
+.qmb.on{background:var(--pt-mute);border-color:var(--pt-mute);color:#fff}
+.qchip .r1 .qmb{margin-left:auto}
+.qchip .r1 .qclip,.qchip .r1 .qwd{margin-left:auto}
+.qchip .r1 .qclip+.qmb,.qchip .r1 .qwd+.qmb{margin-left:4px}
+/* headphones */
+.qhp{display:flex;align-items:center;gap:10px;height:26px}
+.qhp .hi{color:var(--pt-text-2);flex:none}
+.qhp.off .hi{color:var(--pt-warn)}
+.qsl{position:relative;flex:1;height:26px}
+.qsl .tr{position:absolute;left:0;right:0;top:9px;height:4px;border-radius:2px;background:var(--pt-line-2)}
+.qsl .tr i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--pt-text-2)}
+.qsl .cap2{position:absolute;top:4px;width:10px;height:14px;margin-left:-5px;border-radius:3px;background:var(--pt-fader-cap);box-shadow:0 0 6px rgba(255,255,255,.25)}
+.qsl .mt{position:absolute;left:0;right:0;top:20px;height:2px;border-radius:1px;background:var(--pt-meter-well);overflow:hidden}
+.qsl .mt i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-ok);opacity:.8}
+.qsl .mt i.hot{background:var(--pt-warn);opacity:1}
+.qdb{width:58px;text-align:right;font-size:13px;font-weight:600;color:var(--pt-text-1);white-space:nowrap;flex:none}
+.qdb.w{color:var(--pt-warn)}
+.qhp.off .qsl,.qhp.off .qdb,.qrow3.off{opacity:.3}
+.qrow3{display:flex;align-items:center;gap:8px;height:30px}
+.qrow3 .lbl{font-size:10.5px;color:var(--pt-text-3);letter-spacing:.08em}
+.qrow3 .val{font-size:13px}
+.qmet{margin-left:auto;width:34px;height:28px;border-radius:6px;border:1px solid var(--pt-line-2);display:flex;align-items:center;justify-content:center;color:var(--pt-text-off)}
+.qmet.on{background:var(--pt-bg-5);border-color:var(--pt-text-3);color:var(--pt-text-1)}
+/* the page row: Band and small counters */
+.bandsum{display:flex;align-items:center;gap:20px}
+.bandsum span{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--pt-text-2);white-space:nowrap}
+.bandsum .w{color:var(--pt-warn)} .bandsum .r{color:var(--pt-rec)} .bandsum .m{color:var(--pt-mute)}
+.bandsum .qmb{margin:0}
 .narrow .tab{min-width:176px}
 .tab.compact .tn{padding-right:0}
 .narrow .tab.compact{min-width:0}
-.six .qcard{padding:12px 11px 10px}
-.six .qname{font-size:14px;letter-spacing:.08em}
-.six .qh .ti{width:30px;height:30px}
-.six .qfz .fscale{display:none}
-.narrow .qcapt{display:none}
-.narrow .qcard{gap:8px;padding:12px 12px 10px}
-.six .qrow{font-size:11.5px;gap:6px}
-.six .qrow .toggle{width:30px;height:18px}.six .qrow .toggle:after{width:10px;height:10px}.six .qrow .toggle.on:after{left:14px}
-.six .qhpb{gap:10px;padding:10px 8px 8px}
 </style></head>
 <body>
 <div id="review">
@@ -544,6 +535,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
  <symbol id="p-output" viewBox="0 0 32 32"><path d="M5 20v-3a11 11 0 0 1 22 0v3"/><rect x="4" y="19" width="6" height="9" rx="2"/><rect x="22" y="19" width="6" height="9" rx="2"/></symbol>
  <symbol id="p-speaker" viewBox="0 0 32 32"><rect x="7" y="3" width="18" height="26" rx="2"/><circle cx="16" cy="19" r="5.5"/><circle cx="16" cy="19" r="1.5"/><circle cx="16" cy="9" r="2.2"/></symbol>
  <symbol id="i-band" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol>
+ <symbol id="s-hp" viewBox="0 0 24 24"><path d="M4 16v-4a8 8 0 0 1 16 0v4"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></symbol>
+ <symbol id="s-hp-off" viewBox="0 0 24 24"><path d="M4 16v-4a8 8 0 0 1 16 0v4"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/><path d="M3 3l18 18"/></symbol>
+ <symbol id="s-hp-loud" viewBox="0 0 24 24"><path d="M6 16v-3a6 6 0 0 1 12 0v3"/><rect x="5" y="14" width="3.5" height="6" rx="1.2"/><rect x="15.5" y="14" width="3.5" height="6" rx="1.2"/><path d="M2.5 13.5a4 4 0 0 0 0 5M21.5 13.5a4 4 0 0 1 0 5"/></symbol>
+ <symbol id="s-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
  <symbol id="s-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
  <symbol id="s-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
  <symbol id="s-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
@@ -878,82 +873,79 @@ function mainOutput(){
   return stage(head + rack('main') + `<div class="brow">${level}${info}</div>`);
 }
 
-/* ---------- Revision C: the Band tab, quick cards ---------- */
-/* What each card reads and sets (Design/10 Revision C): live/standby (Engine::chooseLive), Mute for everyone
-   (Engine::setMuted), the input meter and Clip (Member::inputLevel, inputClipped; MIDI: sendLevel), Mix level
-   (setMixLevelDb, mixMeter, mixTooLoud), More me (MixerPanel's ganged move), Hears the click (setMixClick). */
+/* ---------- Revision C2: the Band tab, quick cards ---------- */
+/* Glanceable: an icon, a state, a word or two. Every explanation is the hover tooltip (title), never on the card.
+   What each part reads and sets (Design/10 Revision C2): the chips, live or standby (Engine::chooseLive); M on a live
+   chip, Mute for everyone (Engine::setMuted, per instrument); the chip's bar and clip dot (Member::inputLevel,
+   inputClipped; MIDI: sendLevel); the headphone slider (setMixLevelDb, mixMeter, mixTooLoud); More me (MixerPanel's
+   ganged move of the player's own sends); the metronome (setMixClick). */
 const QB = [
- {id:'mike', name:'Mike', kind:'guitar', out:'Outputs 3-4', mix:-4.0, mm:.66, more:2.0, click:true,
-  src:[{n:'Electric', type:'guitar', audio:true, input:1, lv:.70}], sb:[{n:'Acoustic', type:'guitar'}]},
- {id:'sam', name:'Sam', kind:'bass', out:'Outputs 5-6', mix:-6.0, mm:.6, more:3.5, click:true,
-  src:[{n:'Bass', type:'bass', audio:true, input:3, lv:.86, clip:true}]},
- {id:'yash', name:'Yash', kind:'drums', out:'Outputs 7-8', mix:-2.0, mm:.52, more:0.0, click:true,
+ {id:'mike', name:'Mike', kind:'guitar', out:'Outputs 3-4', mix:-4.0, mm:.62, more:2.0, click:true,
+  src:[{n:'Electric', type:'guitar', audio:true, input:1, lv:.70},{n:'Acoustic', type:'guitar', sb:true}]},
+ {id:'sam', name:'Sam', kind:'bass', out:'Outputs 5-6', mix:-6.0, mm:.58, more:3.5, click:true,
+  src:[{n:'Bass', type:'bass', audio:true, input:3, lv:.9, clip:true}]},
+ {id:'yash', name:'Yash', kind:'drums', out:'Outputs 7-8', mix:-2.0, mm:.5, more:0.0, click:true,
   src:[{n:'Drums', type:'drums', midi:true, noplugin:true, lv:0}]},
  {id:'ana', name:'Ana', kind:'keys', out:null, mix:0.0, mm:0, more:0.0, click:false,
   src:[{n:'Keys', type:'keys', midi:true, lv:.48},{n:'Mic', type:'vocals', audio:true, input:4, lv:.55}]},
 ];
 const QX = [
- {id:'lea', name:'Lea', kind:'vocals', out:'Output 9', single:true, mix:-3.0, mm:.5, more:4.0, click:false,
+ {id:'lea', name:'Lea', kind:'vocals', out:'Output 9', mix:-3.0, mm:.5, more:4.0, click:false,
   src:[{n:'Vocals', type:'vocals', audio:true, input:5, lv:.6, muted:true}]},
- {id:'tom', name:'Tom', kind:'guitar', out:'Output 10', single:true, mix:-1.0, mm:.93, more:1.0, click:true, loud:true,
-  src:[{n:'Guitar', type:'guitar', audio:true, input:6, lv:.64}], sb:[{n:'Keys', type:'keys'}]},
+ {id:'tom', name:'Tom', kind:'guitar', out:'Output 10', mix:-1.0, mm:.93, more:1.0, click:true, loud:true,
+  src:[{n:'Guitar', type:'guitar', audio:true, input:6, lv:.64},{n:'Keys', type:'keys', sb:true}]},
 ];
+/* one state per card, the most urgent first: [class, dot, words, tooltip] */
 function qstatus(q){
-  if (!q.out) return ['w','warn','Hears nothing: no headphones chosen'];
-  const np = q.src.find(x=>x.noplugin); if (np) return ['w','warn',`${np.n} not recorded: no plugin`];
-  const cl = q.src.find(x=>x.clip); if (cl) return ['r','rec',`${cl.n} clipped: turn Gain ${cl.input} down a little`];
-  const mu = q.src.find(x=>x.muted); if (mu) return ['m','',`${mu.n} muted for everyone`];
-  if (q.loud) return ['w','warn','Too loud: lower Mix level'];
-  return ['','ok','Heard and recorded'];
+  if (!q.out) return ['w','warn','No headphones',`${q.name} hears nothing: no headphones chosen. Click to choose on Output.`];
+  const np = q.src.find(x=>x.noplugin); if (np) return ['w','warn','No plugin',`${np.n} make no sound and are not recorded until a plugin is chosen. Click to choose on Plugins.`];
+  const cl = q.src.find(x=>x.clip); if (cl) return ['r','rec','Clipped',`${cl.n} came in too loud: turn Gain ${cl.input} on the interface down a little. Click to clear.`];
+  const mu = q.src.find(x=>x.muted); if (mu) return ['m','mu','Muted',`${mu.n} is muted for everyone.`];
+  if (q.loud) return ['w','warn','Too loud',`${q.name}'s headphones are being held down by ear protection: lower the Mix level.`];
+  return ['','ok','',`${q.name} is heard and recorded.`];
 }
-function qm(v, aim, dim){
-  const a = dbTo01(-18,-60,0)*100, b = dbTo01(-6,-60,0)*100;
-  return `<div class="qm${dim?' dim':''}">${aim?`<div class="aim" style="left:${a}%;width:${b-a}%"></div>`:''}<div class="f${v>.88?' hot':''}" style="width:calc(${Math.round(v*100)}% - 4px)"></div></div>`;
-}
-function qsrc(q, x){
-  const go = q.id==='yash' ? 'yash-plugins-empty' : '';
-  const right = x.audio ? `<span class="qclip${x.clip?' lit':''}" title="Lights if what came in was too loud for the interface; click to clear"><i></i>CLIP</span>` : `<span class="tag">MIDI</span>`;
-  const meter = x.noplugin
-    ? `<div class="qnop"><span>No sound yet: no plugin</span><span class="minilink" data-screen="${go}">Choose one on Plugins ${ic('s-chev',12)}</span></div>`
-    : `<div class="qmrow"><span class="cap">${x.audio?'Input '+x.input:'sound'}</span>${qm(x.lv, x.audio, x.muted)}</div>`;
-  const live = q.src.length + (q.sb?q.sb.length:0) > 1 ? `<span class="qlive"><span class="dot ok"></span>LIVE</span>` : '';
-  return `<div class="qsrc${x.muted?' muted':''}" style="--id:${ID[x.type]}"><div class="l1"><span class="ci">${ic(ICON[x.type],18)}</span><b>${x.n}</b>${live}<span class="r">${right}</span></div>
-    ${meter}<div class="qmute${x.muted?' on':''}"><span class="toggle mute${x.muted?' on':''}"></span>Mute for everyone</div></div>`;
+function qchip(q, x){
+  const live = !x.sb, other = q.src.find(y=>!y.sb && y!==x);
+  const tip = x.sb ? `${x.n}: standby. Click to make it live${other?' ('+other.n+' goes on standby)':''}. Not while recording.`
+            : `${x.n}: live${x.audio?', Input '+x.input:', MIDI'}${x.noplugin?'. No plugin: no sound yet':''}`;
+  const mark = x.clip ? `<span class="qclip" title="Clipped. Click to clear."></span>` : '';
+  const m = live ? `<span class="qmb${x.muted?' on':''}" title="${x.muted?'Muted for everyone. Click to unmute.':'Mute for everyone (M)'}">M</span>` : '';
+  const bar = live ? `<div class="qbar${x.muted?' dim':''}"><i class="${x.lv>.86?'hot':''}" style="width:${Math.round(x.lv*100)}%"></i></div>` : `<div class="qbar" style="visibility:hidden"></div>`;
+  return `<div class="qchip${live?' live':' sb'}" style="--id:${ID[x.type]}" title="${tip}"><div class="r1"><span class="ci">${ic(ICON[x.type],16)}</span><b>${x.n}</b>${mark}${m}</div>${bar}</div>`;
 }
 function qcard(q){
-  const [sc, dot, words] = qstatus(q), go = {mike:'mike-input',yash:'yash-input-no-plugin'}[q.id]||'';
-  const sb = (q.sb||[]).map(x=>`<div class="qsb" style="--id:${ID[x.type]}"><span class="ci">${ic(ICON[x.type],17)}</span><div style="display:flex;flex-direction:column;min-width:0"><b>${x.n}</b><small>standby</small></div><button class="btn" title="Makes ${x.n} live and puts ${q.src[0].n} on standby. Not while recording.">Make live</button></div>`).join('');
-  const off = !q.out;
-  const hp = `<div class="qhp"><div class="qsec">${q.name}'s headphones</div>
-    <div class="qhpb">
-      <div class="qfz${off?' qoff':''}"><span class="lbl" style="font-size:10.5px">Mix level</span><div class="fz">${fscale()}${fader(q.mix)}${vm(q.mm,q.mm*.95,off)}</div><div class="fval">${fmtDb(q.mix)} <span class="unit">dB</span></div></div>
-      <div class="qside">
-        ${off?`<div class="qwarnbox"><b>Hears nothing.</b> No headphones chosen. <span class="link" style="white-space:nowrap">Choose on Output ›</span></div>`
-             :`<div class="qhear">Hears through <b style="white-space:nowrap">${q.out}</b>${q.single?'<br>same sound in both ears':''}</div>`}
-        <div class="${off?'qoff':''}" style="display:flex;flex-direction:column;gap:6px;margin-top:auto"><div class="kv" style="align-items:center">${knob(dbTo01(q.more,-12,12),50,0.5)}<div style="display:flex;flex-direction:column;gap:2px"><span class="lbl" style="font-size:10.5px">More me</span><span><span class="val">${fmtDb(q.more)}</span><span class="unit">dB</span></span></div></div><span class="qhear qcapt">${q.name}'s own ${q.src.length+(q.sb?q.sb.length:0)>1?'channels':'channel'}, louder than the rest</span></div>
-        <div class="${off?'qoff':''}" style="display:flex;flex-direction:column;gap:5px;margin-top:auto"><div class="qrow"><span class="toggle${q.click?' on':''}"></span>Hears the click</div><span class="qhear qcapt">Click is off for everyone (K)</span></div>
-        <div class="lightrow${q.loud?' hold':''}${off?' qoff':''}" style="margin-top:auto;font-size:11px;white-space:normal;line-height:1.3;text-transform:none;letter-spacing:0;align-items:flex-start"><i style="margin-top:2px;${q.loud?'background:var(--pt-warn)':''}"></i><span>${q.loud?'<b>Too loud: lower Mix level</b>':'Ear protection: always on'}</span></div>
-      </div></div></div>`;
-  return `<div class="qcard${sc==='w'||sc==='r'?' warn':''}" style="--id:${ID[q.kind]}">
-    <div class="qh"><span class="ti">${ic(ICON[q.src[0].type],19)}</span><div style="min-width:0"><button class="qname" data-screen="${go}" title="Open ${q.name}'s tab">${q.name}${ic('s-chev',15)}</button>
-      <div class="qstat ${sc}">${dot?`<span class="dot ${dot}"></span>`:`<span class="mb" style="font-size:9.5px;font-weight:700;background:var(--pt-mute);color:#fff;border-radius:3px;padding:0 4px;flex:none">M</span>`}<span>${words}</span></div></div></div>
-    <div class="qsec">Plays</div>${q.src.map(x=>qsrc(q,x)).join('')}${sb}${hp}</div>`;
+  const [sc, dot, words, tip] = qstatus(q), go = {mike:'mike-input',yash:'yash-input-no-plugin'}[q.id]||'';
+  const off = !q.out, pos = dbTo01(q.mix,-40,6)*100;
+  return `<div class="qcard" style="--id:${ID[q.kind]}">
+    <div class="qh"><span class="ti">${ic(ICON[q.src[0].type],17)}</span><button class="qname" data-screen="${go}" title="Open ${q.name}'s tab">${q.name}${ic('s-chev',15)}</button>
+      <span class="qst ${sc}" title="${tip}"><span class="dot ${dot}"></span>${words}</span></div>
+    <div class="qseg">${q.src.map(x=>qchip(q,x)).join('')}</div>
+    <div class="qhp${off?' off':''}" title="${off?q.name+' hears nothing: no headphones chosen. Choose on Output.':q.name+"'s headphones: Mix level ("+q.out+')'}"><span class="hi">${ic(off?'s-hp-off':'s-hp',18)}</span>
+      <div class="qsl"><div class="tr"><i style="width:${pos}%"></i></div><div class="cap2" style="left:${pos}%"></div><div class="mt"><i class="${q.loud?'hot':''}" style="width:${Math.round(q.mm*100)}%"></i></div></div>
+      <span class="qdb${q.loud?' w':''}">${fmtDb(q.mix)} <span class="unit">dB</span></span></div>
+    <div class="qrow3${off?' off':''}"><span title="More me: ${q.name}'s own sound louder than the rest, in ${q.name}'s headphones only" style="display:flex;align-items:center;gap:8px">${knob(dbTo01(q.more,-12,12),30,0.5)}<span class="lbl">More me</span><span class="val">${fmtDb(q.more)}</span></span>
+      <span class="qmet${q.click?' on':''}" title="${q.click?q.name+' hears the click. Click to turn off.':q.name+' does not hear the click. Click to turn on.'}">${ic('s-metro',17)}</span></div></div>`;
 }
 function bandRow(){
   const all = S.six ? QB.concat(QX) : QB;
-  const n = k => all.filter(q=>qstatus(q)[0]===k).length;
-  const hn = all.filter(q=>!q.out).length, nr = all.filter(q=>q.src.some(x=>x.noplugin)).length;
-  return `<div class="pages" style="grid-template-columns:auto 1fr auto"><div class="who"><b>Band</b><span>Quick changes between songs. Click a name for everything else.</span></div>
-    <div class="bandsum" style="justify-content:center"><span><span class="dot ok"></span>${all.length} players</span>${hn?`<span class="warnc"><span class="dot warn"></span>${hn} hears nothing</span>`:''}${nr?`<span class="warnc"><span class="dot warn"></span>${nr} not recorded</span>`:''}${n('r')?`<span class="recc"><span class="dot rec"></span>${n('r')} clipped</span>`:''}${n('m')?`<span class="mutec"><span class="dot" style="background:var(--pt-mute)"></span>${n('m')} muted</span>`:''}</div>
-    <div class="utils"><span class="cap" style="text-align:right;line-height:1.4">The same switches as on each player's tab<br>and on their phone</span></div></div>`;
+  const c = k => all.filter(q=>qstatus(q)[2]===k).length;
+  const it = (n, cls, inner, tip) => n ? `<span class="${cls}" title="${tip}">${inner}${n}</span>` : '';
+  return `<div class="pages" style="grid-template-columns:auto 1fr;height:64px"><div class="who"><b>Band</b></div>
+    <div class="bandsum" style="justify-content:flex-end">
+      <span title="Players">${ic('s-user',17)}${all.length}</span>
+      ${it(c('No headphones'),'w',ic('s-hp-off',17),'Hear nothing: no headphones chosen')}
+      ${it(c('No plugin'),'w',ic('p-plugins',18),'No plugin: no sound, not recorded')}
+      ${it(c('Clipped'),'r','<span class="dot rec" style="width:8px;height:8px"></span>','Clipped')}
+      ${it(c('Muted'),'m','<span class="qmb on">M</span>','Muted for everyone')}
+      ${it(c('Too loud'),'w',ic('s-hp-loud',17),'Too loud: lower Mix level')}</div></div>`;
 }
 function band(){
   const all = S.six ? QB.concat(QX) : QB;
-  return `<div class="qgrid">${all.map(qcard).join('')}</div>`;
+  return `<div class="qwrap"><div class="qgrid">${all.map(qcard).join('')}</div></div>`;
 }
 
 /* ---------- render ---------- */
-const HELP = {'main-mix':'Main mix: what the room hears. The level of each channel here does not change anyone\'s headphones.','main-output':'Click a pair of outputs to play the Main mix there.','mike-input':'Gain is set on the interface. Each bar shows one step of the sound.','mike-mix':'Only Mike\'s headphones change. Drag a fader; double-click to type a level.','mike-output':'Click a pair of outputs on the drawing: where Mike\'s headphones are plugged in.','yash-input-no-plugin':'The kit has no sound until a plugin is chosen on Plugins.','yash-plugins-empty':'Choose a plugin: it becomes the sound of the kit, and Yash\'s drums are recorded from then on.','band':'Quick changes between songs. The same switches as on each player\'s tab and phone.'};
+const HELP = {'main-mix':'Main mix: what the room hears. The level of each channel here does not change anyone\'s headphones.','main-output':'Click a pair of outputs to play the Main mix there.','mike-input':'Gain is set on the interface. Each bar shows one step of the sound.','mike-mix':'Only Mike\'s headphones change. Drag a fader; double-click to type a level.','mike-output':'Click a pair of outputs on the drawing: where Mike\'s headphones are plugged in.','yash-input-no-plugin':'The kit has no sound until a plugin is chosen on Plugins.','yash-plugins-empty':'Choose a plugin: it becomes the sound of the kit, and Yash\'s drums are recorded from then on.','band':'Hover anything for what it does. Click a name for the rest.'};
 function render(){
   const win = document.getElementById('win');
   win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400);
