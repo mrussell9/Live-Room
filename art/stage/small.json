@@ -1304,13 +1304,13 @@
   }
  },
  "catalogue": {
-  "note": "A3 (docs/rooms-plan.md step A3, 2026-12-16): the Small room's catalogue. Its view is the approved home view, its 20 mm frame as the safe frame's width (its height 2150, not 1970: the front middle place's stand and mic reach 150 and 170 master pixels below 1970), inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree; no lift (the room was approved as lit). Every amp look the Big room has.",
+  "note": "A3 (docs/rooms-plan.md step A3, 2026-12-16): the Small room's catalogue. Its view is the approved home view, its 20 mm frame as the safe frame's width (its top at 980, not 800: the front middle place's stand and mic reach 150 and 170 master pixels below 800 + 1970, and a taller frame showed past the master's sides in a wide window; nothing reaches above 980), inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree; no lift (the room was approved as lit). Every amp look the Big room has.",
   "view": "home",
   "safe": [
    1080,
-   800,
+   980,
    3840,
-   2150
+   1970
   ],
   "dof": false,
   "lift": 0.0

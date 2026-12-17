@@ -863,13 +863,13 @@
   }
  },
  "catalogue": {
-  "note": "A2 (docs/rooms-plan.md step A2, 2026-12-16): the catalogue's view is the approved home view, its 22 mm frame as the safe frame's width, inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree. A3: the safe frame 70 px taller than the trial's, so the look-alikes' boards and leads are inside it. A3 (2026-12-16): every amp look the Big room has, the look-alikes included (the band uses them; generic first was only the trial's order).",
+  "note": "A2 (docs/rooms-plan.md step A2, 2026-12-16): the catalogue's view is the approved home view, its 22 mm frame as the safe frame's width, inside a master with the Big room's margins (art/stage_catalogue.py); no depth of field, so the plate and the layers agree. A3: the safe frame 70 px lower than the trial's, so the look-alikes' boards and leads are inside it (not taller: the app frames the safe frame's height in a wide window, and taller than 1970 it showed past the master's sides; the kit's cymbals reach 66 px above it). A3 (2026-12-16): every amp look the Big room has, the look-alikes included (the band uses them; generic first was only the trial's order).",
   "view": "home",
   "safe": [
    1080,
-   800,
+   870,
    3840,
-   2040
+   1970
   ],
   "dof": false,
   "lift": 0.0
