@@ -24,6 +24,19 @@ public:
 
     static constexpr int headerHeight = ui::toolbarHeight, slideMs = 250, fadeMs = 200;
 
+    /*  TABBED (docs/stage-tabs-plan.md 3.3; Design/10-player-tabs.md 4.4): the right side of a player tab's Plugins page. No
+        slide, no header (the page draws its own line over the plugin), no Gear view and no equipment room, no sidebar
+        beside the plugin: the plugin list is shown in the body in place of the plugin while one is chosen, or while the
+        instrument has none. Direct shows its words with Choose a plugin. States, messages, presets and the own window
+        are as ever. Set once, before it is shown. */
+    void setTabbed();
+    bool isTabbed() const                        { return tabbed; }
+    bool listShown() const;                      // (tabbed) the plugin list stands in the body
+    String presetName() const                    { return preset.name; }
+    bool presetEdited() const                    { return preset.edited; }
+    bool presetReadable() const                  { return preset.readable; }
+    void readPresetNow()                         { readPreset (true); }
+
     // --- what the Stage tells it
     void setHome (Rectangle<int>);               // where it stands when it has arrived
     void show (int instrumentId, bool animate);  // that instrument's screen: slides in if none was open; to another player, no slide
@@ -114,6 +127,7 @@ private:
     struct PresetState { bool readable = false, edited = false; String name; int index = -1; };
 
     Engine& engine;
+    bool tabbed = false;
     std::unique_ptr<Header> header;
     std::unique_ptr<Message> message;
     std::unique_ptr<Ground> ground;

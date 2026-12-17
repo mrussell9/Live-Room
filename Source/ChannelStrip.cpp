@@ -1,4 +1,5 @@
 #include "ChannelStrip.h"
+#include "StageLook.h"
 #include "Studio/StudioLook.h"
 
 namespace
@@ -275,6 +276,9 @@ Rectangle<int> ChannelStrip::washArea() const
 
 Colour ChannelStrip::ground() const
 {
+    if (ptLook)
+        return selected ? pt::bg4 : pt::bg3;
+
     auto colour = size == Size::master || selected ? ui::bg3 : ui::bg2;
 
     if (size == Size::master && ! wash.isTransparent())
@@ -974,6 +978,15 @@ void ChannelStrip::paint (Graphics& g)
                 }
             }
 
+            if (ptLook)   // the lit-cap fader (Design/10 3.2): an 8 px slot, a white cap with a glow
+            {
+                g.setColour (pt::faderSlot);
+                g.fillRoundedRectangle (Rectangle<float> ((float) faderArea.getCentreX() - 4.0f, top - 5.0f, 8.0f, height + 10.0f), 4.0f);
+                pt::drawFaderCap (g, Rectangle<float> (26.0f, 13.0f).withCentre ({ (float) faderArea.getCentreX(), yOf (positionOf (faderDb)) + 0.5f }),
+                                  over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), faderUsable());
+            }
+            else
+            {
             const auto groove = Rectangle<float> ((float) faderArea.getCentreX() - 2.0f, top - 5.0f, 4.0f, height + 10.0f);
             g.setColour (ui::bg0);
             g.fillRoundedRectangle (groove, ui::corner);
@@ -982,6 +995,7 @@ void ChannelStrip::paint (Graphics& g)
             const auto capSize = Rectangle<float> (20.0f, 11.0f);
             drawFaderCap (g, capSize.withCentre ({ (float) faderArea.getCentreX(), yOf (positionOf (faderDb)) + 0.5f }), true,
                           over.what == Part::faderPart || (pressed.what == Part::faderPart && dragging), faderUsable());
+            }
         }
 
         if (hasMeter && size == Size::folder)   // the thin meter: the loudest track inside, as its owner reads it
@@ -1000,7 +1014,17 @@ void ChannelStrip::paint (Graphics& g)
         {
             shownLevel = readLevel != nullptr ? readLevel() : 0.0f;
             const auto at = standby ? 0.0f : ui::meterPosition (shownLevel);
-            ui::drawMeter (g, meterArea.toFloat(), at, true, standby ? -1.0f : peak.update (at));
+            if (ptLook)   // two thin white bars (the louder side shown on both: the strip knows one level)
+            {
+                const auto m = meterArea.toFloat();
+                const auto held = standby ? -1.0f : peak.update (at);
+                pt::drawMeter (g, m.withWidth (m.getWidth() * 0.5f - 1.0f), at, true, held);
+                pt::drawMeter (g, m.withLeft (m.getCentreX() + 1.0f), at * 0.97f, true, held);
+            }
+            else
+            {
+                ui::drawMeter (g, meterArea.toFloat(), at, true, standby ? -1.0f : peak.update (at));
+            }
 
             if (meterDimmed() && ! standby)   // muted, or (before the fader) the fader at the bottom: the meter still moves, at 45%
             {
@@ -1016,7 +1040,8 @@ void ChannelStrip::paint (Graphics& g)
                 g.fillRect (Rectangle<float> ((float) meterArea.getX() - 2.0f, yOf (positionOf (faderDb)), (float) meterArea.getWidth() + 4.0f, 1.0f));
             }
 
-            ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 2.0f).withWidth (narrow ? 6.0f : 18.0f), true, true, ! narrow);
+            if (! ptLook)   // (the look: one scale, the fader's, as the mock-up; the meter reads against it)
+                ui::drawMeterScale (g, meterArea.toFloat().withX ((float) meterArea.getRight() + 2.0f).withWidth (narrow ? 6.0f : 18.0f), true, true, ! narrow);
             g.setColour (clipped ? ui::rec : ui::bg4);   // (unlit reads as off: neutral, as every unlit light; lit is full record red)
             g.fillRect (clipArea);
         }
@@ -1025,7 +1050,13 @@ void ChannelStrip::paint (Graphics& g)
             paintControlRows (g);
 
         // the level as a number that can be typed, and the peak beside it
-        if (hasFader && ! valueArea.isEmpty())
+        if (hasFader && ! valueArea.isEmpty() && ptLook)   // (the look: the value in white, no field round it)
+        {
+            g.setColour (over.what == Part::valuePart ? pt::text1 : standby || quiet ? pt::text3 : pt::text1);
+            g.setFont (pt::numbers (narrow ? 12.0f : 13.0f, ui::Weight::bold));
+            g.drawText (decibels (faderDb, false), valueArea, Justification::centred, false);
+        }
+        else if (hasFader && ! valueArea.isEmpty())
         {
             g.setColour (ui::bg0);
             g.fillRoundedRectangle (valueArea.toFloat(), ui::corner);
@@ -1073,7 +1104,7 @@ void ChannelStrip::paint (Graphics& g)
     if (! plateArea.isEmpty())
     {
         auto plate = plateArea;
-        g.setColour (selected ? ui::bg5 : master ? ui::bg4 : panel ? ui::bg3 : ui::bg3);
+        g.setColour (ptLook ? (selected ? pt::bg5 : pt::bg3) : selected ? ui::bg5 : master ? ui::bg4 : panel ? ui::bg3 : ui::bg3);
         g.fillRect (plate);
 
         if (master && ! wash.isTransparent())
@@ -1083,11 +1114,11 @@ void ChannelStrip::paint (Graphics& g)
         }
 
         g.setColour (identity);
-        g.fillRect (plate.removeFromTop (3));
+        g.fillRect (ptLook ? plate.removeFromTop (3).withTrimmedTop (1).reduced (2, 0) : plate.removeFromTop (3));
 
         if (selected)
         {
-            g.setColour (ui::sel);
+            g.setColour (ptLook ? pt::text1 : ui::sel);
             g.drawRect (plate, 1);
         }
 
@@ -1120,12 +1151,12 @@ void ChannelStrip::paint (Graphics& g)
             if (lines.isEmpty() || lines.size() > nameLines)   // (it cannot show whole: squeezed as far as the type allows, then an ellipsis)
                 lines = { name };
 
-            g.setFont (ui::plateName());
+            g.setFont (ptLook ? pt::font (14.0f, ui::Weight::bold) : ui::plateName());
             g.setColour (faded ? ui::text3 : ui::text1);
             auto nameArea = text;
 
             for (const auto& line : lines)
-                g.drawFittedText (line, nameArea.removeFromTop (nameLineHeight), Justification::centredLeft, 1, nameSquash);
+                g.drawFittedText (line, nameArea.removeFromTop (nameLineHeight), ptLook ? Justification::centred : Justification::centredLeft, 1, nameSquash);
 
             auto sub = second;
             const auto line = plateLine();
@@ -1137,10 +1168,10 @@ void ChannelStrip::paint (Graphics& g)
                 sub.removeFromRight (tagWidth + 3);
             }
 
-            g.setColour (subLink ? (over.what == Part::linkPart ? ui::text1 : ui::text2) : faded ? ui::textOff.brighter (0.25f) : ui::text2);
-            g.setFont (ui::small());
+            g.setColour (subLink ? (over.what == Part::linkPart ? ui::text1 : ui::text2) : faded ? ui::textOff.brighter (0.25f) : ptLook ? pt::text3 : ui::text2);
+            g.setFont (ptLook ? pt::caption() : ui::small());
             const auto words = line.lead.isNotEmpty() ? line.lead + " · " + line.words : line.words;
-            g.drawFittedText (words, sub, Justification::centredLeft, 1, 0.85f);
+            g.drawFittedText (words, sub, ptLook && ! line.tag ? Justification::centred : Justification::centredLeft, 1, 0.85f);
 
             if (subLink)   // a link: underlined, brighter when pointed at
                 g.fillRect (sub.getX(), sub.getBottom() - 1, jmin (widthOfText (ui::small(), words), sub.getWidth()), 1);
@@ -1154,6 +1185,9 @@ void ChannelStrip::paint (Graphics& g)
     }
 
     // the line between this strip and the next
+    if (ptLook)
+        return;
+
     g.setColour (ui::lineDark);
     g.fillRect (getWidth() - 1, 0, 1, getHeight());
 

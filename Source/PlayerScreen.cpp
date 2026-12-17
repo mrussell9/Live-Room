@@ -1,4 +1,5 @@
 #include "PlayerScreen.h"
+#include "StageLook.h"
 #include "PluginParameters.h"
 #include "Presets.h"
 #include "Studio/Studio.h"
@@ -671,7 +672,7 @@ class PlayerScreen::Ground final : public Component
 public:
     void paint (Graphics& g) override
     {
-        g.fillAll (ui::bg1);
+        g.fillAll (dark ? pt::bg0 : ui::bg1);
         g.setColour (ui::text3);
         g.setFont (ui::heading());
         g.drawText (words, getLocalBounds(), Justification::centred, true);
@@ -680,6 +681,7 @@ public:
     void say (const String& w)   { if (words != w) { words = w; repaint(); } }
 
     String words;
+    bool dark = false;   // (tabbed: the well the plugin is drawn in)
 };
 
 //==============================================================================
@@ -810,6 +812,19 @@ PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
 }
 
 PlayerScreen::~PlayerScreen()   { stopTimer(); }
+
+void PlayerScreen::setTabbed()
+{
+    tabbed = true;
+    ground->dark = true;
+    header->setVisible (false);
+    soundWanted = true;
+}
+
+bool PlayerScreen::listShown() const
+{
+    return tabbed && sidebar->isVisible() && sidebar->currentPage() == GearSidebar::Page::plugins;
+}
 
 bool PlayerScreen::recording() const   { return pretendTake || engine.studio().isRecording(); }
 
@@ -975,9 +990,24 @@ void PlayerScreen::show (int instrumentId, bool animate)
     }
 
     sidebar->show (shownId);
-    gearRoom->show (shownId);
+
+    if (tabbed)
+    {
+        soundWanted = true;
+
+        if (wasShown != shownId && sidebar->currentPage() == GearSidebar::Page::plugins)
+            sidebar->showPlayer();   // (the list was for the instrument before)
+
+        if (! m->plugin && ! needs::isDirect (*m))   // (nothing to show: the list, where one is chosen)
+            sidebar->showPlugins();
+    }
+    else
+    {
+        gearRoom->show (shownId);
+    }
+
     plugin->setMember (soundShows() ? shownId : 0);
-    slideIn (animate);
+    slideIn (animate && ! tabbed);
     AccessibilityHandler::postAnnouncement (player()->name + ", " + engine.instrumentName (*m) + ". " + needs::soundName (*m) + ".", AccessibilityHandler::AnnouncementPriority::medium);
 }
 
@@ -1152,7 +1182,10 @@ void PlayerScreen::refresh()
 
     plugin->setMember (soundShows() ? shownId : 0);
     sidebar->refresh();
-    gearRoom->refresh();
+
+    if (! tabbed)
+        gearRoom->refresh();
+
     readPreset (false);
     fill();
 }
@@ -1168,7 +1201,22 @@ void PlayerScreen::tick()
         return;
 
     ++ticks;
-    gearRoom->tick();
+
+    if (! tabbed)
+        gearRoom->tick();
+
+    if (tabbed)   // (the list closed by a choice, or a plugin taken away from a phone: the plugin, or the list, again)
+    {
+        auto* m = member();
+        const auto list = sidebar->currentPage() == GearSidebar::Page::plugins;
+
+        if (! list && ! soundWanted)
+            showSound (true);
+        else if (! list && m != nullptr && ! m->plugin && ! needs::isDirect (*m) && ! recording())
+            sidebar->showPlugins();
+        else if (list != sidebar->isVisible())
+            fill();
+    }
 
     if (message->isVisible() && message->waiting)
         message->repaint (message->ring);
@@ -1184,8 +1232,42 @@ void PlayerScreen::fill()
 {
     auto* m = member();
     const auto gear = ! soundShows();
-    gearRoom->setVisible (gear);
-    sidebar->setVisible (! folded || gearIsOut);   // (beside the plugin too: the owner's word of 2026-12-11; folded only where it would not fit, U3)
+
+    if (tabbed)   // (the list in the body, or the plugin, its message or Direct's words: never both)
+    {
+        const auto list = sidebar->currentPage() == GearSidebar::Page::plugins;
+        const auto was = sidebar->isVisible();
+        sidebar->setVisible (list);
+        gearRoom->setVisible (false);
+
+        if (was != list)
+            resized();
+
+        if (list || m == nullptr)
+        {
+            message->setVisible (false);
+            plugin->setVisible (false);
+            ground->say ({});
+            return;
+        }
+
+        if (! m->plugin)   // Direct (Design/10 4.4): its words, and the way to a plugin
+        {
+            const auto id = m->id;
+            message->set ("Direct", String (needs::directLine) + ": " + needs::possessive (engine, *m) + " " + needs::isOrAre (engine, *m) + " heard as it comes in.", {}, false,
+                          "Choose a plugin...", [this] { showPluginList(); }, "The list of plugins for this instrument.");
+            ignoreUnused (id);
+            message->setVisible (true);
+            plugin->setVisible (false);
+            ground->say ({});
+            return;
+        }
+    }
+    else
+    {
+        gearRoom->setVisible (gear);
+        sidebar->setVisible (! folded || gearIsOut);   // (beside the plugin too: the owner's word of 2026-12-11; folded only where it would not fit, U3)
+    }
 
     if (foldWanted() != folded)   // (the plugin's size known, or changed by its own Scale: folds or unfolds)
         resized();
@@ -1298,12 +1380,28 @@ String PlayerScreen::tooTallText() const
 
 void PlayerScreen::paint (Graphics& g)
 {
-    g.fillAll (ui::bg1);
+    g.fillAll (tabbed ? pt::bg2 : ui::bg1);
 }
 
 void PlayerScreen::resized()
 {
     auto area = getLocalBounds();
+
+    if (tabbed)   // (no header, nothing beside the plugin: the list in the body while it is open)
+    {
+        folded = gearIsOut = false;
+        fold->setVisible (false);
+        shade->setVisible (false);
+        sidebar->setBounds (area.withSizeKeepingCentre (jmin (area.getWidth(), 640), area.getHeight()));
+        body = area;
+        tallArea = soundShows() && tallText.isNotEmpty() ? area.removeFromTop (26) : Rectangle<int>();
+        tallLine.setVisible (! tallArea.isEmpty());
+        tallLine.setBounds (tallArea);
+        ground->setBounds (body);
+        message->setBounds (body);
+        plugin->setBounds (area);
+        return;
+    }
     header->setBounds (area.removeFromTop (headerHeight));
 
     // the player's sidebar on the right, beside the equipment room or the plugin (the owner's word of 2026-12-11);
@@ -1712,7 +1810,8 @@ var PlayerScreen::describe() const
     o->setProperty ("sidebarAt", boxOf (sidebar->getBounds()));
     o->setProperty ("fromGear", soundFromGear);
     o->setProperty ("gear", sidebar->describe());
-    o->setProperty ("room", gearRoom->describe());
+    o->setProperty ("room", tabbed ? var() : gearRoom->describe());
+    o->setProperty ("list", listShown());
     o->setProperty ("sound", header->soundText);
     o->setProperty ("tall", tallText);
     o->setProperty ("preset", preset.name);

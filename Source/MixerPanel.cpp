@@ -1,4 +1,5 @@
 #include "MixerPanel.h"
+#include "StageControls.h"
 #include "Studio/Project.h"
 #include "Studio/StudioLook.h"
 
@@ -618,14 +619,44 @@ public:
     std::vector<Head> heads;
     std::vector<Rectangle<int>> gaps;   // the line after each group
     std::function<void (int ownerId)> onFold;
+    bool ptLook = false;               // (embedded in the player-tab Stage: the heads as a 2 px identity line and the name)
 
-    static Rectangle<int> arrowOf (const Head& head)   { return head.area.withTrimmedTop (3).withTrimmedLeft (3).withWidth (16); }
+    Rectangle<int> arrowOf (const Head& head) const   { return ptLook ? head.area.withLeft (head.area.getRight() - 20) : head.area.withTrimmedTop (3).withTrimmedLeft (3).withWidth (16); }
 
     void paint (Graphics& g) override
     {
         // Each player's strips read as one unit (owner's review, 2026-12-08): a head the width of the group, filled
         // with the player's colour and a solid line of it along the top, and a 4 px gutter, as dark as a well, between
         // one group and the next. The Room group's head is neutral grey (it is nobody's).
+        if (ptLook)   // Design/10 4.5: a 2 px identity line down the head's left, the name in label type; a thin line between groups
+        {
+            g.fillAll (pt::bg3);
+            g.setColour (pt::line);
+
+            for (const auto& gap : gaps)
+                g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()));
+
+            for (const auto& head : heads)
+            {
+                auto area = head.area.reduced (2, 4);
+                g.setColour (head.ownerId == roomGroupId ? pt::text3 : head.colour);
+                g.fillRect (area.removeFromLeft (2));
+                area.removeFromLeft (6);
+                const auto arrow = arrowOf (head).toFloat().withSizeKeepingCentre (8.0f, 8.0f).withX ((float) head.area.getRight() - 14.0f);
+                Path p;
+
+                if (head.folded)   p.addTriangle (arrow.getX() + 1.5f, arrow.getY(), arrow.getRight() - 0.5f, arrow.getCentreY(), arrow.getX() + 1.5f, arrow.getBottom());
+                else               p.addTriangle (arrow.getX(), arrow.getY() + 1.5f, arrow.getRight(), arrow.getY() + 1.5f, arrow.getCentreX(), arrow.getBottom() - 0.5f);
+
+                g.setColour (over == head.ownerId ? pt::text1 : pt::text3);
+                g.fillPath (p);
+                const auto lines = head.lines.isEmpty() ? StringArray (head.name) : head.lines;
+                pt::drawLabel (g, lines.joinIntoString (" "), area.withTrimmedRight (16), pt::text1);
+            }
+
+            return;
+        }
+
         g.fillAll (ui::bg1);
         g.setColour (ui::lineDark);
 
@@ -713,6 +744,69 @@ public:
 
 private:
     int over = INT_MIN;   // the group whose arrow is under the mouse
+};
+
+//==============================================================================
+/** (embedded, a player's mix: Design/10 4.5) the panel at the right: More me, Hears the click, Copy mix from. */
+class MixerPanel::Side final : public Component
+{
+public:
+    Side()
+    {
+        moreMe.labelText = "More me";
+        moreMe.lowest = -MoreMe::range;
+        moreMe.highest = MoreMe::range;
+        moreMe.zeroDb = moreMe.restDb = 0.0f;
+        moreMe.maxStep = 6.0f;
+        click.text = words::clickTickName;
+        copy.text = "Copy mix from...";
+        undo.outlined = false;
+        undo.upper = false;
+        undo.colour = pt::text3;
+        undo.text = "Undo copy";
+
+        for (auto* c : std::initializer_list<Component*> { &moreMe, &click, &copy, &undo })
+            addAndMakeVisible (c);
+    }
+
+    pt::Knob moreMe;
+    pt::Switch click;
+    pt::MenuField copy;
+    pt::Button undo;
+    String moreMeLine, clickLine;
+    Rectangle<int> moreMeText, clickText, copyLabel, line1, line2;
+
+    void paint (Graphics& g) override
+    {
+        pt::drawPanel (g, getLocalBounds());
+        g.setColour (pt::line);
+        g.fillRect (line1);
+        g.fillRect (line2);
+        g.setFont (pt::body());
+        g.setColour (pt::text3);
+        g.drawFittedText (moreMeLine, moreMeText, Justification::centredTop, 2);
+        g.drawFittedText (clickLine, clickText, Justification::centredTop, 2);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (16, 14);
+        moreMe.setBounds (r.removeFromTop (130).withSizeKeepingCentre (110, 130));
+        moreMeText = r.removeFromTop (40);
+        r.removeFromTop (8);
+        line1 = r.removeFromTop (1).expanded (16, 0);
+        r.removeFromTop (16);
+        const auto w = jmin (r.getWidth(), 36 + 8 + pt::width (pt::body().boldened(), click.text) + 4);
+        click.setBounds (r.removeFromTop (24).withSizeKeepingCentre (w, 24));
+        r.removeFromTop (4);
+        clickText = r.removeFromTop (34);
+        r.removeFromTop (8);
+        line2 = r.removeFromTop (1).expanded (16, 0);
+        r.removeFromTop (14);
+        copy.setBounds (r.removeFromTop (pt::controlHeight));
+        r.removeFromTop (6);
+        undo.setBounds (r.removeFromTop (24).withSizeKeepingCentre (110, 24));
+    }
 };
 
 //==============================================================================
@@ -1106,7 +1200,7 @@ void MixerPanel::showCopyMenu()
     menu.addSeparator();
     menu.addItem (2, canUndoCopy() ? words::undoCopyItem (owner->name) : words::undoCopyNothing, canUndoCopy());
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (copyButton),
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (embedded && side != nullptr ? static_cast<Component*> (&side->copy) : static_cast<Component*> (&copyButton)),
                         [safe = SafePointer<MixerPanel> (this), mix = selectedMix] (int chosen)
     {
         if (safe == nullptr || chosen <= 0 || safe->selectedMix != mix)
@@ -1208,6 +1302,102 @@ void MixerPanel::tick()
     for (auto* strip : summaries)   strip->tick();
 
     masterStrip.tick();
+
+    if (embedded && side != nullptr && side->isVisible())
+        if (auto* owner = mixOwner())
+        {
+            side->moreMe.setValue (std::round (moreMe (selectedMix) * 10.0f) / 10.0f);
+
+            if (std::exchange (side->click.on, owner->mixClick) != owner->mixClick)
+                side->click.repaint();
+
+            const auto clickLine = String ("When the band's click is on (K)") + (engine.transport.clickOn.load() ? String() : String (": it is off now"));
+            const auto moreLine = owner->name + "'s own channels, louder than the rest";
+
+            if (side->clickLine != clickLine || side->moreMeLine != moreLine)
+            {
+                side->clickLine = clickLine;
+                side->moreMeLine = moreLine;
+                side->repaint();
+            }
+
+            side->undo.setVisible (canUndoCopy());
+        }
+}
+
+void MixerPanel::setEmbedded (bool yes)
+{
+    embedded = yes;
+    content->ptLook = yes;
+    setWantsKeyboardFocus (! yes);
+
+    if (yes && side == nullptr)
+    {
+        side = std::make_unique<Side>();
+        addChildComponent (*side);
+        side->moreMe.onChange = [this] (float target) { say (setMoreMe (selectedMix, target)); update(); };
+        side->click.onClick = [this]
+        {
+            if (auto* owner = mixOwner())
+                engine.setMixClick (*owner, ! owner->mixClick);
+
+            later();
+        };
+        side->copy.onClick = [this] { showCopyMenu(); };
+        side->undo.onClick = [this] { undoCopy(); update(); };
+        ui::setHelp (side->moreMe, words::moreMeName, "Turns this player's own channels up or down against the rest of their mix, at most 6 dB a move. Nobody else's mix changes.");
+        ui::setHelp (side->click, words::clickTickName, "Whether this player hears the click when the band's click is on. K turns the click on and off for the band.");
+        ui::setHelp (side->copy, "Copy mix from", "Copies each channel's level, pan and mute in another mix into this one. Undo copy puts them back.");
+        stageButton.setButtonText ("Add player");
+        stageButton.onClick = [this] { if (onAddPlayer != nullptr) onAddPlayer(); };
+    }
+
+    rebuild();
+    resized();
+}
+
+std::vector<MixerPanel::OutputRow> MixerPanel::outputRows (int mixId) const
+{
+    // Off first, then the stereo pairs, then the single outputs (same sound in both ears); each says who else plays there:
+    // the rows of the output menu (openOutputMenu), as a list
+    std::vector<OutputRow> rows;
+    const auto current = outputOf (mixId);
+    const auto choices = engine.outputChoices();
+    auto* owner = mixId != 0 ? engine.find (mixId) : nullptr;
+    const auto player = owner != nullptr ? owner->name : String();
+
+    OutputRow off;
+    off.code = -1;
+    off.text = "Off";
+    off.who = words::hearsNothing (player).substring (0, 1).toUpperCase() + words::hearsNothing (player).substring (1);
+    off.chosen = current < 0;
+    rows.push_back (off);
+
+    for (const auto stereo : { true, false })
+        for (const auto code : choices)
+            if (Engine::isStereoOutput (code) == stereo)
+            {
+                OutputRow r;
+                r.code = code;
+                r.stereo = stereo;
+                r.text = stereo ? shortOutput (Engine::outputName (code)) : Engine::outputName (code);
+                const auto names = playingAt (code, mixId);
+                r.who = names.isEmpty() ? String() : "also " + names.joinIntoString (", ");
+                r.chosen = code == current;
+                rows.push_back (r);
+            }
+
+    if (current >= 0 && ! choices.contains (current))
+    {
+        OutputRow r;
+        r.code = current;
+        r.text = words::unavailable (shortOutput (Engine::outputName (current)));
+        r.available = false;
+        r.chosen = true;
+        rows.push_back (r);
+    }
+
+    return rows;
 }
 
 void MixerPanel::collect()
@@ -1322,7 +1512,8 @@ void MixerPanel::rebuild()
     for (auto* b : mixButtons)
     {
         b->onClick = [this, id = b->mixId] { selectMix (id); };
-        addAndMakeVisible (b);
+        addChildComponent (b);
+        b->setVisible (! embedded);
     }
 
     // --- one strip per channel
@@ -1338,6 +1529,7 @@ void MixerPanel::rebuild()
         const auto id = channel.id;
         stripIds.add (id);
         strip->size = ChannelStrip::Size::strip;
+        strip->ptLook = embedded;
         strip->controlRows = true;
         // the meter: after the Main mix level in the Main mix; in a player's mix, before this mix's fader (Design/04 1.4)
         strip->readLevel = [this, id] { auto* c = engine.find (id); return c == nullptr ? 0.0f : mixOwner() != nullptr ? c->sendLevel : c->level; };
@@ -1383,6 +1575,7 @@ void MixerPanel::rebuild()
         const auto groupId = group.ownerId;
         summaryIds.add (groupId);
         strip->size = ChannelStrip::Size::strip;
+        strip->ptLook = embedded;
         strip->controlRows = true;   // (blank: a folded group is a view, not a control; kept so the faders stay in line)
 
         // its meter shows the loudest of the group's channels (in a player's mix, of their meters before the fader)
@@ -1502,7 +1695,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     strip.selected = channel.id == selectedChannel;
     strip.tag = mine ? words::ownTag : String();
     strip.tagColour = owner != nullptr ? colourOf (*owner) : Colour();
-    strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (mine ? 0.20f : 0.07f) : Colour();
+    strip.wash = owner != nullptr && ! embedded ? colourOf (*owner).withAlpha (mine ? 0.20f : 0.07f) : Colour();   // (the tabs: no wash, the tab says whose mix)
     strip.meterHelp = owner != nullptr ? String() : words::mainMeterHelp;
     strip.meterHelpName = {};
     strip.getProperties().set ("meterSource", song ? "" : owner != nullptr ? "sendLevel" : "level");   // (for the test hooks: what readLevel reads)
@@ -1665,7 +1858,7 @@ void MixerPanel::fillSummary (ChannelStrip& strip, const Group& group)
     strip.identity = group.colour;
     strip.selected = false;
     strip.tag.clear();
-    strip.wash = owner != nullptr ? colourOf (*owner).withAlpha (group.ownerId == owner->id ? 0.20f : 0.07f) : Colour();
+    strip.wash = owner != nullptr && ! embedded ? colourOf (*owner).withAlpha (group.ownerId == owner->id ? 0.20f : 0.07f) : Colour();
     strip.standby = metered > 0 && standby == metered;
     strip.quiet = live > 0 && std::count_if (group.channels.begin(), group.channels.end(), [this] (int index)
                   {
@@ -2052,6 +2245,60 @@ StringArray MixerPanel::bandFacts() const
 //==============================================================================
 void MixerPanel::paint (Graphics& g)
 {
+    if (embedded)   // Design/10 4.5 and 5: the strips on a panel, the mix named over them; a player's side panel paints itself
+    {
+        g.fillAll (pt::bg2);
+        pt::drawPanel (g, card);
+        auto* owner = mixOwner();
+        auto band = bandArea.reduced (16, 0);
+        const auto name = owner != nullptr ? words::mixOf (owner->name) : words::mainMixName;
+        pt::drawLabel (g, name, band, pt::text1);
+        band.removeFromLeft (pt::width (pt::label(), name.toUpperCase()) + 12);
+
+        if (const auto warning = outputWarning (selectedMix); warning.isNotEmpty())
+        {
+            const auto w = jmin (band.getWidth(), pt::width (pt::body(), warning) + 16);
+            auto right = band.removeFromRight (w);
+            g.setColour (pt::warn);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) right.getX() + 3.0f, (float) right.getCentreY() }));
+            g.setFont (pt::body());
+            g.drawText (warning, right.withTrimmedLeft (12), Justification::centredLeft, true);
+            band.removeFromRight (12);
+        }
+
+        g.setFont (pt::body());
+
+        if (owner != nullptr)
+        {
+            const auto first = "What " + owner->name + " hears in their headphones. ";
+            g.setColour (pt::text3);
+            g.drawText (first, band, Justification::centredLeft, true);
+            band.removeFromLeft (pt::width (pt::body(), first));
+            g.setColour (pt::text1);
+            g.setFont (pt::body().boldened());
+            g.drawText ("Nobody else's mix changes.", band, Justification::centredLeft, true);
+        }
+        else
+        {
+            auto facts = bandFacts();
+            facts.remove (0);
+            facts.insert (0, "What the room hears");
+            g.setColour (pt::text3);
+            const auto off = panOffLine();
+            g.drawText (facts.joinIntoString (String::fromUTF8 (" \xc2\xb7 ")) + (off.isNotEmpty() ? String::fromUTF8 (" \xc2\xb7 ") + off : String()), band, Justification::centredLeft, true);
+        }
+
+        if (channels.empty() && ! emptyArea.isEmpty())
+        {
+            pt::drawLabel (g, "No players yet", emptyArea.withHeight (24), pt::text1, Justification::centred, pt::font (16.0f, ui::Weight::bold));
+            g.setColour (pt::text3);
+            g.setFont (pt::body());
+            g.drawFittedText ("Add the first player: say what they play, then plug them in.", emptyArea.withTrimmedTop (30).withHeight (22), Justification::centred, 2, 1.0f);
+        }
+
+        return;
+    }
+
     g.fillAll (ui::bg1);
     auto* owner = mixOwner();
 
@@ -2197,6 +2444,46 @@ void MixerPanel::paint (Graphics& g)
 void MixerPanel::resized()
 {
     auto area = getLocalBounds();
+
+    if (embedded)
+    {
+        const auto player = mixOwner() != nullptr;
+        area.reduce (16, 0);
+        area.removeFromBottom (14);
+        sideArea = player ? area.removeFromRight (sideWidth) : Rectangle<int>();
+
+        if (player)
+            area.removeFromRight (12);
+
+        card = area;
+        side->setVisible (player);
+        side->setBounds (sideArea);
+        area.reduce (0, 4);
+        bandArea = area.removeFromTop (36);
+        area.reduce (16, 0);
+        area.removeFromBottom (8);
+
+        for (auto* c : std::initializer_list<Component*> { moreMeControl.get(), &copyButton, outputBox.get(), clickTick.get(), mixMenu.get(), &masterStrip })
+            c->setVisible (false);
+
+        for (auto* b : mixButtons)
+            b->setVisible (false);
+
+        pinArea = {};
+        viewport.setBounds (area);
+        layoutStrips();
+
+        const auto empty = channels.empty();
+        viewport.setVisible (! empty);
+        stageButton.setVisible (empty && onAddPlayer != nullptr);
+        emptyArea = empty ? area.withSizeKeepingCentre (jmin (460, area.getWidth() - 40), 100) : Rectangle<int>();
+
+        if (empty)
+            stageButton.setBounds (emptyArea.withTrimmedTop (62).withHeight (pt::controlHeight).withSizeKeepingCentre (120, pt::controlHeight));
+
+        repaint();
+        return;
+    }
 
     // --- the toolbar: the mix selector at the left, then More me and Copy mix from; room for Record take at the right
     auto bar = area.removeFromTop (barHeight).withTrimmedBottom (1).reduced (8, 0);
@@ -2524,7 +2811,7 @@ void MixerPanel::layoutStrips()
 
 void MixerPanel::mouseDown (const MouseEvent& e)
 {
-    if (bandArea.contains (e.getPosition()) && mixOwner() != nullptr)
+    if (! embedded && bandArea.contains (e.getPosition()) && mixOwner() != nullptr)
         select (-1);   // (the mix itself: its pinned strip)
 }
 

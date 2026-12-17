@@ -32,6 +32,7 @@ public:
     bool roomFull() const;                       // the adding page shows "The Small room is full" in place of the tiles (R4)
     void addKind (InstrumentType, bool acoustic);
     bool adding() const                          { return page == Page::add; }
+    Page currentPage() const                     { return page; }
     bool settingUp() const                       { return newId != 0; }   // somebody just added, not yet Done
     void finishAdding();                         // Done, Finish later, or the Stage went elsewhere
     bool escape();                               // the list closes, or the adding. False: there was nothing to close

@@ -33,6 +33,19 @@ public:
     void selectMix (int ownerId);      // 0 = the Main mix
     int selected() const               { return selectedChannel > 0 && selectedChannel != Engine::studioChannelId ? selectedChannel : 0; }   // the instrument selected, if any
     void selectChannel (int channelId) { select (channelId); }   // (the selection handed across from the Stage)
+    /*  EMBEDDED in the player-tab Stage (docs/stage-tabs-plan.md 3.3; Design/10-player-tabs.md 4.5 and 5): no toolbar, no
+        mix selector, no Output menu, no pinned strip, no "Go to Stage"; the strips in the Stage's look on a panel, and for a
+        player's mix a panel at the right with More me, Hears the click and Copy mix from. The mix is chosen by the Stage
+        (selectMix). Everything else is the same code. */
+    void setEmbedded (bool);
+    bool isEmbedded() const            { return embedded; }
+    static constexpr int sideWidth = 250;
+    /** Where each mix plays (Design/10 4.6, 5): the rows of the Output and Hears through lists, the same rules as the menu. */
+    struct OutputRow { int code = -1; String text, who; bool stereo = false, available = true, chosen = false, header = false; };
+    std::vector<OutputRow> outputRows (int mixId) const;
+    void chooseOutputFor (int mixId, int outputCode)   { chooseOutput (mixId, outputCode); }
+    String outputWarningOf (int mixId) const           { return outputWarning (mixId); }
+    std::function<void()> onAddPlayer;   // (embedded) the empty band's button
     void openOutputMenu();             // Output / Hears through's menu, for the mix shown (the Stage's "No headphones chosen" opens it)
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
@@ -178,6 +191,10 @@ private:
     int headLines = 1;
     TextButton stageButton { "Go to Stage" };
 
+    bool embedded = false;
+    class Side;
+    std::unique_ptr<Side> side;                // (embedded, a player's mix) More me, Hears the click, Copy mix from
+    Rectangle<int> card, sideArea;             // (embedded) the strips' panel and the side panel
     std::set<int> tooLoudMixes;              // the mixes showing them now
     bool limShown = false;                   // the pinned strip's Lim, as drawn
     String hint;                             // the one-time line at the band's right end (the first Main mix pan), while it shows

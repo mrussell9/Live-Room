@@ -82,6 +82,7 @@ public:
     Colour tagColour;                    // its colour (transparent: the identity colour)
     Colour identity { ui::text3 };       // the stripe along the plate (and the tag's colour)
     bool selected = false;
+    bool ptLook = false;                 // drawn in the player-tab Stage's look (StageLook.h): charcoal, a lit white cap, a white meter
     bool standby = false;                // not sounding: everything but the plate is dimmed and the meter is off
     bool standbyKeepsFader = false;      // on standby the fader still sets its level (drawn dimmed): the Mixes tab, the one home of levels
     bool quiet = false;                  // muted: the name and the meter are dimmed
