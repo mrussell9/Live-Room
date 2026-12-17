@@ -1432,16 +1432,20 @@ void Remote::answer (StreamingSocket& socket)
     else if (method == "GET" && path == "/log")
     {
         // who has been in touch lately, for working out why a phone can't connect
+        // The text is made under the lock and sent after it is let go: a slow
+        // phone must not hold up phonesSeen(), which the Stage asks while it paints.
         String text;
-        const ScopedLock sl (logLock);
-        const auto now = Time::getCurrentTime();
+        {
+            const ScopedLock sl (logLock);
+            const auto now = Time::getCurrentTime();
 
-        text << "Devices polling (seconds since last heard):\n";
+            text << "Devices polling (seconds since last heard):\n";
 
-        for (const auto& [address, when] : lastSeen)
-            text << "  " << address << "  " << String ((now - when).inSeconds(), 1) << "\n";
+            for (const auto& [address, when] : lastSeen)
+                text << "  " << address << "  " << String ((now - when).inSeconds(), 1) << "\n";
 
-        text << "\nRecent requests:\n" << recent.joinIntoString ("\n") << "\n";
+            text << "\nRecent requests:\n" << recent.joinIntoString ("\n") << "\n";
+        }
         replyText (socket, "200 OK", "text/plain; charset=utf-8", text);
     }
     else if (method == "POST" && path == "/cmd")

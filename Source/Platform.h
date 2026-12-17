@@ -10,8 +10,8 @@
       Windows  Source/win/PlatformWin.cpp (the plan's step W1: some are stubs yet, and each says which step writes it)
 
     Three parts: (1) what the shared code calls, so every system answers it; (2) platform::, the same, gathered here
-    from lines that today still stand in Amp.cpp, Remote.cpp, StageArt.cpp and AmpPage.cpp (the plan's step S4 puts
-    those lines behind these); (3) what only the Mac's own files call. And a part (4), which only a Windows build
+    from lines that today still stand in Amp.cpp, Remote.cpp and AmpPage.cpp (the plan's step S4 puts those lines
+    behind these; StageArt.cpp, once among them, went with the old Stage); (3) what only the Mac's own files call. And a part (4), which only a Windows build
     sees: what the shared code asks inside its own `#if JUCE_WINDOWS`.
 
     Written with juce:: in full and with nothing but JuceHeader.h, so that an Objective-C++ file, where JUCE's

@@ -3933,8 +3933,8 @@ void Engine::save()
     const auto began = Time::getMillisecondCounterHiRes();
     const ScopeGuard timed { [this, began] { lastSaveMs = Time::getMillisecondCounterHiRes() - began; } };
 
-    // The first save of a band read from before places: the file as it was is kept once, beside it, before it is written over.
-    // An earlier backup is never replaced (the oldest is the one from before places).
+    // The first save of a band read from before the player tabs: the file as it was is kept once, beside it, before it is
+    // written over. An earlier backup is never replaced (the oldest is the one from before the player tabs).
     const auto sessionFile = dataDir.getChildFile ("session.xml");
     auto writeSession = true;
 
@@ -4018,19 +4018,21 @@ void Engine::save()
 
 /** Takes the rooms' attributes out of a band file, its scenes included (stageRoom and roomNotChosen on the band and
     every Band, station, ampHead, ampCab and ampBoard on every Member): what the rooms and the amp looks kept, gone with
-    them (docs/stage-tabs-plan.md c1, c2). Says whether there were any. */
+    them (docs/stage-tabs-plan.md c1, c2). Only the root, Band and Member elements are touched: a plugin's own settings
+    further down may use the same names for something else. Says whether there were any. */
 static bool passOverRoomAttributes (XmlElement& root)
 {
     static const char* const old[] { "stageRoom", "roomNotChosen", "station", "ampHead", "ampCab", "ampBoard" };
     auto found = false;
     std::function<void (XmlElement&)> clean = [&] (XmlElement& e)
     {
-        for (auto* name : old)
-            if (e.hasAttribute (name))
-            {
-                e.removeAttribute (name);
-                found = true;
-            }
+        if (&e == &root || e.hasTagName ("Band") || e.hasTagName ("Member"))
+            for (auto* name : old)
+                if (e.hasAttribute (name))
+                {
+                    e.removeAttribute (name);
+                    found = true;
+                }
 
         for (auto* child : e.getChildIterator())
             clean (*child);

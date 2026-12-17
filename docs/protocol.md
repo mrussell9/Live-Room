@@ -218,7 +218,7 @@ Results: `/cmd` returns before the command runs. Commands that need an answer ca
 
 ## 9. Phone versus desktop
 
-A phone can change: which instrument is live, each instrument's volume, mute, input, how its amp looks in the rooms (picture only), plugin, plugin parameters, presets and programs, the player's monitor mix (sends: level, pan and mute in that mix; mix level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
+A phone can change: which instrument is live, each instrument's volume, mute, input, plugin, plugin parameters, presets and programs, the player's monitor mix (sends: level, pan and mute in that mix; mix level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
 
 Desktop only (no phone command): master volume, the Main mix pan, main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix. A phone can set No amp and Tone King's colour (`amp`); the Amp page's own looks of an amp sound are the desktop's. What is on Neural Amp Modeler's pedal board, and making, saving and deleting pedals, are the desktop's (section 7); a pedal's switch and knobs are ordinary plugin parameters.
 

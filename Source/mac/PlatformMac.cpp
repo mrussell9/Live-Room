@@ -6,9 +6,9 @@
 #include <sys/sysctl.h>
 
 /*  The Mac's bodies of Platform.h's part (2), platform:: (docs/windows-port-plan.md, step S2). Each does what the
-    lines it was gathered from do, by the same system call: StageArt.cpp and AmpPage.cpp (the bundle's Resources),
-    Amp.cpp and Remote.cpp (SHA-256 by CommonCrypto), Amp.cpp's costPercentOf and referencePercentAlone (the measuring
-    priority) and Library::macModel, StageArt.cpp's footprint. Until the plan's step S4 puts those lines behind these,
+    lines it was gathered from do, by the same system call: AmpPage.cpp (the bundle's Resources), Amp.cpp and
+    Remote.cpp (SHA-256 by CommonCrypto), Amp.cpp's costPercentOf and referencePercentAlone (the measuring priority)
+    and Library::macModel; the footprint once came from StageArt.cpp, gone with the old Stage. Until the plan's step S4 puts those lines behind these,
     only `--test-platform` calls them. The Mac's bodies of parts (1) and (3) are where they were: Snapshot.mm,
     PluginScreen.mm and PluginScreen.cpp.
 */

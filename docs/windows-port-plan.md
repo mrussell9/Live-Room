@@ -11,6 +11,8 @@ Planned by the architect, 2026-12-14, on the owner's decision of the same day. *
 - **`Source/PluginPedals.*` and `Tests/stage_pedals.py`, `plugin_pedals.py` are gone** (`762ffcf`). `CMakeLists.txt` lost that source line: expect it in the merge.
 - **Not yet done, and they will reach `windows`:** the embed trial (`Source/PluginEmbedTrial.*`, with `Source/win/PluginEmbedTrialWin.cpp`), cleanup step 6; and the first room's position fields (`pickSpot` in `Engine.cpp`, next to Windows lines), step 7. Both wait until `windows` has next been merged into `devel`, and the Windows session is told the day they land (`docs/cleanup-old-stage.md` section 6).
 
+**Changed on `stage-tabs`, 2026-12-17 (for the Windows session at the merge that brings it).** The Stage is now one tab per player (`Design/10-player-tabs.md`, `docs/stage-tabs-plan.md`). The room pictures and everything that drew them are gone (`3881a42`, step c1): `Source/StageArt.cpp`, `StageArt.h` and the Windows twin `Source/win/StageArtWin.cpp`, with their lines in `CMakeLists.txt`. **Windows must take these deletions at the merge**, not keep its own twin: nothing calls it any more. Section 2.3 and step S3 have nothing left to do; every other mention of `StageArt` below is history (marked *gone on stage-tabs*).
+
 ## 1. The plan in one page
 
 1. **Do it in two milestones.** Milestone 1, for the owner alone: *it compiles and opens, the built-in amp plays through ASIO, a phone connects by its address.* The rooms are drawn plain (no room picture yet), other makers' plugins open in their own window, there is no QR code. Milestone 2, what a friend can be handed: the room pictures, the first-run audio setup in plain words, the QR code, a take recorded and played back in time, a zip with a README.
@@ -61,11 +63,13 @@ Planned by the architect, 2026-12-14, on the owner's decision of the same day. *
 | `SuperiorState.cpp:2`, 261, 596, 1242, 684, 730 | `sqlite3.h` (macOS's own library); Toontrack's folders under `~/Library` and `/Library`; `ssize_t` | It must compile; it need not find anything. Link Windows' own SQLite (`winsqlite3`, part of Windows 10 and its SDK; from memory, to be verified) or SQLite's single public-domain source file in `third_party`. The folders are simply not there, so no kit lists. `ssize_t` becomes a standard type |
 | `Presets.cpp:175` | Neural DSP's preset folders under `/Library/Audio/Presets` | Not there on Windows, so no Neural DSP presets are listed. The built-in amp's presets (`amp::presetFiles`) are in the data folder and are not affected |
 | `Engine.cpp:1984` (`toneKingPluginColour`) | A Neural DSP settings file under `Application Support` | Nothing: it already answers -1 when the file is not there |
-| `StageArt.cpp:788`, `AmpPage.cpp:927` | Pictures read from `Contents/Resources/...` inside the app bundle | One function, "where the app's pictures are": on Windows a `Resources` folder beside `Live Room.exe` (section 7.3) |
+| `StageArt.cpp:788` (*gone on stage-tabs*), `AmpPage.cpp:927` | Pictures read from `Contents/Resources/...` inside the app bundle | One function, "where the app's pictures are": on Windows a `Resources` folder beside `Live Room.exe` (section 7.3) |
 | About 25 visible sentences in `Source/` and 10 in `Assets/remote.html` | "this Mac", "at the Mac", "Show in Finder", "the Mac's own speakers" | Section 8, W7. The newer glossary entries already say "this computer" |
 | `StudioSheets.cpp:274` to 282 | A folder shown with `~` for the home folder | The whole path on Windows. Small |
 
 ### 2.3 The room pictures: the largest piece the brief did not name
+
+*Gone on stage-tabs (2026-12-17): `StageArt.cpp` and `StageArtWin.cpp` are deleted and nothing in this section is left to do. Kept as it was planned.*
 
 `Source/StageArt.cpp` (1965 lines) decodes and composes the two rooms' pictures with CoreGraphics and ImageIO: about 110 lines that call them, in three stretches (806 to 1263, 1570 to 1605, 1666 to 1732). It also includes two of JUCE's private Mac headers (`juce_CFHelpers_mac.h`, `juce_ImagePixelDataNativeExtensions.h`, lines 14 to 19) so that a picture kept in memory of its own (`mmap`, line 945) is drawn without a copy, and reads the app's memory use through `mach` (`footprint`, line 793). None of this compiles on Windows. `docs/architecture.md` section 4.2 says why it is built that way: the rooms' memory budget.
 
@@ -83,7 +87,7 @@ Planned by the architect, 2026-12-14, on the owner's decision of the same day. *
 | `project (... LANGUAGES C CXX OBJCXX)` | `OBJCXX` only on Apple (`enable_language` inside `if(APPLE)`) |
 | `CMAKE_OSX_DEPLOYMENT_TARGET` | Stays; ignored off Apple |
 | `juce_add_gui_app` | Works on Windows as it is. The bundle id and the microphone text are ignored there; the icon becomes the exe's (JUCE's CMake does this; not tried) |
-| The three `.mm` sources, `PluginScreen.cpp`, `PluginEmbedTrial.cpp`, `StageArt.cpp` | Apple only. Windows: `Source/win/PlatformWin.cpp`, `Source/win/StageArtWin.cpp` |
+| The three `.mm` sources, `PluginScreen.cpp`, `PluginEmbedTrial.cpp`, `StageArt.cpp` (*gone on stage-tabs*) | Apple only. Windows: `Source/win/PlatformWin.cpp`, `Source/win/StageArtWin.cpp` (*gone on stage-tabs*) |
 | The asset mirror (`POST_BUILD`, `cmake/mirror_folder.cmake`) | `$<TARGET_BUNDLE_CONTENT_DIR>` is Apple's. On Windows: `$<TARGET_FILE_DIR:LiveRoom>/Resources/stage` and so on. The script's guard accepts only `.../(build-drums|build)/....app/Contents/Resources/<name>`: add the Windows shape, still only under those two build folders |
 | `juce_add_binary_data` | Nothing. Since 2026-12-15 it holds four files only (`appicon.png`, `remote.html`, `stage/credits.json`, `software_credits.json`): the first room's pictures left it (`29d940f`) |
 | `LiveRoomNam`: `-w`; `Amp.cpp`'s `-isystem` options | The Windows spellings. The rule that only `Amp.cpp` sees Core's and Eigen's headers stays |
@@ -330,7 +334,7 @@ A "session" is one focused working session of an agent with the owner in reach, 
 | P1 | The owner's points 1 to 5 (section 11) answered | The owner | |
 | S1 | `CMakeLists.txt` by platform (2.4), no change to what the Mac builds; `.gitattributes` | architect specifies, plugin-host builds | 0.5 |
 | S2 | `Source/Platform.h`: the native functions that today are declared here and there (`Engine.h:32` to 36, `Remote.h:6`, `PlayerScreen.cpp:9`, `PluginScreen.h:226` to 244) in one header, with "where the app's pictures are", SHA-256, the measuring priority, the computer's model, the memory figure. The Mac's bodies stay where they are | plugin-host | 0.5 |
-| S3 | `StageArt.cpp` split in two (2.3) | ux-designer (the Stage's code) | 1 |
+| S3 | `StageArt.cpp` split in two (2.3; *gone on stage-tabs*, nothing to do) | ux-designer (the Stage's code) | 1 |
 | S4 | The few lines of 2.2 in `Engine.cpp`, `Engine.h`, `SecondInput.h`, `Main.cpp`, `Remote.cpp`, `Amp.cpp` put behind the functions of S2 or `#if JUCE_PLUGINHOST_AU` | audio-engine (engine), companion-sync (`Remote.cpp`), plugin-host (`Amp.cpp`) | 1 |
 
 Each of S1 to S4 is one small commit on `devel`, built in `build-drums` on the Mac, with the tests of what it touched run once (the builder's rule in `CLAUDE.md`). S3 waits for today's uncommitted changes to `StageArt.cpp`. The Windows session can begin W0 and W1 while S3 and S4 are still on their way, and will find what they missed.
