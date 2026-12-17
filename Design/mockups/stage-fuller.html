@@ -509,11 +509,50 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .narrow .tab{min-width:176px}
 .tab.compact .tn{padding-right:0}
 .narrow .tab.compact{min-width:0}
+
+/* ===== Revision D: AMP or DI, and effects ===== */
+.modesw{display:flex;background:var(--pt-bg-1);border-radius:8px;padding:3px;gap:3px;flex:none}
+.modesw span{flex:1;height:32px;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:6px;font-size:12px;font-weight:700;letter-spacing:.14em;color:var(--pt-text-3);cursor:pointer}
+.modesw span.on{background:var(--pt-bg-5);color:var(--pt-text-1);box-shadow:inset 0 0 0 1.5px var(--pt-text-1)}
+.cc{display:flex;flex-direction:column}
+.cc .wire{margin-left:17px;height:10px}
+.cc .node{padding:0 8px}
+.slot{border-radius:var(--pt-r-ctl);padding:9px 10px;display:flex;align-items:center;gap:10px;border:1.5px solid transparent;background:var(--pt-bg-4);cursor:pointer}
+.slot.on{border-color:var(--pt-text-1);background:var(--pt-bg-5)}
+.slot .sn{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.slot .sn b{color:var(--pt-text-1);font-size:var(--pt-fs-name);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .sn span{font-size:11.5px;color:var(--pt-text-3);white-space:nowrap}
+.slot.di{background:var(--pt-bg-1);border:1.5px solid var(--pt-line-2);cursor:default}
+.slot.di .dib{font-size:15px;font-weight:800;letter-spacing:.14em;color:var(--pt-text-1);width:34px;height:34px;border-radius:6px;background:var(--pt-bg-3);display:flex;align-items:center;justify-content:center;flex:none}
+.slot .lk{color:var(--pt-text-3)}
+.slot .ib{width:24px;height:24px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--pt-text-3);flex:none}
+.slot .ib.pwr{background:var(--pt-bg-2);color:var(--pt-ok)}
+.fxh{display:flex;align-items:center;gap:8px;padding:2px 2px 6px;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-3)}
+.fxh .cap{margin-left:auto;letter-spacing:0;text-transform:none;font-size:11px}
+.fxlist{display:flex;flex-direction:column;gap:6px}
+.fxlist .slot{padding:7px 8px}
+.fxlist .addslot.open{border-color:var(--pt-text-1);color:var(--pt-text-1);border-style:solid;background:var(--pt-bg-4)}
+.addmenu{position:absolute;z-index:6;width:250px;background:#1e1e1e;border:1px solid #3a3a3a;border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.65);padding:6px}
+.addmenu .mh{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-3);padding:6px 8px 4px}
+.addmenu .mi{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:5px;color:var(--pt-text-1);font-size:13px}
+.addmenu .mi.hov{background:var(--pt-bg-5)}
+.addmenu .mi.off{color:var(--pt-text-off)}
+.addmenu .sep{height:1px;background:var(--pt-line-2);margin:5px 4px}
+.ph4{display:flex;align-items:center;gap:12px;height:34px;flex:none}
+.ph4 .pn{display:flex;flex-direction:column;min-width:0}
+.ph4 .pn b{font-size:15px;color:var(--pt-text-1);font-weight:600;white-space:nowrap}
+.ph4 .preset{margin:0 0 0 auto}
+.ph4 .preset .field{width:220px}
+.pwin{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.pwin .frame{height:100%;aspect-ratio:1280/900;max-width:100%;border-radius:6px;background:repeating-linear-gradient(135deg,#151515 0 14px,#131313 14px 28px);border:1px solid #2c2c2c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:30px;color:var(--pt-text-3)}
+.pwin .frame b{font-size:17px;color:var(--pt-text-2);font-weight:600}
+.qdi{font-size:9px;font-weight:800;letter-spacing:.1em;color:var(--pt-text-2);border:1px solid var(--pt-line-2);border-radius:3px;padding:0 4px;line-height:14px;flex:none}
+.field .tag{margin-left:4px}
 </style></head>
 <body>
 <div id="review">
   <b>Review controls (not part of the design)</b>
-  <label>Screen <select id="rscreen"><option value="main-mix">Main mix: Mix</option><option value="main-output">Main mix: Output</option><option value="mike-input">Mike: Input</option><option value="mike-mix">Mike: Mix</option><option value="mike-output">Mike: Output</option><option value="yash-input-no-plugin">Yash: Input, no plugin</option><option value="yash-plugins-empty">Yash: Plugins, no plugin</option><option value="band">Band: quick cards</option></select></label>
+  <label>Screen <select id="rscreen"><option value="main-mix">Main mix: Mix</option><option value="main-output">Main mix: Output</option><option value="mike-input">Mike: Input</option><option value="mike-mix">Mike: Mix</option><option value="mike-output">Mike: Output</option><option value="yash-input-no-plugin">Yash: Input, no plugin</option><option value="yash-plugins-empty">Yash: Plugins, no plugin</option><option value="band">Band: quick cards</option><option value="sam-plugins">Sam: Plugins, DI</option><option value="mike-plugins">Mike: Plugins, AMP</option><option value="sam-input">Sam: Input, DI</option></select></label>
   <label>Window <select id="rsize"><option value="1440x900">1440 x 900</option><option value="1240x760">1240 x 760</option><option value="1920x1080">1920 x 1080</option></select></label>
   <label><input type="checkbox" id="rsix"> Six players (adds Lea and Tom)</label>
   <label><input type="checkbox" id="rclash"> Ana also on outputs 3-4</label>
@@ -554,6 +593,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
  <symbol id="s-metro" viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="m12 15 5-8"/></symbol>
  <symbol id="s-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
  <symbol id="s-cable" viewBox="0 0 24 24"><path d="M4 12h6M14 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+ <symbol id="s-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+ <symbol id="s-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
 </defs></svg>
 <script>
 const ID = {guitar:'var(--pt-id-guitar)',bass:'var(--pt-id-bass)',drums:'var(--pt-id-drums)',keys:'var(--pt-id-keys)',vocals:'var(--pt-id-vocals)',other:'var(--pt-id-other)'};
@@ -565,14 +606,14 @@ const fmtDb = d => (d>0?'+':'') + d.toFixed(1);
 /* The made-up band (the same as the built Stage's test band). Outputs: an interface with ten outputs. */
 const BAND = [
  {id:'mike', name:'Mike', kind:'guitar', out:'3-4', mixLevel:-4.0, moreMe:2.0, click:true,
-  inst:[{n:'Electric', long:'Electric guitar', type:'guitar', live:true, input:1, plugin:'Neural Amp Modeler', tag:'AMP', preset:'Crunch rhythm', in:-14.2, inLv:.70, send:.62, main:-3.0, pan:-0.2},
-        {n:'Acoustic', long:'Acoustic guitar', type:'guitar', standby:true, input:2, plugin:null, in:null, inLv:0, send:0, main:-3.0, pan:0}]},
- {id:'sam', name:'Sam', kind:'bass', out:'5-6', inst:[{n:'Bass', long:'Bass', type:'bass', live:true, input:3, plugin:'Neural Amp Modeler', send:.55, main:-2.0, pan:0}]},
+  inst:[{n:'Electric', long:'Electric guitar', type:'guitar', live:true, input:1, plugin:'Neural Amp Modeler', tag:'AMP', preset:'Crunch rhythm', mode:'amp', fx:['Delay','Reverb'], in:-14.2, inLv:.70, send:.62, main:-3.0, pan:-0.2},
+        {n:'Acoustic', long:'Acoustic guitar', type:'guitar', standby:true, input:3, plugin:null, in:null, inLv:0, send:0, main:-3.0, pan:0}]},
+ {id:'sam', name:'Sam', kind:'bass', out:'5-6', inst:[{n:'Bass', long:'Bass', type:'bass', live:true, input:2, plugin:'Neural Amp Modeler', mode:'di', fx:['Compressor','Reverb'], in:-12.6, inLv:.76, send:.55, main:-2.0, pan:0}]},
  {id:'yash', name:'Yash', kind:'drums', out:'7-8', inst:[{n:'Drums', long:'Drums', type:'drums', live:true, midi:'Drum module (USB)', plugin:'', send:0, main:0.0, pan:0}]},
  {id:'ana', name:'Ana', kind:'keys', out:null, inst:[{n:'Keys', long:'Keys', type:'keys', live:true, midi:'Keyboard (USB)', plugin:'Piano plugin', send:.48, main:-6.0, pan:0.3},
         {n:'Mic', long:'Microphone', type:'vocals', live:true, mic:true, input:4, plugin:null, send:.40, main:-2.5, pan:0}]},
 ];
-const SCREENS = {'main-mix':['main','mix'],'main-output':['main','output'],'mike-input':['mike','input'],'mike-mix':['mike','mix'],'mike-output':['mike','output'],'yash-input-no-plugin':['yash','input'],'yash-plugins-empty':['yash','plugins'],'band':['band','band']};
+const SCREENS = {'main-mix':['main','mix'],'main-output':['main','output'],'mike-input':['mike','input'],'mike-mix':['mike','mix'],'mike-output':['mike','output'],'yash-input-no-plugin':['yash','input'],'yash-plugins-empty':['yash','plugins'],'band':['band','band'],'sam-plugins':['sam','plugins'],'mike-plugins':['mike','plugins'],'sam-input':['sam','input']};
 const S = {screen:'mike-input', w:1440, h:900, clash:false, unplugged:false, six:false};
 const EXTRA = [{id:'lea', name:'Lea', kind:'vocals', inst:[{n:'Vocals', type:'vocals'}]},{id:'tom', name:'Tom', kind:'guitar', inst:[{n:'Guitar', type:'guitar'},{n:'Keys', type:'keys'}]}];
 const PLAYERS = () => S.six ? BAND.concat(EXTRA) : BAND;
@@ -594,11 +635,11 @@ function tabs(){
   const sub = {mike:'Electric',sam:'<span class="warnc">Bass clipped</span>',yash:'<span class="warnc">No plugin</span>',ana:'<span class="warnc">No headphones chosen</span>',lea:'<span class="mutec">Muted for everyone</span>',tom:'<span class="warnc">Too loud</span>'};
   const lv = {mike:[.62],sam:[.55],yash:[0],ana:[.48,.4],lea:[0],tom:[.5]};
   const warnm = {sam:S.screen==='band',yash:1,ana:1,tom:1};
-  if (S.screen!=='band') sub.sam = 'Bass';
+  if (S.screen!=='band') sub.sam = 'Bass · DI';
   const tab = S.screen==='band' ? 'band' : S.screen.split('-')[0];
   const pl = PLAYERS(), n = pl.length + 2;
   const cmain = S.w < 1400 || n*206 + 160 > S.w, call = 2*130 + pl.length*(S.w<1400?182:206) + 160 > S.w;
-  const go = {mike:'mike-input',yash:'yash-input-no-plugin'};
+  const go = {mike:'mike-input',sam:'sam-input',yash:'yash-input-no-plugin'};
   return `<div class="tabs"><div class="tab main${tab==='band'?' on':''}${cmain?' compact':''}" style="--id:var(--pt-text-1)" data-screen="band"><div class="ti">${ic('i-band',17)}</div><div class="tn"><b>Band</b><span>${pl.length} players</span></div></div>
     <div class="tab main${tab==='main'?' on':''}${cmain?' compact':''}" style="--id:var(--pt-text-1)" data-screen="main-mix"><div class="ti">${ic('i-main',18)}</div><div class="tn"><b>Main mix</b><span>Speakers</span></div><div class="tm"><i><b style="height:17px"></b></i><i><b style="height:16px"></b></i></div></div>
     <div class="scroll">${pl.map(p=>`<div class="tab${tab===p.id?' on':''}${call?' compact':''}" style="--id:${ID[p.kind]}" data-screen="${go[p.id]||''}"><div class="ti">${ic(ICON[p.inst[0].type],18)}${warnm[p.id]?'<span class="warnmark"></span>':''}</div><div class="tn"><b>${p.name}</b><span>${sub[p.id]}</span></div><div class="tm">${lv[p.id].map(l=>`<i><b style="height:${Math.round(l*26)}px"></b></i>`).join('')}</div></div>`).join('')}</div>
@@ -615,9 +656,9 @@ function pageRow(p, page){
       <div class="utils"><div class="kl" style="display:flex;flex-direction:column;align-items:flex-end;gap:2px"><span class="lbl">Speakers</span><span class="cap">Outputs 1-2 · Speaker volume <span class="val">-1.5</span> dB</span></div></div></div>`;
   }
   const sel = p.inst[0];
-  const subs = {input: sel.midi||('Input '+sel.input), plugins: sel.plugin===''?'No plugin':sel.plugin, mix: p.name+"'s mix", output: p.out?'Outputs '+p.out:'No headphones'};
+  const subs = {input: sel.midi||('Input '+sel.input), plugins: sel.plugin===''?'No plugin':sel.mode==='di'?'DI · '+sel.fx.length+' effects':sel.plugin, mix: p.name+"'s mix", output: p.out?'Outputs '+p.out:'No headphones'};
   const warn = {plugins: sel.plugin==='', output: !p.out};
-  const scr = x => p.id==='mike' ? {input:'mike-input',mix:'mike-mix',output:'mike-output'}[x] || '' : p.id==='yash' ? {input:'yash-input-no-plugin',plugins:'yash-plugins-empty'}[x] || '' : '';
+  const scr = x => p.id==='sam' ? {input:'sam-input',plugins:'sam-plugins'}[x] || '' : p.id==='mike' ? {input:'mike-input',plugins:'mike-plugins',mix:'mike-mix',output:'mike-output'}[x] || '' : p.id==='yash' ? {input:'yash-input-no-plugin',plugins:'yash-plugins-empty'}[x] || '' : '';
   const pg = (x) => `<button class="pg${page===x[0]?' on':''}" data-screen="${scr(x[0])}">${warn[x[0]]?'<span class="pdot"></span>':''}<svg class="ic" width="28" height="28"><use href="#${x[2]}"/></svg><b>${x[1]}</b><small class="${warn[x[0]]?'warnc':''}">${subs[x[0]]}</small></button>`;
   const chips = p.inst.map((i,n) => `<div class="chip${n===0?' on':''}${i.standby?' sb':''}" style="--id:${ID[i.type]}"><span class="ci">${ic(ICON[i.type],16)}</span><span class="cn">${i.n}</span>${i.standby?'<small class="cn">standby</small>':`<span class="cm"><b style="height:${Math.round((i.send||0)*16)}px"></b></span>`}${i.plugin===''?'<span class="wd"></span>':''}</div>`).join('');
   return `<div class="pages">
@@ -687,12 +728,13 @@ function mikeInput(){
       <div style="display:flex;align-items:center;gap:10px;margin-top:auto"><div class="cliplight"><i></i></div><div><div class="lbl" style="font-size:11px">Clip</div><div class="cap">lights if too loud; click to clear</div></div></div>
      </div></div>
     <div class="cap" style="text-align:left">Before the plugin: nothing in it moves this bar.</div></div>`;
-  const s2 = `<div class="st" style="width:222px"><div class="sth"><span class="n">2</span><span class="lbl">Plugin</span></div>
+  const s2 = `<div class="st" style="width:222px"><div class="sth"><span class="n">2</span><span class="lbl">Plugins</span></div>
     <div class="sbody">${vmeter(i.send,{ticks:[0,-12,-24,-36,-48,-60]})}
      <div class="scol"><div style="color:var(--pt-text-1);font-size:14px;font-weight:600;line-height:1.25">${i.plugin}</div><span class="tag" style="align-self:flex-start">${i.tag}</span>
       <div class="ro" style="flex-direction:column;align-items:flex-start;gap:2px"><span>Preset</span><b>${i.preset}</b></div>
-      <div class="ro" style="flex-direction:column;align-items:flex-start;gap:2px;margin-top:6px"><span>Now</span><b>-9.1 <span class="unit">dB</span></b></div><div style="margin-top:auto" class="cap">Sound after the plugin: the amp's own Output knob moves this bar.</div>
-      <span class="minilink" data-screen="">Plugins ${ic('s-chev',12)}</span></div></div></div>`;
+      <div class="ro" style="flex-direction:column;align-items:flex-start;gap:2px"><span>Then</span><b>${i.fx.join(', ')}</b></div>
+      <div class="ro" style="flex-direction:column;align-items:flex-start;gap:2px"><span>Now</span><b>-9.1 <span class="unit">dB</span></b></div><div style="margin-top:auto" class="cap">Sound after the plugins.</div>
+      <span class="minilink" data-screen="mike-plugins">Plugins ${ic('s-chev',12)}</span></div></div></div>`;
   const s3 = `<div class="st" style="width:300px"><div class="sth"><span class="n">3</span><span class="lbl">Goes to</span><span class="cap">everyone's ears</span></div>
     <div class="sub2"><div class="sub2h">${ic('p-speaker',18)}<span class="lbl">Main mix</span><span class="minilink" data-screen="main-mix">Open ${ic('s-chev',12)}</span></div>
       ${hm(i.send*0.9)}<div class="ro"><span>In the Main mix</span><b>${fmtDb(i.main)} <span class="unit">dB</span> · L20</b></div>
@@ -702,7 +744,7 @@ function mikeInput(){
       <div class="ro"><span>Hears through</span><b>Outputs 3-4</b></div></div>
     <div class="cap">Each player's headphones have their own level for it.</div></div>`;
   const s4 = `<div class="st" style="width:208px"><div class="sth"><span class="n">4</span><span class="lbl">A take keeps</span></div>
-    <div><div class="keep"><span class="kk">${ic('s-check',16)}</span><div><b>Wet</b><span>as heard, after ${i.plugin}</span></div></div>
+    <div><div class="keep"><span class="kk">${ic('s-check',16)}</span><div><b>Wet</b><span>as heard, after the plugins</span></div></div>
      <div class="keep"><span class="kk">${ic('s-check',16)}</span><div><b>Dry</b><span>plain, before the amp; it can take another amp later</span></div></div>
      <div class="keep na"><span class="kk">${ic('s-check',16)}</span><div><b>MIDI</b><span>for drums and keys</span></div></div></div>
     <div class="cap" style="margin-top:auto;line-height:1.4">Recorded into <span style="color:var(--pt-text-2)">Tuesday jam</span>, starting at Mike's Main mix level, -3.0 dB.</div></div>`;
@@ -714,7 +756,7 @@ function mikeInput(){
     <div class="card" style="width:372px;flex:none;gap:9px"><div style="display:flex;align-items:center;gap:10px"><span class="lbl">This instrument</span><span class="livepill" style="margin-left:auto"><span class="dot ok"></span>LIVE</span></div>
       <div class="field dark">Electric</div>
       <div style="display:flex;gap:16px;align-items:center"><button class="tbtn" style="color:var(--pt-text-2)">Put on standby</button><button class="tbtn" style="color:var(--pt-text-2);margin-left:auto">Remove Mike from the band...</button></div></div></div>`;
-  const head = `<div class="shead"><span class="lbl">Electric guitar</span><span class="eng">signal path · left to right · every bar moves as Mike plays</span><div class="r"><span class="cap">Acoustic: standby, on Input 2</span></div></div>`;
+  const head = `<div class="shead"><span class="lbl">Electric guitar</span><span class="eng">signal path · left to right · every bar moves as Mike plays</span><div class="r"><span class="cap">Acoustic: standby, on Input 3</span></div></div>`;
   return stage(head + path + histRow + bottom);
 }
 
@@ -772,6 +814,89 @@ function yashPlugins(){
        <div class="note" style="border-top:1px solid var(--pt-line);padding-top:10px">Once chosen it can be changed here at any time, except while a take is recorded.</div></div></div></div>`;
   const head = `<div class="shead"><span class="lbl">Plugins</span><span class="eng">the sound of the kit</span><div class="r"><span class="cap warnc" style="font-weight:600">No sound yet: Yash's drums need a plugin</span></div></div>`;
   return stage(head + `<div class="path" style="flex:1;min-height:0;gap:12px">${chain}${list}</div>`);
+}
+
+/* ---------- Revision D: AMP or DI, and effects (the Plugins page; needs an effects chain in the engine) ---------- */
+function chainColumn(p, o){ // o: {sel: 'amp' | effect index, menu: bool}
+  const i = p.inst[0], di = i.mode==='di', word = i.n.toLowerCase();
+  const tipAmp = di ? `Back to the amp: ${i.plugin} comes back with its settings.` : 'Through an amp sim.';
+  const tipDi = di ? `DI: the ${word} as it comes in, no amp.` : `DI: the ${word} as it comes in, no amp. The amp's settings are kept for when you switch back.`;
+  const sw = `<div class="modesw"><span class="${di?'':'on'}" title="${tipAmp}">AMP</span><span class="${di?'on':''}" title="${tipDi}">DI</span></div>`;
+  const slot = di
+    ? `<div class="slot di" title="No amp in DI. Switch to AMP for one."><span class="dib">DI</span><div class="sn"><b>No amp</b><span>plain ${word}</span></div><span class="lk">${ic('s-lock',16)}</span></div>`
+    : `<div class="slot${o.sel==='amp'?' on':''}" title="Right-click: another amp"><span class="dib" style="width:34px;height:34px;border-radius:6px;background:var(--pt-bg-2);display:flex;align-items:center;justify-content:center;color:var(--pt-text-1);flex:none">${ic('p-plugins',20)}</span><div class="sn"><b>${i.plugin}</b><span>${i.preset}</span></div><span class="tag">AMP</span></div>`;
+  const fx = i.fx.map((n,k)=>`<div class="slot${o.sel===k?' on':''}"><span class="grip" title="Drag to reorder">${ic('s-grip',16)}</span><div class="sn"><b>${n}</b></div><span class="ib pwr" title="On. Click to turn off without removing it.">${ic('s-power',14)}</span><span class="ib" title="Remove">${ic('s-x',15)}</span></div>`).join('');
+  return `<div class="st" style="width:300px;flex:none;gap:12px"><div class="sth"><span style="color:${ID[i.type]}">${ic(ICON[i.type],16)}</span><span class="lbl">${i.n}</span><span class="cap">the chain</span></div>
+    ${sw}
+    <div class="cc"><div class="node">${ic('s-cable',15)}<span>Input ${i.input}</span></div><div class="wire"></div>${slot}<div class="wire"></div>
+     <div class="fxh">Effects<span class="cap">drag to reorder</span></div>
+     <div class="fxlist">${fx}<div style="position:relative"><div class="addslot${o.menu?' open':''}" title="Reverb, delay, compressor... Amps go in the AMP slot.">${ic('s-plus',12)}Add effect</div>${o.menu?addMenu():''}</div></div>
+     <div class="wire"></div><div class="node">${ic('p-mix',15)}<span>To the mixes</span></div></div>
+    <div class="cap" style="margin-top:auto;line-height:1.4">${di?`AMP brings back ${i.plugin}, as it was.`:'DI: no amp. The effects stay.'}</div></div>`;
+}
+function addMenu(){
+  const items = [['Reverb plugin'],['Delay plugin',1],['Chorus plugin'],['EQ plugin'],['Compressor plugin']];
+  return `<div class="addmenu" style="left:calc(100% + 14px);top:-150px"><div class="mh">Effects</div>${items.map(x=>`<div class="mi${x[1]?' hov':''}">${ic('p-plugins',16)}${x[0]}</div>`).join('')}
+    <div class="sep"></div><div class="mi off" title="DI has no amp. Switch to AMP for one.">${ic('s-lock',15)}Amps: switch to AMP</div></div>`;
+}
+function plugRight(title, cap, preset, extra){
+  return `<div class="st" style="flex:1;gap:12px"><div class="ph4"><div class="pn"><b>${title}</b><span class="cap">${cap}</span></div>
+     <div class="preset">${ic('s-left',18)}${ic('s-right',18)}<div class="field">${ic('s-list',16)}${preset}<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div>${extra||''}</div>
+     <button class="btn" title="Opens the plugin in a window of its own (Cmd Return)">${ic('s-window',16)}Open full size</button></div>
+    <div class="pwin"><div class="frame"><b>${title}</b><span>The plugin's own window, drawn here.</span></div></div></div>`;
+}
+function samPlugins(){
+  const p = P('sam'), i = p.inst[0];
+  const head = `<div class="shead"><span class="lbl">Plugins</span><span class="eng">the sound of the bass</span><div class="r"><span class="cap">DI · ${i.fx.join(', ')}</span></div></div>`;
+  return stage(head + `<div class="path" style="flex:1;min-height:0;gap:12px;position:relative">${chainColumn(p,{sel:0,menu:true})}${plugRight(i.fx[0]+' plugin','Bass · effect 1 of 2','Bass squeeze')}</div>`)
+    .replace(/<b>(Compressor|Reverb)<\/b>/g,'<b>$1 plugin</b>');
+}
+function mikePlugins(){
+  const p = P('mike'), i = p.inst[0];
+  const head = `<div class="shead"><span class="lbl">Plugins</span><span class="eng">the sound of the electric</span><div class="r"><span class="cap">${i.plugin} · ${i.fx.join(', ')}</span></div></div>`;
+  return stage(head + `<div class="path" style="flex:1;min-height:0;gap:12px">${chainColumn(p,{sel:'amp'})}${plugRight(i.plugin,'Electric · amp',i.preset,'<button class="tbtn">Save</button>')}</div>`)
+    .replace(/<b>(Delay|Reverb)<\/b>/g,'<b>$1 plugin</b>');
+}
+function samInput(){
+  const p = P('sam'), i = p.inst[0];
+  const s1 = `<div class="st" style="width:318px"><div class="sth"><span class="n">1</span><span class="lbl">Input</span><span class="cap">the socket it is plugged into</span></div>
+    <div class="sbody">${vmeter(i.inLv,{aim:true,peak:i.in})}
+     <div class="scol" style="gap:12px">
+      <span class="lbl" style="margin-bottom:-4px">Comes in on</span><div style="display:flex;align-items:center;gap:10px"><div class="sock">${jack('mine',38)}</div><div class="field" style="flex:1">${ic('s-cable',16)}Input ${i.input}<span class="tag" title="DI: the bass as it comes in, no amp. Set on Plugins.">DI</span><svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div></div>
+      <div><div class="lbl" style="margin-bottom:6px">Loudest</div><div class="big">${i.in.toFixed(1)}<span class="unit"> dB</span></div></div>
+      <div class="ro" style="justify-content:flex-start;gap:8px"><span class="dot ok"></span><span style="color:var(--pt-text-2)">In <b style="font-size:12px;letter-spacing:.06em">AIM HERE</b>: good</span></div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:auto"><div class="cliplight"><i></i></div><div><div class="lbl" style="font-size:11px">Clip</div><div class="cap">lights if too loud; click to clear</div></div></div>
+     </div></div>
+    <div class="cap" style="text-align:left">Before the effects: nothing in them moves this bar.</div></div>`;
+  const s2 = `<div class="st" style="width:222px"><div class="sth"><span class="n">2</span><span class="lbl">Plugins</span></div>
+    <div class="sbody">${vmeter(i.send,{ticks:[0,-12,-24,-36,-48,-60]})}
+     <div class="scol"><div style="display:flex;align-items:center;gap:8px"><span style="color:var(--pt-text-1);font-size:20px;font-weight:800;letter-spacing:.14em">DI</span><span class="cap">no amp</span></div>
+      <div class="ro" style="flex-direction:column;align-items:flex-start;gap:2px"><span>Then</span><b>${i.fx.join(', ')}</b></div>
+      <div class="ro" style="flex-direction:column;align-items:flex-start;gap:2px"><span>Now</span><b>-11.4 <span class="unit">dB</span></b></div><div style="margin-top:auto" class="cap">Sound after the effects.</div>
+      <span class="minilink" data-screen="sam-plugins">Plugins ${ic('s-chev',12)}</span></div></div></div>`;
+  const s3 = `<div class="st" style="width:300px"><div class="sth"><span class="n">3</span><span class="lbl">Goes to</span><span class="cap">everyone's ears</span></div>
+    <div class="sub2"><div class="sub2h">${ic('p-speaker',18)}<span class="lbl">Main mix</span><span class="minilink" data-screen="main-mix">Open ${ic('s-chev',12)}</span></div>
+      ${hm(i.send*0.9)}<div class="ro"><span>In the Main mix</span><b>${fmtDb(i.main)} <span class="unit">dB</span> · Centre</b></div>
+      <div class="ro"><span>Mute for everyone</span><b style="color:var(--pt-text-2)">Off</b></div></div>
+    <div class="sub2"><div class="sub2h">${ic('p-output',18)}<span class="lbl">Sam's headphones</span><span class="minilink">Open ${ic('s-chev',12)}</span></div>
+      ${hm(0.62)}<div class="ro"><span>In Sam's mix</span><b>+3.5 <span class="unit">dB</span> · own</b></div>
+      <div class="ro"><span>Hears through</span><b>Outputs ${p.out}</b></div></div>
+    <div class="cap">Each player's headphones have their own level for it.</div></div>`;
+  const s4 = `<div class="st" style="width:208px"><div class="sth"><span class="n">4</span><span class="lbl">A take keeps</span></div>
+    <div><div class="keep"><span class="kk">${ic('s-check',16)}</span><div><b>Wet</b><span>as heard, after the effects</span></div></div>
+     <div class="keep"><span class="kk">${ic('s-check',16)}</span><div><b>Dry (DI)</b><span>the plain bass, before the effects</span></div></div>
+     <div class="keep na"><span class="kk">${ic('s-check',16)}</span><div><b>MIDI</b><span>for drums and keys</span></div></div></div>
+    <div class="cap" style="margin-top:auto;line-height:1.4">Recorded into <span style="color:var(--pt-text-2)">Tuesday jam</span>, starting at Sam's Main mix level, ${fmtDb(i.main)} dB.</div></div>`;
+  const path = `<div class="path" style="height:300px">${s1}${wire()}${s2}${wire()}${s3}${wire()}${s4}</div>`;
+  const histRow = `<div class="hist"><span class="lbl" style="width:130px;flex:none">Last 30 seconds</span>${hist(i.in)}<span class="cap" style="width:28px">now</span></div>`;
+  const bottom = `<div class="brow">
+    <div class="card" style="flex:1;flex-direction:row;gap:16px;align-items:center"><div class="hwknob"></div><div><div class="lbl" style="margin-bottom:5px">The gain is the knob on the interface</div>
+      <div class="note" style="font-size:12.5px;color:var(--pt-text-2)"><b style="color:var(--pt-text-1)">Press INST on Input ${i.input}.</b> Then turn <b style="color:var(--pt-text-1)">Gain ${i.input}</b> while Sam plays as loud as they will. Stop when the loudest notes land in AIM HERE. If CLIP lights, turn it back a little and click the light to clear it.</div></div></div>
+    <div class="card" style="width:372px;flex:none;gap:9px"><div style="display:flex;align-items:center;gap:10px"><span class="lbl">This instrument</span><span class="livepill" style="margin-left:auto"><span class="dot ok"></span>LIVE</span></div>
+      <div class="field dark">Bass</div>
+      <div style="display:flex;gap:16px;align-items:center"><button class="tbtn" style="color:var(--pt-text-2)">Put on standby</button><button class="tbtn" style="color:var(--pt-text-2);margin-left:auto">Remove Sam from the band...</button></div></div></div>`;
+  const head = `<div class="shead"><span class="lbl">Bass</span><span class="eng">signal path · left to right · every bar moves as Sam plays</span></div>`;
+  return stage(head + path + histRow + bottom);
 }
 
 /* ---------- Mix pages: fixed-width strips ---------- */
@@ -883,7 +1008,7 @@ const QB = [
  {id:'mike', name:'Mike', kind:'guitar', out:'Outputs 3-4', mix:-4.0, mm:.62, more:2.0, click:true,
   src:[{n:'Electric', type:'guitar', audio:true, input:1, lv:.70},{n:'Acoustic', type:'guitar', sb:true}]},
  {id:'sam', name:'Sam', kind:'bass', out:'Outputs 5-6', mix:-6.0, mm:.58, more:3.5, click:true,
-  src:[{n:'Bass', type:'bass', audio:true, input:3, lv:.9, clip:true}]},
+  src:[{n:'Bass', type:'bass', audio:true, input:2, lv:.9, clip:true, di:true}]},
  {id:'yash', name:'Yash', kind:'drums', out:'Outputs 7-8', mix:-2.0, mm:.5, more:0.0, click:true,
   src:[{n:'Drums', type:'drums', midi:true, noplugin:true, lv:0}]},
  {id:'ana', name:'Ana', kind:'keys', out:null, mix:0.0, mm:0, more:0.0, click:false,
@@ -911,10 +1036,10 @@ function qchip(q, x){
   const mark = x.clip ? `<span class="qclip" title="Clipped. Click to clear."></span>` : '';
   const m = live ? `<span class="qmb${x.muted?' on':''}" title="${x.muted?'Muted for everyone. Click to unmute.':'Mute for everyone (M)'}">M</span>` : '';
   const bar = live ? `<div class="qbar${x.muted?' dim':''}"><i class="${x.lv>.86?'hot':''}" style="width:${Math.round(x.lv*100)}%"></i></div>` : `<div class="qbar" style="visibility:hidden"></div>`;
-  return `<div class="qchip${live?' live':' sb'}" style="--id:${ID[x.type]}" title="${tip}"><div class="r1"><span class="ci">${ic(ICON[x.type],16)}</span><b>${x.n}</b>${mark}${m}</div>${bar}</div>`;
+  return `<div class="qchip${live?' live':' sb'}" style="--id:${ID[x.type]}" title="${tip}"><div class="r1"><span class="ci">${ic(ICON[x.type],16)}</span><b>${x.n}</b>${x.di?'<span class="qdi" title="DI: plain '+x.n.toLowerCase()+', no amp">DI</span>':''}${mark}${m}</div>${bar}</div>`;
 }
 function qcard(q){
-  const [sc, dot, words, tip] = qstatus(q), go = {mike:'mike-input',yash:'yash-input-no-plugin'}[q.id]||'';
+  const [sc, dot, words, tip] = qstatus(q), go = {mike:'mike-input',sam:'sam-input',yash:'yash-input-no-plugin'}[q.id]||'';
   const off = !q.out, pos = dbTo01(q.mix,-40,6)*100;
   return `<div class="qcard" style="--id:${ID[q.kind]}">
     <div class="qh"><span class="ti">${ic(ICON[q.src[0].type],17)}</span><button class="qname" data-screen="${go}" title="Open ${q.name}'s tab">${q.name}${ic('s-chev',15)}</button>
@@ -945,12 +1070,12 @@ function band(){
 }
 
 /* ---------- render ---------- */
-const HELP = {'main-mix':'Main mix: what the room hears. The level of each channel here does not change anyone\'s headphones.','main-output':'Click a pair of outputs to play the Main mix there.','mike-input':'Gain is set on the interface. Each bar shows one step of the sound.','mike-mix':'Only Mike\'s headphones change. Drag a fader; double-click to type a level.','mike-output':'Click a pair of outputs on the drawing: where Mike\'s headphones are plugged in.','yash-input-no-plugin':'The kit has no sound until a plugin is chosen on Plugins.','yash-plugins-empty':'Choose a plugin: it becomes the sound of the kit, and Yash\'s drums are recorded from then on.','band':'Hover anything for what it does. Click a name for the rest.'};
+const HELP = {'main-mix':'Main mix: what the room hears. The level of each channel here does not change anyone\'s headphones.','main-output':'Click a pair of outputs to play the Main mix there.','mike-input':'Gain is set on the interface. Each bar shows one step of the sound.','mike-mix':'Only Mike\'s headphones change. Drag a fader; double-click to type a level.','mike-output':'Click a pair of outputs on the drawing: where Mike\'s headphones are plugged in.','yash-input-no-plugin':'The kit has no sound until a plugin is chosen on Plugins.','yash-plugins-empty':'Choose a plugin: it becomes the sound of the kit, and Yash\'s drums are recorded from then on.','band':'Hover anything for what it does. Click a name for the rest.','sam-plugins':'DI: the bass as it comes in, no amp. Effects go after it. Drag to reorder.','mike-plugins':'The amp first, then the effects. Drag to reorder; the light turns one off.','sam-input':'Press INST on Input 2, then set Gain 2 on the interface.'};
 function render(){
   const win = document.getElementById('win');
   win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400);
   const [tab, page] = SCREENS[S.screen];
-  const body = {'main-mix':mainMix,'main-output':mainOutput,'mike-input':mikeInput,'mike-mix':mikeMix,'mike-output':mikeOutput,'yash-input-no-plugin':yashInput,'yash-plugins-empty':yashPlugins,'band':band}[S.screen]();
+  const body = {'main-mix':mainMix,'main-output':mainOutput,'mike-input':mikeInput,'mike-mix':mikeMix,'mike-output':mikeOutput,'yash-input-no-plugin':yashInput,'yash-plugins-empty':yashPlugins,'band':band,'sam-plugins':samPlugins,'mike-plugins':mikePlugins,'sam-input':samInput}[S.screen]();
   win.classList.toggle('six', S.six);
   win.innerHTML = topBar() + tabs() + pageRow(tab==='main'||tab==='band'?null:P(tab), page) + body + footer(HELP[S.screen]);
 }

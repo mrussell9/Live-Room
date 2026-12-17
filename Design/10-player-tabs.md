@@ -420,3 +420,39 @@ Gone from the card: section titles, "Hears through Outputs", Ear protection, the
 **Left out on purpose:** tuner, solo, plugin knobs, presets, gain, the player's mix strips, Main mix level and pan, choosing outputs, Remove. The band's click and tempo stay in the footer.
 
 **For the beginner-advocate:** (1) a click on a dim chip makes it live here, while on a player's tab a chip only selects (glossary Live / Standby): is the difference clear, or should the card need a double-click too? (2) a bare **M** on the card means Mute for everyone (the glossary uses a small blue M on a chip for it, but a strip's M means Muted in this mix); (3) whether the counters need words; (4) More me as the only spelled label.
+
+## Revision D (2026-12-17): AMP or DI, and effects
+
+Mock-up only, nothing built: `Design/mockups/stage-fuller.html` (review bar: "Sam: Plugins, DI", "Mike: Plugins, AMP", "Sam: Input, DI"). Pictures at 2x, all looked at: `Design/mockups/img/di-sam-plugins.png`, `amp-mike-plugins.png`, `di-sam-input.png`, `di-band-cards.png`; `stage-fuller-mike-input.png` redone (step 2 now lists the effects).
+
+The owner: how is a guitar's DI shown? Decided: "either the input page or the plugin page needs that as a selectable option which locks you out of an amp sim. I do think you should be able to add plugins like reverb or other effects to a DI input."
+
+**Needs engine work.** Today an instrument has one plugin. An effects chain after it (and a DI mode that keeps the amp's state while bypassing it) is being planned by the architect; these screens are the target, not something to draw before the engine backs it.
+
+### D1. The choice lives on Plugins, at the top of the chain
+
+- **AMP | DI**, a two-way switch at the head of the chain column, for a guitar or bass on an input. Not shown for a microphone or other audio source (no amp slot: effects only) or for MIDI instruments (their plugin is the instrument).
+- **AMP:** Input 1 › the amp slot (Neural Amp Modeler or another amp plugin, its preset under the name, tag AMP; right-click: another amp) › **Effects** › To the mixes.
+- **DI:** the amp slot becomes a locked block, **DI · No amp · plain bass**, with a lock (hover: "No amp in DI. Switch to AMP for one."). The amp list is not offered anywhere while in DI.
+- **Effects:** cards with a drag grip (reorder), the power light (off: kept, silent) and × (remove). **+ Add effect** opens a menu of effect plugins only (Reverb, Delay, Chorus, EQ, Compressor plugin...); in DI its last row is greyed, "Amps: switch to AMP".
+- The selected card's plugin window fills the right side, with ← → presets and Open full size, as today.
+- Switching AMP → DI keeps the amp and its settings: the line at the foot of the column reads "AMP brings back Neural Amp Modeler, as it was." (in AMP: "DI: no amp. The effects stay."); the switch's hover says the same. Not while recording.
+- Page row: Plugins reads "DI · 2 effects"; the player tab reads "Bass · DI".
+
+### D2. Input page
+
+- Step 1: **Input 2** with a small **DI** tag in the field (hover: set on Plugins). Gain box starts **"Press INST on Input 2."** On the UMC1820 only Inputs 1 and 2 have INST, so the made-up band's bass moved to Input 2 (Mike's acoustic to Input 3). Open: where the interface's model is known and the input has no INST switch, say "Use Input 1 or 2: they have INST" (judgement; needs a table of interfaces, or leave it out).
+- Step 2 is **Plugins**: "DI no amp", "Then Compressor, Reverb", Now, "Sound after the effects." (AMP: the amp, its preset, "Then Delay, Reverb".)
+- Step 4: Wet "as heard, after the effects"; **Dry (DI)** "the plain bass, before the effects". The Dry copy is the same in both modes.
+
+### D3. Band card
+
+A tiny **DI** tag after the instrument's name on its live chip (hover: "DI: plain bass, no amp"). Nothing for AMP.
+
+### D4. Proposed glossary wording (not yet in `docs/glossary.md`)
+
+- **DI**: allowed as a short label only on the AMP | DI switch, the locked slot, and as a tag (chip, Input field, tab line, "Dry (DI)"). Meaning: a guitar or bass with no amp; effects may follow. Help: "DI: the guitar as it comes in, no amp. Effects go after it." Remove DI from Direct's avoid column for these places only.
+- **Direct** stays the word for an instrument with nothing at all after it (DI and no effects, or a mic with no effects).
+- **Dry** keeps its meaning (the plain copy a take keeps); "Dry (DI)" on a DI instrument says that copy is the same plain sound.
+
+**For the beginner-advocate:** is "DI" clear to a beginner with the help line, or should the switch read AMP | NO AMP; does the lock read as "not allowed" or "broken"; is "Press INST" enough without a picture of the switch.
