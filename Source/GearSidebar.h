@@ -25,9 +25,6 @@ public:
     void show (int instrumentId);                // whose (0: nobody). The plugin list stays only for the same instrument
     void showPlugins();                          // the list, its search field ready to type in
     void showPlayer();
-    void startAdding (const String& place);      // "What do they play?"; place: the free place it was asked from, or empty
-    /** A saved player asked for in a full room (File > Saved players): the adding page says so, naming them, with the move
-        to the bigger room, after which they are added as saved (Design/09-rooms.md R4). */
     void addKind (InstrumentType, bool acoustic);
     bool adding() const                          { return page == Page::add; }
     Page currentPage() const                     { return page; }
@@ -88,7 +85,6 @@ private:
     int wrapped (Rectangle<int> area, const String& before, const String& link, const String& after, Colour, bool draw,
                  std::function<void (Item&)> press = {}, const String& linkHelp = {}, bool linkEnabled = true);   // grey words that wrap, one phrase a link: the lines used
     String soundNow() const;
-    void layBar();
     void changePlugin (int instrumentId, std::optional<PluginDescription>);   // none: No plugin
     void showHeadphonesMenu (Rectangle<int> screenArea);
     void showRowMenu (int instrumentId);

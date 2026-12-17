@@ -7,16 +7,10 @@ namespace
 {
 const String dot = String::fromUTF8 (" \xc2\xb7 "), angle = String::fromUTF8 ("\xe2\x80\xb9 ");
 const String notWhileRecording = "Not while recording: press Stop first.";
-const Colour amber { 0xfff0a24c }, amberGround { 0xff3a2a16 };
+const Colour amber { 0xfff0a24c };
 constexpr int margin = 12, inner = GearSidebar::width - 1 - 2 * margin;
 
 int widthOf (const String& text, const Font& font)   { return GlyphArrangement::getStringWidthInt (font, text) + 1; }
-
-/** Whether it makes no sound worth playing until a plugin is chosen: a guitar or bass has no amp, keys and drums nothing at all. */
-bool wantsPlugin (const Member& m)
-{
-    return ! m.plugin && m.type != InstrumentType::vocals && ! m.isAcoustic();
-}
 
 var boxOf (Rectangle<int> r)
 {
@@ -234,17 +228,6 @@ void GearSidebar::showPlugins()
 
     if (isShowing())
         searchField.grabKeyboardFocus();
-}
-
-void GearSidebar::startAdding (const String& place)
-{
-    page = Page::add;
-    wish = place;
-    savedWanted.clear();
-    movedSaid.clear();
-    shownId = newId = 0;
-    port.setViewPosition (0, 0);
-    lay();
 }
 
 void GearSidebar::finishAdding()
@@ -740,86 +723,6 @@ void GearSidebar::menuRow (const String& key, const String& caption, const Strin
 
     item (key, { margin + indent, y, inner - indent, ui::controlHeight }, text, look, std::move (press), help);
     y += ui::controlHeight + 6;
-}
-
-/** The same words as the warning line's link (PlayerNeeds): a drum kit, a keyboard, an input. */
-static String chooseWhat (const Member& m)
-{
-    return ! m.isInstrumentPlugin() ? "Choose an input" : m.type == InstrumentType::drums ? "Choose your electronic kit" : m.type == InstrumentType::keys ? "Choose your keyboard" : "Choose a MIDI device";
-}
-
-/** The bar at the top: recording, what a new player still lacks (each word goes to its field), or that they are ready. */
-void GearSidebar::layBar()
-{
-    auto* p = player();
-    auto* m = instrument();
-
-    if (recording())
-    {
-        ground ({ 0, 0, width - 1, 30 }, ui::bg4);
-        words ({ margin, 0, inner, 30 }, "Recording. Press Stop to change gear.", ui::body(), ui::text1);
-        y = 38;
-        return;
-    }
-
-    if (! settingUp() || p == nullptr || m == nullptr)
-    {
-        y = 10;
-        return;
-    }
-
-    struct Part { String text; needs::Fix fix; };
-    std::vector<Part> lacks;
-
-    if (wantsPlugin (*m))                                                       lacks.push_back ({ "a plugin", needs::Fix::plugin });
-    if (studio::Studio::notChosen (*m).isNotEmpty() && ! (wantsPlugin (*m) && (m->type == InstrumentType::drums || m->type == InstrumentType::keys)))
-        lacks.push_back ({ chooseWhat (*m).fromFirstOccurrenceOf (" ", false, false), needs::Fix::input });
-    if (needs::ears (engine, *p) != needs::Ears::fine)                          lacks.push_back ({ "headphones", needs::Fix::headphones });
-
-    const auto ready = lacks.empty() && heard;
-    const auto tall = 62;
-    ground ({ 0, 0, width - 1, tall }, ready ? Colour (0xff1d3324) : amberGround);
-
-    if (! lacks.empty())
-    {
-        // "Choose a plugin, an input and headphones.": the last three are links
-        auto x = margin;
-        const auto font = ui::body();
-        const auto put = [&] (const String& text) { const auto w = widthOf (text, font); words ({ x, 6, w + 4, 22 }, text, font, amber); x += w; };
-        put ("Choose ");
-
-        for (size_t i = 0; i < lacks.size(); ++i)
-        {
-            if (i > 0)
-                put (i + 1 == lacks.size() ? " and " : ", ");
-
-            const auto w = widthOf (lacks[i].text, font);
-            Look look;
-            look.link = look.warn = true;
-            auto& link = item ("lacks " + lacks[i].text, { x, 6, w, 22 }, lacks[i].text, look, [this, fix = lacks[i].fix] (Item&) { openMenu (fix); }, "Click: go to it");
-            link.font = font;
-            x += w;
-        }
-
-        put (".");
-    }
-    else
-    {
-        words ({ margin, 6, inner, 22 }, ready ? p->name + " is ready to play." : String ("Play something: the bar should move."), ui::body(), ready ? ui::text1 : amber);
-    }
-
-    Look look;
-    look.primary = ready;
-    const String text = ready ? "Done" : "Finish later";
-    const auto w = widthOf (text, ui::strong()) + 24;
-    item ("finish", { margin, 32, w, ui::controlHeight }, text, look, [this] (Item&)
-    {
-        finishAdding();
-
-        if (onFinished != nullptr)
-            onFinished();
-    }, ready ? "Back to the live room." : p->name + " stays in the band. What is missing is shown in orange until it is chosen.");
-    y = tall + 10;
 }
 
 /** "The sound changed: Archetype Nolly X.", and the way back with what it brings back, all in sight. The list says it only after

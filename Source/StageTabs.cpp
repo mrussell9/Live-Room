@@ -658,7 +658,7 @@ public:
             {
                 String text;
 
-                if (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0))
+                if (! m->hearsModule() && (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0)))
                     text = m->midiInput.isEmpty() ? String ("No MIDI device") : m->midiInput == Member::everyMidiDevice ? String ("All MIDI devices") : m->midiInput + " (MIDI)";
                 else if (m->inputChannel < 0)
                     text = "No input";
@@ -920,15 +920,20 @@ public:
     float halfSecondPeak = 0.0f;
     int halfSecondTicks = 0, historyFor = 0;
 
+    /*  Played over MIDI, so the page says Played from and the bar is the sound after the plugin. A kit heard as its
+        module's own sound (Kit module's own sound: Member::hearsModule) is not: its plugin is loaded but silent, and
+        what is heard comes in on the module's input pair, so the page is an audio instrument's (Comes in on, Loudest).
+    */
     bool midi() const
     {
         auto* m = stage.instrument();
-        return m != nullptr && (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0));
+        return m != nullptr && ! m->hearsModule()
+            && (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0));
     }
 
     /*  The bar is what comes in on the instrument's input, before its plugin (Member::inputLevel; Design/10 4.3,
-        Phase 1b): every instrument that is not played over MIDI. A MIDI instrument has no input to meter: its bar is
-        the sound after the plugin (Member::sendLevel).
+        Phase 1b): every instrument that is not played over MIDI, a kit heard as its module included. A MIDI instrument
+        has no input to meter: its bar is the sound after the plugin (Member::sendLevel).
     */
     bool trueInput() const
     {
@@ -967,7 +972,8 @@ public:
 
         return "Turn " + gainName() + " on the front of the interface while " + p->name + " plays as loud as they will. Stop when the loudest notes reach the band. "
                "If CLIP lights, turn it back a little and click the light to clear it. "
-             + (m->plugin ? "The bar shows the " + longName (stage.engine, *m).toLowerCase() + " as " + (needs::isMany (stage.engine, *m) ? "they come" : "it comes") + " in, before " + needs::soundName (*m) + ": nothing in the plugin moves it."
+             + (m->hearsModule() ? String ("The bar shows the kit module's own sound as it comes in. Live Room has no gain of its own for an input.")
+                : m->plugin ? "The bar shows the " + longName (stage.engine, *m).toLowerCase() + " as " + (needs::isMany (stage.engine, *m) ? "they come" : "it comes") + " in, before " + needs::soundName (*m) + ": nothing in the plugin moves it."
                           : String ("Live Room has no gain of its own for an input."));
     }
 
@@ -2364,7 +2370,6 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
     addChildComponent (*standbyBar);
 
     mixer = std::make_unique<MixerPanel> (engine);
-    mixer->setEmbedded (true);
     addChildComponent (*mixer);
     mixer->onShowOnStage = [this] (int channelId) { select (channelId); showPage (Page::input); };
     mixer->onMessage = [this] (const String& t) { say (t); };
@@ -2886,10 +2891,9 @@ void StageTabs::update()
 
     if (tab > 0)
     {
-        if (mixer->isEmbedded())
-            mixer->selectMix (engine.find (tab) != nullptr && engine.find (tab)->mixIndex >= 0 ? tab : 0);
+        mixer->selectMix (engine.find (tab) != nullptr && engine.find (tab)->mixIndex >= 0 ? tab : 0);
 
-        screen->show (instrumentOf (tab), false);
+        screen->show (instrumentOf (tab));
     }
     else
     {

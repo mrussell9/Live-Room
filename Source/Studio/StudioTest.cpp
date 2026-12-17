@@ -31,8 +31,8 @@
       do notefield <clip|pitch|start|length|velocity> <text>    the Editor's typed fields, then Return
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
-      do mixertab <words>           the Mixes tab (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
-                                    output, openoutput, closemenu, clicktick, mutedlink <id> (its "Muted for everyone ›" note), dump <file.json>; pan (Design/04 1.4.1):
+      do mixertab <words>           the Stage's Mix page (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
+                                    output, closemenu, clicktick, mutedlink <id> (its "Muted for everyone ›" note), dump <file.json>; pan (Design/04 1.4.1):
                                     pandrag <id> <dx> [shift], pandouble <id>, panalt <id> (Option-click), panwheel <id> <notches>,
                                     panread <id> (opens the read-out for typing: then type and editkey), panclick <id>; mute in this
                                     mix: mute <id> (a click on M), mutemenu <id> <0|1|2> (answers the M menu: 0 Escape), note <id>

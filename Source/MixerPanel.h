@@ -3,8 +3,8 @@
 #include "ChannelStrip.h"
 
 //==============================================================================
-/** THE MIXER TAB (Design/04-mixer-and-phone.md, part 1). Choose whose mix in the toolbar - the Main mix, or
-    one player's own - and the same row of channel strips shows that mix: in the Main mix a fader is the
+/** THE MIX PAGE of the player tabs (Design/10-player-tabs.md 4.5; first built as the Mixes tab, Design/04-mixer-and-phone.md
+    part 1). The Stage chooses whose mix - the Main mix, or one player's own - and the same row of channel strips shows it: in the Main mix a fader is the
     channel's level for everyone, in a player's mix it is how loud that channel is in their headphones.
 
     Every setting has one home (Design/04-mixer-and-phone.md, revision of 2026-12-07): a strip here is one level
@@ -26,43 +26,30 @@ public:
     void paint (Graphics&) override;
     void resized() override;
     void mouseMove (const MouseEvent&) override;
-    void mouseDown (const MouseEvent&) override;   // a click on the band selects the mix itself
     bool keyPressed (const KeyPress&) override;   // 0 to 9 choose a mix; Left/Right a channel; Up/Down and Return act on it
     void refresh()                     { later(); }
     void tick();
     void selectMix (int ownerId);      // 0 = the Main mix
     int selected() const               { return selectedChannel > 0 && selectedChannel != Engine::studioChannelId ? selectedChannel : 0; }   // the instrument selected, if any
     void selectChannel (int channelId) { select (channelId); }   // (the selection handed across from the Stage)
-    /*  EMBEDDED in the player-tab Stage (docs/stage-tabs-plan.md 3.3; Design/10-player-tabs.md 4.5 and 5): no toolbar, no
-        mix selector, no Output menu, no pinned strip, no "Go to Stage"; the strips in the Stage's look on a panel, and for a
-        player's mix a panel at the right with More me, Hears the click and Copy mix from. The mix is chosen by the Stage
-        (selectMix). Everything else is the same code. */
-    void setEmbedded (bool);
-    bool isEmbedded() const            { return embedded; }
+    /*  In the player-tab Stage (docs/stage-tabs-plan.md 3.3; Design/10-player-tabs.md 4.5 and 5), the only place it is
+        shown since the Mixes tab went (step b): no toolbar, no mix selector, no Output menu, no "Go to Stage"; the strips in
+        the Stage's look on a panel, and for a player's mix a panel at the right with More me, Hears the click and Copy mix
+        from. The mix is chosen by the Stage (selectMix); where it plays is the Stage's Output page (outputRows). */
     static constexpr int sideWidth = 250;
     /** Where each mix plays (Design/10 4.6, 5): the rows of the Output and Hears through lists, the same rules as the menu. */
     struct OutputRow { int code = -1; String text, who; bool stereo = false, available = true, chosen = false, header = false; };
     std::vector<OutputRow> outputRows (int mixId) const;
     void chooseOutputFor (int mixId, int outputCode)   { chooseOutput (mixId, outputCode); }
     String outputWarningOf (int mixId) const           { return outputWarning (mixId); }
-    std::function<void()> onAddPlayer;   // (embedded) the empty band's button
-    void openOutputMenu();             // Output / Hears through's menu, for the mix shown (the Stage's "No headphones chosen" opens it)
+    std::function<void()> onAddPlayer;   // the empty band's button
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
-    std::function<void()> onGoToStage;
     std::function<void (int channelId)> onShowOnStage;   // "muted for everyone" was clicked: select that instrument on the Stage and show it
     std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing (after a copy, say)
-    int toolbarRightReserve = 0;       // room left free at the toolbar's right end for what the window puts there (Record take)
-    int toolbarRightReserveNarrow = 0; // the same with the song menu narrowed and no "Into", for when the mix buttons need the room
-    std::function<void()> onRightNarrow;   // wantsNarrowRight() changed: the window places Record take again
-    bool wantsNarrowRight() const      { return rightNarrow; }
 
 private:
-    class MixButton;
-    class MoreMe;
     class Content;
-    class MenuBox;
-    class ClickTick;
 
     /** One strip's worth of the band: an instrument or microphone, or (id = Engine::studioChannelId) the song's playback. */
     struct Channel
@@ -134,7 +121,7 @@ private:
     bool hintSeen (const String& name) const;
     void markHintSeen (const String& name);
 
-    static constexpr int barHeight = ui::toolbarHeight, bandHeight = 26, groupHeight = 22, groupHeight2 = 38, groupGap = 4;   // (a head of one line, of two)
+    static constexpr int bandHeight = 26, groupHeight = 22, groupHeight2 = 38, groupGap = 4;   // (a head of one line, of two)
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
 
     Engine& engine;
@@ -150,23 +137,7 @@ private:
     Array<int> mixIds;                 // 0, then every player
     String shownStructure;
 
-    // the toolbar
-    OwnedArray<MixButton> mixButtons;
-    Rectangle<int> mixLabel, moreMeLabel;
-    std::unique_ptr<MoreMe> moreMeControl;
-    TextButton copyButton { "Copy mix from" };
-    Rectangle<int> outputLabel;
-    std::unique_ptr<MenuBox> outputBox;      // Output (Main mix) / Hears through (a player's mix)
-    std::unique_ptr<MenuBox> mixMenu;        // "Mix: Yash's mix": the mix selector as one menu, when the buttons would cut a name short
-    bool mixAsMenu = false;
-    StringArray mixMenuItems;                // (the last menu built, for the test hooks)
-    void showMixMenu();
     StringArray bandFacts() const;           // the header band's line of facts
-    std::unique_ptr<ClickTick> clickTick;    // Hears the click (a player's mix only)
-    bool outputMenuOpen = false;
-    bool rightNarrow = false;
-    int outputMenuOpens = 0;                 // how many times it was opened (for the test hooks: a menu in a test copy behind other windows is closed by JUCE when the app is not in front)
-    StringArray outputMenu;                  // what the output menu offered last (for the test hooks)
 
     // what Copy mix replaced, so it can be brought back (one step; there is no mix history in the engine)
     int undoMix = 0;
@@ -189,12 +160,11 @@ private:
     Rectangle<int> pinArea;            // the pinned strip and its head (a player's mix)
     int headHeight = groupHeight;      // every group head's height: groupHeight2 when any head's name takes two lines
     int headLines = 1;
-    TextButton stageButton { "Go to Stage" };
+    TextButton stageButton { "Add player" };   // the empty band's
 
-    bool embedded = false;
     class Side;
-    std::unique_ptr<Side> side;                // (embedded, a player's mix) More me, Hears the click, Copy mix from
-    Rectangle<int> card, sideArea;             // (embedded) the strips' panel and the side panel
+    std::unique_ptr<Side> side;                // (a player's mix) More me, Hears the click, Copy mix from
+    Rectangle<int> card, sideArea;             // the strips' panel and the side panel
     std::set<int> tooLoudMixes;              // the mixes showing them now
     bool limShown = false;                   // the pinned strip's Lim, as drawn
     String hint;                             // the one-time line at the band's right end (the first Main mix pan), while it shows

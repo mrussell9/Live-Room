@@ -205,7 +205,7 @@ Player and instrument colours appear only as stripes on names, clips and strips.
 | **The gain is the knob on the interface** | The Input page's heading for how to set the level coming in | Preamp, trim |
 | **This instrument** | The Input page's panel with the instrument's name, Make live / Put on standby and Remove | Inspector |
 | **Add player**, **New player** | The tab row's last button, and the temporary tab it opens ("What do they play?") | |
-| **Sound after the plugin** | The caption of an instrument's meter when it reads after its plugin: on the Input page, an instrument played over MIDI only (2026-12-17; every instrument that comes in on an input shows what comes in, before the plugin, under **Loudest**) | Output level |
+| **Sound after the plugin** | The caption of an instrument's meter when it reads after its plugin: on the Input page, an instrument played over MIDI only (2026-12-17; every instrument that comes in on an input shows what comes in, before the plugin, under **Loudest**, and so does a kit heard as its **Kit module's own sound**) | Output level |
 | **Loudest** | The Input page's big read-out over the bar: the loudest that came in lately on the instrument's input, before its plugin | Peak, input level |
 | **Clip** (Input page) | The light at the end of the Input bar: lit when what came in was too loud for the interface, and until it is clicked. "If CLIP lights, turn it back a little and click the light to clear it." | Over, overload |
 | **Mute for everyone** | The switch at the right of the page row, under the selected instrument's name, beside **In the Main mix**. Key M does the same | Mute (alone) |

@@ -145,7 +145,7 @@ An audio instrument:
 - **The last 30 seconds**: the loudest moment of each half second, drawn from the same meter readings by the screen (nothing new in the engine), with the Aim band, so a player can see their peaks after playing.
 - Status: "● Sound is coming in." (green) or "Play something: the bar should move." (amber); on standby "On standby: nothing comes in until it is made live."
 
-A MIDI instrument (keys, kit): **Played from** (the MIDI device: `setMidiInput`, "All MIDI devices" when there are two or more), **Notes arriving** (a light and "last note just now"), **MIDI monitor...**; for a kit also **Drum pads...**, **Hi-hat pedal...** and **Kit module's own sound** (`setModuleSound`, which then shows the input pair); then **Sound after the plugin** (the meter after the plugin) and, with no plugin, "No sound yet: Ana's keys need a plugin. **Choose a plugin**".
+A MIDI instrument (keys, kit): **Played from** (the MIDI device: `setMidiInput`, "All MIDI devices" when there are two or more), **Notes arriving** (a light and "last note just now"), **MIDI monitor...**; for a kit also **Drum pads...**, **Hi-hat pedal...** and **Kit module's own sound** (`setModuleSound`; while it is on, the kit is heard from the module's input pair and its page is an audio instrument's: **Comes in on** the pair, **Loudest**, Aim here and the gain words, "The bar shows the kit module's own sound as it comes in."); then **Sound after the plugin** (the meter after the plugin) and, with no plugin, "No sound yet: Ana's keys need a plugin. **Choose a plugin**".
 
 A panel **This instrument** at the right: **Name** (`setInstrumentName`; "Clear it to go back to the usual name."), **Sounding**: LIVE, or **Make live** (`setActive`; "Mike's electric guitar then goes to standby."), **Put on standby**, and for a microphone "A microphone is always live."; at the foot **Remove *instrument*...** (`removeMember` on the instrument). Nothing changes while a take is recorded: these show "Not while recording: press Stop first." as today.
 
@@ -249,7 +249,7 @@ All names are in `Source/Engine.h` unless another file is named. **Left out** me
 | Mute (instrument) | `setMuted` |
 | In the Main mix (instrument) | `setGainDb` |
 | Comes in on | `setInput`, `setInputPair`; names `inputName`; second device `setSecondInput` (Settings) |
-| Input meter, Loudest, Clip | `Member::inputLevel`, `Member::inputClipped`: the input before the plugin (`MemberFeed::readInputPeak`, Phase 1b, built 2026-12-17: 4.3). A MIDI instrument: `Member::sendLevel`, "Sound after the plugin" |
+| Input meter, Loudest, Clip | `Member::inputLevel`, `Member::inputClipped`: the input before the plugin (`MemberFeed::readInputPeak`, Phase 1b, built 2026-12-17: 4.3). A MIDI instrument: `Member::sendLevel`, "Sound after the plugin"; a kit heard as its module (`Member::hearsModule`) is metered at its input pair |
 | The last 30 seconds | the same meter readings, kept by the screen |
 | Gain hint | words only |
 | Played from (MIDI), Notes arriving | `setMidiInput`, `midiInputAway`; arrivals as the MIDI monitor counts them |
