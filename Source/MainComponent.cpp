@@ -3748,11 +3748,12 @@ void MainComponent::showAudioSettings()
 //==============================================================================
 bool StageView::stageTabsOn()
 {
-    // docs/stage-tabs-plan.md 3.3: asked once, at start. The constant is the room until step a's last commit.
+    // docs/stage-tabs-plan.md 3.3: asked once, at start. The player tabs unless LIVEROOM_STAGE=room (the old Stage, the
+    // fallback until step c removes it); the tests that were written for the old Stage ask for it (Tests/lr.py STAGE)
     static const bool on = []
     {
         const auto wanted = SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE", {});
-        return wanted == "tabs" ? true : wanted == "room" ? false : false;
+        return wanted != "room";
     }();
     return on;
 }
