@@ -1069,9 +1069,12 @@ public:
         l.removeFromTop (40);   // the scale and Aim here
         gainArea = trueInput() ? l.removeFromTop (92) : l.removeFromTop (40);
         l.removeFromTop (24);
-        historyArea = l.removeFromTop (jmin (110, jmax (0, l.getHeight() - 60)));
-        l.removeFromTop (20);
-        statusArea = l.removeFromTop (22);
+
+        // the status line at the panel's foot, the last 30 seconds taking every pixel between (nothing floats in an
+        // empty half of the panel at 1440 x 900: step a's pictures). Too short for a graph: the status line only.
+        statusArea = l.removeFromBottom (22);
+        l.removeFromBottom (18);
+        historyArea = l.getHeight() >= 80 ? l : Rectangle<int>();
 
         auto rr = right.reduced (16, 14);
         rr.removeFromTop (24);   // THIS INSTRUMENT
@@ -1202,6 +1205,26 @@ public:
                 const auto y1 = graph.getBottom() - graph.getHeight() * (1.0f - 6.0f / 60.0f), y2 = graph.getBottom() - graph.getHeight() * (1.0f - 18.0f / 60.0f);
                 g.setColour (Colours::white.withAlpha (0.06f));
                 g.fillRect (Rectangle<float> ((float) graph.getX(), y1, (float) graph.getWidth(), y2 - y1));
+            }
+
+            // its levels, as the bar's scale reads them, at its left edge, and the time along its foot
+            if (graph.getHeight() >= 120)
+            {
+                g.setFont (pt::numbers (10.5f));
+
+                for (const auto db : { 0, -12, -24, -36, -48 })
+                {
+                    const auto y = (float) graph.getBottom() - (float) graph.getHeight() * (1.0f + (float) db / 60.0f);
+                    g.setColour (Colours::white.withAlpha (0.05f));
+                    g.fillRect (Rectangle<float> ((float) graph.getX() + 34.0f, std::floor (y), (float) graph.getWidth() - 34.0f, 1.0f));
+                    g.setColour (pt::text3);
+                    g.drawText (db == 0 ? String ("0") : String::fromUTF8 ("\xe2\x88\x92") + String (-db),
+                                Rectangle<float> ((float) graph.getX() + 4.0f, y - (db == 0 ? 0.0f : 7.0f), 26.0f, 14.0f), Justification::centredRight, false);
+                }
+
+                g.setColour (pt::text3);
+                g.drawText ("30 s ago", graph.reduced (8, 6).removeFromBottom (14).withTrimmedLeft (30), Justification::centredLeft, false);
+                g.drawText ("now", graph.reduced (8, 6).removeFromBottom (14), Justification::centredRight, false);
             }
 
             if (history.size() > 1)

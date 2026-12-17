@@ -141,10 +141,14 @@ inline void drawKnob (Graphics& g, Rectangle<float> area, float position, float 
         g.strokePath (value, PathStrokeType (stroke, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
+    // the pointer runs from the centre out to the face's edge, so even a small knob reads as a hand pointing at a value,
+    // never as a dash (a minus sign) beside the centre (step a's pictures: In the Main mix at 0 dB read as "-")
     const auto angle = at (position);
-    const auto inner = face.getWidth() * 0.12f, outer = face.getWidth() * 0.46f;
+    const auto outer = face.getWidth() * 0.5f - 1.0f;
+    const auto thickness = jmax (2.0f, stroke * 0.9f);
     g.setColour (colour);
-    g.drawLine (Line<float> (c.getPointOnCircumference (inner, angle), c.getPointOnCircumference (outer, angle)), jmax (2.0f, stroke * 0.9f));
+    g.drawLine (Line<float> (c, c.getPointOnCircumference (outer, angle)), thickness);
+    g.fillEllipse (Rectangle<float> (thickness * 2.0f, thickness * 2.0f).withCentre (c));
 }
 
 /** A white-outline toggle pill (on: filled; `onColour` for a meaning, as blue for mute). */

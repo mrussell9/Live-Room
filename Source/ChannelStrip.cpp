@@ -943,7 +943,9 @@ void ChannelStrip::paint (Graphics& g)
         if (hasFader && size != Size::folder)
         {
             // its scale at its left: signs left off, as on a console, 0 bold; the Song mixer's carries them (06 2.2, revision 2b)
-            const auto labelWidth = signedScale ? 24.0f : 20.0f;
+            // (the player tabs carry them too: 12 above 0 and 12 below read alike without, step a's pictures)
+            const auto signs = signedScale || ptLook;
+            const auto labelWidth = signs ? 24.0f : 20.0f;
 
             for (const auto db : { 12, 6, 0, -6, -12, -24, -36, -48, -60 })
             {
@@ -974,7 +976,12 @@ void ChannelStrip::paint (Graphics& g)
                     drawn.add (ink);
                     g.setColour (db == 0 ? ui::text1 : ui::text3);
                     g.setFont (db == 0 ? ui::numbers (10.0f, ui::Weight::bold) : ui::scale());
-                    g.drawText (scaleText (db, signedScale), box, Justification::centredRight, false);
+                    auto text = scaleText (db, signs);
+
+                    if (ptLook)   // (a true minus sign, as wide as the plus)
+                        text = text.replace ("-", String::fromUTF8 ("\xe2\x88\x92"));
+
+                    g.drawText (text, box, Justification::centredRight, false);
                 }
             }
 
