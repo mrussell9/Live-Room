@@ -45,7 +45,7 @@ try:
     a = clock(); opened = 0; t0 = time.time()
     for _ in range(ROUNDS):
         for r in rigs():
-            run('do stagetab activate %d' % r['id'], 'wait 1500', 'do stagetab key escape', 'wait 700'); opened += 1
+            run('do stagetab activate %d' % r['id'], 'wait 1500', 'do stagetab section input', 'wait 700'); opened += 1
     b = clock(); during = stops(pid, a, b)
     print('%d openings of %s, %d s: the audio stopped %d times %s' % (opened, [r['plugin'] for r in rigs()], time.time() - t0, len(during), during))
 finally:

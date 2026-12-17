@@ -8,7 +8,7 @@
 #   sideways  a plugin wider than the panel's place (many effects folded beside it, the window at its smallest): the bar
 #             across moves it, it stops at its edge, and comes back
 #   take      an effect open in the panel while a real take runs, is stopped, and runs again
-#   tabs      Stage, Mixes and Studio switched thirty times quickly with plugins open on the Stage and in the panel
+#   tabs      Stage and Studio switched thirty times quickly with plugins open on the Stage and in the panel
 #   remove    a player removed while their plugin shows on the Stage, while it is kept hidden, while it is in its own window
 #   abuse     opening and closing quickly, switching players while one loads, effects added and removed fast, the copy quit
 #             at bad moments (and the next launch reads the band); crash reports of this run's copies are looked for
@@ -304,7 +304,7 @@ def part_take():
     check('the copy is alive at the end of the part', alive())
 
 def part_tabs():
-    say('\n== tabs: Stage, Mixes and Studio switched quickly with plugins open')
+    say('\n== tabs: Stage and Studio switched quickly with plugins open')
     G = add_player('Guitar', TK); B = add_player('Bass', DG); settle()
     run('do tab studio', 'size 1440 900', 'wait 600')
     lr.studio('addTrack', name='Vocals', kind='audio', source='wet', wait=0.4); V = track('Vocals')['id']
@@ -312,14 +312,13 @@ def part_tabs():
     run('do tab stage', 'wait 500', 'do stagetab activate %d' % G, 'wait 500'); live(stage)
     for gap in (60, 15, 0):
         lines = []
-        for i in range(30): lines += ['do tab %s' % ('stage', 'mixer', 'studio')[i % 3], 'wait %d' % gap]
+        for i in range(30): lines += ['do tab %s' % ('stage', 'studio')[i % 2], 'wait %d' % gap]   # (no Mixes tab since the player tabs: 'do tab mixer' now opens the Main mix tab, where the guitarist's page is not)
         run(*lines, timeout=120)
         time.sleep(1.0); pl = stage() if False else None
         run('do tab studio', 'wait 900'); p = place()
         check('thirty switches %d ms apart ending on the Studio: alive, the effect live in the panel, exactly one host view in sight (%s)' % (gap, p['windowChildViews']), alive() and p['live'] and p['placesLive'] == 1 and p['hostViewsVisible'] == 1, (p['live'], p['placesLive'], p['hostViewsVisible'], p['windowChildViews']))
         run('do tab stage', 'wait 900'); st = stage()
         check('...and ending on the Stage: the guitarist\'s plugin live, one host view in sight (%s)' % st['windowChildViews'], alive() and st['live'] and st['placesLive'] == 1 and st['hostViewsVisible'] == 1, (st['live'], st['placesLive'], st['hostViewsVisible']))
-        run('do tab mixer', 'wait 900'); p = place() if False else None
         run('do tab studio', 'wait 400'); p = place()
         check('...and no editor kept beyond the two the Stage keeps and the one the panel keeps (stage %s, panel %s)' % (kept(st), kept(p)), len(kept(st)) <= 2 and len(kept(p)) <= 1, (kept(st), kept(p)))
     # tabs mixed with player changes on the Stage
@@ -362,7 +361,7 @@ def part_abuse():
     G = add_player('Guitar', TK, ch=0); B = add_player('Bass', DG, ch=1); settle()
     run('do tab stage', 'size 1440 900', 'wait 600')
     lines = []
-    for i in range(25): lines += ['do stagetab activate %d' % (G, B)[i % 2], 'wait 30', 'do stagetab screen press back', 'wait 30']
+    for i in range(25): lines += ['do stagetab activate %d' % (G, B)[i % 2], 'wait 30', 'do stagetab section input', 'wait 30']
     run(*lines, timeout=120); time.sleep(1.5); st = stage()
     check('twenty-five quick openings and closings of two players\' screens: alive, at most one live (%s)' % st['windowChildViews'], alive() and st['placesLive'] <= 1 and st['hostViewsVisible'] <= 1, (st['placesLive'], st['hostViewsVisible']))
     # switching players while a plugin is still loading (a new plugin chosen and the other player opened at once)
