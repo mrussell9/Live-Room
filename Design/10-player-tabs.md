@@ -4,6 +4,24 @@ Status: design, 2026-12-17, branch `stage-tabs`. Replaces the Stage of `03-stage
 
 Mock-up: `Design/mockups/player-tabs.html` (interactive: click the tabs, the instrument chips and the pages; keys 0 to 9 and I, P, X, O; the review bar sets the window size and the states). Tokens: `Design/mockups/tokens-tabs.css`. Screenshots at 1440 x 900 in `Design/mockups/img/player-tabs-*.png` (section 12).
 
+## Revision A (2026-12-17): the beginner-advocate's review, built in step a
+
+Built into step a of `docs/stage-tabs-plan.md`; where the sections below disagree, this wins.
+
+| # | Change | Why |
+|---|---|---|
+| A1 | The page-row switch reads **Mute for everyone** (the instrument's name stays as the caption over it). A strip's **M** in a player's mix stays M, "Muted in this mix". Key **M** means one thing on every page: mute for everyone, the selected instrument. A channel is muted in one mix by a click on its M only | One letter, one meaning: "Mute" beside a mix's own M read as the same thing |
+| A2 | **▶ Play / ■ Stop** left of Record take (Space backs it). After Stop the help line says "Take 4 kept." and the link **▶ Play it back** (plays the song from its start) | Record, then hear it back, without finding the Studio |
+| A3 | The scene bar: a small **SCENE** caption over the field, as SONG over the song; ‹ › joined to the field; **Update scene** and **Save as new scene** (narrow windows: **Update**, **Save as new**; the setlist menu always has both) | "Update" and "Save as" alone did not say what they act on |
+| A4 | Selecting a chip never makes it live. A selected chip on standby shows one bar under the page row, on every page: "Acoustic is on standby: Mike is heard on Electric." with **Make live** | Looking at an instrument must not change what the band hears |
+| A5 | Footer: **2 phones connected** (short form **Phones: 2**); **No phones** when none | "Phones 2" read as a setting |
+| A6 | **1 left out** stays beside the clock during a take | It matters most then |
+| A7 | **Safety limiter**, not LIM | A beginner does not know LIM |
+| A8 | Main mix tab: second line **Speakers**; page line "What the room hears. Takes start at these levels." | "What a band take is mixed from" was wrong: takes record each player's tracks |
+| A9 | Add player: "...with the + beside their name"; the dashed + chip's help "Add an instrument or microphone for *Name*" | Says where the + is |
+| A10 | A **Pan** caption at the left of the first strip | Names the row once |
+| A11 | **Copy mix from...** is a menu button with those words | A bare menu read as a setting |
+
 ## 1. What the owner asked, and what was decided
 
 The owner (2026-12-16): the room and gear renders are not needed; a light app with no pictures outside the plugin windows. The plain card version "just doesn't look enticing"; keep it in the style of the amp-plugin interfaces the band uses. "Just like this" for one tab per player, like the mixer's tabs. A player's chain row becomes four sections: input, plugin (edit, and add plugins to the chain), the player's own mix, output. "Players mix should move to their tab", and the main mix is ours to decide. Kill the warehouse rendering.
@@ -17,7 +35,7 @@ Decisions, with the reason for each:
 | D1 | Two top-level tabs, **Stage** and **Studio**. The Mixes tab goes | Every mix now lives on a tab of the Stage: the Main mix on its own tab, each player's mix on that player's tab. A third tab would be a second home |
 | D2 | The Stage's tab row: **Main mix** first (neutral, white), then one tab per player, then **+ Add player** | The Main mix is the band's, not a player's, so it is never coloured like one; first because it is what the room hears (where a beginner looks first) and key 0 has always meant it |
 | D3 | A player's tab has a **page row**: the player's name with one **chip per instrument** at the left; in the middle the selected instrument's **Input › Plugins**, a divider, then the player's **Mix › Output**; at the right the selected instrument's **Mute** and **In the Main mix** level | The engine stores every instrument as its own `Member` (input, plugin, mute, Main mix level are each instrument's); the headphone mix and its output are the player's (`mixIndex`, `mixOutput`, `mixLevelDb`, `sends` on the owner). The two groups are captioned with whose they are ("Electric guitar", "Mike's headphones") so the split is read, not guessed |
-| D4 | Choosing another chip switches Input and Plugins (and the right-hand Mute and level) to that instrument; the page shown stays | Changing instrument is a different question from changing section: someone comparing the electric's plugin with the acoustic's wants to stay on Plugins |
+| D4 | Choosing another chip switches Input and Plugins (and the right-hand Mute for everyone and level) to that instrument; the page shown stays. Choosing a chip never makes it live (revision A, A4) | Changing instrument is a different question from changing section: someone comparing the electric's plugin with the acoustic's wants to stay on Plugins |
 | D5 | The **Main mix** tab has two pages, **Mix › Output**. Mix: every channel's level and pan in the Main mix. Output: where it plays, the Output master and its limiter light | This is the Mixes tab's Main mix moved here, plus the shell's Output master, which is the Main mix's last level (one engine value: `setMasterDb`) |
 | D6 | No room, gear, instrument or amp pictures anywhere on the Stage. The plugin's own window is the only artwork | The owner's direction. What makes it look good is drawn: section 3 |
 | D7 | The look follows the flat-charcoal, white-line style of current amp-plugin interfaces (section 3), not the warm amber of the first rough mock-ups | The owner's last word was "keep the style much closer" to those plugins. Their current chrome is neutral charcoal, white line icons and thin white arcs; colour comes from the product art. Ours comes from the players' plugins and the identity colours, so the chrome stays out of their way |
@@ -32,11 +50,11 @@ Decisions, with the reason for each:
 
 | Bar | Height | Holds |
 |---|---|---|
-| **Top bar** | 52 | Wordmark; **Stage / Studio** switch (a pill); the **scene bar** centred (‹ ›, the scene's number and name with the setlist icon, **Update**, **Save as**); at the right **1 left out** (when it applies), **Song** menu, clock, **Record take** |
+| **Top bar** | 52 | Wordmark; **Stage / Studio** switch (a pill); the **scene bar** centred (a small SCENE caption over the field, ‹ › joined to it, the scene's number and name with the setlist icon, **Update scene**, **Save as new scene**); at the right **1 left out** (when it applies, also during a take, beside the clock), the clock (while recording), **▶ Play / ■ Stop**, **Song** menu, **Record take** (revision A) |
 | **Tab row** | 64 (tabs 52, the selected one 56 and joined to the page below) | **Main mix** · one tab per player · **+ Add player** |
-| **Page row** | 96 | Left: the tab's name (20 pt, uppercase); under it the instrument chips (player tabs). Centre: the pages. Right: the selected instrument's Mute and In the Main mix (player tabs) or Output master (Main mix tab); the player menu ⋮ |
+| **Page row** | 96 | Left: the tab's name (20 pt, uppercase); under it the instrument chips (player tabs). Centre: the pages. Right: the selected instrument's Mute for everyone and In the Main mix (player tabs) or Output master (Main mix tab); the player menu ⋮ |
 | **Content** | the rest | The page (section 4 and 5), in panels with an 8 px corner, 16 px from the window's sides |
-| **Footer** | 28 | **Click ▶** · **Tap 120.0 BPM** · **4/4** and beat lights · **Phones 2** · the hover-help line · audio status (light, interface, rate, latency) · **Settings** |
+| **Footer** | 28 | **Click ▶** · **Tap 120.0 BPM** · **4/4** and beat lights · **2 phones connected** · the hover-help line · audio status (light, interface, rate, latency) · **Settings** |
 
 Fixed chrome is 52 + 64 + 96 + 28 = 240 px. On the Plugins page at 1440 x 900 that leaves the plugin 622 px of height, enough to draw a 1280 x 978 plugin at 64 %; **Open full size** (`openEditor`, Cmd Return) opens it in its own window.
 
@@ -116,7 +134,7 @@ Icon of the player's live instrument (the identity colour), the name (uppercase)
 
 An amber dot on a page icon means something on that page needs fixing; an amber ring on Output means "Too loud: lower Mix level" (as the ring on the Mixes tab's mix button did).
 
-**Right: the selected instrument's own two settings**, under its short name as a caption: **Mute** (mute for everyone, `setMuted`; blue when on) and **In the Main mix** (a knob with its dB, `setGainDb`; the same value as that channel's fader on the Main mix tab, the one exception the owner allowed on 2026-12-10). Then **⋮**: Rename *Name*..., Keep a copy of *Name* for later, Remove *Name*...
+**Right: the selected instrument's own two settings**, under its short name as a caption: **Mute for everyone** (a switch, `setMuted`; blue when on; revision A1) and **In the Main mix** (a knob with its dB, `setGainDb`; the same value as that channel's fader on the Main mix tab, the one exception the owner allowed on 2026-12-10). Then **⋮**: Rename *Name*..., Keep a copy of *Name* for later, Remove *Name*...
 
 ### 4.3 Input (the selected instrument)
 
@@ -154,11 +172,11 @@ Right panel (250): **More me** (a knob centred at 0, its dB below: the Mixes tab
 
 Left: **Hears through**, "where Mike's headphones are plugged in": a list (not a menu: it is the whole page's question) of **Off** ("Mike hears nothing"), each stereo pair and each single output ("same sound in both ears"), each with who else plays there ("also Sam's mix", "also Main mix"); missing outputs "(unavailable)" in amber. `setMixOutput`. With none: "No headphones chosen: Mike hears nothing until an output is chosen."
 
-Right: **Mix level**, "how loud Mike's headphones are": a 150 px knob and its dB (`setMixLevelDb`), the stereo meter (`mixMeter`), the **LIM** light (outline while the mix's limiter works, filled amber with "Too loud: lower Mix level" while it holds 3 dB or more: `mixLimiterDb`, `mixTooLoud`), and "Turn the interface's headphone knob for this output to set how loud it can go; set the balance of the band in Mix."
+Right: **Mix level**, "how loud Mike's headphones are": a 150 px knob and its dB (`setMixLevelDb`), the stereo meter (`mixMeter`), the **Safety limiter** light (outline while the mix's limiter works, filled amber with "Too loud: lower Mix level" while it holds 3 dB or more: `mixLimiterDb`, `mixTooLoud`), and "Turn the interface's headphone knob for this output to set how loud it can go; set the balance of the band in Mix."
 
 ## 5. The Main mix tab
 
-Page row: **MAIN MIX**, "What the room hears, and what a band take is mixed from"; pages **Mix › Output**; at the right **Output master** (knob and dB).
+Page row: **MAIN MIX**, "What the room hears. Takes start at these levels." (revision A8); pages **Mix › Output**; at the right **Output master** (knob and dB).
 
 **Mix:** "Main mix · What the room hears · 6 channels · 1 on standby · Song playback: players' headphones only". Every channel, grouped by player: state note ("Muted for everyone ›", the link to the player's tab and that instrument), pan (`setPan`), fader (`setGainDb`) and the meter after the Main mix level, dB value, plate (channel name, player's name or "standby"). No M on these strips (the mute for everyone is the instrument's, on its player's tab: one home) and **no solo** (the live mix has none: section 9).
 
@@ -180,7 +198,7 @@ Page row: **MAIN MIX**, "What the room hears, and what a band take is mixed from
 | 8 or more players | Tabs go compact (icon and name), then scroll with ‹ › at each end; keys 1-9 still reach the first nine; strips narrow to 64 px then scroll sideways |
 | Empty band | Section 6 |
 | Recording | Record take becomes red **Stop · Take 4**, the clock red; a red dot on each recorded player's tab icon; Change... and the plugin list grey with "Not while recording: press Stop first."; presets still load (`presetLoadAllowed`); instrument changes refused as today |
-| Too loud | Output page's LIM filled amber with the words; an amber ring on the Output page icon; the tab's second line unchanged (it is not broken) |
+| Too loud | Output page's Safety limiter light filled amber with the words; an amber ring on the Output page icon; the tab's second line unchanged (it is not broken) |
 | No headphones | Amber on Output, its sub-line "No headphones", the tab's second line "No headphones chosen" |
 | Plugin in its own window | Plugins page says so with Bring it to the front |
 
@@ -194,10 +212,10 @@ Page row: **MAIN MIX**, "What the room hears, and what a band take is mixed from
 | Ctrl Tab, Ctrl Shift Tab | Next and previous tab |
 | I, P, X, O | Input, Plugins, Mix, Output on a player's tab (Mix and Output on the Main mix tab) |
 | [ and ] | Previous and next instrument of this player |
-| M | Mute for everyone, the selected instrument |
+| M | Mute for everyone, the selected instrument, on every page (a channel in a mix is muted in that mix by a click on its M only; revision A1) |
 | Cmd Return | Open full size (the selected instrument's plugin) |
 | Page Up, Page Down | Previous and next scene; Cmd S Update scene; Shift Cmd S Save as new scene |
-| Space, R, K, Shift T | Play/stop the song, Record take, the click, tap tempo (unchanged) |
+| Space, R, K, Shift T | Play/stop the song (the top bar's ▶ Play / ■ Stop), Record take, the click, tap tempo |
 | Left, Right, Up, Down | On a Mix page: channel, and its level (as the Mixes tab) |
 
 None of these act while the plugin holds the keyboard (as today); clicking a tab or page always works. VoiceOver: tabs are a tab list ("Mike, electric guitar, 2 of 6"); chips a list of toggle buttons; pages a tab list.
@@ -249,12 +267,12 @@ All names are in `Source/Engine.h` unless another file is named. **Left out** me
 | Hears the click | `setMixClick` |
 | Copy mix from / Undo copy | `MixerPanel::copyMix`, `undoCopy` |
 | Hears through | `setMixOutput`, `outputName`, `isStereoOutput` |
-| Mix level, its meter, LIM, Too loud | `setMixLevelDb`, `mixMeter`, `mixLimiterDb`, `mixTooLoud` |
+| Mix level, its meter, Safety limiter, Too loud | `setMixLevelDb`, `mixMeter`, `mixLimiterDb`, `mixTooLoud` |
 | Main mix strips: level, pan | `setGainDb`, `setPan`; `mainIsMono` for "off" |
 | Output (Main mix) | `setMainOutput` |
-| Output master, LIM | `setMasterDb`, `MasterProcessor::readReduction`, `readPeak` |
+| Output master, Safety limiter | `setMasterDb`, `MasterProcessor::readReduction`, `readPeak` |
 | Footer: Click, Tap, BPM, 4/4, beats | `setClick`, `tapTempo`, `setBpm`, `setBeatsPerBar` |
-| Footer: Phones | the Room and phones window (`Remote`), count of phones seen |
+| Footer: 2 phones connected | `Remote::phonesSeen` (phones heard from in the last 10 s; this computer's own requests not counted); a click opens the Room and phones window |
 | Footer: audio status | the engine status read-out of the shell, moved |
 | Footer: Settings | the Settings window |
 | Rooms | `setRoom (stage::bigRoom().roomId)` once for a band in another room (D10); nothing drawn |

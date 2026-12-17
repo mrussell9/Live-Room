@@ -8,6 +8,15 @@ Read with: the ux-designer's mock-up `Design/mockups/player-tabs.html`, its pict
 
 **Corrected the same night (the owner, through the coordinator):** a player can have several instruments, each with its own input or inputs and its own plugin. So **INPUT and PLUGINS belong to an instrument; MIX and OUTPUT belong to the player.** A player's tab is the player's whole group of instruments, with an instrument selector; INPUT and PLUGINS show the selected one. Section 2.1 is how that maps onto the engine. Where the mock-up differs (it lists the instruments inside INPUT and again inside PLUGINS), the selector replaces both lists.
 
+**As built in step a (ux-designer, 2026-12-17).** Where this plan and the build differ, the build and its reasons:
+- The beginner-advocate's review is built in (Design/10 revision A): **Mute for everyone** on the page row, key M one meaning (the M row of the keys table below is changed), ▶ Play / ■ Stop and "Take 4 kept. ▶ Play it back", the scene bar's SCENE caption and **Update scene** / **Save as new scene**, the standby bar with **Make live** (a chip only selects), **2 phones connected**, **Safety limiter**, Speakers, "Takes start at these levels".
+- No `MixOutputs` file: the output rules are reached through `MixerPanel::outputRows`, `chooseOutputFor` and `outputWarningOf`, which use the Mixes tab's own code, so the two cannot drift and nothing was moved while the old Stage is the fallback. c1 can lift them out when the Mixes tab goes.
+- No `ChannelStrip::Skin`: a `ptLook` flag on the strip (and on MixerPanel's group heads) set by the embedded MixerPanel. One look is all that is needed; a skin object can come if a third look does.
+- No `PlayerPage` file: the pages are classes inside `StageTabs.cpp` (InputPage, PluginsPage, OutputPage, AddPage), the Mix page is the embedded `MixerPanel`.
+- Scenes: the setlist is a menu (recall, Update scene, Save as new scene, Rename, Move up/down, Delete) in place of a copy of `ScenesPopover`; renaming is typed into the scene field. Nothing copied from `StagePanel.cpp` but the remove and attach rules.
+- The window: in tabs mode `MainComponent` gives the Stage the whole window and places its own controls on the tabs' top bar and footer (`layoutTabsMode`); the Mixes button and the shell's Output master are hidden on the Stage (the Main mix tab has the Output master); the Studio keeps the shell strip.
+- Left: arrows outside the Mix page (stepping players and instruments) are not built; [ ] and Ctrl Tab do it. The plugin chain (Phase 2), the Input page's true input meter for plugins (Phase 1b), Notes arriving for MIDI, and the drag of tabs are not built.
+
 ## 0. The short version
 
 0. **A tab is a player's group, not one `Member`.** The group is the player's own `Member` plus everything attached to it. INPUT and PLUGINS take an instrument's id, MIX and OUTPUT the player's id; the two ids are the same number for the player's first instrument, and are still passed separately (section 2.1).
@@ -314,7 +323,7 @@ These are the only parts of the brief that are not user-interface work. They are
 | 0 to 9 | tab: 0 MAIN MIX, 1 to 9 the players in order | on Mixes: the mix |
 | I, P, X, O | section (the mock-up's) | free on the Stage (I and X are Studio-only commands) |
 | Left, Right, Up, Down, Return, Option arrows | in MIX: the mixer's, as today. Elsewhere: Left and Right the player before and after, Up and Down the selector's entry before and after (selection only), Return makes the selected standby instrument live | the same split between Mixes and Stage |
-| M | in a player's MIX: mute the selected channel in this mix. Elsewhere on a player's tab: mute the selected instrument for everyone | the same split |
+| M | mute for everyone, the selected instrument, on every page (the Main mix tab: the channel selected in its mixer). A channel is muted in one mix by a click on its M only (beginner-advocate, 2026-12-17: one key, one meaning) | split by tab |
 | Escape | closes the plugin list or the adding; from the Studio, back | also "the whole room", which is gone |
 | Delete, Cmd Return | remove (asks); the plugin's own window | the same |
 | Space, R, K, Page Up, Page Down, Cmd S | the window's, unchanged; `MainComponent::takesFromPlugin` unchanged | |
