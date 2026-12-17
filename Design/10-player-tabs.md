@@ -385,3 +385,43 @@ The owner on the built Stage: "A lot of these tabs feel very empty." Mock-up onl
 **Scaling:** at more than 8 or so channels the console scrolls sideways inside the panel; the panel does not grow.
 
 **For the beginner-advocate:** (1) whether the four numbered steps on Input read as "where my sound goes" without help; (2) the read-outs in step 3 next to the real controls in the page row; (3) whether the interface drawing is read as "my interface" though it is not a picture of theirs (no brand, 10 outputs drawn from what the device reports); (4) the amber shared plate's words; (5) the plugin list replacing the Drums Input page's meter.
+
+## Revision C (2026-12-17): one home for choosing a plugin; quick cards
+
+Mock-up only, nothing built: `Design/mockups/stage-fuller.html` (review bar: new screens "Yash: Plugins, no plugin" and "Band: quick cards", and "Six players"). Screenshots at 2x, all looked at: `Design/mockups/img/stage-fuller-yash-input-no-plugin.png`, `stage-fuller-yash-plugins-empty.png`, `stage-fuller-mike-input.png`, `stage-fuller-main-mix.png` (redone), `quick-cards-4.png`, `quick-cards-6.png` (1440 x 900), `quick-cards-1240x760.png`.
+
+### C1. Choosing a plugin has one home: the Plugins page
+
+The owner on Revision B: "If on the input you choose the plugin, what does the plugins page do?" Decided: the plugin list lives on the Plugins page only (B4 is withdrawn).
+- **Input, no plugin** (Drums): step 2 is a small card, "No plugin yet", "The plugin is the sound of the kit. Until one is chosen, Yash's drums make no sound." and **Choose on Plugins ›**, beside an empty meter. Step 1 (Played from, the last hits, Kit module's own sound, MIDI monitor...) unchanged; steps 3 Goes to and 4 A take keeps are now separate, as on Mike's page (4 reads "Nothing yet: not recorded until a plugin is chosen", Wet and MIDI greyed).
+- **Plugins, no plugin** (new screen, the 4.4 "No plugin" state in the Revision B look): left, the chain with the MIDI device, a dashed amber **No plugin** card, "To the Main mix and every headphone mix" and "Choosing a plugin is done here only". Right, "Choose a plugin for Yash's drums": search, **Look for new plugins** (`Engine::startScan`), **Made for drums** then **Other instrument plugins** (`pluginChoices` with its `madeFor` count; this corrects B's "left out: categories"), **Or no plugin**: Kit module's own sound, which links to the Input page where its switch is. A side card describes the hovered plugin (what a take keeps, where it starts in the Main mix).
+- Small fixes: "as loud as they will"; the Main mix page row no longer shows Ear protection (it stays in the Speakers section).
+
+### C2. The Band tab: one quick card per player
+
+**Where:** a **Band** tab, first in the tab row, before Main mix. Why not the top of the Main mix tab: the Main mix is what the room hears through the speakers, and the cards are mostly about each player's own headphones and mute; putting them there would mix "the room" with "my ears", the confusion the tabs were made to end. The Main mix console also needs its whole panel. As its own tab, the Band page is the overview between songs: everything that a player changes between songs, for everyone, with each status in one row. Clicking a card's name (with its ›) opens that player's tab. The page row reads "Band. Quick changes between songs. Click a name for everything else.", a count of states (players, hears nothing, not recorded, clipped, muted) and "The same switches as on each player's tab and on their phone". Below 1400 pt wide, Band and Main mix tabs show only their names.
+
+**Layout:** cards side by side, one column per player, like strips; 4 to 6 fit at 1440 (6 at 224 pt each, the fader scale hidden); past 6 the row scrolls sideways. At 1240 x 760 the two explaining lines under More me and Hears the click are hidden.
+
+**A card, top to bottom, and what backs each part (all exist today):**
+
+| Part | Reads | Sets |
+|---|---|---|
+| Name › | `Member::name` | opens the player's tab (`StageTabs` tab switch) |
+| Status line (one, most urgent first): Hears nothing: no headphones chosen › Drums not recorded: no plugin › Bass clipped: turn Gain 3 down a little › Vocals muted for everyone › Too loud: lower Mix level › Heard and recorded | `mixOutput` (-1 or missing), `needs::of` no-plugin rule, `inputClipped`, `muted`, `mixTooLoud` | nothing |
+| **Plays**: each live instrument or microphone as a row: name, LIVE (when the player has more than one), Clip light (audio) or MIDI tag | `standby`/`activeId`, `inputClipped` | Clip: a click clears it (as `InputPage::clearClip`) |
+| its meter: Input *n* with AIM HERE for audio; "sound" for MIDI | `inputLevel` (audio); `sendLevel` (MIDI, which has no input) | nothing |
+| **Mute for everyone** switch, per row | `muted` | `Engine::setMuted` (as `StageTabs::toggleMute`) |
+| No plugin: "No sound yet: no plugin" and **Choose one on Plugins ›** in place of the meter | plugin state | opens the Plugins page |
+| Each standby instrument: dashed row, name, STANDBY, **Make live** | `standby` | `Engine::chooseLive` (puts the live one on standby; refused while recording with "Not while recording: press Stop first.") |
+| ***Name*'s headphones**: Mix level fader with its meter and value | `mixLevelDb`, `mixMeter` | `Engine::setMixLevelDb` |
+| Hears through *outputs* ("same sound in both ears" for one output); with none, an amber box "Hears nothing. No headphones chosen. Choose on Output ›" and the rest dimmed | `mixOutput`, `outputName` | opens the Output page |
+| **More me** knob (-12 to +12, at most 6 dB a move) | `MixerPanel::moreMe` (the mean of the player's own sends) | MixerPanel's ganged move of the player's own sends (`setSendDb`) |
+| **Hears the click** switch, "Click is off for everyone (K)" while it is | `mixClick`, the band's click | `Engine::setMixClick` |
+| Ear protection: always on; lit amber "Too loud: lower Mix level" | `mixLimiterDb`, `mixTooLoud` | nothing |
+
+The instrument rows are not the page row's chips: a chip only selects (glossary, Live / Standby); on a card the one action is **Make live**, written on the button.
+
+**Left out on purpose:** tuner, solo, plugin knobs and presets, software gain (gain is the interface's knob), each strip of a player's mix, Copy mix from, In the Main mix level and pan (the Main mix tab's), choosing outputs (only a link), Remove, scenes. The band's Click and tempo stay in the footer (one home). Not on screen because nothing backs it: which phone belongs to which player.
+
+**For the beginner-advocate:** (1) whether "Band" as the first tab reads as "everyone at a glance" or as a second Main mix; (2) **Make live** on a dashed standby row beside the page row's select-only chips; (3) Mute for everyone on every row of a player with an instrument and a mic (Ana): two switches, each named; (4) the status line's order and words, and the Clip line "turn Gain 3 down a little"; (5) the meter labelled "sound" for MIDI instruments where audio ones say "Input 1".
