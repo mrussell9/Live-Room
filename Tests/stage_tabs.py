@@ -1,5 +1,7 @@
-# The Stage as player tabs (Design/10-player-tabs.md, Revision E2; docs/stage-tabs-plan.md step a): the tab row, the
-# Band tab's cards, a player's chips, their chain and its three panels (INPUT, AMP, OUTPUT), the Main mix tab, and that each control lands where it says. Since step c1 also what the old Stage's
+# The Stage as player tabs (Design/10-player-tabs.md, Revision E2 and F; docs/stage-tabs-plan.md step a): the tab row, the
+# Band tab's cards, a player's chips, their chain down the left and the window at its right (INPUT, AMP, an effect,
+# OUTPUT), adding, switching, moving and removing an instrument's effects from the Stage (the test copy's own effects,
+# Source/TestEffect.h) and what is dim while a take is recorded, the Main mix tab, and that each control lands where it says. Since step c1 also what the old Stage's
 # tests checked that still means something (Tests/stage_tab.py, stage_edges.py, stage_gear.py, stage_screen.py, folded
 # in): mute for everyone from the phone, live and standby, names, the tab's right-click menu, warnings and the "left out"
 # sign, the plugin place's states (its own window, missing, will not load), the phone adding and removing players while
@@ -127,6 +129,100 @@ try:
     do('key 1', 300); do('key p', 300)
     d = dump()
     check('Plugins: the electric\'s built-in amp, the plugin place shows it', d['screen']['shown'] == MIKE and 'Neural Amp Modeler' in d['pluginHead'], (d['screen'].get('shown'), d['pluginHead']))
+
+    print('== Revision F: the chain down the left, the window at the right')
+    do('tab %d' % MIKE, 300); do('chain amp', 600)
+    d = dump(); c = d['chain']; win = d['window']
+    order = [c[k]['y'] for k in ('inputBox', 'ampBox', 'speakersBox', 'outputBox')]
+    check('the chain is a column at the left (%d wide), top to bottom: input, amp, speakers, %s' % (c['rect']['w'], "Mike's output"),
+          c['rect']['w'] == 236 and order == sorted(order) and all(c[k]['x'] < c['rect']['x'] + 236 for k in ('inputBox', 'ampBox', 'outputBox')), (c['rect'], order))
+    check('...the window fills the rest of the width and the height, right of the column', win['x'] == c['rect']['x'] + c['rect']['w'] and win['x'] + win['w'] >= 1440 - 24 - 1
+          and win['h'] >= c['rect']['h'] - 1, (c['rect'], win))
+    check('...the chosen block (AMP) joins the window like a tab', c['join'] == '%d %d' % (c['ampBox']['y'] - c['rect']['y'], c['ampBox']['y'] - c['rect']['y'] + c['ampBox']['h']), (c['join'], c['ampBox']))
+    well = d['pluginWell']
+    check('the amp plugin gets %d of 900 high (at least 60 %%), %d of 1440 wide' % (well['h'], well['w']), well['h'] >= 540 and well['w'] >= 1000, well)
+    do('chain input', 400)
+    d = dump(); sockets = d['input'].get('sockets', [])
+    print('        the input sockets: %s' % [(s['channel'] + 1, s['who'], s['mine']) for s in sockets])
+    check('the INPUT window has the interface\'s input sockets, each named by what is on it, the electric\'s marked',
+          sockets == [] or any(s['mine'] and 'Electric' in s['who'] for s in sockets), sockets)
+    if len(sockets) >= 2:
+        other = next(s for s in sockets if not s['mine'])
+        before = rigs()[MIKE]['input']
+        do('insocket %d' % other['channel'], 500)
+        check('a click on input socket %d: the electric comes in there' % (other['channel'] + 1), rigs()[MIKE]['input'] == other['channel'], rigs()[MIKE]['input'])
+        do('insocket %d' % before, 400)
+        check('...and back', rigs()[MIKE]['input'] == before)
+
+    print('== an instrument\'s effects, from the Stage')
+    PLAIN, LATE, LATE_HARD = 'Test effect', 'Late test effect', 'Late test effect, no bypass'
+    def fx(i=MIKE): return rigs()[i].get('effects', [])
+    def settle(i=MIKE):
+        for _ in range(40):
+            if not any(e['loading'] for e in fx(i)): return
+            time.sleep(0.15)
+    do('chain amp', 300)
+    check('Mike\'s electric has no effects yet; + shows', fx() == [] and dump()['chain']['add'] is not None, fx())
+    do('fx menu', 300)
+    offered = dump()['menu'].split('|')
+    check('+ offers the effect plugins (the test copy\'s own among them)', all(n in offered for n in (PLAIN, LATE, LATE_HARD)), offered)
+    do('fx choose ' + PLAIN, 800); settle()
+    d = dump(); e = fx()
+    check('an effect chosen from +: the engine has it after the amp, on', [(x['name'], x['on']) for x in e] == [(PLAIN, True)], e)
+    check('...it is in the column and chosen, its window open at the right', d['panel'] == 'effect' and d['chain']['effects'][0]['chosen'] and d['effectPanel']['id'] == e[0]['id'], (d['panel'], d['chain'].get('effects'), d['effectPanel']))
+    check('...the effect\'s window joins its row', d['chain']['join'] == '%d %d' % (d['chain']['effects'][0]['rect']['y'] - d['chain']['rect']['y'], d['chain']['effects'][0]['rect']['y'] - d['chain']['rect']['y'] + d['chain']['effects'][0]['rect']['h']), d['chain']['join'])
+    check('...and its place was given the effect', d['effectPanel']['told'] == e[0]['id'], d['effectPanel'])
+    do('fx switch', 400)
+    check('On clicked: the effect is off in the engine, and the row says so', not fx()[0]['on'] and not dump()['chain']['effects'][0]['on'], fx())
+    do('fx switch', 400)
+    check('...and on again', fx()[0]['on'], fx())
+    do('fx choose ' + LATE, 800); settle()
+    e = fx(); d = dump()
+    check('a second one goes after the first, and is shown', [x['name'] for x in e] == [PLAIN, LATE] and d['effectPanel']['id'] == e[1]['id'], (e, d['effectPanel'].get('id')))
+    first, second = e[0]['id'], e[1]['id']
+    do('fx drag 1 0', 600)
+    check('the second dragged above the first in the column: the engine\'s order follows', [x['id'] for x in fx()] == [second, first], fx())
+    do('chain menu 0', 300)
+    check('an effect\'s right-click menu: open, off, move, remove', dump()['menu'].split('|') == ['Open', 'Turn off', 'Move up (dim)', 'Move down', 'Remove'], dump()['menu'])
+    do('chain fx 1', 400)
+    check('a click on an effect\'s row: its window', dump()['effectPanel']['id'] == first and dump()['panel'] == 'effect', dump()['effectPanel'])
+    do('chain amp', 300); do('chain fx 0', 300)
+
+    print('== while a take is recorded')
+    do('pretend on', 400)
+    d = dump()
+    check('+ is dim, and Remove and Change... in the effect\'s window', d['chain']['addDim'] and not d['effectPanel']['removeEnabled'] and not d['effectPanel']['changeEnabled'], (d['chain']['addDim'], d['effectPanel']))
+    check('...Remove says why', 'not while recording' in d['effectPanel']['removeTip'].lower(), d['effectPanel']['removeTip'])
+    out = do('fx choose ' + PLAIN, 300)
+    check('...+ adds nothing', out != 'ok' and len(fx()) == 2, (out, fx()))
+    out = do('fx drag 0 1', 400)
+    check('...a drag moves nothing', [x['id'] for x in fx()] == [second, first], fx())
+    do('chain menu 0', 300)
+    check('...the menu\'s Move and Remove are dim, Turn off is not', dump()['menu'].split('|') == ['Open', 'Turn off', 'Move up (dim)', 'Move down (dim)', 'Remove (dim)'], dump()['menu'])
+    do('fx switch', 400)
+    check('...On still works during a take', not next(x for x in fx() if x['id'] == second)['on'], fx())
+    do('fx switch', 300)
+    do('pretend off', 300)
+    do('fx choose ' + LATE_HARD, 800); settle()
+    hard = fx()[-1]['id']
+    lr.cmd(a='pretendTake', on=True, wait=0.3)
+    out = do('fx switch', 500)
+    d = dump()
+    check('an effect that delays the sound and cannot pass it by itself: On is refused during a take, and the line says why',
+          next(x for x in fx() if x['id'] == hard)['on'] and 'Not while recording' in d['said'], (fx(), d['said']))
+    lr.cmd(a='pretendTake', on=False, wait=0.3)
+
+    print('== removing, and at most four')
+    do('fx choose ' + PLAIN, 800); settle()
+    d = dump()
+    check('four effects: + is gone', len(fx()) == 4 and d['chain']['add'] is None, (len(fx()), d['chain'].get('add')))
+    shown = d['effectPanel']['id']
+    do('fx remove', 600)
+    d = dump()
+    check('Remove: out of the engine, and the one before it is shown', shown not in [x['id'] for x in fx()] and len(fx()) == 3 and d['effectPanel'].get('id') == hard, (fx(), d['effectPanel'].get('id')))
+    for _ in range(3): do('fx remove', 500)
+    d = dump()
+    check('...the rest removed: no effects, the AMP shown again', fx() == [] and d['panel'] == 'amp', (fx(), d['panel']))
 
     print('== the input meter: what comes in, before the plugin')
     # The engine meters an instrument's input before its plugin (studio::MemberFeed::readInputPeak -> Member::inputLevel),
@@ -364,6 +460,12 @@ try:
     run('size 1240 760', 'wait 600')
     d = dump()
     check('at 1240 the tab row still holds every tab', len(d['tabs']) == 7 and d['tabs'][-1]['rect']['x'] + d['tabs'][-1]['rect']['w'] <= 1240, [t['rect'] for t in d['tabs']])
+    do('tab %d' % MIKE, 400); do('chain amp', 500)
+    d = dump()
+    check('at 1240 the column is 220 wide and its blocks fit above the footer', d['chain']['rect']['w'] == 220 and d['chain']['outputBox']['y'] + d['chain']['outputBox']['h'] <= 760 - 28, d['chain'])
+    check('...the amp plugin gets %d of 760 high' % d['pluginWell']['h'], d['pluginWell']['h'] >= 430, d['pluginWell'])
+    do('tab band', 400)
+    d = dump()
     check('...and the Band\'s four cards fit', d['band']['cards'][-1]['rect']['x'] + d['band']['cards'][-1]['rect']['w'] <= 1240 and all(c['rect']['y'] + c['rect']['h'] <= 760 - 28 for c in d['band']['cards']), [c['rect'] for c in d['band']['cards']])
 finally:
     lr.stop()

@@ -1,4 +1,6 @@
-# Pictures of the Stage as player tabs (Design/10-player-tabs.md, Revision E2), to compare with Design/mockups/img/simple-*.png.
+# Pictures of the Stage as player tabs (Design/10-player-tabs.md, Revision E2 and F), to compare with Design/mockups/img/simple-*.png
+# and chainleft-*.png. Effects are the test copy's own (Source/TestEffect.h: "Test effect", "Late test effect"), added
+# through the Stage's + as a person would; their windows are JUCE's list of parameters (they have no window of their own).
 # A silent test copy (Tests/lr.py) of the made-up band of Tests/fixtures/stage_tabs_band.xml; never
 # the real app. Mike's electric plays through the built-in Neural Amp Modeler (the fixture's), so no third-party plugin
 # is needed. Pictures at 1440 x 900, and the Band and Mike's tab at 1240 x 760; six players at both sizes.
@@ -42,19 +44,28 @@ pid = lr.start(wait_for_kit=False); time.sleep(4)
 MIKE, ACOUSTIC, SAM, YASH, ANA, MIC = 1, 2, 3, 4, 5, 6
 try:
     run('do tab stage', 'size 1440 900', 'wait 1200')
+    # effects: two on Mike's electric, one on Sam's bass (DI)
+    do('tab %d' % MIKE); do('block amp', 800)
+    do('fx choose Test effect', 1500); do('fx choose Late test effect', 1500)
+    do('di %d on' % SAM, 800); do('tab %d' % SAM); do('block amp', 800); do('fx choose Test effect', 1500)
     do('tab band', 800); shot('01-band')
     do('tab main'); do('section mix', 800); shot('02-main-mix')
     do('section output', 800); shot('03-main-speakers-output')
     do('tab %d' % MIKE); do('block amp', 3000); window_shot('04-mike-amp')
+    do('chain fx 0', 2500); window_shot('20-mike-effect')
+    run('wait 300', 'do stagetab fx menushot %s/21-effect-chooser.png' % SHOTS, 'wait 300'); print('picture', SHOTS + '/21-effect-chooser.png')
+    do('block amp', 1500)
     do('block input', 1200); shot('05-mike-input')
     do('block output', 1000); shot('06-mike-output')
     do('instrument %d' % ACOUSTIC, 1000); do('block amp', 1000); shot('07-mike-acoustic-standby')
     do('instrument %d' % MIKE)
-    do('di %d on' % SAM, 800); do('tab %d' % SAM); do('block amp', 1200); shot('08-sam-di')
+    do('tab %d' % SAM); do('block amp', 1200); shot('08-sam-di')
+    do('chain fx 0', 2500); window_shot('22-sam-di-effect')
     do('block input', 1000); shot('09-sam-input')
     do('tab %d' % YASH); do('block amp', 1500); shot('10-yash-no-plugin')
     do('tab %d' % ANA); do('block output', 1000); shot('11-ana-no-headphones')
     do('tab band', 800); shot('12-band-sam-di')
+    do('tab %d' % SAM); do('chain fx 0', 600); do('fx remove', 800)
     do('di %d off' % SAM, 800)
     do('tab add', 800); shot('13-add-player')
     run('size 1240 760', 'wait 1200')
