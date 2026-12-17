@@ -1333,12 +1333,19 @@ Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic, bool 
 // Places in the room (StagePlaces.h; docs/stage-photoreal-plan.md 1.4 to 1.8)
 stage::Kind Engine::stationKind (const Member& player) const
 {
+    // Two of their instruments count: the one they have live, and their first (their own, or a singer's first: the one
+    // they came with, which decides alone when everything is switched off). A spare that is on standby does not: it is
+    // put away (in the storage area, where the room has one), so a singer with a live electric and a spare kit in its
+    // cases is not a drummer, and is not left "Not in the room" because the riser is someone else's (2026-12-16: until
+    // then everything they had counted, live or not). A drummer who makes a guitar live is still a drummer and keeps
+    // the riser (docs/rooms-plan.md 11.1), and a guitarist who makes a kit live is one for as long as it is live.
+    // instrumentsOf leaves out microphones and audio sources.
+    const auto instruments = instrumentsOf (player);
+    const Member* counted[] = { activeInstrument (player), instruments.isEmpty() ? nullptr : instruments.getFirst() };
     auto kit = false, keys = false, stringed = false;
-    Array<Member*> things { find (player.id) };
-    things.addArray (attachmentsOf (player.id));
 
-    for (auto* m : things)
-        if (m != nullptr && ! m->source)
+    for (auto* m : counted)
+        if (m != nullptr)
         {
             kit = kit || m->type == InstrumentType::drums;
             keys = keys || m->type == InstrumentType::keys;

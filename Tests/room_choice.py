@@ -16,6 +16,10 @@
 #     suggested room; a drummer arriving in the Small room takes the kit's place and the engine says who moved.
 #  5. Scenes: one with more players than the room holds refused whole, at any time, with what the Stage's button needs; during
 #     a take the take's reason comes first; recalled after the move; a scene from another room recalled without its places.
+#  6. Spares: a singer with a live electric and spares on standby (an acoustic, three electrics, two keyboards, a kit) is a
+#     guitar player with a place in each of the three rooms, not a drummer left "Not in the room" by the kit in its cases
+#     (2026-12-16); the kit made live makes them a drummer while it is (not in the room with the riser taken, at the riser
+#     when it is free); with everything off their first instrument decides; a drummer who makes a guitar live keeps the kit's place.
 #
 # Silent test copy, its own data folder and made-up bands (Tests/lr.py own_band); never the real app, never port 8750.
 #   python3 Tests/room_choice.py
@@ -410,6 +414,87 @@ def move_test():
         check('Yash cannot change over with the drummer (otherCannotSwap): a kit stands nowhere else', places()['lastMove'] == 'otherCannotSwap' and stations(places())['Yash'] == 'sm3')
     finally: stop_copy()
 
+def spares_test():
+    print('-- spare instruments on standby: their player still has a place')
+    lr.own_band()
+    start_copy()
+    try:
+        mason, john, yash = add('Drums', 'Mason'), add('Bass', 'John'), add('Vocals', 'Yash')
+        def rig(owner): return next(m for m in lr.get('/state')['members'] if m['id'] == owner)['rig']
+        def live(owner): return [r['id'] for r in rig(owner) if r['live'] and not r['mic']]
+        def attach(owner, kind, **more):
+            before = [r['id'] for r in rig(owner)]
+            lr.cmd(a='attach', owner=owner, type=kind, wait=0.4, **more)
+            return next(r['id'] for r in rig(owner) if r['id'] not in before)
+        def him(d=None): return by_name(d or places())['Yash']
+
+        electric = attach(yash, 'Guitar')
+        home, others = him()['station'], {k: v for k, v in stations(places()).items() if k != 'Yash'}
+        check('Yash sings and takes an electric: a guitar player with a place in the Big room', him()['kind'] == 'stringed' and home != '' and live(yash) == [electric], him())
+        acoustic = attach(yash, 'Guitar', acoustic=True)
+        more = [attach(yash, 'Guitar') for _ in range(3)]
+        keys = [attach(yash, 'Keys') for _ in range(2)]
+        kit = attach(yash, 'Drums')
+        types = sorted(r['type'] for r in rig(yash))
+        check('he is given spares: an acoustic, three more electrics, two keyboards and a kit, all on standby (the electric stays live)',
+              types == ['Drums'] + ['Guitar'] * 5 + ['Keys'] * 2 + ['Vocals'] and live(yash) == [electric], (types, live(yash)))
+        d = places()
+        check('...he is still a guitar player at the same place: the kit in its cases does not make him a drummer with the riser Mason\'s',
+              him(d)['kind'] == 'stringed' and him(d)['station'] == home and not him(d)['notInRoom'], him(d))
+        check('...everyone has a place in the Big room', roomfit(BIG)['notSeated'] == [] and all(v for v in stations(d).values()), stations(d))
+        check('...and nobody is told they moved', 'now stands at' not in d['notice'], d['notice'])
+
+        # what he has live decides, with his first instrument
+        lr.cmd(a='live', owner=yash, id=kit, wait=0.5)
+        d = places()
+        check('the kit made live: now a drummer, and "Not in the room" while Mason has the riser (a second drummer, as ever)',
+              live(yash) == [kit] and him(d)['kind'] == 'drum' and him(d)['notInRoom'] and stations(d)['Mason'] == 'd1', (live(yash), him(d)))
+        check('...Mason and John stay where they were', {k: v for k, v in stations(d).items() if k != 'Yash'} == others, stations(d))
+        lr.cmd(a='live', owner=yash, id=keys[0], wait=0.5)
+        d = places()
+        check('a keyboard made live: a keys player, back in the room', him(d)['kind'] == 'keys' and not him(d)['notInRoom'], him(d))
+        check('...and the engine says where: "Yash now stands at ..."', d['notice'] == 'Yash now stands at %s.' % him(d)['place'], d['notice'])
+        at_keys = him(d)['station']
+        lr.cmd(a='live', owner=yash, id=-1, wait=0.5)
+        check('everything switched off, from the keyboard: his first instrument decides (the electric, not what was live last), and he stays',
+              live(yash) == [] and him()['kind'] == 'stringed' and him()['station'] == at_keys, him())
+        lr.cmd(a='live', owner=yash, id=electric, wait=0.5)
+        check('the electric live again: a guitar player, at the place he has', live(yash) == [electric] and him()['kind'] == 'stringed' and him()['station'] == at_keys, him())
+
+        # the Small room and the Solo room
+        fit = roomfit(SMALL)
+        check('the Small room would seat all three', fit['answer'] == 'ok' and fit['notSeated'] == [], fit)
+        check('...and is the room suggested', band()['suggested'] == SMALL, band()['suggested'])
+        check('the band moves to the Small room', move(SMALL) == 'ok')
+        d = places()
+        check('...Mason at the kit\'s place, John and Yash at places of their own', stations(d)['Mason'] == 'sm1' and him(d)['kind'] == 'stringed'
+              and len(set(stations(d).values())) == 3 and all(v.startswith('sm') for v in stations(d).values()), stations(d))
+
+        # a drummer's first instrument is the kit: a guitar made live does not take the kit's place from them (docs/rooms-plan.md 11.1)
+        guitar = attach(mason, 'Guitar')
+        lr.cmd(a='live', owner=mason, id=guitar, wait=0.5)
+        d = places()
+        check('Mason makes a guitar live: still a drummer at the kit\'s place', live(mason) == [guitar] and by_name(d)['Mason']['kind'] == 'drum' and stations(d)['Mason'] == 'sm1', by_name(d)['Mason'])
+        check('...back in the Big room he has the riser', move(BIG) == 'ok' and stations(places())['Mason'] == 'd1' and not him()['notInRoom'], stations(places()))
+
+        for gone in (mason, john): lr.cmd(a='removeMember', owner=gone, wait=0.5)
+
+        # the riser free: a kit made live takes its player there, and the guitar brings them back to the floor
+        floor = him()['station']
+        lr.cmd(a='live', owner=yash, id=kit, wait=0.5)
+        d = places()
+        check('with no drummer in the Big room, Yash makes the kit live: a drummer at the riser', him(d)['kind'] == 'drum' and him(d)['station'] == 'd1', him(d))
+        check('...and the engine says so', d['notice'] == 'Yash now stands at %s.' % him(d)['place'], d['notice'])
+        lr.cmd(a='live', owner=yash, id=electric, wait=0.5)
+        d = places()
+        check('the electric live again: a guitar player at a floor place (%s, from %s before the kit)' % (him(d)['station'], floor),
+              him(d)['kind'] == 'stringed' and him(d)['station'] not in ('', 'd1'), him(d))
+        check('...and the engine says so', d['notice'] == 'Yash now stands at %s.' % him(d)['place'], d['notice'])
+        fit = roomfit(SOLO)
+        check('Yash alone, spares and all: the Solo room seats him', fit['answer'] == 'ok' and fit['notSeated'] == [] and band()['suggested'] == SOLO, fit)
+        check('...and he stands at its one place', move(SOLO) == 'ok' and him()['station'] == 'solo' and him()['kind'] == 'stringed', him())
+    finally: stop_copy()
+
 def scene_test():
     print('-- scenes and the room')
     lr.own_band()
@@ -504,6 +589,7 @@ if __name__ == '__main__':
     new_band_test()
     limit_test()
     move_test()
+    spares_test()
     scene_test()
     print('\n%d checks, %d failed' % (count[0], len(failures)))
     for f in failures: print('  FAIL', f)

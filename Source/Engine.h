@@ -816,7 +816,10 @@ public:
     struct RoomRefusal { int scene = -1, players = 0, most = 0; String roomId; };   // roomId: sceneFit's roomFor
     RoomRefusal roomRefusal;
 
-    stage::Kind stationKind (const Member& player) const;   // from everything they have: a kit, else keys, else a guitar or bass, else a singer
+    /** The kind of place a player needs, from the instrument they have live and their first one (not from a spare on
+        standby, which is put away): a kit, else keys, else a guitar or bass, else a singer. It can change when they
+        choose another instrument live, so whoever changes what is live reseats (setActive does, through touch()). */
+    stage::Kind stationKind (const Member& player) const;
     bool bassFirst (const Member& player) const;            // a guitar-and-bass player whose main instrument is a bass
     static bool notInRoom (const Member& player)            { return player.ownerId == 0 && player.station.isEmpty(); }
     static String placeName (const String& station);        // "Front left"; empty for none (of whichever room has that place: no id is in two)

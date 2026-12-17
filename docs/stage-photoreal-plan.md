@@ -87,7 +87,7 @@ Items can overflow too. A station shows what it has spots for; anything else a p
 
 Only one thing is stored: **which station a player stands at**. Everything else is worked out from the band, by one pure function (`stage::layout`, message thread), so it can be unit-tested with no pictures.
 
-**Which kind of station a player needs**, from everything they own: a kit, then a keyboard, then a guitar or bass, else vocal. (Yash is a singer who owns two guitars: stringed. Mason is a drummer with a microphone: drum.)
+**Which kind of station a player needs**, from the instrument they have live and their first one: a kit, then a keyboard, then a guitar or bass, else vocal. A spare on standby does not count (2026-12-16; see docs/architecture.md 4.1). (Yash is a singer whose first instrument is a guitar: stringed, whatever spares he has put away. Mason is a drummer with a microphone: drum.)
 
 **Which station they get** (`Engine::seat`): the first free station of that kind in the preference order for their main instrument. The stringed stations have two orders, one for guitar-first players and one for bass-first, so a bass goes beside the drums first. *The orders are per the room brief.* None free: the singer fallback, then "not shown".
 
