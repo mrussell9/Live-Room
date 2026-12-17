@@ -3,7 +3,7 @@
 # through the Stage's + as a person would; their windows are JUCE's list of parameters (they have no window of their own).
 # A silent test copy (Tests/lr.py) of the made-up band of Tests/fixtures/stage_tabs_band.xml; never
 # the real app. Mike's electric plays through the built-in Neural Amp Modeler (the fixture's), so no third-party plugin
-# is needed. Pictures at 1440 x 900, and the Band and Mike's tab at 1240 x 760; six players at both sizes.
+# is needed. Pictures at 1440 x 900, and the Band and Mike's tab (its amp's Amp, Cab and Pedals pages) at 1240 x 760; six players at both sizes.
 #   python3 Tests/stage_tabs_shots.py [picture folder]      (default Design/build/stage-tabs)
 import json, os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -52,6 +52,10 @@ try:
     do('tab main'); do('section mix', 800); shot('02-main-mix')
     do('section output', 800); shot('03-main-speakers-output')
     do('tab %d' % MIKE); do('block amp', 3000); window_shot('04-mike-amp')
+    # the built-in amp's Cab and Pedals pages on the Stage's charcoal (the owner, 2026-12-17), then back to its Amp page
+    do('amppage %d page cab' % MIKE, 1200); window_shot('04b-mike-amp-cab')
+    do('amppage %d page pedals' % MIKE, 1200); window_shot('04c-mike-amp-pedals')
+    do('amppage %d page amp' % MIKE, 800)
     do('chain fx 0', 2500); window_shot('20-mike-effect')
     run('wait 300', 'do stagetab fx menushot %s/21-effect-chooser.png' % SHOTS, 'wait 300'); print('picture', SHOTS + '/21-effect-chooser.png')
     do('block amp', 1500)
@@ -71,6 +75,9 @@ try:
     run('size 1240 760', 'wait 1200')
     do('tab band', 800); shot('14-band-1240x760')
     do('tab %d' % MIKE); do('block amp', 2500); window_shot('15-mike-amp-1240x760')
+    do('amppage %d page cab' % MIKE, 1200); window_shot('15b-mike-amp-cab-1240x760')
+    do('amppage %d page pedals' % MIKE, 1200); window_shot('15c-mike-amp-pedals-1240x760')
+    do('amppage %d page amp' % MIKE, 800)
     do('block output', 1000); shot('16-mike-output-1240x760')
     do('block input', 1000); shot('17-mike-input-1240x760')
     # six players: two more, made up (removed again after)

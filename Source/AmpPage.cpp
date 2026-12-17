@@ -1,6 +1,7 @@
 #include "AmpPage.h"
 #include "Platform.h"
 #include "MainComponent.h"   // (ui:: tokens)
+#include "StageLook.h"      // (pt::bg3: the page's ground)
 
 /*  Neural Amp Modeler's page: Design/07-built-in-amp.md A2 to A9, with the owner's two changes of 2026-12-12 to A3
     (the strip's knobs in the common plugin manner; the whole page one warm surface in the plates' colour).
@@ -87,7 +88,6 @@ public:
     var knobStyle (const String& style) const   { return table["knobs"][Identifier (style)]; }
     var small (const String& key) const   { return table["small"][Identifier (key)]; }
     var board() const                     { return table["board"]; }   // (the Pedals page's board: Design/07 A17, 5d 10)
-    var roomTop() const                   { return table["roomTop"]; }   // (the shared room's top rows, no gear in them: drawn above a room amp plate)
 
     Image image (const String& file)
     {
@@ -149,6 +149,43 @@ public:
                         auto c = data.getPixelColour (x, y);
                         data.setPixelColour (x, y, c.withMultipliedAlpha ((float) d / (float) feather));
                     }
+                }
+        }
+
+        kept.add ({ key, im });
+        return im;
+    }
+
+    /** A plate or layer cut out of its picture (art/amp_page_cutout.py: the gear, black outside, and its grey alpha;
+        the owner, 2026-12-17, one charcoal ground on every page), its outer `feather` pixels also faded to nothing. */
+    Image cutout (const String& file, const String& alpha, int feather = 0)
+    {
+        const auto key = file + "#a" + String (feather);
+
+        for (auto& k : kept)
+            if (k.first == key)
+                return k.second;
+
+        const auto rgb = image (file), a = image (alpha);
+
+        if (! rgb.isValid() || ! a.isValid() || rgb.getBounds() != a.getBounds())
+            return feather > 0 ? feathered (file, feather) : rgb;
+
+        Image im (Image::ARGB, rgb.getWidth(), rgb.getHeight(), true);
+        {
+            const Image::BitmapData from (rgb, Image::BitmapData::readOnly), cover (a, Image::BitmapData::readOnly);
+            Image::BitmapData to (im, Image::BitmapData::writeOnly);
+
+            for (int y = 0; y < im.getHeight(); ++y)
+                for (int x = 0; x < im.getWidth(); ++x)
+                {
+                    auto alphaHere = cover.getPixelColour (x, y).getFloatRed();
+
+                    if (feather > 0)
+                        alphaHere *= jmin (1.0f, (float) jmin (x, y, im.getWidth() - 1 - x, im.getHeight() - 1 - y) / (float) feather);
+
+                    if (alphaHere > 0.0f)
+                        to.setPixelColour (x, y, from.getPixelColour (x, y).withAlpha (alphaHere));
                 }
         }
 
@@ -715,28 +752,26 @@ Image printCover (const PedalArt& p)
     return cover;
 }
 
-/** The floor with these pedals on it, in floor pixels, cut to `region`. pedal_proof.py's rules: the floor; every
+/** The floor with these pedals on it, in floor pixels, cut to `region`. pedal_proof.py's rules: the floor (flat charcoal); every
     pedal's shadow multiplied in, before any pedal; then each pedal: the ink put in where the cover is, the paint lit
     in linear light, laid over with its alpha; the metal; the pressed footswitch while held; the knobs (when `knobs`:
     the page draws its own knobs over the picture, so that they turn); the light's glow, added, when it is on. */
 Image compose (const Array<PedalArt>& pedals, Rectangle<int> region, bool knobs)
 {
     const auto B = table();
-    const auto& floor = straight (B["floor"]["file"].toString());
     const auto W = region.getWidth(), H = region.getHeight();
     std::vector<float> img ((size_t) W * (size_t) H * 3, 0.0f);
     const auto px = [&] (int x, int y) { return img.data() + ((size_t) (y - region.getY()) * (size_t) W + (size_t) (x - region.getX())) * 3; };
     const auto clip = [&] (Rectangle<int> r) { return r.getIntersection (region); };
 
-    if (floor.ok())
-        for (int y = region.getY(); y < region.getBottom(); ++y)
-            for (int x = region.getX(); x < region.getRight(); ++x)
-                if (x >= 0 && y >= 0 && x < floor.w && y < floor.h)
-                {
-                    const auto* f = floor.at (x, y);
-                    auto* o = px (x, y);
-                    o[0] = f[0]; o[1] = f[1]; o[2] = f[2];
-                }
+    // (the floor is the page's own charcoal, flat, not the old rug picture: the owner, 2026-12-17, one charcoal ground on
+    //  every page; the pedals' shadows still fall on it)
+    for (int y = region.getY(); y < region.getBottom(); ++y)
+        for (int x = region.getX(); x < region.getRight(); ++x)
+        {
+            auto* o = px (x, y);
+            o[0] = (float) pt::bg3.getRed(); o[1] = (float) pt::bg3.getGreen(); o[2] = (float) pt::bg3.getBlue();
+        }
 
     // every shadow first
     const auto& shadow = straight (B["shadow"]["file"].toString());
@@ -6126,7 +6161,9 @@ void Page::layout()
     // (an amp rendered in the room is sized by the page's height, so the same amount of cab shows under every head, with
     //  or without a card, in every window: the owner, 2026-12-14, "I want the same amount of cab on each of them"; the
     //  room beyond the plate's sides is drawn out to the page's edges in compose)
-    const auto roomAmp = tallAmp && plate["room"].isBool() && (bool) plate["room"];
+    // (and so is a cut-out amp, on the page's charcoal: the head and its knobs at the same size, the cab running off the
+    //  page's bottom; the owner, 2026-12-17)
+    const auto roomAmp = tallAmp && ((plate["room"].isBool() && (bool) plate["room"]) || plate["alpha"].toString().isNotEmpty());
     constexpr auto cabShown = 260.0f;   // (plate pixels of cab under the head's feet: as at 1440 x 900 when this was approved)
 
     placed.scale = roomAmp ? (float) pic.getHeight() / ((float) (double) plate["cabTop"] + cabShown - placed.box.getY())
@@ -6156,7 +6193,8 @@ void Page::layout()
         shift = jmax (0, h + 12 - roundToInt (placed.scale * (onCab() ? 80.0f : 20.0f)));
 
         // ...and smaller, if it must be, so that the knobs stay in view under the card
-        auto lowest = onCab() ? 1000.0f : 0.0f;
+        // (a cut-out cab: down to the plate's bottom, so its feet, shadow and the microphone stand's foot stay on the page)
+        auto lowest = onCab() ? (plate["alpha"].toString().isNotEmpty() && plate["size"].isArray() ? (float) (double) plate["size"][1] : 1000.0f) : 0.0f;
 
         for (int i = 0; onAmp() && i < plate["knobs"].size(); ++i)
             lowest = jmax (lowest, (float) (double) plate["knobs"][i]["centre"][1] + 110.0f);
@@ -6175,7 +6213,8 @@ void Page::layout()
 
     // (a tall amp plate that would still end above the page's bottom, on a page taller than the plate's shape: larger,
     //  so it reaches the bottom, its sides cropped evenly)
-    const auto roomCab = onCab() && plate["room"].isBool() && (bool) plate["room"];   // (and a cab in the room, the same)
+    // (and a cab in the room, the same; not a cut-out cab: it stands whole on the page's ground, its feet and shadow in view)
+    const auto roomCab = onCab() && plate["room"].isBool() && (bool) plate["room"] && plate["alpha"].toString().isEmpty();
 
     if (((tallAmp && ! roomAmp) || roomCab) && (float) (pic.getY() + shift) + placed.box.getHeight() * placed.scale < (float) getHeight())
         placed.scale = ((float) getHeight() - (float) (pic.getY() + shift)) / placed.box.getHeight();
@@ -6395,13 +6434,17 @@ void Page::layout()
 
 void Page::compose()
 {
-    // The page's picture, drawn once for this size and state: one warm surface (the owner, 2026-12-12). The whole page
-    // is the one ground colour, flat, behind the strip, the chain and the chooser; the plate is drawn only around its
-    // gear and fades into exactly that colour; no light, glow or vignette over it. Dimmed (no sound, a missing one,
-    // Cab off), the plate fades toward the same colour, so the surface stays one.
+    // The page's picture, drawn once for this size and state: one flat charcoal ground on every page, the Stage's own
+    // panel, so the amp reads as part of the Stage (the owner, 2026-12-17: "use a charcoal background on all pages now that
+    // we don't have the gear room. The cab should end where it ends, not get stretched"). The gear is cut out of its plate
+    // (page.json "alpha", art/amp_page_cutout.py) and drawn once at the plate's scale, nothing stretched past it; a cab
+    // stands on its own soft floor shadow. Dimmed (no sound, a missing one, Cab off), the gear fades toward the ground.
     auto& art = Art::get();
     const auto plate = art.plate (plateKey());
-    const auto image = pedalsFill() ? boardImage() : art.image (plate["file"].toString());
+    const auto cut = plate["alpha"].toString();
+    const auto image = pedalsFill() ? boardImage()
+                     : cut.isNotEmpty() ? art.cutout (plate["file"].toString(), cut)
+                                        : art.image (plate["file"].toString());
 
     const auto k = jmax (1.0f, Component::getApproximateScaleFactorForComponent (this));
     composed = Image (Image::RGB, jmax (1, roundToInt (getWidth() * k)), jmax (1, roundToInt (getHeight() * k)), false);
@@ -6411,16 +6454,17 @@ void Page::compose()
     const auto area = placed.area();
     const auto dim = plateDim();
 
+    // (a plate with no cut-out, the old pictures on a plain wall: the wall is found and taken away, as before)
     const auto key = plateKey() + "|" + placed.box.toString();
-    if (backdropKey != key)
+    if (cut.isEmpty() && ! pedalsFill() && backdropKey != key)
     {
         backdrop = backdropOf (image, placed.box.toNearestInt(), onPedals());
         backdropKey = key;
     }
 
+    backdrop.ground = pt::bg3;   // (the Stage's window panel, which this page fills)
     edges.average = backdrop.ground;
-    // (a room plate dims toward black, not the warm ground: the owner, 2026-12-14, the red wash over Cab off)
-    g.setColour (plate["room"].isBool() && (bool) plate["room"] && ! pedalsFill() ? Colours::black : backdrop.ground);
+    g.setColour (backdrop.ground);
     g.fillRect (all);
 
     if (! image.isValid())
@@ -6435,9 +6479,10 @@ void Page::compose()
         lg.drawImage (image, 0, 0, layer.getWidth(), layer.getHeight(), roundToInt (src.getX()), roundToInt (src.getY()), roundToInt (src.getWidth()), roundToInt (src.getHeight()));
         base = layer.createCopy();   // (the plate alone: what the layers below add to it is kept, wall or not)
 
-        const auto over = [&] (const String& file, const var& at, const var& size, bool feather)
+        const auto over = [&] (const String& file, const String& alpha, const var& at, const var& size, bool feather)
         {
-            const auto im = feather ? art.feathered (file, 16) : art.image (file);
+            const auto im = alpha.isNotEmpty() ? art.cutout (file, alpha, feather ? 16 : 0)
+                          : feather ? art.feathered (file, 16) : art.image (file);
 
             if (! im.isValid() || ! at.isArray())
                 return;
@@ -6450,20 +6495,16 @@ void Page::compose()
         };
 
         if (onAmp() && amp.ampSound().id.isNotEmpty() && ! ampMissing())   // (lit when the amp plays; dark with no sound: A16)
-            over (plate["on"]["file"].toString(), plate["on"]["at"], plate["on"]["size"], false);
+            over (plate["on"]["file"].toString(), {}, plate["on"]["at"], plate["on"]["size"], false);
 
         if (onCab())   // (one microphone position: every cab is one file, so the microphone stands in the middle: A4)
         {
             const auto mic = plate["mics"]["Middle"];
-            over (mic["file"].toString(), mic["at"], mic["size"], true);
+            over (mic["file"].toString(), mic["alpha"].toString(), mic["at"], mic["size"], true);
         }
     }
 
-    // (a plate rendered in the equipment room: the room is the page's picture, edge to edge, so nothing is taken away
-    //  and nothing fades: the owner, 2026-12-14, "render in room")
-    const auto roomPlate = plate["room"].isBool() && (bool) plate["room"];
-
-    if (! pedalsFill() && ! roomPlate)
+    if (! pedalsFill() && cut.isEmpty())
     {
         // the gear only: the wall is taken away (the ground shows), the gear fading into it at its edges; the floor and
         // anything else reaching the plate's own edges fade over 24 points there
@@ -6502,57 +6543,31 @@ void Page::compose()
     }
 
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.setOpacity (pedalsFill() || roomPlate ? dim : 1.0f);   // (the whole-page floor, or the room, dims as a whole, toward the ground)
-
-    // (the room runs up behind the strip, never a flat band of ground under the controls: the owner, 2026-12-14, "a
-    //  brown bar across the top under the buttons". Above the plate's top edge its top rows, the room out of focus
-    //  there, are drawn stretched up to the page's top)
-    if (roomPlate && ! pedalsFill())
-    {
-        // (and beyond its sides, when the page is wider than the plate as placed: its outer columns, the same way)
-        const auto band = 40;
-        const auto sx = roundToInt (placed.box.getX()), sy = roundToInt (placed.box.getY());
-        const auto sw = roundToInt (placed.box.getWidth()), sh = roundToInt (placed.box.getHeight());
-        const auto ax = roundToInt (area.getX()), ay = roundToInt (area.getY()), aw = roundToInt (area.getWidth()), ah = roundToInt (area.getHeight());
-        const auto right = ax + aw, w = getWidth();
-
-        // (above an amp plate, the shared room's own top rows: a tall head's handle reaches the plate's top rows, and
-        //  stretching those would draw it again, ghostly, behind the strip)
-        const auto top = art.image (art.roomTop()["file"].toString());
-        const auto useTop = onAmp() && top.isValid();
-
-        if (ay > 0 && useTop)
-            g.drawImage (top, ax, 0, aw, ay + 1, sx * top.getWidth() / jmax (1, (int) (double) plate["size"][0]), 0,
-                         sw * top.getWidth() / jmax (1, (int) (double) plate["size"][0]), top.getHeight());
-        else if (ay > 0)
-            g.drawImage (image, ax, 0, aw, ay + 1, sx, sy, sw, band);
-        if (ax > 0)
-        {
-            g.drawImage (image, 0, ay, ax + 1, ah, sx, sy, band, sh);
-            if (useTop) g.drawImage (top, 0, 0, ax + 1, jmax (0, ay) + 1, 0, 0, band, top.getHeight());
-            else        g.drawImage (image, 0, 0, ax + 1, jmax (0, ay) + 1, sx, sy, band, band);
-        }
-        if (right < w)
-        {
-            g.drawImage (image, right - 1, ay, w - right + 1, ah, sx + sw - band, sy, band, sh);
-            if (useTop) g.drawImage (top, right - 1, 0, w - right + 1, jmax (0, ay) + 1, top.getWidth() - band, 0, band, top.getHeight());
-            else        g.drawImage (image, right - 1, 0, w - right + 1, jmax (0, ay) + 1, sx + sw - band, sy, band, band);
-        }
-    }
-
+    g.setOpacity (pedalsFill() || cut.isNotEmpty() ? dim : 1.0f);   // (the board, or the cut-out gear, dims as a whole, toward the ground)
     g.drawImage (layer, area);
+    g.setOpacity (1.0f);
 
-    // (and darkened under the strip so its words and knobs read, fading out just below it)
-    if (roomPlate && ! pedalsFill())
+    // (where gear runs out of its plate inside the page, a 4 x 12 wider than the frame, the cab below the head: it fades
+    //  into the ground over 48 points there rather than ending in a straight cut. Edges outside the page are not seen)
+    if (cut.isNotEmpty() && ! pedalsFill())
     {
-        const auto below = (float) stripHeight + 22.0f + 36.0f;
-        ColourGradient shade (Colours::black.withAlpha (0.55f), 0.0f, (float) stripHeight - 20.0f,
-                              Colours::black.withAlpha (0.0f), 0.0f, below, false);
-        g.setOpacity (1.0f);
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.fillRect (Rectangle<float> (all.getWidth(), (float) stripHeight - 20.0f));
-        g.setGradientFill (shade);
-        g.fillRect (Rectangle<float> (0.0f, (float) stripHeight - 20.0f, all.getWidth(), below - ((float) stripHeight - 20.0f)));
+        constexpr auto fade = 48.0f;
+        const auto clear = backdrop.ground.withAlpha (0.0f);
+        const auto edge = [&] (Rectangle<float> band, Point<float> from, Point<float> to)
+        {
+            if (band.intersects (all))
+            {
+                g.setGradientFill (ColourGradient (backdrop.ground, from, clear, to, false));
+                g.fillRect (band);
+            }
+        };
+
+        if (area.getX() > 0.5f)
+            edge (area.withWidth (fade), area.getTopLeft(), area.getTopLeft().translated (fade, 0.0f));
+        if (area.getRight() < all.getRight() - 0.5f)
+            edge (area.withLeft (area.getRight() - fade), area.getTopRight(), area.getTopRight().translated (-fade, 0.0f));
+        if (area.getBottom() < all.getBottom() - 0.5f)
+            edge (area.withTop (area.getBottom() - fade), area.getBottomLeft(), area.getBottomLeft().translated (0.0f, -fade));
     }
 }
 

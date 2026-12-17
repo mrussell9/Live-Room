@@ -1,5 +1,5 @@
 {
- "note": "Design/07-built-in-amp.md A16. Positions in plate pixels (each plate's 'size'; x right, y down); an amp plate's 'cabTop' is the row of the cab's top edge, the same in all of them. Layers with 'at' are laid on their plate at that point; 'feather' px at a layer's edges fade to the plate.",
+ "note": "Design/07-built-in-amp.md A16. Positions in plate pixels (each plate's 'size'; x right, y down); an amp plate's 'cabTop' is the row of the cab's top edge, the same in all of them. Layers with 'at' are laid on their plate at that point; 'feather' px at a layer's edges fade to the plate. A plate's 'alpha' (and a mic layer's) is its cut-out, grey: the picture is drawn with it on the page's own ground (art/amp_page_cutout.py); a cab's 'floor' is the row its feet stand on.",
  "plates": {
   "amp_plain_2x12": {
    "file": "amp_plain_2x12.jpg",
@@ -81,7 +81,7 @@
     696.9
    ],
    "card": "amp_plain_2x12_card.jpg",
-   "room": true
+   "alpha": "amp_plain_2x12_alpha.png"
   },
   "amp_plain_1x12": {
    "file": "amp_plain_1x12.jpg",
@@ -163,7 +163,7 @@
     697.3
    ],
    "card": "amp_plain_1x12_card.jpg",
-   "room": true
+   "alpha": "amp_plain_1x12_alpha.png"
   },
   "amp_plain_4x12": {
    "file": "amp_plain_4x12.jpg",
@@ -245,7 +245,7 @@
     695.8
    ],
    "card": "amp_plain_4x12_card.jpg",
-   "room": true
+   "alpha": "amp_plain_4x12_alpha.png"
   },
   "amp_plain_4x10": {
    "file": "amp_plain_4x10.jpg",
@@ -327,7 +327,7 @@
     695.4
    ],
    "card": "amp_plain_4x10_card.jpg",
-   "room": true
+   "alpha": "amp_plain_4x10_alpha.png"
   },
   "amp_bright_1x12": {
    "file": "amp_bright_1x12.jpg",
@@ -409,7 +409,7 @@
     697.3
    ],
    "card": "amp_bright_1x12_card.jpg",
-   "room": true
+   "alpha": "amp_bright_1x12_alpha.png"
   },
   "amp_bright_2x12": {
    "file": "amp_bright_2x12.jpg",
@@ -491,7 +491,7 @@
     696.9
    ],
    "card": "amp_bright_2x12_card.jpg",
-   "room": true
+   "alpha": "amp_bright_2x12_alpha.png"
   },
   "amp_bright_4x12": {
    "file": "amp_bright_4x12.jpg",
@@ -573,7 +573,7 @@
     695.8
    ],
    "card": "amp_bright_4x12_card.jpg",
-   "room": true
+   "alpha": "amp_bright_4x12_alpha.png"
   },
   "amp_bright_4x10": {
    "file": "amp_bright_4x10.jpg",
@@ -655,7 +655,7 @@
     695.4
    ],
    "card": "amp_bright_4x10_card.jpg",
-   "room": true
+   "alpha": "amp_bright_4x10_alpha.png"
   },
   "amp_dark_1x12": {
    "file": "amp_dark_1x12.jpg",
@@ -737,7 +737,7 @@
     697.3
    ],
    "card": "amp_dark_1x12_card.jpg",
-   "room": true
+   "alpha": "amp_dark_1x12_alpha.png"
   },
   "amp_dark_2x12": {
    "file": "amp_dark_2x12.jpg",
@@ -819,7 +819,7 @@
     696.9
    ],
    "card": "amp_dark_2x12_card.jpg",
-   "room": true
+   "alpha": "amp_dark_2x12_alpha.png"
   },
   "amp_dark_4x12": {
    "file": "amp_dark_4x12.jpg",
@@ -901,7 +901,7 @@
     695.8
    ],
    "card": "amp_dark_4x12_card.jpg",
-   "room": true
+   "alpha": "amp_dark_4x12_alpha.png"
   },
   "amp_dark_4x10": {
    "file": "amp_dark_4x10.jpg",
@@ -983,7 +983,7 @@
     695.4
    ],
    "card": "amp_dark_4x10_card.jpg",
-   "room": true
+   "alpha": "amp_dark_4x10_alpha.png"
   },
   "amp_bass_1x12": {
    "file": "amp_bass_1x12.jpg",
@@ -1065,7 +1065,7 @@
     698.3
    ],
    "card": "amp_bass_1x12_card.jpg",
-   "room": true
+   "alpha": "amp_bass_1x12_alpha.png"
   },
   "amp_bass_2x12": {
    "file": "amp_bass_2x12.jpg",
@@ -1147,7 +1147,7 @@
     697.9
    ],
    "card": "amp_bass_2x12_card.jpg",
-   "room": true
+   "alpha": "amp_bass_2x12_alpha.png"
   },
   "amp_bass_4x12": {
    "file": "amp_bass_4x12.jpg",
@@ -1229,7 +1229,7 @@
     696.7
    ],
    "card": "amp_bass_4x12_card.jpg",
-   "room": true
+   "alpha": "amp_bass_4x12_alpha.png"
   },
   "amp_bass_4x10": {
    "file": "amp_bass_4x10.jpg",
@@ -1311,7 +1311,7 @@
     696.4
    ],
    "card": "amp_bass_4x10_card.jpg",
-   "room": true
+   "alpha": "amp_bass_4x10_alpha.png"
   },
   "cab_1x12": {
    "file": "cab_1x12.jpg",
@@ -1348,7 +1348,8 @@
       2240.0,
       489.3
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_1x12_mic_middle_alpha.png"
     },
     "Halfway": {
      "file": "cab_1x12_mic_halfway.jpg",
@@ -1364,7 +1365,8 @@
       2107.1,
       489.3
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_1x12_mic_halfway_alpha.png"
     },
     "Edge": {
      "file": "cab_1x12_mic_edge.jpg",
@@ -1380,10 +1382,12 @@
       1997.9,
       489.3
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_1x12_mic_edge_alpha.png"
     }
    },
-   "room": true
+   "alpha": "cab_1x12_alpha.png",
+   "floor": 958
   },
   "cab_2x12": {
    "file": "cab_2x12.jpg",
@@ -1420,7 +1424,8 @@
       2546.2,
       493.8
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_2x12_mic_middle_alpha.png"
     },
     "Halfway": {
      "file": "cab_2x12_mic_halfway.jpg",
@@ -1436,7 +1441,8 @@
       2421.0,
       493.8
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_2x12_mic_halfway_alpha.png"
     },
     "Edge": {
      "file": "cab_2x12_mic_edge.jpg",
@@ -1452,10 +1458,12 @@
       2318.0,
       493.8
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_2x12_mic_edge_alpha.png"
     }
    },
-   "room": true
+   "alpha": "cab_2x12_alpha.png",
+   "floor": 973
   },
   "cab_4x12": {
    "file": "cab_4x12.jpg",
@@ -1492,7 +1500,8 @@
       2466.0,
       737.5
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_4x12_mic_middle_alpha.png"
     },
     "Halfway": {
      "file": "cab_4x12_mic_halfway.jpg",
@@ -1508,7 +1517,8 @@
       2380.1,
       737.5
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_4x12_mic_halfway_alpha.png"
     },
     "Edge": {
      "file": "cab_4x12_mic_edge.jpg",
@@ -1524,10 +1534,12 @@
       2309.5,
       737.5
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_4x12_mic_edge_alpha.png"
     }
    },
-   "room": true
+   "alpha": "cab_4x12_alpha.png",
+   "floor": 1003
   },
   "cab_4x10": {
    "file": "cab_4x10.jpg",
@@ -1564,7 +1576,8 @@
       2471.1,
       724.6
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_4x10_mic_middle_alpha.png"
     },
     "Halfway": {
      "file": "cab_4x10_mic_halfway.jpg",
@@ -1580,7 +1593,8 @@
       2385.9,
       724.6
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_4x10_mic_halfway_alpha.png"
     },
     "Edge": {
      "file": "cab_4x10_mic_edge.jpg",
@@ -1596,10 +1610,12 @@
       2315.8,
       724.6
      ],
-     "feather": 16
+     "feather": 16,
+     "alpha": "cab_4x10_mic_edge_alpha.png"
     }
    },
-   "room": true
+   "alpha": "cab_4x10_alpha.png",
+   "floor": 996
   },
   "pedals": {
    "file": "pedals.jpg",
@@ -2366,12 +2382,5 @@
     "headroom": 4.0
    }
   }
- },
- "roomTop": {
-  "file": "room_top.jpg",
-  "size": [
-   2240,
-   60
-  ]
  }
 }

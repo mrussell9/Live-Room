@@ -533,9 +533,9 @@ def main():
         say('        %-17s %s  ground %s  gear %s' % (label, '  '.join('%s %s' % (k, sm.get(k)) for k in ('input', 'chain', 'chooser', 'aboveGear')), sm.get('ground'), sm.get('gear')))
         if label == 'Pedals' and d.get('fill'):   # (the floor is the whole page, no flat ground: the owner, 2026-12-12)
             check('Pedals: the floor picture covers the whole page, edge to edge', d.get('covers') is True, d.get('covers'))
-        elif label != 'Pedals':   # (the Amp and Cab plates are rendered in the room: the room runs up behind the strip, darkened there, no flat band of ground: the owner, 2026-12-14)
-            strip = [tuple(int(sm[k][i:i + 2], 16) for i in (0, 2, 4)) for k in ('input', 'chain', 'chooser') if sm.get(k)]
-            check('%s: the room behind the strip, darkened (no flat brown band)' % label, len(strip) == 3 and max(max(c) for c in strip) <= 0x38, strip)
+        elif label != 'Pedals':   # (one flat charcoal ground, the Stage's panel, behind the strip and the gear; no room: the owner, 2026-12-17)
+            strip = [tuple(int(sm[k][i:i + 2], 16) for i in (0, 2, 4)) for k in ('input', 'chain', 'chooser', 'aboveGear') if sm.get(k)]
+            check('%s: the Stage\'s charcoal (#222222) behind the strip and above the gear, flat' % label, len(strip) == 4 and all(abs(v - 0x22) <= 3 for c in strip for v in c) and sm.get('ground', '').lower().endswith('222222'), (strip, sm.get('ground')))
         else:
             check('%s: the four samples within 3 steps of 255' % label, spread(sm) <= 3, spread(sm))
     lr.cmd(a='ampSound', id=G, sound=CRUNCH, wait=0.3); ready(G); page(G, 'page amp')
