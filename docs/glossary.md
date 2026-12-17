@@ -188,3 +188,19 @@ The same everywhere, including the phone.
 | Green to yellow to red | Meter level |
 
 Player and instrument colours appear only as stripes on names, clips and strips.
+
+## The Stage as player tabs (branch stage-tabs, 2026-12-17; Design/10-player-tabs.md)
+
+| Use | Means | Do not use |
+|---|---|---|
+| **Main mix** (tab) | The first tab on the Stage: the Main mix's channels (Mix page) and its Output and Output master (Output page). Replaces the Mixes tab's Main mix | Master, Mixer |
+| *Name*'s **tab** | One player's screen on the Stage | Card, rig, panel |
+| **Input**, **Plugins** | The two pages of the selected instrument, under its name: what it comes in on, and the plugin that makes its sound | Source, FX, inserts |
+| **Mix**, **Output** | The two pages of the player's headphones, under "*Name*'s headphones": *Name*'s mix, and Hears through with the Mix level | Monitor, sends |
+| **Comes in on** | The interface input an instrument is plugged into (Input page) | Input channel, source |
+| **Played from** | The MIDI device that plays an instrument (Input page) | MIDI input |
+| **Aim here** | The band on the Input meter, -18 to -6 dB, where the loudest playing should reach | Target, headroom, gain staging |
+| **The gain is the knob on the interface** | The Input page's heading for how to set the level coming in | Preamp, trim |
+| **This instrument** | The Input page's panel with the instrument's name, Make live / Put on standby and Remove | Inspector |
+| **Add player**, **New player** | The tab row's last button, and the temporary tab it opens ("What do they play?") | |
+| **Sound after the plugin** | The caption of an instrument's meter when it reads after its plugin | Output level |

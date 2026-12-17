@@ -1,0 +1,340 @@
+# 10. The Stage as player tabs
+
+Status: design, 2026-12-17, branch `stage-tabs`. Replaces the Stage of `03-stage.md` (revisions P to U: the room picture, the equipment room, Gear) and the Mixes tab of `04-mixer-and-phone.md` Part 1. `02-direction.md` still binds (one home per setting, glossary words, nothing drawn the engine cannot back) except where section 3 below sets new visual tokens for the Stage.
+
+Mock-up: `Design/mockups/player-tabs.html` (interactive: click the tabs, the instrument chips and the pages; keys 0 to 9 and I, P, X, O; the review bar sets the window size and the states). Tokens: `Design/mockups/tokens-tabs.css`. Screenshots at 1440 x 900 in `Design/mockups/img/player-tabs-*.png` (section 12).
+
+## 1. What the owner asked, and what was decided
+
+The owner (2026-12-16): the room and gear renders are not needed; a light app with no pictures outside the plugin windows. The plain card version "just doesn't look enticing"; keep it in the style of the amp-plugin interfaces the band uses. "Just like this" for one tab per player, like the mixer's tabs. A player's chain row becomes four sections: input, plugin (edit, and add plugins to the chain), the player's own mix, output. "Players mix should move to their tab", and the main mix is ours to decide. Kill the warehouse rendering.
+
+The owner's correction (2026-12-17): a player can have several instruments, with different plugins, from different inputs. Decided with the coordinator: **Input and Plugins belong to an instrument; Mix and Output belong to the player.**
+
+Decisions, with the reason for each:
+
+| # | Decision | Why |
+|---|---|---|
+| D1 | Two top-level tabs, **Stage** and **Studio**. The Mixes tab goes | Every mix now lives on a tab of the Stage: the Main mix on its own tab, each player's mix on that player's tab. A third tab would be a second home |
+| D2 | The Stage's tab row: **Main mix** first (neutral, white), then one tab per player, then **+ Add player** | The Main mix is the band's, not a player's, so it is never coloured like one; first because it is what the room hears (where a beginner looks first) and key 0 has always meant it |
+| D3 | A player's tab has a **page row**: the player's name with one **chip per instrument** at the left; in the middle the selected instrument's **Input › Plugins**, a divider, then the player's **Mix › Output**; at the right the selected instrument's **Mute** and **In the Main mix** level | The engine stores every instrument as its own `Member` (input, plugin, mute, Main mix level are each instrument's); the headphone mix and its output are the player's (`mixIndex`, `mixOutput`, `mixLevelDb`, `sends` on the owner). The two groups are captioned with whose they are ("Electric guitar", "Mike's headphones") so the split is read, not guessed |
+| D4 | Choosing another chip switches Input and Plugins (and the right-hand Mute and level) to that instrument; the page shown stays | Changing instrument is a different question from changing section: someone comparing the electric's plugin with the acoustic's wants to stay on Plugins |
+| D5 | The **Main mix** tab has two pages, **Mix › Output**. Mix: every channel's level and pan in the Main mix. Output: where it plays, the Output master and its limiter light | This is the Mixes tab's Main mix moved here, plus the shell's Output master, which is the Main mix's last level (one engine value: `setMasterDb`) |
+| D6 | No room, gear, instrument or amp pictures anywhere on the Stage. The plugin's own window is the only artwork | The owner's direction. What makes it look good is drawn: section 3 |
+| D7 | The look follows the flat-charcoal, white-line style of current amp-plugin interfaces (section 3), not the warm amber of the first rough mock-ups | The owner's last word was "keep the style much closer" to those plugins. Their current chrome is neutral charcoal, white line icons and thin white arcs; colour comes from the product art. Ours comes from the players' plugins and the identity colours, so the chrome stays out of their way |
+| D8 | The centred "preset bar" in the top bar is the **scene** bar (‹ › previous and next scene, the scene menu, Update, Save as), not the song | A scene is the band's preset: a saved setup recalled by name, stepped with arrows, updated and saved as, exactly what a plugin's preset bar does. The engine already does all of it (`stepScene`, `recallScene`, `updateScene`, `addScene`). The **Song** stays where Record take is, as the glossary has it ("Record take records into this song"); putting the song in the preset bar would make a beginner think arrows change songs mid-rehearsal |
+| D9 | The tempo, click, beat lights, phones, audio status and settings go to a **footer** bar | The plugins put tuner, MIDI, tap and metronome in a black footer. It frees the top bar for scene, song and Record take, and the footer carries the hover-help line, which already lives at the bottom |
+| D10 | Rooms (Big, Small, Solo), places, name tags, the picker at first start and Change room are not shown. Every band is treated as the Big room | A room was only a picture plus how many players it holds. With no picture, a limit of four in "the Small room" would refuse a fifth player for no reason anyone could see. The engine keeps its room data; the Stage calls `setRoom (stage::bigRoom().roomId)` (the existing move, which never changes the sound) when a band in another room is opened, so `canAddPlayer` never refuses |
+| D11 | Tonight's build has **one plugin per instrument**. The chain list shows it, with the plugin's own pages (Pedals, Amp, Cab) where Live Room knows them. Adding, ordering and switching off several plugins is **Phase 2** (section 10), shown in the mock-up only behind its review switch | `Member` holds one `std::optional<PluginDescription> plugin` and one `pluginNode`. A chain needs graph, state, scene, phone and Studio work (section 10). Drawing it tonight would break the rule "do not draw a control the engine cannot back" |
+
+## 2. Layout
+
+### 2.1 The window, top to bottom (heights from `tokens-tabs.css`)
+
+| Bar | Height | Holds |
+|---|---|---|
+| **Top bar** | 52 | Wordmark; **Stage / Studio** switch (a pill); the **scene bar** centred (‹ ›, the scene's number and name with the setlist icon, **Update**, **Save as**); at the right **1 left out** (when it applies), **Song** menu, clock, **Record take** |
+| **Tab row** | 64 (tabs 52, the selected one 56 and joined to the page below) | **Main mix** · one tab per player · **+ Add player** |
+| **Page row** | 96 | Left: the tab's name (20 pt, uppercase); under it the instrument chips (player tabs). Centre: the pages. Right: the selected instrument's Mute and In the Main mix (player tabs) or Output master (Main mix tab); the player menu ⋮ |
+| **Content** | the rest | The page (section 4 and 5), in panels with an 8 px corner, 16 px from the window's sides |
+| **Footer** | 28 | **Click ▶** · **Tap 120.0 BPM** · **4/4** and beat lights · **Phones 2** · the hover-help line · audio status (light, interface, rate, latency) · **Settings** |
+
+Fixed chrome is 52 + 64 + 96 + 28 = 240 px. On the Plugins page at 1440 x 900 that leaves the plugin 622 px of height, enough to draw a 1280 x 978 plugin at 64 %; **Open full size** (`openEditor`, Cmd Return) opens it in its own window.
+
+### 2.2 At each window size
+
+| | 1240 x 760 (smallest usual) | 1440 x 900 (design size) | 1920 x 1080 |
+|---|---|---|---|
+| Top bar | Scene field 170 wide; the Song caption hides (the menu stays); "1 left out" reads "● 1" with the words in its help | All shown | All shown; spare width goes either side of the scene bar |
+| Tabs | Compact (icon and name, no second line or meter) as soon as four players do not fit whole; then ‹ › scroll arrows | Full tabs up to about six players, then compact; scroll from ten | Full tabs up to about eight |
+| Page row | Instrument chips show icon, meter and warning only, the name in the help; page sub-lines drop to their short forms ("No headphones") | All shown | All shown |
+| Plugins page | Chain column 270; plugin drawn at about 52 % | about 64-66 % | about 90 % |
+| Mix pages | Strips narrow to 64 px, then scroll sideways | 96-160 px strips | 160 px strips; spare width stays on the right |
+
+Never cut short: a player's or instrument's name in the page row, Record take, the clock, a warning's words in the page where it is fixed. Cut with an ellipsis only in a tab's second line and a page sub-line, where the whole text is in the help and in the page.
+
+## 3. The look
+
+### 3.1 What makes the reference look (from the current interfaces of the amp plugins the band uses, studied 2026-12-16)
+
+- **Chrome:** one flat charcoal (about #1c1c1c) for the whole window; no gradients, no bevels, no texture. A near-black footer (#0d0d0d). Panels are a step lighter with a small corner.
+- **Top bar:** a rounded grey pill at the left (undo, history, redo); at the top centre a row of six **white line icons**, one per page of the plugin (pre-effects, amp, cab, pitch, EQ, post-effects), the selected one marked only by a **small white dot under it**. No words on the page icons.
+- **Utility row** under it: groups of knobs with **uppercase bold labels above** (INPUT, GATE, TRANSPOSE, DOUBLER, OUTPUT), the value **below in white with the unit small and grey** ("0.0 dB"); thin **vertical white meters** at the far left (input) and far right (output); **thin vertical lines** between groups.
+- **Preset bar** in the middle of that row: a dark grey rounded field with the preset's name and a chevron, a square folder button beside it, ← → arrows and **uppercase text buttons** (EDIT, DELETE, SAVE, SAVE AS) above it, a ⋮ menu.
+- **Knobs:** a dark disc with a thin **grey 270-degree track** and a **white value arc**, a white pointer line; no skirt, no shadow. Toggles are white outline pills.
+- **Lists and choices:** dark drop-downs; the chosen item in green with a green tick. Outlined uppercase buttons (PHASE). Power-symbol buttons to switch a block off.
+- **Type:** one neo-grotesque sans; labels uppercase semi-bold with little letter-spacing; values semi-bold.
+- **Colour:** almost none in the chrome. Colour comes from the product artwork; the chrome is white on charcoal.
+
+### 3.2 How Live Room takes it
+
+| Reference trait | Ours |
+|---|---|
+| Flat charcoal window, near-black footer | `--pt-bg-2` body, `--pt-bg-0` footer, `--pt-bg-3` panels with an 8 px corner |
+| White line icons, selected by a dot | The four pages and the Main mix's two: 28 px white line icons at 1.75 px stroke, the selected one white with a 5 px dot under it, the others `--pt-text-3`. **Unlike the reference we add the page's name and one line of what it holds under each icon** ("PLUGINS / Neural Amp Modeler"): plain language first, and a beginner cannot learn six unlabelled icons |
+| Uppercase labels above, value and small unit below | Every knob and field: `.lbl` above (12 pt, 600, +0.04 em), the value 600 in white, the unit 11 pt grey |
+| Thin white meters | Every meter is white (`--pt-meter`), with the top 6 dB below full scale in amber (`--pt-meter-hot`) and the top in red (`--pt-meter-clip`); the latching clip light is red. White because the reference's meters are, and because green-yellow-red bars across a whole mixer were the loudest thing on the old screens; amber and red now mean only "near the top" and "too loud" |
+| Knob: grey track, white arc, pointer | `knob()` in the mock-up: `--pt-knob-face`, `--pt-knob-track` 3 px, `--pt-knob-value` 3 px arc from the knob's zero (centre for More me and pan-like values), 2.5 px pointer |
+| Faders | Not in the reference's top chrome, but its graphic EQ has them: a dark slot and a **lit white cap**. Ours: an 8 px `--pt-fader-slot`, a 30 x 14 white cap with a soft glow (`--pt-fader-cap`) |
+| Preset bar with ← →, a dark field, uppercase text buttons | The **scene bar** (D8) and, on the Plugins page, the plugin's **preset bar** (← →, the preset field with "edited", Save and Save as for the built-in amp's band presets) |
+| Footer: TUNER · MIDI · TAP 120.0 BPM · METRONOME · SETTINGS | Our footer: CLICK ▶ · TAP 120.0 BPM · 4/4 ●○○○ · PHONES 2 · help · audio · SETTINGS (no tuner: the engine has none) |
+| Green tick on the chosen item | Hears through and Output lists: the chosen row lit with a white radio and a green tick |
+| White outline toggles | Hears the click, Mute (blue when on: mute keeps its meaning colour), Kit module's own sound |
+| No colour in the chrome | Colour only where it means something: the player's **identity colour** as a 2 px line (selected tab, mix group heads, strip plates, the instrument caption's dot) and on the instrument icons; **red** record and clip; **blue** mute; **amber** something to fix and the limiter; **green** live and "sound is coming in" |
+
+Not copied: logos, product names, artwork, the exact icons or layouts of any plugin. The icons are drawn for Live Room (jack, three modules, three faders, headphones, speaker). No maker's name appears anywhere in the design.
+
+### 3.3 Tokens
+
+`Design/mockups/tokens-tabs.css` is the source. For the code, add a `pt` namespace beside `ui` in `MainComponent.h` (or a new `Source/StageLook.h`) with the same names and values:
+
+| Token | Value | Use |
+|---|---|---|
+| `bg0` .. `bg5` | #0d0d0d, #141414, #1b1b1b, #222222, #2b2b2b, #353535 | footer and wells; tab row; body and selected tab; panels; fields, buttons, tabs; hover and selected rows |
+| `line`, `line2`, `tick` | #2a2a2a, #3a3a3a, #4a4a4a | outlines; group dividers, knob track, outlined buttons; scale ticks |
+| `text1`, `text2`, `text3`, `textOff` | #f2f2f2, #bdbdbd, #8a8a8a, #555555 | labels, values, lit icons; ordinary text; captions and units; disabled |
+| `ok`, `rec`, `mute`, `warn` | #3fd26b, #ff3b30, #4c8dff, #ff9f2e | as tokens.css, brighter to sit on the darker chrome |
+| `meter`, `meterHot`, `meterClip`, `meterWell` | #e9e9e9, #ffb35c, #ff3b30, #0a0a0a | meters (hot from 6 dB below full scale) |
+| `knobFace`, `knobTrack`, `knobValue` | #2a2a2a, #3a3a3a, #f2f2f2 | knobs |
+| `faderSlot`, `faderCap` | #090909, #f4f4f4 | faders |
+| identity colours | as tokens.css | 2 px lines and instrument icons only |
+| sizes | top 52, tabs 64, pages 96, footer 28, controls 30, corners 6 and 8 | |
+| type | labels 12/600/+0.04 em upper; captions 11/500; body 13; names 14; tab names 13/700/+0.08 em upper; page title 20/700/+0.10 em upper; one big read-out per page 28/600 | |
+
+## 4. A player's tab
+
+### 4.1 The tab
+
+Icon of the player's live instrument (the identity colour), the name (uppercase), a second line: what is live ("Electric guitar", "Keys + Voice") or the first warning in amber ("No headphones chosen", "Kit is silent"), and **one thin meter per live instrument** (the louder side of each, `Member::level` read as today), so a player with keys and a voice shows two bars. A red dot on the icon while a take records them; an amber dot when something needs fixing. Selected: `bg2`, joined to the page row, a 2 px identity line on top. Compact (many players or a narrow window): icon and name only. Click: that player's tab. Right-click: Rename..., Keep a copy for later, Remove *Name*... (the ⋮ menu's commands). Drag: reorder (the order the tabs and mix groups use).
+
+### 4.2 The page row
+
+**Left: name and instrument chips.** One chip per instrument the player has, in their order: the instrument's icon, its short name (Electric, Acoustic, Bass, Kit, Keys, Voice, or the name the player gave it), its own small meter, a blue **M** while muted for everyone, an amber dot when something of it needs fixing. A standby instrument's chip is dimmed and says **standby** in place of the meter. The selected chip has a white outline. Click: select it (Input and Plugins follow, the page stays). Double-click a standby chip: Make live. Right-click: Rename..., Make live / Put on standby, Remove... Last, a dashed **+** chip: Add an instrument, a microphone or an audio source for *Name* (the existing attach menu). Several instruments can be live at once (keys and voice): a microphone or an audio source is always live; of the other instruments one is live (`setActive`).
+
+**Centre: the pages.** Two groups, each under a caption with a line either side:
+- **[Instrument's name]** (with its identity dot): **Input › Plugins**. Sub-lines: the input ("Input 1", "Keystation 49", "Input 5 + 6") and the plugin ("Neural Amp Modeler", "Direct", "No plugin" in amber, "Missing" in amber).
+- **[Name]'s headphones**: **Mix › Output**. Sub-lines: "Mike's mix" and the output ("Outputs 3-4", "No headphones" in amber).
+
+An amber dot on a page icon means something on that page needs fixing; an amber ring on Output means "Too loud: lower Mix level" (as the ring on the Mixes tab's mix button did).
+
+**Right: the selected instrument's own two settings**, under its short name as a caption: **Mute** (mute for everyone, `setMuted`; blue when on) and **In the Main mix** (a knob with its dB, `setGainDb`; the same value as that channel's fader on the Main mix tab, the one exception the owner allowed on 2026-12-10). Then **⋮**: Rename *Name*..., Keep a copy of *Name* for later, Remove *Name*...
+
+### 4.3 Input (the selected instrument)
+
+An audio instrument:
+- **Comes in on**: the interface input (`setInput`), or a pair for a stereo source or a kit module (Left, Right: `setInputPair`). Inputs of a second device are listed after the interface's (`secondInputChannelNames`). "The socket on the audio interface the electric guitar is plugged into."
+- **Loudest**: the big read-out, and the **meter**: a long horizontal bar, −60 to 0 dB, a peak-hold line, an **Aim here** band from −18 to −6 dB, the latching **Clip** light.
+- **The gain is the knob on the interface**: a drawn hardware knob and "Turn **Gain 1** on the front of the interface while Mike plays as loud as they will. Stop when the loudest notes reach the band. If CLIP lights, turn it back a little. Live Room has no gain of its own for an input." There is no software input gain in the engine (the built-in amp's own Input knob is the plugin's, on its page).
+- **The last 30 seconds**: the loudest moment of each half second, drawn from the same meter readings by the screen (nothing new in the engine), with the Aim band, so a player can see their peaks after playing.
+- Status: "● Sound is coming in." (green) or "Play something: the bar should move." (amber); on standby "On standby: nothing comes in until it is made live."
+
+A MIDI instrument (keys, kit): **Played from** (the MIDI device: `setMidiInput`, "All MIDI devices" when there are two or more), **Notes arriving** (a light and "last note just now"), **MIDI monitor...**; for a kit also **Drum pads...**, **Hi-hat pedal...** and **Kit module's own sound** (`setModuleSound`, which then shows the input pair); then **Sound after the plugin** (the meter after the plugin) and, with no plugin, "No sound yet: Ana's keys need a plugin. **Choose a plugin**".
+
+A panel **This instrument** at the right: **Name** (`setInstrumentName`; "Clear it to go back to the usual name."), **Sounding**: LIVE, or **Make live** (`setActive`; "Mike's electric guitar then goes to standby."), **Put on standby**, and for a microphone "A microphone is always live."; at the foot **Remove *instrument*...** (`removeMember` on the instrument). Nothing changes while a take is recorded: these show "Not while recording: press Stop first." as today.
+
+**The meter's source (engine note).** The engine reads an instrument's interface input before the plugin only inside the built-in amp (`Amp::readInputPeak`). For tonight the Input meter is: the built-in amp's input peak when that is the instrument's plugin, otherwise the instrument's level as the mixes are given it (`Member::sendLevel`: after the plugin, before the Main mix level), with the Aim band and the gain words shown **only** for the built-in amp or Direct (where that level is the input). With another plugin the bar is captioned **Sound after the plugin** and the gain hint reads "If the sound is weak or crackles, check the Gain knob for Input 1 on the interface." Phase 1b (small, needs architect review, audio thread): a peak atomic in `MemberFeed::processBlock`, which already sits between the input and the plugin; then every audio instrument gets the true input meter.
+
+### 4.4 Plugins (the selected instrument)
+
+**Left, the chain column (270):** the instrument's group: its input as a node, a wire, **the plugin card** (name, kind tag AMP / DRUMS / KEYS / EFFECT, the preset with "(edited)", and for plugins whose pages Live Room knows, **Pedals · Amp · Cab** buttons that turn the plugin to that page: `showPluginPage`), a wire, "To the mixes". A Direct card reads "As it comes in, no amp or effects". A standby instrument's card is dimmed under **STANDBY**. Under it: "Each instrument has its own plugin. Choose another of Mike's instruments above to see its plugin."; while recording, in amber, "Recording: plugins can't be changed. Presets can."
+
+**Right, the plugin:**
+- A head row: the plugin's name and "Electric guitar · drawn at 66 %"; **Change...** (the plugin list for this instrument: `choosePlugin`; grey with its help while recording); the **preset bar** (← → and the preset field: the plugin's presets as the phones read them, `presets::load`, `keepEdited`, `putEditedBack`; "edited" in grey italics; for the built-in amp also **Save** and **Save as**: `PlayerScreen::saveChangesToPreset`, `saveNewPreset`, `stepPreset`); **Open full size** (`openEditor`, Cmd Return).
+- The plugin's own window, as large as fits, centred, nothing drawn over it (`PluginEditors`, as today's Stage).
+- States: **No plugin** shows the plugin list in place of the window: "Choose a plugin for Ana's keys", a search field, Made for keys, Other, No plugin ("settings kept" where `pluginSettingsKept`). **Direct** shows "Direct", the sentence and **Choose a plugin...**. **Missing or failed**: "Yash's kit is silent", why, **Load it again** (`loadPluginAgain`), **Choose another...**, "If it fails again, choose another." **Loading**: the plugin's name and "Loading..." with a thin bar. **In its own window**: "Superior Drummer 3 is open in its own window. It is still playing. **Bring it to the front**". **The sound changed** and **Put *plugin* back** after a change: a line under the head row, as on today's Sound card. A **standby** instrument's plugin is shown (it is loaded) under a line "On standby: Mike plays the electric. This sound is loaded but silent. **Make live**".
+
+### 4.5 Mix (the player's headphones)
+
+Header: "**Mike's mix** What Mike hears in their headphones. **Nobody else's mix changes.**"
+
+The strips, one group per player in tab order (head: 2 px identity line and the name), then the **Song** group (the song's playback in these headphones). **Each instrument is its own channel**, this player's own ones included, as the Mixes tab does: the plate reads "Electric · own", "Acoustic · standby own". Per strip, top to bottom: the state note ("Muted in this mix", "Muted for everyone ›" linking to that player's tab), the pan read-out and bar (`setSendPan`; "off" when the mix plays from one output), **M** (mute in this mix: `setSendMuted`), the fader with its scale and the pre-fader meter (`setSendDb`), the dB value, the plate. All behaviour is `04-mixer-and-phone.md` 1.4 unchanged, in the new look.
+
+Right panel (250): **More me** (a knob centred at 0, its dB below: the Mixes tab's More me, with its rule of at most 6 dB a move), **Hears the click** (toggle, `setMixClick`; "When the band's click is on (K)"), **Copy mix from** (Main mix, each other player's mix; **Undo copy**: `MixerPanel::copyMix`, `undoCopy`).
+
+### 4.6 Output (the player's headphones)
+
+Left: **Hears through**, "where Mike's headphones are plugged in": a list (not a menu: it is the whole page's question) of **Off** ("Mike hears nothing"), each stereo pair and each single output ("same sound in both ears"), each with who else plays there ("also Sam's mix", "also Main mix"); missing outputs "(unavailable)" in amber. `setMixOutput`. With none: "No headphones chosen: Mike hears nothing until an output is chosen."
+
+Right: **Mix level**, "how loud Mike's headphones are": a 150 px knob and its dB (`setMixLevelDb`), the stereo meter (`mixMeter`), the **LIM** light (outline while the mix's limiter works, filled amber with "Too loud: lower Mix level" while it holds 3 dB or more: `mixLimiterDb`, `mixTooLoud`), and "Turn the interface's headphone knob for this output to set how loud it can go; set the balance of the band in Mix."
+
+## 5. The Main mix tab
+
+Page row: **MAIN MIX**, "What the room hears, and what a band take is mixed from"; pages **Mix › Output**; at the right **Output master** (knob and dB).
+
+**Mix:** "Main mix · What the room hears · 6 channels · 1 on standby · Song playback: players' headphones only". Every channel, grouped by player: state note ("Muted for everyone ›", the link to the player's tab and that instrument), pan (`setPan`), fader (`setGainDb`) and the meter after the Main mix level, dB value, plate (channel name, player's name or "standby"). No M on these strips (the mute for everyone is the instrument's, on its player's tab: one home) and **no solo** (the live mix has none: section 9).
+
+**Output:** **Output**, "where the room's speakers are plugged in" (`setMainOutput`, same list rules as Hears through); **Output master**, "the last level before the speakers" (`setMasterDb`), its stereo meter and **LIM** ("A safety limiter after it. It is always on.": `readReduction`). The top bar no longer carries the Output master: this is its one home, and the right end of the page row shows it on the Main mix tab.
+
+## 6. Add player, and the empty band
+
+**+ Add player** opens a temporary tab **NEW PLAYER** selected at the end of the row: "What do they play?" with six tiles (Guitar, Bass, Drums, Keys, Vocals, Audio source: `addPlayer`) and the saved players as links (`addSavedMember`), and **Cancel**. Choosing makes the player, names them as today (`defaultMemberName`) and opens their tab on **Input**, with the amber dots on the pages that still need something (input, plugin, headphones) and the page row's sub-lines saying what. "Play something: the bar should move." until sound comes in, then "Sam is ready to play." in the help line. No step is forced: the tab works with anything missing, and the tab's amber second line says the first thing missing.
+
+**Empty band:** only the Main mix tab and a prominent **+ Add player**; the Main mix page reads "**No players yet.** Add the first player: say what they play, then plug them in." with **Add player**. (Screenshot 11.)
+
+## 7. States
+
+| State | What shows |
+|---|---|
+| No plugin yet | Plugins page is the plugin list (4.4); amber dot on Plugins and on the chip; "1 left out" in the top bar (a take would leave them out) |
+| Plugin failed or missing | "…is silent", Load it again, Choose another (4.4); amber on Plugins, the chip and the tab's second line |
+| Standby instrument | Dimmed chip with "standby"; its Input and Plugins pages show it with a standby line and **Make live**; its channel dimmed in every mix, its level kept and settable |
+| 8 or more players | Tabs go compact (icon and name), then scroll with ‹ › at each end; keys 1-9 still reach the first nine; strips narrow to 64 px then scroll sideways |
+| Empty band | Section 6 |
+| Recording | Record take becomes red **Stop · Take 4**, the clock red; a red dot on each recorded player's tab icon; Change... and the plugin list grey with "Not while recording: press Stop first."; presets still load (`presetLoadAllowed`); instrument changes refused as today |
+| Too loud | Output page's LIM filled amber with the words; an amber ring on the Output page icon; the tab's second line unchanged (it is not broken) |
+| No headphones | Amber on Output, its sub-line "No headphones", the tab's second line "No headphones chosen" |
+| Plugin in its own window | Plugins page says so with Bring it to the front |
+
+## 8. Keyboard
+
+| Key | Does |
+|---|---|
+| Cmd 1, Cmd 2 | Stage, Studio (Cmd 3 is gone; View > Mixes is gone) |
+| 0 | The Main mix tab |
+| 1 to 9 | The first nine players' tabs |
+| Ctrl Tab, Ctrl Shift Tab | Next and previous tab |
+| I, P, X, O | Input, Plugins, Mix, Output on a player's tab (Mix and Output on the Main mix tab) |
+| [ and ] | Previous and next instrument of this player |
+| M | Mute for everyone, the selected instrument |
+| Cmd Return | Open full size (the selected instrument's plugin) |
+| Page Up, Page Down | Previous and next scene; Cmd S Update scene; Shift Cmd S Save as new scene |
+| Space, R, K, Shift T | Play/stop the song, Record take, the click, tap tempo (unchanged) |
+| Left, Right, Up, Down | On a Mix page: channel, and its level (as the Mixes tab) |
+
+None of these act while the plugin holds the keyboard (as today); clicking a tab or page always works. VoiceOver: tabs are a tab list ("Mike, electric guitar, 2 of 6"); chips a list of toggle buttons; pages a tab list.
+
+## 9. Every control and what backs it
+
+All names are in `Source/Engine.h` unless another file is named. **Left out** means not drawn.
+
+| Control | Backed by |
+|---|---|
+| Stage / Studio switch | `MainComponent` tab switch (Mixes removed) |
+| Scene ‹ › | `stepScene` |
+| Scene field and its menu (setlist) | `recallScene`, `renameScene`, `deleteScene`, `moveScene` (`StagePanel::showScenes`) |
+| Update / Save as | `updateScene` / `addScene` (`StagePanel::updateScene`, `saveNewScene`) |
+| 1 left out | `Studio::wouldRecordInBandTake`, `PlayerNeeds` |
+| Song menu, New song... | the Record take control (`RecordBandControl`) as today |
+| Clock, Record take, Stop | `startRecording`, `stopRecording`, `isRecording`, `recordingSeconds` |
+| Tabs: order | the band's member order (drag: as today's strip order) |
+| Tab meter (one bar per live instrument) | `Member::level` of each live instrument |
+| Tab red dot while recording | `Studio::isRecordingMember` |
+| Instrument chip select | UI selection only |
+| Chip: Make live / Put on standby | `setActive` (`-1` for none) |
+| Chip meter | `Member::level` |
+| + chip: add instrument, microphone, audio source | `attach` |
+| Rename instrument | `setInstrumentName` |
+| Remove instrument / player | `removeMember` |
+| Rename player | the player's `name`, as Gear's Name row does (`GearSidebar`) |
+| Keep a copy for later | `saveMember`; Saved players `addSavedMember`, `forgetSavedMember` |
+| Mute (instrument) | `setMuted` |
+| In the Main mix (instrument) | `setGainDb` |
+| Comes in on | `setInput`, `setInputPair`; names `inputName`; second device `setSecondInput` (Settings) |
+| Input meter, Loudest, Clip | built-in amp `Amp::readInputPeak`; otherwise `Member::sendLevel` (4.3). True input meter for every plugin: **Phase 1b**, `MemberFeed` peak (audio thread, architect) |
+| The last 30 seconds | the same meter readings, kept by the screen |
+| Gain hint | words only |
+| Played from (MIDI), Notes arriving | `setMidiInput`, `midiInputAway`; arrivals as the MIDI monitor counts them |
+| Drum pads..., Hi-hat pedal..., MIDI monitor... | the existing windows (`DrumNotesPanel`, hi-hat pedal, MIDI monitor) |
+| Kit module's own sound | `setModuleSound` |
+| Plugin card, Change..., plugin list | `pluginChoices`, `choosePlugin`, `pluginSettingsKept`, `pluginChangesAllowed` |
+| Pedals · Amp · Cab | `showPluginPage` (`PluginPage::pedals/amp/cab`) where `presets::pageNumber` knows the plugin |
+| Preset ‹ › and menu, edited, put back | `presets` (phones' list), `presetLoadAllowed`, `keepEdited`, `putEditedBack`; `PlayerScreen::stepPreset` |
+| Save / Save as (built-in amp) | `PlayerScreen::saveChangesToPreset`, `saveNewPreset` |
+| Open full size | `openEditor` (`PluginEditors::openOwnWindow`) |
+| Load it again | `loadPluginAgain` |
+| Plugin window in the page | `PluginEditors` (as today's Stage) |
+| Mix strips: level, pan, M | `setSendDb`, `setSendPan`, `setSendMuted` |
+| Pre-fader meter in a player's mix | `Member::sendLevel` |
+| Song strip in a player's mix | the Song group's send, as on the Mixes tab |
+| More me | `MixerPanel`'s More me (sets the player's own sends) |
+| Hears the click | `setMixClick` |
+| Copy mix from / Undo copy | `MixerPanel::copyMix`, `undoCopy` |
+| Hears through | `setMixOutput`, `outputName`, `isStereoOutput` |
+| Mix level, its meter, LIM, Too loud | `setMixLevelDb`, `mixMeter`, `mixLimiterDb`, `mixTooLoud` |
+| Main mix strips: level, pan | `setGainDb`, `setPan`; `mainIsMono` for "off" |
+| Output (Main mix) | `setMainOutput` |
+| Output master, LIM | `setMasterDb`, `MasterProcessor::readReduction`, `readPeak` |
+| Footer: Click, Tap, BPM, 4/4, beats | `setClick`, `tapTempo`, `setBpm`, `setBeatsPerBar` |
+| Footer: Phones | the Room and phones window (`Remote`), count of phones seen |
+| Footer: audio status | the engine status read-out of the shell, moved |
+| Footer: Settings | the Settings window |
+| Rooms | `setRoom (stage::bigRoom().roomId)` once for a band in another room (D10); nothing drawn |
+
+**Left out (the engine cannot back them, or nothing needs them):**
+
+| Asked or in the rough mock-ups | Why | What would back it |
+|---|---|---|
+| A **chain** of several plugins per instrument: add, reorder, switch off, remove one | One plugin per `Member` | Phase 2, section 10 |
+| **Solo** in the Main mix | The live mixes have none (decided 2026-12-08, `docs/mixes-headroom-plan.md`) | Not proposed |
+| **Record arm** per player on the Stage | Record take records every live player; there is no per-player arm on the Stage | Not proposed (the Studio's tracks have arm) |
+| **Tuner** | The engine has none | A tuner node (audio-engine) |
+| A **phone light per player tab** | The desktop does not know whose phone is whose: phones are seen by address only (`Remote::seen`) | The phone telling the desktop which player it is (companion-sync, `docs/protocol.md`) |
+| A **software input gain** | None in the engine; the interface's knob is the gain | Not proposed (the built-in amp has its own Input) |
+| **Input meter before the plugin** for plugins other than the built-in amp | No peak there yet | Phase 1b (4.3) |
+
+## 10. Phase 2: a chain of plugins per instrument (the owner's "add plugins to the chain")
+
+Shown in the mock-up behind "Phase 2" (screenshot 14), not to be built tonight. The column becomes the instrument's chain: cards with a drag grip, the kind tag, a power button (on: green; off: grey, the plugin kept and silent), **+ Add plugin** at the end and between cards on hover; right-click Replace..., Remove. The page shows the selected card's plugin.
+
+What the engine would need (for the architect, plugin-host and audio-engine): `Member` holding an ordered list of plugins (description, state, node, bypass) in place of one; the graph wiring them in order between `feedNode` and `gainNode`; latency summed for the take's shift; each plugin's state in bands, scenes, saved players and kept settings; the phones' plugin controls per slot (`docs/phone-plugin-controls-plan.md`); the Studio's MIDI tracks playing through the whole chain; the dry and wet takes unchanged (wet after the last). Bypass must be a real bypass node or the plugin's own bypass parameter, decided by plugin-host.
+
+## 11. What is removed, and where each thing went
+
+| Removed | Where it went |
+|---|---|
+| The live room picture, name tags, places, dragging players to places, the band strip | Nothing: the tab row is the band (order by dragging tabs) |
+| The equipment room, Gear's pictures, "How it looks (picture only)", amp pictures and colours, Hide amp, instrument pictures, the plugin picture capture | Nothing: no pictures (D6). Their engine data is kept and unused, so a band file opens the same on `devel` |
+| Rooms: the first-start picker, Change room..., "Not in the room", "full" | Nothing on screen; every band in the Big room (D10) |
+| Gear sidebar: Instruments list | The instrument chips (4.2) |
+| Gear: Make live, standby, Rename, Remove instrument, Add instrument | Chips' clicks and right-click; Input page's This instrument panel; the + chip |
+| Gear: Input, MIDI device, Drum pads, Hi-hat pedal, MIDI monitor, module sound | Input page (4.3) |
+| Gear: Sound card (plugin, Change, preset, Open, Load it again, Put back, The sound changed) | Plugins page (4.4) |
+| Gear: Headphones | Output page, Hears through (4.6) |
+| Gear: Name, Keep a copy for later, Remove player | ⋮ menu and the tab's right-click |
+| The player screen's header: Live room back button, instrument tabs with M, Sound/Gear switch, In the Main mix, Own window | Tabs (no back needed); chips; Mute and In the Main mix at the page row's right; Open full size on the Plugins page |
+| Stage toolbar: Perform/Edit, Add player, scenes, click, tempo, beat lights | Edit mode is gone (everything is always editable, as the tabs show it); + Add player in the tab row; scenes in the top bar; click, tempo, beats in the footer |
+| Mixes tab: Main mix | Main mix tab, Mix page (5) |
+| Mixes tab: a player's mix, More me, Copy mix from, Hears the click | That player's Mix page (4.5) |
+| Mixes tab: Hears through, the pinned Mix strip (level, Lim, Too loud) | That player's Output page (4.6) |
+| Mixes tab: Output (Main mix) | Main mix tab, Output page |
+| Shell strip: Output master fader and Lim | Main mix tab, Output page, and its knob at the right of the Main mix tab's page row |
+| Shell strip: engine status, phones, settings | Footer |
+| Shell strip: recording state and Stop | The top bar's Record take (Stop · Take n) and red clock |
+| The Mix link and "No headphones chosen" on markers | The Output page's amber dot and the tab's second line |
+
+## 12. Screenshots (1440 x 900 unless named; looked at)
+
+| File | Shows |
+|---|---|
+| `img/player-tabs-01-main-mix.png` | Main mix, Mix page |
+| `img/player-tabs-02-main-output.png` | Main mix, Output page |
+| `img/player-tabs-03-input.png` | Mike's electric, Input |
+| `img/player-tabs-04-plugins.png` | Mike's electric, Plugins (the built-in amp, its pages) |
+| `img/player-tabs-05-mix.png` | Mike's mix (own channels Electric and Acoustic, standby own; muted in this mix) |
+| `img/player-tabs-06-output-too-loud.png` | Yash's Output with Too loud |
+| `img/player-tabs-07-no-plugin.png` | Ana's keys with no plugin: the plugin list |
+| `img/player-tabs-08-plugin-missing.png` | Yash's kit is silent |
+| `img/player-tabs-09-drums-input.png` | Yash's kit, Input (MIDI) |
+| `img/player-tabs-10-ten-players.png` | Ten players: compact, scrolling tabs; Sam's mix |
+| `img/player-tabs-11-empty-band.png` | Empty band |
+| `img/player-tabs-12-recording.png` | During a take |
+| `img/player-tabs-13-add-player.png` | Add player: What do they play? |
+| `img/player-tabs-14-chain-phase2.png` | Phase 2 chain (not for tonight) |
+| `img/player-tabs-15-standby.png` | Mike's acoustic on standby, Plugins (Direct) |
+| `img/player-tabs-16-second-instrument.png` | Ana's voice selected: Input of her second instrument |
+| `img/player-tabs-size-1240x760.png` | 1240 x 760: compact tabs, chips without names |
+| `img/player-tabs-size-1920x1080.png` | 1920 x 1080, Mike's mix |
+
+## 13. For the beginner-advocate
+
+Please review: (1) whether the caption split "Electric guitar: Input › Plugins | Mike's headphones: Mix › Output" is read without help, and whether a player with one instrument needs the chips at all (we show the one chip so "+" is found); (2) the Input page's gain words, and the honesty of the meter caption when it is after the plugin (4.3); (3) whether the scene bar in the middle of the top bar is mistaken for the song; (4) white meters with amber and red only near the top; (5) that Mute and In the Main mix at the right belong to the selected instrument, not the player (the caption says which); (6) the Main mix strips having no M; (7) the Add player tab.
+
+## 14. Build order for tonight (to studio-features / ux-designer code)
+
+1. `StageLook.h` tokens and the drawn controls (knob, lit-cap fader, white meter, line icons, toggle, chip).
+2. The tab row and page row over the existing engine; Main mix tab from `MixerPanel` (Main mix) restyled; player Mix from `MixerPanel` (player mix) restyled; Output page from the toolbar's output menu and the pinned strip.
+3. Plugins page: today's `PlayerScreen` plugin area and preset code, without the room; the chain column.
+4. Input page from `GearSidebar`'s Input and MIDI rows.
+5. Remove the room drawing (`StageRoom`, `StageArt`, `GearRoom`, `Looks` pictures) from the Stage's paint path; keep their data code until a cleanup step.
+6. Footer; Mixes tab and shell items removed. `setRoom (stage::bigRoom().roomId)` on open.
+
+Real-time changes: none in 1 to 6. Phase 1b (input peak) and Phase 2 (chain) need the architect.

@@ -1,0 +1,83 @@
+/* Live Room: tokens for the player-tab Stage (Design/10-player-tabs.md section 3).
+   The look of plugin-maker interfaces of the "flat charcoal and white line" kind: one neutral charcoal, white line
+   icons, uppercase labels, knobs drawn as a dark face with a thin white value arc, thin white meters, colour only
+   where it means something. These tokens are for the Stage (player tabs and the Main mix tab), its top bar and its
+   footer. The Studio keeps tokens.css until it is restyled; the two sets share the state colours' meanings.
+   Use the names, never raw values. Dark only. */
+
+:root {
+  /* ---- Surfaces: neutral charcoal, R = G = B ---- */
+  --pt-bg-0: #0d0d0d;   /* footer bar; meter and fader slots (wells) */
+  --pt-bg-1: #141414;   /* the player-tab row (tabs sit in it) */
+  --pt-bg-2: #1b1b1b;   /* the window body: top bar, page row, content; the selected tab (joins the body) */
+  --pt-bg-3: #222222;   /* panels inside the content (cards with an 8 px corner) */
+  --pt-bg-4: #2b2b2b;   /* fields and drop-downs, resting buttons, unselected tabs */
+  --pt-bg-5: #353535;   /* hover, pressed, the selected row of a list */
+
+  /* ---- Lines (1 px unless named) ---- */
+  --pt-line:   #2a2a2a;  /* panel and tab outlines */
+  --pt-line-2: #3a3a3a;  /* group dividers in a row of controls (full height of the group), knob tracks, outlined buttons */
+  --pt-tick:   #4a4a4a;  /* scale ticks */
+
+  /* ---- Text and icons ---- */
+  --pt-text-1: #f2f2f2;  /* labels, names, values, lit icons: the "white" of the look */
+  --pt-text-2: #bdbdbd;  /* ordinary text, unselected tab names */
+  --pt-text-3: #8a8a8a;  /* units, captions under labels, scale numbers, unselected page icons */
+  --pt-text-off: #555555;/* disabled */
+  --pt-icon-stroke: 1.75px;  /* every line icon (24 px grid); page icons are drawn at 32 px with the same stroke */
+
+  /* ---- Meaning colours (the same meanings as tokens.css) ---- */
+  --pt-ok:    #3fd26b;   /* live, sound coming in, the tick of a chosen item */
+  --pt-rec:   #ff3b30;   /* record, recording, clip */
+  --pt-mute:  #4c8dff;   /* muted (for everyone, or in this mix) */
+  --pt-warn:  #ff9f2e;   /* something to fix; the limiter holding a mix down */
+  --pt-sel:   #f2f2f2;   /* selection is white: the page dot, the selected tab's name */
+
+  /* ---- Meters: white, hot near the top ---- */
+  --pt-meter-well: #0a0a0a;
+  --pt-meter:      #e9e9e9;  /* up to -6 dB */
+  --pt-meter-hot:  #ffb35c;  /* -6 to -1 dB */
+  --pt-meter-clip: #ff3b30;  /* the top dB, and the latching clip light */
+  --pt-meter-peak: #ffffff;  /* peak-hold line */
+  --pt-aim:        rgba(255, 255, 255, 0.10);  /* the "aim here" band on an input meter */
+
+  /* ---- Knobs ---- */
+  --pt-knob-face:  #2a2a2a;  /* the disc (a faint top light: 8% white at the top edge) */
+  --pt-knob-track: #3a3a3a;  /* the 270-degree arc behind the value, 3 px */
+  --pt-knob-value: #f2f2f2;  /* the value arc (from the knob's zero) and the pointer line, 2.5 px */
+
+  /* ---- Faders (the lit-cap look) ---- */
+  --pt-fader-slot: #090909;  /* 8 px slot, 4 px corner */
+  --pt-fader-cap:  #f4f4f4;  /* 26 x 14 cap with a 6 px glow of 25% white */
+
+  /* ---- Identity colours: tokens.css's set, used only as a 2 px line (tab top, group head, plate) and on the tab icon ---- */
+  --pt-id-drums:  #e5677f;
+  --pt-id-guitar: #f2a44e;
+  --pt-id-bass:   #4f9bf2;
+  --pt-id-keys:   #b38bee;
+  --pt-id-vocals: #5fd193;
+  --pt-id-other:  #8e95a8;
+
+  /* ---- Type: one sans, uppercase for labels ---- */
+  --pt-font: Inter, -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --pt-mono: "SF Mono", Menlo, monospace;          /* the clock only */
+  --pt-fs-label: 12px;  /* LABELS: uppercase, 600, letter-spacing 0.04em */
+  --pt-fs-cap: 11px;    /* captions and units: 500, text-3 */
+  --pt-fs-body: 13px;   /* sentences, list rows, values (600 for values) */
+  --pt-fs-name: 14px;   /* names in lists, plugin names */
+  --pt-fs-tab: 13px;    /* tab names: uppercase, 700, letter-spacing 0.08em */
+  --pt-fs-title: 20px;  /* the player's name in the page row: uppercase, 700, letter-spacing 0.10em */
+  --pt-fs-big: 28px;    /* the one big read-out per page (input peak, mix level) */
+  --pt-ls-label: 0.04em;
+  --pt-ls-tab: 0.08em;
+
+  /* ---- Space, sizes, corners ---- */
+  --pt-s1: 4px; --pt-s2: 8px; --pt-s3: 12px; --pt-s4: 16px; --pt-s5: 24px; --pt-s6: 32px;
+  --pt-top-h: 52px;      /* top bar */
+  --pt-tabs-h: 64px;     /* player-tab row; a tab is 48 high */
+  --pt-pages-h: 96px;    /* page row: name and instrument chips; the instrument pair and the headphones pair; the instrument's mute and Main mix level */
+  --pt-foot-h: 28px;     /* footer: click, tempo, phones, audio, settings, help */
+  --pt-ctl-h: 30px;      /* fields, drop-downs, buttons */
+  --pt-r-ctl: 6px;       /* fields, drop-downs, buttons */
+  --pt-r-card: 8px;      /* panels, tabs */
+}

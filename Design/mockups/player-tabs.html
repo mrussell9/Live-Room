@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Live Room: the Stage as player tabs (Design/10-player-tabs.md)</title>
+<link rel="stylesheet" href="tokens-tabs.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050505;font:400 var(--pt-fs-body)/1.3 var(--pt-font);color:var(--pt-text-2);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+svg{display:block}
+.ic{fill:none;stroke:currentColor;stroke-width:var(--pt-icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+/* review bar: not part of the design */
+#review{font:12px -apple-system,sans-serif;color:#aaa;padding:8px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#101010;border-bottom:1px solid #222}
+#review b{color:#ddd} #review label{display:flex;gap:4px;align-items:center} #review select{background:#222;color:#ddd;border:1px solid #333}
+.bare #review{display:none}
+.bare{background:var(--pt-bg-2)}
+
+/* the window */
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--pt-bg-2);color:var(--pt-text-2)}
+.lbl{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1)}
+.cap{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3)}
+.unit{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3);margin-left:1px}
+.val{font-weight:600;color:var(--pt-text-1)}
+.vsep{width:1px;align-self:stretch;background:var(--pt-line-2);margin:10px 0}
+.field{height:var(--pt-ctl-h);display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--pt-bg-4);border-radius:var(--pt-r-ctl);color:var(--pt-text-1);font-weight:500;white-space:nowrap}
+.field .chev{margin-left:auto;color:var(--pt-text-3)}
+.field.dark{background:var(--pt-bg-0)}
+.btn{height:var(--pt-ctl-h);display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border:1.5px solid var(--pt-line-2);border-radius:var(--pt-r-ctl);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.btn:hover{background:var(--pt-bg-4)}
+.btn.fill{background:var(--pt-bg-4);border-color:transparent}
+.btn.off{color:var(--pt-text-off);border-color:var(--pt-line)}
+.tbtn{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);padding:6px 4px}
+.tbtn:hover{color:#fff}
+.link{color:var(--pt-text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--pt-text-3)}
+.warnc{color:var(--pt-warn)} .okc{color:var(--pt-ok)} .recc{color:var(--pt-rec)} .mutec{color:var(--pt-mute)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dot.ok{background:var(--pt-ok);box-shadow:0 0 6px rgba(63,210,107,.6)}
+.dot.warn{background:var(--pt-warn)}
+.dot.rec{background:var(--pt-rec);box-shadow:0 0 8px rgba(255,59,48,.7)}
+.dot.hollow{border:1.5px solid var(--pt-text-3)}
+.toggle{width:34px;height:20px;border-radius:10px;border:1.5px solid var(--pt-text-1);position:relative;flex:none}
+.toggle:after{content:"";position:absolute;top:2.5px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--pt-text-1)}
+.toggle.on{background:var(--pt-text-1)} .toggle.on:after{left:16px;background:var(--pt-bg-2)}
+.toggle.mute.on{background:var(--pt-mute);border-color:var(--pt-mute)} .toggle.mute.on:after{background:#fff}
+
+/* top bar */
+.top{height:var(--pt-top-h);flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:18px;align-items:center;padding:0 16px;background:var(--pt-bg-2)}
+.top .l,.top .r{display:flex;align-items:center;gap:14px}
+.top .r{justify-content:flex-end}
+.top .r>*{white-space:nowrap;flex:none}
+.narrow .scene .field{width:170px}
+.narrow .sign .sw{display:none}
+.narrow .songsel .cap{display:none}
+.narrow .top{gap:10px}
+.mark{font-size:13px;font-weight:800;letter-spacing:.24em;color:var(--pt-text-1);margin-right:6px}
+.pill{display:flex;background:var(--pt-bg-4);border-radius:16px;padding:3px}
+.pill span{padding:5px 14px;border-radius:13px;font-size:var(--pt-fs-label);font-weight:600;letter-spacing:.08em;color:var(--pt-text-3)}
+.pill span.on{background:var(--pt-bg-5);color:var(--pt-text-1)}
+.scene{display:flex;align-items:center;gap:10px}
+.scene .arrows{display:flex;align-items:center;gap:6px;color:var(--pt-text-1)}
+.scene .arrows i{width:1px;height:14px;background:var(--pt-line-2)}
+.scene .field{width:250px;height:34px;font-size:14px}
+.scene .num{color:var(--pt-text-3);font-weight:500}
+.sign{display:flex;align-items:center;gap:6px;color:var(--pt-warn);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase}
+.songsel{display:flex;flex-direction:column;line-height:1.1}
+.songsel .cap{font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.songsel b{color:var(--pt-text-1);font-weight:600;display:flex;gap:6px;align-items:center}
+.clock{font:500 16px var(--pt-mono);color:var(--pt-text-1);background:var(--pt-bg-0);border-radius:var(--pt-r-ctl);padding:6px 10px;min-width:92px;text-align:center}
+.clock.rec{color:var(--pt-rec)}
+.recbtn{height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);font-size:var(--pt-fs-label);font-weight:700;letter-spacing:.08em;color:var(--pt-text-1)}
+.recbtn .dot{width:10px;height:10px;background:var(--pt-rec)}
+.recbtn.on{background:var(--pt-rec);color:#fff}.recbtn.on .dot{background:#fff;border-radius:2px}
+
+/* player-tab row */
+.tabs{height:var(--pt-tabs-h);flex:none;display:flex;align-items:flex-end;gap:6px;padding:0 12px;background:var(--pt-bg-1);position:relative}
+.tabs .scroll{display:flex;gap:6px;align-items:flex-end;overflow:hidden;flex:1;min-width:0}
+.tab{height:52px;flex:0 0 auto;min-width:200px;display:flex;align-items:center;gap:10px;padding:0 12px 0 10px;background:var(--pt-bg-4);border-radius:var(--pt-r-card) var(--pt-r-card) 0 0;position:relative;cursor:pointer;margin-bottom:0;opacity:.92}
+.tab:hover{background:var(--pt-bg-5)}
+.tab.on{background:var(--pt-bg-2);opacity:1;height:56px}
+.tab.on:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:2px 2px 0 0;background:var(--id)}
+.tab .ti{width:32px;height:32px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none;position:relative}
+.tab.main .ti{color:var(--pt-text-1)}
+.tab .tn{min-width:0;flex:1;padding-right:8px}
+.tab .tn b{display:block;font-size:var(--pt-fs-tab);font-weight:700;letter-spacing:var(--pt-ls-tab);text-transform:uppercase;color:var(--pt-text-2);white-space:nowrap;overflow:hidden;text-overflow:clip}
+.tab.on .tn b{color:var(--pt-text-1)}
+.tab .tn span{display:block;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap}
+.tab .tn span.warnc{color:var(--pt-warn)} .tab .tn span.mutec{color:var(--pt-mute)}
+.tab .tm{display:flex;gap:2px;height:28px;flex:none;align-items:flex-end}
+.tab .tm i{width:4px;height:28px;background:#080808;border-radius:1px;display:flex;align-items:flex-end}
+.tab .tm i b{display:block;width:4px;background:var(--pt-text-2);border-radius:1px}
+.tab .recmark{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:var(--pt-rec);border:2px solid var(--pt-bg-4)}
+.tab.on .recmark{border-color:var(--pt-bg-2)}
+.tab .warnmark{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:var(--pt-warn);border:2px solid var(--pt-bg-4)}
+.tab.compact{flex:0 0 auto;min-width:0;padding-right:10px}
+.tab.compact .tn span,.tab.compact .tm{display:none}
+.tab.add{flex:0 0 auto;min-width:0;background:none;border:1.5px dashed var(--pt-line-2);border-bottom:0;color:var(--pt-text-1);gap:8px;padding:0 14px;font-size:var(--pt-fs-label);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tab.add.big{border-color:var(--pt-text-3)}
+.tabs .arrow{height:52px;width:26px;display:flex;align-items:center;justify-content:center;color:var(--pt-text-1);background:var(--pt-bg-4);border-radius:var(--pt-r-card) var(--pt-r-card) 0 0;flex:none}
+
+/* page row */
+.pages{height:var(--pt-pages-h);gap:16px;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 24px}
+.who{display:flex;flex-direction:column;gap:3px;min-width:0}
+.who b{font-size:var(--pt-fs-title);font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.who span{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--pt-text-3);white-space:nowrap}
+.nav{display:flex;align-items:flex-start;gap:14px}
+.ngrp{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ncap{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap;align-self:stretch}
+.ncap:before,.ncap:after{content:"";flex:1;height:1px;background:var(--pt-line-2);min-width:12px}
+.ncap .idc{width:8px;height:8px;border-radius:50%;background:var(--id);flex:none}
+.nrow{display:flex;align-items:flex-start;gap:2px}
+.ndiv{width:1px;align-self:stretch;background:var(--pt-line-2);margin:4px 0 6px}
+.chips{display:flex;gap:6px;margin-top:8px;flex-wrap:nowrap}
+.chip{height:30px;display:flex;align-items:center;gap:7px;padding:0 10px 0 8px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);border:1.5px solid transparent;color:var(--pt-text-2);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none}
+.chip:hover{background:var(--pt-bg-5)}
+.chip.on{border-color:var(--pt-text-1);color:var(--pt-text-1);background:var(--pt-bg-5)}
+.chip .ci{color:var(--id)}
+.chip.sb{color:var(--pt-text-3)} .chip.sb .ci{opacity:.5}
+.chip small{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3)}
+.chip .cm{width:3px;height:16px;background:#080808;border-radius:1px;display:flex;align-items:flex-end}
+.chip .cm b{display:block;width:3px;background:var(--pt-text-2);border-radius:1px}
+.chip .mb{font-size:10px;font-weight:700;background:var(--pt-mute);color:#fff;border-radius:3px;padding:1px 4px}
+.chip .wd{width:7px;height:7px;border-radius:50%;background:var(--pt-warn)}
+.chip.add{padding:0 9px;background:none;border:1.5px dashed var(--pt-line-2);color:var(--pt-text-1)}
+.narrow .chip .cn{display:none}
+.iutils{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.nav .pg{width:112px;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--pt-text-3);position:relative;padding-top:2px}
+.nav .pg svg{width:28px;height:28px}
+.nav .pg b{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.nav .pg small{font-size:10.5px;color:var(--pt-text-3);white-space:nowrap;max-width:112px;overflow:hidden;text-overflow:ellipsis;margin-top:-2px}
+.nav .pg small.warnc{color:var(--pt-warn)}
+.nav .pg:hover{color:var(--pt-text-2)}
+.nav .pg.on{color:var(--pt-text-1)}
+.nav .pg.on:after{content:"";position:absolute;bottom:-8px;width:5px;height:5px;border-radius:50%;background:var(--pt-sel)}
+.nav .pg .pdot{position:absolute;top:0;left:62px;width:8px;height:8px;border-radius:50%;background:var(--pt-warn)}
+.nav .pg .pring{position:absolute;top:0;left:62px;width:9px;height:9px;border-radius:50%;border:2px solid var(--pt-warn)}
+.nav .chev{color:var(--pt-line-2);margin-top:6px}
+.utils{display:flex;justify-content:flex-end;align-items:center;gap:18px}
+.kgroup{display:flex;align-items:center;gap:10px}
+.kgroup .kl{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.mutebox{display:flex;flex-direction:column;align-items:center;gap:6px}
+.more{width:30px;height:30px;display:flex;align-items:center;justify-content:center;border-radius:var(--pt-r-ctl);color:var(--pt-text-1)}
+.more:hover{background:var(--pt-bg-4)}
+
+/* content */
+.content{flex:1;min-height:0;display:flex;gap:12px;padding:6px 16px 14px}
+.panel{background:var(--pt-bg-3);border-radius:var(--pt-r-card);display:flex;flex-direction:column;min-width:0;min-height:0}
+.ph{display:flex;align-items:center;gap:10px;padding:14px 16px 10px}
+.ph .cap{margin-left:auto}
+.pb{padding:0 16px 16px}
+.note{font-size:12px;color:var(--pt-text-3);line-height:1.45}
+
+/* input page */
+.irow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--pt-r-ctl);margin:0 8px 4px;cursor:pointer;position:relative}
+.irow:hover{background:var(--pt-bg-4)}
+.irow.on{background:var(--pt-bg-5)}
+.irow.on:before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--id)}
+.irow .ii{color:var(--id);flex:none}
+.irow .in{flex:1;min-width:0}
+.irow .in b{display:block;color:var(--pt-text-1);font-size:var(--pt-fs-name);font-weight:600}
+.irow .in span{font-size:12px;color:var(--pt-text-3)}
+.irow.sb .in b{color:var(--pt-text-2)}
+.livepill{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--pt-ok)}
+.bigmeter{position:relative;height:30px;background:#111;border-radius:4px;overflow:hidden}
+.bigmeter .aim{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.16);border-left:1px dashed rgba(255,255,255,.35);border-right:1px dashed rgba(255,255,255,.35)}
+.bigmeter .fill{position:absolute;left:0;top:8px;bottom:8px;border-radius:2px;background:var(--pt-meter)}
+.bigmeter .aim{z-index:2}
+.bigmeter .pk{position:absolute;top:4px;bottom:4px;width:2px;background:var(--pt-meter-peak)}
+.scale{position:relative;height:18px;margin-top:6px}
+.scale span{position:absolute;transform:translateX(-50%);font-size:10.5px;color:var(--pt-text-3)}
+.scale span:before{content:"";position:absolute;left:50%;top:-6px;width:1px;height:4px;background:var(--pt-tick)}
+.cliplight{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--pt-text-3)}
+.cliplight i{width:14px;height:14px;border-radius:50%;background:#3a1512;border:1px solid #000}
+.cliplight.lit i{background:var(--pt-rec);box-shadow:0 0 10px var(--pt-rec)}
+.gainhint{display:flex;gap:18px;align-items:center;padding:16px;border:1.5px solid var(--pt-line-2);border-radius:var(--pt-r-card)}
+.hwknob{width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 40% 32%,#5b5b5b,#262626 62%,#161616);border:2px solid #0a0a0a;position:relative;flex:none;box-shadow:0 0 0 4px #2a2a2a}
+.hwknob:after{content:"";position:absolute;left:50%;top:6px;width:3px;height:16px;margin-left:-1.5px;background:#f2f2f2;border-radius:2px;transform-origin:50% 23px;transform:rotate(40deg)}
+.kv{display:flex;flex-direction:column;align-items:center;gap:4px}
+
+/* plugins page */
+.chain{width:270px;flex:none}
+.cgroup{margin:0 10px 14px}
+.cgroup .gh{display:flex;align-items:center;gap:8px;padding:6px 6px 8px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-2)}
+.cgroup .gh .s{margin-left:auto;font-size:10px;letter-spacing:.1em}
+.node{display:flex;align-items:center;gap:8px;padding:0 10px;font-size:11.5px;color:var(--pt-text-3)}
+.node svg{color:var(--pt-text-3)}
+.wire{width:1.5px;height:12px;background:var(--pt-line-2);margin-left:19px}
+.pcard{border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);padding:10px 10px 10px 12px;cursor:pointer;border:1.5px solid transparent}
+.pcard.on{border-color:var(--pt-text-1);background:var(--pt-bg-5)}
+.pcard .top1{display:flex;align-items:center;gap:8px}
+.pcard .top1 b{color:var(--pt-text-1);font-size:var(--pt-fs-name);font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{font-size:9.5px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-3);border:1px solid var(--pt-line-2);border-radius:3px;padding:1px 5px}
+.pcard .sub{display:flex;gap:4px;margin-top:9px}
+.pcard .sub span{flex:1;text-align:center;font-size:10px;font-weight:700;letter-spacing:.1em;padding:5px 0;border-radius:4px;background:var(--pt-bg-2);color:var(--pt-text-3)}
+.pcard .sub span.on{background:var(--pt-text-1);color:var(--pt-bg-2)}
+.pcard .pre{font-size:12px;color:var(--pt-text-3);margin-top:4px}
+.pcard.sb{opacity:.6}
+.pcard.direct b{color:var(--pt-text-2)}
+.pcard .pw{width:22px;height:22px;border-radius:4px;display:flex;align-items:center;justify-content:center;background:var(--pt-bg-2);color:var(--pt-ok)}
+.addslot{display:flex;align-items:center;justify-content:center;gap:6px;height:28px;border:1.5px dashed var(--pt-line-2);border-radius:var(--pt-r-ctl);font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--pt-text-2);text-transform:uppercase}
+.grip{color:var(--pt-text-3);cursor:grab}
+.plug{flex:1;display:flex;flex-direction:column;min-width:0}
+.plughead{height:46px;display:flex;align-items:center;gap:14px;padding:0 4px 8px}
+.plughead .pn{display:flex;flex-direction:column;min-width:0}
+.plughead .pn b{font-size:15px;color:var(--pt-text-1);font-weight:600;white-space:nowrap}
+.preset{display:flex;align-items:center;gap:10px;margin:0 auto}
+.preset .field{width:260px}
+.edited{font-size:11px;color:var(--pt-text-3);font-style:italic}
+.plugwin{flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center}
+.plugwin .frame{aspect-ratio:1280/978;height:100%;max-width:100%;border-radius:6px;background:repeating-linear-gradient(135deg,#151515 0 14px,#131313 14px 28px);border:1px solid #2c2c2c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:30px;color:var(--pt-text-3)}
+.plugwin .frame b{font-size:18px;color:var(--pt-text-2);font-weight:600}
+.plugwin .frame.wide{aspect-ratio:1400/860}
+.state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
+.state h2{margin:0;font-size:22px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-1)}
+.state p{margin:0;max-width:520px;color:var(--pt-text-2);font-size:14px;line-height:1.5}
+.plist{width:560px;text-align:left;background:var(--pt-bg-3);border-radius:var(--pt-r-card);padding:10px}
+.plist .prow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:var(--pt-r-ctl);color:var(--pt-text-1);font-size:14px}
+.plist .prow:hover{background:var(--pt-bg-4)}
+.plist .prow span{margin-left:auto;font-size:12px;color:var(--pt-text-3)}
+.plist .ph2{font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-3);padding:10px 12px 4px;text-transform:uppercase}
+.banner{display:flex;align-items:center;gap:10px;padding:8px 12px;margin:0 4px 8px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-3);font-size:13px;color:var(--pt-text-2)}
+.chainnote{margin:auto 14px 14px;font-size:11.5px;line-height:1.45;color:var(--pt-text-3)}
+.p2{position:absolute;right:16px;bottom:40px;background:#3a2a10;color:#ffcf8a;font-size:11px;padding:4px 8px;border-radius:4px}
+
+/* mixes (strips) */
+.mixwrap{flex:1;display:flex;flex-direction:column;min-width:0}
+.mixhead{display:flex;align-items:baseline;gap:12px;padding:12px 16px 6px}
+.mixhead .note b{color:var(--pt-text-1);font-weight:600}
+.strips{flex:1;min-height:0;display:flex;gap:0;padding:4px 12px 12px;overflow:hidden}
+.grp{display:flex;flex-direction:column;min-width:0;padding:0 4px}
+.grp + .grp{border-left:1px solid var(--pt-line)}
+.gh2{height:22px;display:flex;align-items:center;gap:6px;margin:0 2px 6px;padding-left:6px;border-left:2px solid var(--id);font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1)}
+.grow{flex:1;display:flex;min-height:0}
+.strip{width:96px;display:flex;flex-direction:column;align-items:center;padding:0 2px}
+.strip .snote{height:28px;font-size:10.5px;line-height:1.25;text-align:center;font-weight:600}
+.strip .snote a{color:var(--pt-mute);text-decoration:underline;text-underline-offset:2px}
+.strip .snote .mutec{color:var(--pt-mute)}
+.panro{font-size:10.5px;color:var(--pt-text-3);height:14px}
+.panro.set{color:var(--pt-text-1)}
+.panbar{width:72px;height:6px;border-radius:3px;background:var(--pt-bg-0);position:relative;margin:4px 0 8px}
+.panbar i{position:absolute;top:-3px;width:3px;height:12px;border-radius:2px;background:var(--pt-text-1);margin-left:-1.5px}
+.panbar:before{content:"";position:absolute;left:50%;top:-2px;width:1px;height:10px;background:var(--pt-tick)}
+.mbtn{width:26px;height:22px;border-radius:4px;background:var(--pt-bg-4);font-size:11px;font-weight:700;color:var(--pt-text-2);display:flex;align-items:center;justify-content:center;margin-bottom:10px}
+.mbtn.on{background:var(--pt-mute);color:#fff}
+.mbtn.none{visibility:hidden}
+.fz{flex:1;min-height:80px;display:flex;gap:9px;align-items:stretch;position:relative;width:100%;justify-content:center}
+.fslot{width:8px;border-radius:4px;background:var(--pt-fader-slot);position:relative;box-shadow:inset 0 0 0 1px #1f1f1f}
+.fcap{position:absolute;left:50%;width:30px;height:14px;margin:-7px 0 0 -15px;border-radius:3px;background:linear-gradient(#ffffff,#dcdcdc);box-shadow:0 0 8px rgba(255,255,255,.28),0 2px 3px #000}
+.fcap:after{content:"";position:absolute;left:4px;right:4px;top:6px;height:2px;background:#9a9a9a}
+.fscale{position:relative;width:22px;margin-right:4px}
+.fscale span{position:absolute;right:0;font-size:9.5px;color:var(--pt-text-3);transform:translateY(-50%)}
+.vm{display:flex;gap:2px}
+.vm i{width:5px;border-radius:2px;position:relative;overflow:hidden;background:linear-gradient(0deg,var(--pt-meter) 0,var(--pt-meter) 81.8%,var(--pt-meter-hot) 81.8%,var(--pt-meter-hot) 90.9%,var(--pt-meter-clip) 90.9%)}
+.vm i:after{content:"";position:absolute;left:0;right:0;top:-1px;height:calc(100% - var(--h));background:var(--pt-meter-well)}
+.vm.dim i{opacity:.45}
+.fval{font-size:12px;font-weight:600;color:var(--pt-text-1);margin-top:8px}
+.plate{width:100%;margin-top:6px;padding:7px 4px 4px;border-top:2px solid var(--id);text-align:center}
+.plate b{display:block;font-size:12.5px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.plate span{font-size:10.5px;color:var(--pt-text-3)}
+.strip.sb .plate b,.strip.sb .fval{color:var(--pt-text-3)}
+.strip.sb .fcap{opacity:.6}
+.side{width:250px;flex:none;align-items:center}
+.side .sec{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 16px;border-top:1px solid var(--pt-line)}
+.side .sec:first-of-type{border-top:0}
+.rowc{display:flex;align-items:center;gap:10px}
+
+/* output page */
+.outlist .orow{display:flex;align-items:center;gap:12px;padding:11px 14px;margin:0 8px 4px;border-radius:var(--pt-r-ctl);cursor:pointer}
+.outlist .orow:hover{background:var(--pt-bg-4)}
+.outlist .orow.on{background:var(--pt-bg-5)}
+.radio{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--pt-text-3);flex:none;position:relative}
+.orow.on .radio{border-color:var(--pt-text-1)}
+.orow.on .radio:after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--pt-text-1)}
+.orow b{color:var(--pt-text-1);font-weight:600;font-size:14px}
+.orow .who2{margin-left:auto;font-size:12px;color:var(--pt-text-3);text-align:right}
+.orow .tick{color:var(--pt-ok)}
+.levelbox{flex:1;display:flex;align-items:center;justify-content:center;gap:40px}
+.bigvm{display:flex;gap:4px;height:320px}
+.bigvm i{width:10px;border-radius:3px;position:relative;overflow:hidden;background:linear-gradient(0deg,var(--pt-meter) 0,var(--pt-meter) 81.8%,var(--pt-meter-hot) 81.8%,var(--pt-meter-hot) 90.9%,var(--pt-meter-clip) 90.9%)}
+.bigvm i:after{content:"";position:absolute;left:0;right:0;top:-1px;height:calc(100% - var(--h));background:var(--pt-meter-well)}
+.limlight{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--pt-text-3)}
+.limlight i{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--pt-text-3)}
+.limlight.on{color:var(--pt-warn)}.limlight.on i{border-color:var(--pt-warn)}
+.limlight.hard i{background:var(--pt-warn)}
+
+/* add player */
+.tiles{display:grid;grid-template-columns:repeat(3,180px);gap:14px}
+.tile{height:140px;border-radius:var(--pt-r-card);background:var(--pt-bg-4);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:var(--id);border:1.5px solid transparent;cursor:pointer}
+.tile:hover{border-color:var(--pt-text-3)}
+.tile b{font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-1);text-transform:uppercase}
+
+/* footer */
+.foot{height:var(--pt-foot-h);flex:none;display:flex;align-items:center;gap:0;padding:0 14px;background:var(--pt-bg-0);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-2)}
+.foot .fi{display:flex;align-items:center;gap:7px;padding:0 12px;height:14px;border-left:1px solid var(--pt-line-2)}
+.foot .fi:first-child{border-left:0;padding-left:0}
+.foot .help{flex:1;text-transform:none;letter-spacing:0;font-weight:400;color:var(--pt-text-3);padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.beats{display:flex;gap:4px}.beats i{width:6px;height:6px;border-radius:50%;background:#333}.beats i.on{background:var(--pt-text-1)}
+.play{width:0;height:0;border-left:7px solid var(--pt-text-1);border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+</style></head>
+<body>
+<div id="review">
+  <b>Review controls (not part of the design)</b>
+  <label>Window <select id="rsize"><option value="1440x900">1440 x 900</option><option value="1240x760">1240 x 760</option><option value="1920x1080">1920 x 1080</option></select></label>
+  <label><input type="checkbox" id="rrec"> Recording</label>
+  <label><input type="checkbox" id="rmany"> 10 players</label>
+  <label><input type="checkbox" id="rempty"> Empty band</label>
+  <label><input type="checkbox" id="rfail"> Yash's plugin missing</label>
+  <label><input type="checkbox" id="rchain"> Phase 2: a chain of plugins (needs the engine)</label>
+  <span>Click the tabs and the four pages. Keys: 0 to 9 tabs, I P X O pages.</span>
+</div>
+<div class="win" id="win"></div>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+ <symbol id="i-guitar" viewBox="0 0 24 24"><path d="M14.5 9.5 20 4M18 2.5l3.5 3.5M15.2 8.8a3.3 3.3 0 0 0-4.4.2c-.7.7-.9 1.5-1 2.3-.1.8-.6 1.2-1.4 1.3-1.2.1-2.2.5-3 1.3-1.8 1.8-1.5 4.9.6 7 2.1 2.1 5.2 2.4 7 .6.8-.8 1.2-1.8 1.3-3 .1-.8.5-1.3 1.3-1.4.8-.1 1.6-.3 2.3-1a3.3 3.3 0 0 0 .2-4.4"/><circle cx="10" cy="15" r="1.6"/><path d="m6.5 16.5 2 2"/></symbol>
+ <symbol id="i-bass" viewBox="0 0 24 24"><path d="M13.5 10.5 21.5 2.5M19.5 1.5l3 3M14 10a3 3 0 0 0-4 .3c-.6.6-.8 1.3-.9 2.1-.1.7-.6 1.1-1.3 1.2-1.1.1-2 .5-2.8 1.2-1.7 1.7-1.4 4.6.6 6.6s4.9 2.3 6.6.6c.7-.8 1.1-1.7 1.2-2.8.1-.7.5-1.2 1.2-1.3.8-.1 1.5-.3 2.1-.9a3 3 0 0 0 .3-4"/><path d="m7.5 15.5 3 3M9.5 13.5l3 3"/></symbol>
+ <symbol id="i-drums" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8" ry="3"/><path d="M4 10v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 16l4-2.6M20 16l-4-2.6M12 19v-6"/><path d="M15 3.5 18.5 7M9 3.5 5.5 7"/></symbol>
+ <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="1.5"/><path d="M7 18v-6M12 18v-6M17 18v-6"/><path d="M5.5 6v6h3V6M10.5 6v6h3V6M15.5 6v6h3V6"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/></symbol>
+ <symbol id="i-source" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><circle cx="12" cy="14" r="3"/><path d="M10.5 6.5h3"/></symbol>
+ <symbol id="i-main" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/><circle cx="7" cy="15" r="2.5"/><circle cx="17" cy="15" r="2.5"/><circle cx="7" cy="7.5" r="1"/><circle cx="17" cy="7.5" r="1"/></symbol>
+ <symbol id="p-input" viewBox="0 0 32 32"><path d="M3 16h7"/><rect x="10" y="12" width="9" height="8" rx="1.5"/><path d="M19 14h3l2-1.5h5M19 18h3l2 1.5h5"/><path d="M13 12V9M16 12V9"/></symbol>
+ <symbol id="p-plugins" viewBox="0 0 32 32"><rect x="3" y="7" width="8" height="18" rx="1.5"/><rect x="13" y="7" width="8" height="18" rx="1.5"/><rect x="23" y="7" width="6" height="18" rx="1.5"/><circle cx="7" cy="12" r="1.6"/><circle cx="17" cy="12" r="1.6"/><path d="M5 21h4M15 21h4"/></symbol>
+ <symbol id="p-mix" viewBox="0 0 32 32"><path d="M8 4v24M16 4v24M24 4v24"/><rect x="5" y="17" width="6" height="4" rx="1"/><rect x="13" y="9" width="6" height="4" rx="1"/><rect x="21" y="20" width="6" height="4" rx="1"/></symbol>
+ <symbol id="p-output" viewBox="0 0 32 32"><path d="M5 20v-3a11 11 0 0 1 22 0v3"/><rect x="4" y="19" width="6" height="9" rx="2"/><rect x="22" y="19" width="6" height="9" rx="2"/></symbol>
+ <symbol id="p-speaker" viewBox="0 0 32 32"><rect x="7" y="3" width="18" height="26" rx="2"/><circle cx="16" cy="19" r="5.5"/><circle cx="16" cy="19" r="1.5"/><circle cx="16" cy="9" r="2.2"/></symbol>
+ <symbol id="s-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="s-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="s-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+ <symbol id="s-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+ <symbol id="s-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+ <symbol id="s-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="12" cy="19" r=".8"/></symbol>
+ <symbol id="s-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M14 12h4v4"/></symbol>
+ <symbol id="s-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="s-grip" viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol>
+ <symbol id="s-power" viewBox="0 0 24 24"><path d="M12 3v8M6.5 6.5a7.5 7.5 0 1 0 11 0"/></symbol>
+ <symbol id="s-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+ <symbol id="s-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+ <symbol id="s-metro" viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="m12 15 5-8"/></symbol>
+ <symbol id="s-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+ <symbol id="s-cable" viewBox="0 0 24 24"><path d="M4 12h6M14 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+</defs></svg>
+
+<script>
+const ID = {guitar:'var(--pt-id-guitar)',bass:'var(--pt-id-bass)',drums:'var(--pt-id-drums)',keys:'var(--pt-id-keys)',vocals:'var(--pt-id-vocals)',other:'var(--pt-id-other)'};
+const ICON = {guitar:'i-guitar',bass:'i-bass',drums:'i-drums',keys:'i-keys',vocals:'i-mic',source:'i-source'};
+const ic = (id, s=24, cls='ic') => `<svg class="${cls}" width="${s}" height="${s}"><use href="#${id}"/></svg>`;
+
+const BAND = [
+ {id:'mike', name:'Mike', kind:'guitar', mix:{out:'Outputs 3-4', level:-4.0, click:true, moreMe:2}, main:-3.0,
+  inst:[{key:'mike-e', n:'Electric guitar', type:'guitar', live:true, input:'Input 1', plugin:'Neural Amp Modeler', tag:'AMP', pages:['PEDALS','AMP','CAB'], page:1, preset:'Crunch rhythm', edited:true, lvl:.62, db:-14.2},
+        {key:'mike-a', n:'Acoustic guitar', type:'guitar', standby:true, input:'Input 2', plugin:null, lvl:0, db:null}]},
+ {id:'sam', name:'Sam', kind:'bass', mix:{out:'Outputs 5-6', level:-6.0, click:true, moreMe:0}, main:-2.0,
+  inst:[{key:'sam-b', n:'Bass', type:'bass', live:true, input:'Input 3', plugin:'Neural Amp Modeler', tag:'AMP', pages:['PEDALS','AMP','CAB'], page:1, preset:'Round and low', lvl:.55, db:-16.8}]},
+ {id:'yash', name:'Yash', kind:'drums', mix:{out:'Outputs 7-8', level:-2.0, click:true, moreMe:4}, main:0.0,
+  inst:[{key:'yash-k', n:'Electronic kit', type:'drums', live:true, midi:'TD-17 (MIDI)', plugin:'Superior Drummer 3', tag:'DRUMS', preset:'Studio kit', lvl:.74, db:-9.5}]},
+ {id:'ana', name:'Ana', kind:'keys', mix:{out:null, level:0.0, click:false, moreMe:0}, main:-6.0, muted:false,
+  inst:[{key:'ana-k', n:'Keys', type:'keys', live:true, midi:'Keystation 49', plugin:'', lvl:0, db:null, main:-6.0},
+        {key:'ana-v', n:'Microphone', type:'vocals', live:true, mic:true, input:'Input 4', plugin:null, lvl:.4, db:-21.0, main:-2.5, muted:false}]},
+];
+const EXTRA = ['Priya:vocals','Tom:guitar','Lena:bass','Kofi:drums','Jun:keys','Sara:vocals'];
+
+const S = {tab:'mike', page:'plugins', inst:{}, rec:false, many:false, empty:false, fail:false, chain:false, w:1440, h:900, adding:false};
+
+function band(){
+  if (S.empty) return [];
+  let b = BAND.map(p => ({...p, inst:p.inst.map(i => ({...i}))}));
+  if (S.fail) { const y = b.find(p=>p.id==='yash'); y.inst[0].failed = true; }
+  if (S.many) EXTRA.forEach(e => { const [n,k] = e.split(':'); b.push({id:n.toLowerCase(), name:n, kind:k, mix:{out:'Output 9', level:0, click:true, moreMe:0}, main:0, inst:[{key:n+'-i', n:{vocals:'Microphone',guitar:'Electric guitar',bass:'Bass',drums:'Kit',keys:'Keys'}[k], type:k, live:true, input:'Input 9', plugin:null, lvl:.3, db:-24}]}); });
+  return b;
+}
+const instTitle = i => i.n;
+const shortOf = i => i.mic?'Voice':i.n.replace(' guitar','').replace('Electronic k','K');
+function warnOf(p){
+  if (p.id==='ana') return 'No headphones chosen';
+  if (S.fail && p.id==='yash') return 'Kit is silent';
+  return '';
+}
+
+/* --- drawn controls --- */
+function knob(v, size=44, from=0){ // v and from 0..1 over 270 degrees
+  const r = size/2 - 3, c = size/2, a0 = 135, span = 270;
+  const pt = t => { const a = (a0 + span*t) * Math.PI/180; return [c + r*Math.cos(a), c + r*Math.sin(a)]; };
+  const arc = (t1,t2) => { const [x1,y1]=pt(t1),[x2,y2]=pt(t2); const large = (t2-t1)*span > 180 ? 1:0; return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`; };
+  const lo = Math.min(v,from), hi = Math.max(v,from);
+  const a = (a0 + span*v) * Math.PI/180, ir = r - 6, pr = r*0.28;
+  return `<svg width="${size}" height="${size}" style="overflow:visible">
+   <circle cx="${c}" cy="${c}" r="${r-5}" fill="var(--pt-knob-face)"/>
+   <circle cx="${c}" cy="${c}" r="${r-5}" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="1"/>
+   <path d="${arc(0,1)}" fill="none" stroke="var(--pt-knob-track)" stroke-width="3" stroke-linecap="round"/>
+   ${hi-lo>0.005?`<path d="${arc(lo,hi)}" fill="none" stroke="var(--pt-knob-value)" stroke-width="3" stroke-linecap="round"/>`:''}
+   <line x1="${(c+pr*Math.cos(a)).toFixed(2)}" y1="${(c+pr*Math.sin(a)).toFixed(2)}" x2="${(c+ir*Math.cos(a)).toFixed(2)}" y2="${(c+ir*Math.sin(a)).toFixed(2)}" stroke="var(--pt-knob-value)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+}
+const dbTo01 = (db, lo=-60, hi=6) => Math.max(0, Math.min(1, (db - lo) / (hi - lo)));
+const fmtDb = d => (d>0?'+':'') + d.toFixed(1);
+function vm(l, r, h, dim){ return `<div class="vm${dim?' dim':''}" style="--full:${h}px">${[l,r].map(x=>`<i style="--h:${Math.round(x*100)}%"></i>`).join('')}</div>`; }
+function fader(db, h){ const t = 1 - dbTo01(db, -60, 6); return `<div class="fslot"><div class="fcap" style="top:${(t*100).toFixed(1)}%"></div></div>`; }
+function fscale(){ return `<div class="fscale">${[6,0,-6,-12,-24,-40,-60].map(d=>`<span style="top:${((1-dbTo01(d,-60,6))*100).toFixed(1)}%">${d>0?'+'+d:d}</span>`).join('')}</div>`; }
+
+/* --- top bar --- */
+function topBar(){
+  const sign = !S.empty && S.tab!=='studio' && (band().some(p=>p.id==='ana')) ? `<div class="sign" title="A take would leave out Ana's keys: no plugin chosen"><span class="dot warn"></span>1<span class="sw">left out</span></div>` : '';
+  return `<div class="top">
+   <div class="l"><span class="mark">LIVE ROOM</span><div class="pill"><span class="on">Stage</span><span>Studio</span></div></div>
+   <div class="scene" title="Scenes: a saved setup of the band. Page Up / Page Down: previous and next. Cmd S: Update.">
+     <div class="arrows">${ic('s-left',18)}<i></i>${ic('s-right',18)}</div>
+     <div class="field">${ic('s-list',16)}<span class="num">2</span><span>Verse riff</span><svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div>
+     <button class="tbtn">Update</button><button class="tbtn">Save as</button>
+   </div>
+   <div class="r">${S.rec?'':sign}
+     <div class="songsel"><span class="cap">Song</span><b>Tuesday jam ${ic('s-down',14)}</b></div>
+     <div class="clock${S.rec?' rec':''}">${S.rec?'0:42.6':'0:00.0'}</div>
+     ${S.rec?`<button class="recbtn on"><span class="dot"></span>Stop · Take 4</button>`:`<button class="recbtn"><span class="dot"></span>Record take</button>`}
+   </div></div>`;
+}
+
+/* --- tab row --- */
+function tabs(){
+  const b = band();
+  const compact = b.length > 6 || (S.w < 1400 && b.length > 3);
+  let h = `<div class="tabs">`;
+  const main = `<div class="tab main${S.tab==='main'?' on':''}" style="--id:var(--pt-text-1)" data-tab="main">
+     <div class="ti">${ic('i-main',18)}</div><div class="tn"><b>Main mix</b><span>The room</span></div>
+     <div class="tm"><i><b style="height:16px"></b></i><i><b style="height:15px"></b></i></div></div>`;
+  let players = b.map((p,n) => {
+     const live = p.inst.find(i=>i.live && !i.mic) || p.inst[0];
+     const w = warnOf(p);
+     const sub = w ? `<span class="warnc">${w}</span>` : `<span>${p.inst.filter(i=>i.live).map(i=>p.inst.filter(j=>j.live).length>1?shortOf(i):i.n).join(' + ')}</span>`;
+     const lv = Math.max(...p.inst.map(i=>i.lvl));
+     return `<div class="tab${S.tab===p.id?' on':''}${compact?' compact':''}" style="--id:${ID[p.kind]}" data-tab="${p.id}" title="${p.name} (${n+1})">
+       <div class="ti">${ic(ICON[live.type]||'i-mic',18)}${S.rec?'<span class="recmark"></span>':(w?'<span class="warnmark"></span>':'')}</div>
+       <div class="tn"><b>${p.name}</b>${sub}</div>
+       <div class="tm">${p.inst.filter(i=>i.live).map(i=>`<i title="${shortOf(i)}"><b style="height:${Math.round(i.lvl*26)}px"></b></i>`).join('')}</div></div>`; }).join('');
+  if (S.adding) players += `<div class="tab on" style="--id:var(--pt-text-1)" data-tab="new"><div class="ti">${ic('s-plus',18)}</div><div class="tn"><b>New player</b><span>What do they play?</span></div></div>`;
+  const add = `<div class="tab add${S.empty?' big':''}" data-add="1">${ic('s-plus',16)}${compact?'':'Add player'}</div>`;
+  const scrolls = b.length > 8 && S.w < 1600;
+  h += main + (scrolls?`<div class="arrow">${ic('s-left',16)}</div>`:'') + `<div class="scroll">${players}</div>` + (scrolls?`<div class="arrow">${ic('s-right',16)}</div>`:'') + add + `</div>`;
+  return h;
+}
+
+/* --- page row --- */
+const PAGES = [['input','Input','p-input'],['plugins','Plugins','p-plugins'],['mix','Mix','p-mix'],['output','Output','p-output']];
+function pageRow(p){
+  if (S.tab==='main') {
+    const pg = [['mix','Mix','p-mix','Every channel'],['output','Output','p-speaker','Outputs 1-2']];
+    return `<div class="pages"><div class="who"><b>Main mix</b><span>What the room hears, and what a band take is mixed from</span></div>
+      <div class="nav">${pg.map((x,n)=>`${n?`<svg class="ic chev" width="18" height="18"><use href="#s-chev"/></svg>`:''}<button class="pg${S.page===x[0]?' on':''}" data-page="${x[0]}"><svg class="ic" width="32" height="32"><use href="#${x[2]}"/></svg><b>${x[1]}</b><small>${x[3]}</small></button>`).join('')}</div>
+      <div class="utils"><div class="kgroup"><div class="kl"><span class="lbl">Output master</span><span><span class="val">-1.5</span><span class="unit">dB</span></span></div>${knob(dbTo01(-1.5,-60,6),40)}</div></div></div>`;
+  }
+  const sel = selInst(p);
+  const subs = {
+    input: sel.midi||sel.input,
+    plugins: sel.failed ? 'Missing' : (sel.plugin===''? 'No plugin' : sel.plugin===null ? 'Direct' : sel.plugin),
+    mix: p.name+"'s mix",
+    output: p.mix.out || 'No headphones'};
+  const warn = {plugins: sel.plugin==='' || sel.failed, output: !p.mix.out};
+  const pg = (x,n) => `<button class="pg${S.page===x[0]?' on':''}" data-page="${x[0]}" title="${x[1]} (${'IPXO'[n]})">${warn[x[0]]?'<span class="pdot"></span>':''}<svg class="ic" width="28" height="28"><use href="#${x[2]}"/></svg><b>${x[1]}</b><small class="${warn[x[0]]?'warnc':''}">${subs[x[0]]}</small></button>`;
+  const chev = `<svg class="ic chev" width="18" height="18"><use href="#s-chev"/></svg>`;
+  const chips = p.inst.map(i => { const iw = i.plugin==='' || i.failed; return `<div class="chip${i===sel?' on':''}${i.standby?' sb':''}" style="--id:${ID[i.type]}" data-inst="${i.key}" title="${i.n}${i.standby?' · standby: click Make live on its Input page, or right-click':''}">
+      <span class="ci">${ic(ICON[i.type],16)}</span><span class="cn">${shortOf(i)}</span>${i.standby?'<small class="cn">standby</small>':`<span class="cm"><b style="height:${Math.round(i.lvl*16)}px"></b></span>`}${i.muted?'<span class="mb">M</span>':''}${iw?'<span class="wd"></span>':''}</div>`; }).join('');
+  return `<div class="pages">
+    <div class="who"><b>${p.name}</b><div class="chips">${chips}<div class="chip add" title="Add an instrument, a microphone or an audio source for ${p.name}">${ic('s-plus',14)}</div></div></div>
+    <div class="nav">
+      <div class="ngrp" style="--id:${ID[sel.type]}"><div class="ncap"><span class="idc"></span>${sel.n}</div><div class="nrow">${pg(PAGES[0],0)}${chev}${pg(PAGES[1],1)}</div></div>
+      <div class="ndiv"></div>
+      <div class="ngrp"><div class="ncap">${p.name}'s headphones</div><div class="nrow">${pg(PAGES[2],2)}${chev}${pg(PAGES[3],3)}</div></div>
+    </div>
+    <div class="utils"><div class="iutils" style="--id:${ID[sel.type]}"><div class="ncap"><span class="idc"></span>${shortOf(sel)}</div><div style="display:flex;align-items:center;gap:18px;justify-content:flex-end">
+      <div class="mutebox" title="Mute for everyone. Nobody hears ${p.name}'s ${sel.n.toLowerCase()}, in the room or in any headphones. A take still records it. (M)"><span class="lbl">Mute</span><span class="toggle mute${sel.muted?' on':''}"></span></div>
+      <div class="vsep"></div>
+      <div class="kgroup" title="The ${sel.n.toLowerCase()}'s level in the Main mix: what the room hears. Headphones have their own mixes."><div class="kl"><span class="lbl">In the Main mix</span><span><span class="val">${fmtDb(sel.main??p.main)}</span><span class="unit">dB</span></span></div>${knob(dbTo01(sel.main??p.main,-60,6),40)}</div></div></div>
+      <button class="more" title="Rename ${p.name}, Keep a copy for later, Remove ${p.name}...">${ic('s-more',20)}</button>
+    </div></div>`;
+}
+
+/* --- pages --- */
+function selInst(p){ const k = S.inst[p.id]; return p.inst.find(i=>i.key===k) || p.inst.find(i=>i.live && !i.mic) || p.inst[0]; }
+
+function inputPage(p){
+  const sel = selInst(p);
+  const others = p.inst.filter(i=>i!==sel && !i.mic && !sel.mic);
+  const left = '';
+  const right = `<div class="panel" style="width:280px;flex:none"><div class="ph"><span class="lbl">This instrument</span></div>
+     <div class="pb" style="display:flex;flex-direction:column;gap:18px">
+       <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">Name</span><div class="field dark">${sel.n}</div><span class="cap">Clear it to go back to the usual name.</span></div>
+       <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">Sounding</span>
+         ${sel.mic?`<div class="livepill"><span class="dot ok"></span>LIVE</div><span class="cap">A microphone is always live.</span>`
+          : sel.standby?`<button class="btn fill">Make live</button><span class="cap">${p.name}'s ${p.inst.find(i=>i.live&&!i.mic)?.n.toLowerCase()} then goes to standby.</span>`
+          : `<div class="livepill"><span class="dot ok"></span>LIVE</div>${p.inst.filter(i=>!i.mic).length>1?`<span class="cap">Choosing another instrument puts this one on standby: loaded, silent, no level changed.</span>`:''}<button class="tbtn" style="align-self:flex-start;color:var(--pt-text-2)">Put on standby</button>`}</div>
+       <div style="margin-top:auto"><button class="tbtn" style="color:var(--pt-text-2)">Remove ${sel.n.toLowerCase()}...</button></div>
+     </div></div>`;
+  let centre;
+  if (sel.midi) {
+    centre = `<div class="panel" style="flex:1"><div class="ph"><span class="lbl">${sel.n}</span><span class="livepill" style="margin-left:8px"><span class="dot ok"></span>LIVE</span></div>
+      <div class="pb" style="display:flex;flex-direction:column;gap:22px">
+        <div style="display:flex;gap:24px;align-items:flex-end">
+          <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">Played from</span><div class="field" style="width:300px">${ic('s-cable',16)}${sel.midi}<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div></div>
+          <div class="kv" style="align-items:flex-start;gap:8px"><span class="lbl">Notes arriving</span><span style="display:flex;gap:8px;align-items:center;height:30px"><span class="dot ok"></span><span class="val">Yes</span><span class="cap">last note just now</span></span></div>
+        </div>
+        ${sel.type==='drums'?`<div style="display:flex;gap:10px"><button class="btn">Drum pads...</button><button class="btn">Hi-hat pedal...</button><button class="btn">MIDI monitor...</button></div>
+        <div style="display:flex;align-items:center;gap:12px"><span class="toggle"></span><div><div class="val">Kit module's own sound</div><div class="note">Hear the module's sound on two inputs in place of the plugin. The plugin stays loaded, silent.</div></div></div>`:`<div style="display:flex;gap:10px"><button class="btn">MIDI monitor...</button></div>`}
+        <div><div class="lbl" style="margin-bottom:10px">Sound after the plugin</div><div class="bigmeter" style="--full:100%"><div class="fill" style="width:${Math.round(sel.lvl*100)||2}%"></div></div>
+        <div class="note" style="margin-top:10px">${sel.plugin===''?`<span class="warnc">No sound yet: ${p.name}'s ${sel.n.toLowerCase()} needs a plugin.</span> <span class="link" data-page="plugins">Choose a plugin</span>`:'Hit a pad: the bar should move.'}</div></div>
+      </div></div>`;
+  } else {
+    const db = sel.db ?? -60, x = v => (dbTo01(v,-60,0)*100).toFixed(2)+'%';
+    centre = `<div class="panel" style="flex:1"><div class="ph"><span class="lbl">${sel.n}</span>${sel.standby?`<span class="cap" style="margin-left:8px">standby: loaded but silent · <span class="link">Make live</span></span>`:`<span class="livepill" style="margin-left:8px"><span class="dot ok"></span>LIVE</span>`}</div>
+      <div class="pb" style="display:flex;flex-direction:column;gap:26px">
+        <div style="display:flex;gap:28px;align-items:flex-end">
+          <div style="display:flex;flex-direction:column;gap:8px"><span class="lbl">Comes in on</span><div class="field" style="width:220px">${ic('s-cable',16)}${sel.input}<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div></div>
+          <div class="note" style="max-width:420px;padding-bottom:6px">The socket on the audio interface ${sel.mic?'the microphone':'the '+sel.n.toLowerCase()} is plugged into.</div>
+          <div class="kv" style="margin-left:auto;align-items:flex-end"><span class="lbl">Loudest</span><span style="font-size:var(--pt-fs-big);font-weight:600;color:var(--pt-text-1);line-height:1">${sel.db===null?'—':sel.db.toFixed(1)}<span class="unit" style="font-size:13px"> dB</span></span></div>
+        </div>
+        <div style="display:flex;gap:16px;align-items:center">
+          <div style="flex:1"><div class="bigmeter" style="--full:${S.w-560}px"><div class="aim" style="left:${x(-18)};width:calc(${x(-6)} - ${x(-18)})"></div><div class="fill" style="width:${x(db-3)}"></div><div class="pk" style="left:${x(db)}"></div></div>
+            <div class="scale">${[-60,-48,-36,-24,-18,-12,-6,-3,0].map(v=>`<span style="left:${x(v)}">${v}</span>`).join('')}<span style="left:calc(${x(-12)});top:20px;color:var(--pt-text-2);font-weight:600;letter-spacing:.1em;font-size:10px">AIM HERE</span></div></div>
+          <div class="cliplight"><i></i>CLIP</div>
+        </div>
+        <div class="gainhint" style="margin-top:12px"><div class="hwknob"></div>
+          <div><div class="lbl" style="margin-bottom:6px">The gain is the knob on the interface</div>
+          <div class="note" style="font-size:13px;color:var(--pt-text-2)">Turn <b style="color:var(--pt-text-1)">Gain ${sel.input.replace('Input ','')}</b> on the front of the interface while ${p.name} plays as loud as they will. Stop when the loudest notes reach the band. If CLIP lights, turn it back a little. Live Room has no gain of its own for an input.</div></div></div>
+        <div><div class="lbl" style="margin-bottom:8px">The last 30 seconds</div>${hist(sel)}</div>
+        <div class="note">${sel.standby?'On standby: nothing comes in until it is made live.':(sel.db!==null?'<span class="okc">● Sound is coming in.</span>':'<span class="warnc">Play something: the bar should move.</span>')}</div>
+      </div></div>`;
+  }
+  return centre + right;
+}
+
+function hist(sel){ // the loudest moment of each half second, from the same meter (drawn by the screen, nothing new in the engine)
+  const n=60, W=1000, H=90; let d='', seed=7;
+  const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  let pts=[];
+  for(let k=0;k<=n;k++){ const base = sel.db===null||sel.standby? -60 : sel.db - 1 - rnd()*10 - (k%16<3?16:0); pts.push([k*(W/n), H - dbTo01(base,-60,0)*H]); }
+  d = `<path d="M0 ${H} ${pts.map(q=>'L'+q[0].toFixed(1)+' '+q[1].toFixed(1)).join(' ')} L${W} ${H} Z" fill="rgba(233,233,233,.22)"/><path d="M${pts.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join(' L')}" fill="none" stroke="var(--pt-meter)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+  const ay1 = H - dbTo01(-6,-60,0)*H, ay2 = H - dbTo01(-18,-60,0)*H;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:${H}px;background:var(--pt-meter-well);border-radius:4px"><rect x="0" y="${ay1}" width="${W}" height="${ay2-ay1}" fill="rgba(255,255,255,.06)"/><line x1="0" x2="${W}" y1="${ay1}" y2="${ay1}" stroke="rgba(255,255,255,.3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/><line x1="0" x2="${W}" y1="${ay2}" y2="${ay2}" stroke="rgba(255,255,255,.3)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>${d}</svg>`;
+}
+function pluginsPage(p){
+  const sel = selInst(p);
+  const rec = S.rec;
+  const groups = [sel].map(i => {
+    const failed = i.failed;
+    const nm = i.plugin===''? 'No plugin' : i.plugin===null ? 'Direct' : i.plugin;
+    let card;
+    if (S.chain && i.plugin) {
+      const extra = i.type==='guitar' ? ['Compressor','Delay'] : [];
+      const cardOf = (name,tag,on,main) => `<div class="pcard${main&&i===sel?' on':''}" data-inst="${i.key}"><div class="top1"><span class="grip">${ic('s-grip',16)}</span><b>${name}</b><span class="tag">${tag}</span><span class="pw" title="On: click to turn off without removing it">${ic('s-power',14)}</span></div>${main&&i.pages?`<div class="sub">${i.pages.map((g,n)=>`<span class="${n===i.page?'on':''}">${g}</span>`).join('')}</div>`:''}</div>`;
+      card = (extra[0]?cardOf(extra[0],'EFFECT',1,0)+'<div class="wire"></div>':'') + cardOf(nm, i.tag, 1, 1) + (extra[1]?'<div class="wire"></div>'+cardOf(extra[1],'EFFECT',1,0):'') + '<div class="wire"></div><div class="addslot">'+ic('s-plus',12)+'Add plugin</div>';
+    } else {
+      card = `<div class="pcard${i===sel?' on':''}${i.standby?' sb':''}${i.plugin===null?' direct':''}" data-inst="${i.key}">
+       <div class="top1"><b class="${i.plugin===''||failed?'warnc':''}">${failed?nm+' (missing)':nm}</b>${i.tag?`<span class="tag">${i.tag}</span>`:''}</div>
+       ${i.plugin===null?`<div class="pre">As it comes in, no amp or effects</div>`:''}
+       ${i.preset&&!failed?`<div class="pre">Preset: ${i.preset}${i.edited?' (edited)':''}</div>`:''}
+       ${i.pages&&!failed?`<div class="sub">${i.pages.map((g,n)=>`<span class="${n===i.page?'on':''}" title="Show the plugin's ${g.toLowerCase()} page">${g}</span>`).join('')}</div>`:''}</div>`;
+    }
+    return `<div class="cgroup"><div class="gh" style="color:${i.standby?'var(--pt-text-3)':'var(--pt-text-2)'}"><span style="color:${ID[i.type]}">${ic(ICON[i.type],16)}</span>${i.n}<span class="s ${i.standby?'':'okc'}">${i.standby?'STANDBY':'LIVE'}</span></div>
+      <div class="node">${ic('s-cable',14)}${i.midi||i.input}</div><div class="wire"></div>${card}<div class="wire"></div><div class="node">${ic('p-mix',14)}To the mixes</div></div>`;
+  }).join('');
+  const left = `<div class="panel chain"><div class="ph"><span class="lbl">Plugins</span><span class="cap">${S.chain?'drag to reorder':'its plugin'}</span></div>${groups}
+    <div class="chainnote">${S.chain?'The light turns a plugin off without removing it. Right-click: replace, remove.':`Each instrument has its own plugin. ${p.inst.length>1?'Choose another of '+p.name+"'s instruments above to see its plugin.":''}`}${rec?'<br><span class="warnc">Recording: plugins can\'t be changed. Presets can.</span>':''}</div></div>`;
+  let right;
+  if (sel.failed) {
+    right = `<div class="state"><h2 class="warnc">${p.name}'s kit is silent</h2><p>Superior Drummer 3 is not on this Mac any more, or would not open. ${p.name}'s settings for it are kept.</p>
+      <div style="display:flex;gap:10px"><button class="btn fill">Load it again</button><button class="btn">Choose another...</button></div><p class="note">If it fails again, choose another.</p></div>`;
+  } else if (sel.plugin==='') {
+    right = `<div class="state" style="justify-content:flex-start;padding-top:28px"><h2>Choose a plugin for ${p.name}'s ${sel.n.toLowerCase()}</h2><p>The plugin is the sound: the piano, the amp, the kit. ${rec?'<span class="warnc">Not while recording: press Stop first.</span>':''}</p>
+      <div class="field dark" style="width:560px">${ic('s-list',16)}<span style="color:var(--pt-text-3)">Search the plugins</span></div>
+      <div class="plist"><div class="ph2">Made for keys</div>
+        <div class="prow">${ic('i-keys',18)}Piano plugin A<span>VST3</span></div><div class="prow">${ic('i-keys',18)}Electric piano plugin<span>VST3 · settings kept</span></div><div class="prow">${ic('i-keys',18)}Synth plugin<span>VST3</span></div>
+        <div class="ph2">Other</div><div class="prow" style="color:var(--pt-text-2)">No plugin<span>No sound yet</span></div></div></div>`;
+  } else if (sel.plugin===null) {
+    right = `<div class="state"><h2>Direct</h2><p>${p.name}'s ${sel.n.toLowerCase()} is heard as it comes in, with no amp or effects.${sel.standby?` It is on standby: ${p.name} plays the electric. <span class="link">Make live</span>`:''}</p><button class="btn fill">Choose a plugin...</button></div>`;
+  } else {
+    const pct = S.w>=1900?92:S.w>=1400?66:52;
+    right = `<div class="plughead">
+       <div class="pn"><b>${sel.plugin}</b><span class="cap">${sel.n} · drawn at ${pct} %</span></div>
+       <button class="btn${rec?' off':''}" title="${rec?'Not while recording: press Stop first.':'Another plugin in its place. The settings of this one are kept.'}">Change...</button>
+       <div class="preset">${ic('s-left',18)}${ic('s-right',18)}<div class="field">${ic('s-list',16)}${sel.preset}${sel.edited?'<span class="edited">edited</span>':''}<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div>
+         ${sel.plugin==='Neural Amp Modeler'?'<button class="tbtn">Save</button><button class="tbtn">Save as</button>':''}</div>
+       <button class="btn" title="Opens the plugin in a window of its own (Cmd Return)">${ic('s-window',16)}Open full size</button></div>
+      ${sel.standby?`<div class="banner"><span class="dot hollow"></span>On standby: ${p.name} plays the electric. This sound is loaded but silent. <span class="link">Make live</span></div>`:''}
+      <div class="plugwin"><div class="frame${sel.type==='drums'?' wide':''}"><b>${sel.plugin}</b><span>The plugin's own window, drawn here at ${pct} %: its controls, its look, nothing of ours over it.</span>${sel.pages?`<span>Showing its ${sel.pages[sel.page].toLowerCase()} page</span>`:''}</div></div>`;
+  }
+  return left + `<div class="plug">${right}</div>`;
+}
+
+function channels(){ // every channel in a mix, grouped by player
+  return band().map(p => ({p, ch:p.inst.map(i => ({i, name:i.mic?'Voice':i.n.replace(' guitar','').replace('Electronic k','K')}))}));
+}
+function stripsFor(listener){
+  const groups = channels();
+  const n = groups.reduce((a,g)=>a+g.ch.length,0) + (listener?1:0);
+  const avail = S.w - 32 - 24 - (listener?262:0);
+  const w = Math.max(64, Math.min(160, Math.floor(avail / n) - 1));
+  let k = 0;
+  const strip = (g, c) => {
+    k++;
+    const i = c.i, own = listener && g.p.id===listener.id;
+    const db = listener ? [2,-3.5,0,-6,-4,-10,-8][k%7] + (own?2:0) : [-3,-8,-2,0,-6,-4.5,-5][k%7];
+    const pan = listener ? 0 : [-0.3,0,0.25,0,-0.6,0.4,0][k%7];
+    const panTxt = pan===0?'Centre':(pan<0?'L':'R')+Math.round(Math.abs(pan)*100);
+    const mutedHere = listener && listener.id==='mike' && g.p.id==='ana' && !i.mic;
+    const lv = i.standby?0:i.lvl;
+    let note = '';
+    if (g.p.muted) note = `<a>Muted for<br>everyone ›</a>`;
+    else if (mutedHere) note = `<span class="mutec">Muted in<br>this mix</span>`;
+    return `<div class="strip${i.standby?' sb':''}" style="width:${w}px;--id:${ID[i.type]}">
+      <div class="snote">${note}</div>
+      <div class="panro${pan?' set':''}">${panTxt}</div><div class="panbar" style="width:${Math.min(72,w-16)}px"><i style="left:${50+pan*50}%"></i></div>
+      ${listener?`<div class="mbtn${mutedHere?' on':''}">M</div>`:`<div class="mbtn none">M</div>`}
+      <div class="fz">${w>=84?fscale():''}${fader(db)}${vm(lv, lv*0.93, 400, i.standby)}</div>
+      <div class="fval">${fmtDb(db)}</div>
+      <div class="plate"><b>${c.name}</b><span>${i.standby?(own?'standby own':'standby'):(own?'own':g.p.name)}</span></div></div>`;
+  };
+  let h = groups.map(g => `<div class="grp"><div class="gh2" style="--id:${ID[g.p.kind]}">${g.p.name}</div><div class="grow">${g.ch.map(c=>strip(g,c)).join('')}</div></div>`).join('');
+  if (listener) h += `<div class="grp"><div class="gh2" style="--id:var(--pt-text-3)">Song</div><div class="grow"><div class="strip" style="width:${w}px;--id:var(--pt-text-3)"><div class="snote"></div><div class="panro"></div><div class="panbar" style="visibility:hidden"></div><div class="mbtn none">M</div><div class="fz">${w>=84?fscale():''}${fader(-8)}${vm(.0,.0,400)}</div><div class="fval">-8.0</div><div class="plate"><b>Song</b><span>playback</span></div></div></div></div>`;
+  return h;
+}
+
+function mixPage(p){
+  const m = p.mix;
+  return `<div class="panel mixwrap"><div class="mixhead"><span class="lbl">${p.name}'s mix</span><span class="note">What ${p.name} hears in their headphones. <b>Nobody else's mix changes.</b></span></div>
+    <div class="strips">${stripsFor(p)}</div></div>
+    <div class="panel side">
+      <div class="sec"><span class="lbl">More me</span>${knob(dbTo01(m.moreMe,-12,12),76,0.5)}<span><span class="val">${fmtDb(m.moreMe)}</span><span class="unit">dB</span></span><span class="note" style="text-align:center">${p.name}'s own channels, louder than the rest</span></div>
+      <div class="sec"><div class="rowc"><span class="toggle${m.click?' on':''}"></span><span class="val">Hears the click</span></div><span class="note" style="text-align:center">When the band's click is on (K)</span></div>
+      <div class="sec"><span class="lbl">Copy mix from</span><div class="field" style="width:100%">Main mix<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div><span class="cap">Undo copy</span></div>
+    </div>`;
+}
+
+function outputPage(p){
+  const m = p.mix;
+  const outs = [['Off','',''],['Outputs 1-2','Main mix',''],['Outputs 3-4','',''],['Outputs 5-6','Sam\'s mix',''],['Outputs 7-8','Yash\'s mix',''],['Output 9','','same sound in both ears'],['Output 10','','same sound in both ears']];
+  const lv = m.out?0.66:0;
+  const tooLoud = p.id==='yash';
+  return `<div class="panel" style="width:430px;flex:none"><div class="ph"><span class="lbl">Hears through</span><span class="cap">where ${p.name}'s headphones are plugged in</span></div>
+     <div class="outlist">${outs.map(o=>{ const on = (o[0]===m.out) || (!m.out && o[0]==='Off'); const who = o[0]===m.out?'':o[1]; return `<div class="orow${on?' on':''}"><span class="radio"></span><div><b>${o[0]}</b>${o[2]?`<div class="cap">${o[2]}</div>`:''}${o[0]==='Off'?`<div class="cap">${p.name} hears nothing</div>`:''}</div><span class="who2">${who?'also '+who:''}${on&&o[0]!=='Off'?ic('s-check',18,'ic tick'):''}</span></div>`; }).join('')}</div>
+     ${!m.out?`<div class="chainnote warnc">No headphones chosen: ${p.name} hears nothing until an output is chosen.</div>`:''}</div>
+    <div class="panel" style="flex:1"><div class="ph"><span class="lbl">Mix level</span><span class="cap">how loud ${p.name}'s headphones are</span></div>
+      <div class="levelbox">
+        <div class="kv" style="gap:14px">${knob(dbTo01(m.level,-60,6),150)}<span><span class="val" style="font-size:var(--pt-fs-big)">${fmtDb(m.level)}</span><span class="unit" style="font-size:13px"> dB</span></span>
+          <div class="limlight${tooLoud?' on hard':''}"><i></i>LIM</div>${tooLoud?`<span class="warnc" style="font-weight:600">Too loud: lower Mix level</span>`:`<span class="note">The limiter keeps ears safe. It is always on.</span>`}</div>
+        <div class="bigvm"><i style="--h:${Math.round(lv*100)}%"></i><i style="--h:${Math.round(lv*94)}%"></i></div>
+      </div>
+      <div class="pb note">Turn the interface's headphone knob for this output to set how loud it can go; set the balance of the band in Mix.</div></div>`;
+}
+
+function mainMix(){
+  if (S.page==='output') {
+    const outs = [['Outputs 1-2','the speakers',true],['Outputs 3-4','Mike\'s mix'],['Outputs 5-6','Sam\'s mix'],['Output 9','',false,'same sound in both ears']];
+    return `<div class="panel" style="width:430px;flex:none"><div class="ph"><span class="lbl">Output</span><span class="cap">where the room's speakers are plugged in</span></div>
+      <div class="outlist">${outs.map(o=>`<div class="orow${o[2]?' on':''}"><span class="radio"></span><div><b>${o[0]}</b>${o[3]?`<div class="cap">${o[3]}</div>`:''}</div><span class="who2">${o[2]?ic('s-check',18,'ic tick'):(o[1]?'also '+o[1]:'')}</span></div>`).join('')}</div></div>
+      <div class="panel" style="flex:1"><div class="ph"><span class="lbl">Output master</span><span class="cap">the last level before the speakers</span></div>
+      <div class="levelbox"><div class="kv" style="gap:14px">${knob(dbTo01(-1.5,-60,6),150)}<span><span class="val" style="font-size:var(--pt-fs-big)">-1.5</span><span class="unit" style="font-size:13px"> dB</span></span><div class="limlight"><i></i>LIM</div><span class="note">A safety limiter after it. It is always on.</span></div>
+      <div class="bigvm"><i style="--h:58%"></i><i style="--h:55%"></i></div></div></div>`;
+  }
+  if (S.empty) return `<div class="panel" style="flex:1"><div class="state"><h2>No players yet</h2><p>Add the first player: say what they play, then plug them in.</p><button class="btn fill" data-add="1">${ic('s-plus',14)}Add player</button></div></div>`;
+  return `<div class="panel mixwrap"><div class="mixhead"><span class="lbl">Main mix</span><span class="note">What the room hears · ${channels().reduce((a,g)=>a+g.ch.length,0)} channels · 1 on standby · Song playback: players' headphones only</span></div><div class="strips">${stripsFor(null)}</div></div>`;
+}
+
+function addPage(){
+  const t = [['guitar','Guitar'],['bass','Bass'],['drums','Drums'],['keys','Keys'],['vocals','Vocals'],['source','Audio source']];
+  return `<div class="panel" style="flex:1"><div class="state"><h2>What do they play?</h2><p>Choose one. More instruments and a microphone can be added on their Input page.</p>
+    <div class="tiles">${t.map(x=>`<div class="tile" style="--id:${ID[x[0]]||ID.other}">${ic(ICON[x[0]],40)}<b>${x[1]}</b></div>`).join('')}</div>
+    <p class="note">Saved players: <span class="link">Dan (guitar)</span> · <span class="link">Mo (vocals)</span></p><button class="btn">Cancel</button></div></div>`;
+}
+
+function footer(){
+  const help = S.tab==='main' ? 'Main mix: what the room hears. The level of each channel here does not change anyone\'s headphones.'
+   : S.page==='plugins' ? 'The plugin draws itself here. Cmd Return opens it full size in a window of its own.'
+   : S.page==='input' ? 'Gain is set on the interface. The bar shows what arrives.'
+   : S.page==='mix' ? 'Only this player\'s headphones change. Drag a fader; double-click to type a level.' : 'Where this player hears, and how loud.';
+  return `<div class="foot">
+    <div class="fi" title="The band's click (K)">${ic('s-metro',14)}Click<span class="play"></span></div>
+    <div class="fi">Tap <span style="color:var(--pt-text-1)">120.0 BPM</span></div>
+    <div class="fi">4/4 <span class="beats"><i class="on"></i><i></i><i></i><i></i></span></div>
+    <div class="fi">${ic('s-phone',14)}Phones <span style="color:var(--pt-text-1)">2</span></div>
+    <div class="help">${help}</div>
+    <div class="fi"><span class="dot ok"></span>Interface · 48 kHz · 5.8 ms</div>
+    <div class="fi">${ic('s-gear',14)}Settings</div></div>`;
+}
+
+function render(){
+  const win = document.getElementById('win');
+  win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400);
+  const b = band();
+  if (S.empty && S.tab!=='main' && S.tab!=='new') S.tab = 'main';
+  if (S.tab!=='main' && S.tab!=='new' && !b.find(p=>p.id===S.tab)) S.tab = b[0]?.id || 'main';
+  const p = b.find(x=>x.id===S.tab);
+  if (S.tab==='main' && !['mix','output'].includes(S.page)) S.page = 'mix';
+  let body;
+  if (S.tab==='new') body = `<div class="pages"><div class="who"><b>New player</b><span>First, what they play. Then their tab opens on Input.</span></div><div></div><div></div></div><div class="content">${addPage()}</div>`;
+  else if (S.tab==='main') body = pageRow() + `<div class="content">${mainMix()}</div>`;
+  else body = pageRow(p) + `<div class="content">${{input:inputPage,plugins:pluginsPage,mix:mixPage,output:outputPage}[S.page](p)}</div>`;
+  win.innerHTML = topBar() + tabs() + body + footer() + (S.chain&&S.page==='plugins'&&S.tab!=='main'?'<div class="p2">Phase 2 view: needs a plugin chain in the engine</div>':'');
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-tab],[data-page],[data-inst],[data-add]');
+  if (!t) return;
+  if (t.dataset.add) { S.adding = true; S.tab = 'new'; }
+  else if (t.dataset.tab) { S.tab = t.dataset.tab; if (S.tab!=='new') S.adding = false; if (S.tab==='main') S.page='mix'; else if (!['input','plugins','mix','output'].includes(S.page)) S.page='plugins'; }
+  else if (t.dataset.page) S.page = t.dataset.page;
+  else if (t.dataset.inst) { S.inst[S.tab] = t.dataset.inst; }
+  render(); sync();
+});
+document.addEventListener('keydown', e => {
+  if (e.target.tagName==='SELECT') return;
+  const b = band();
+  if (e.key==='0') { S.tab='main'; S.page='mix'; }
+  else if (/^[1-9]$/.test(e.key) && b[+e.key-1]) { S.tab=b[+e.key-1].id; if (!['input','plugins','mix','output'].includes(S.page)) S.page='plugins'; }
+  else if (S.tab!=='main' && 'ipxo'.includes(e.key.toLowerCase()) && e.key.length===1) S.page = {i:'input',p:'plugins',x:'mix',o:'output'}[e.key.toLowerCase()];
+  else return;
+  render(); sync();
+});
+function sync(){ const q = new URLSearchParams(); q.set('tab',S.tab); q.set('page',S.page); ['rec','many','empty','fail','chain'].forEach(k=>S[k]&&q.set(k,1)); if (S.w!==1440) q.set('size',S.w+'x'+S.h); if (document.body.classList.contains('bare')) q.set('bare',1); history.replaceState(null,'','#'+q); }
+function load(){
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (q.get('tab')) S.tab = q.get('tab'); if (q.get('page')) S.page = q.get('page');
+  ['rec','many','empty','fail','chain'].forEach(k=>S[k]=!!q.get(k));
+  if (q.get('size')) { const [w,h] = q.get('size').split('x').map(Number); S.w=w; S.h=h; }
+  if (q.get('bare')) document.body.classList.add('bare');
+  if (q.get('inst')) S.inst[S.tab] = q.get('inst');
+  if (S.tab==='new') S.adding = true;
+  document.getElementById('rsize').value = S.w+'x'+S.h;
+  ['rec','many','empty','fail','chain'].forEach(k=>document.getElementById('r'+k).checked=S[k]);
+}
+['rec','many','empty','fail','chain'].forEach(k => document.getElementById('r'+k).addEventListener('change', e => { S[k]=e.target.checked; render(); sync(); }));
+document.getElementById('rsize').addEventListener('change', e => { const [w,h]=e.target.value.split('x').map(Number); S.w=w; S.h=h; render(); sync(); });
+load(); render();
+</script>
+</body></html>
