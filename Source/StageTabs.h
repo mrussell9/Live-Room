@@ -7,24 +7,27 @@ class PlayerScreen;
 class ChannelControls;
 
 //==============================================================================
-/** THE STAGE AS PLAYER TABS (Design/10-player-tabs.md; the plan is docs/stage-tabs-plan.md). No room and no gear pictures:
-    a row of tabs, MAIN MIX, one per player, + ADD PLAYER. A player's tab has four pages, INPUT and PLUGINS of the instrument
-    chosen in its chips, MIX and OUTPUT of the player; the Main mix tab has MIX and OUTPUT. The scene bar sits in the top
-    bar and the click, tempo and phones in the footer; the window puts its own things (Stage / Studio, Record take, the
-    help line, the audio read-out, Settings) beside them.
+/** THE STAGE AS PLAYER TABS (Design/10-player-tabs.md, Revision E and E2; the plan is docs/stage-tabs-plan.md). No room and no
+    gear pictures: a row of tabs, BAND (a card per player), MAIN MIX, one per player, + ADD PLAYER. A player's tab is the
+    signal chain of the instrument chosen in its chips, drawn: INPUT > AMP (or DI, or the instrument's plugin) > a mute node >
+    a fork to SPEAKERS OUTPUT (its Main mix level) and the player's OUTPUT (their headphones). A click on a block shows its
+    panel under the chain: the input, the plugin itself, or where the player's headphones plug in with their mix. The Main
+    mix tab has MIX and SPEAKERS OUTPUT pages. The scene bar sits in the top bar and the click, tempo and phones in the
+    footer; the window puts its own things (Stage / Studio, Record take, the help line, the audio read-out, Settings) beside them.
 
-    It owns one MixerPanel (embedded), one PlayerScreen (tabbed, so one plugin place), and the pages; changing tab points
-    them at another player. Everything here runs on the message thread and changes the band only through the engine's
-    setters (Design/10 section 9), so phones see each change at their next poll. refresh() only notes that something
-    changed; tick() does the work. Ids, never a Member*, are kept between calls. */
+    It owns one MixerPanel (the Main mix's page, and a player's mix in their Output panel), one PlayerScreen (one plugin place,
+    in the AMP panel: never moved to another parent), and the panels; changing tab points them at another player. Everything
+    here runs on the message thread and changes the band only through the engine's setters (Design/10 section 9), so phones
+    see each change at their next poll. refresh() only notes that something changed; tick() does the work. Ids, never a
+    Member*, are kept between calls. Help is in hover tips (TooltipClient), never on the page. */
 class StageTabs final : public StageView
 {
 public:
     explicit StageTabs (Engine&);
     ~StageTabs() override;
 
-    enum class Page { input, plugins, mix, output };
-    static constexpr int mainTab = 0, addTab = -1;
+    enum class Page { input, plugins, mix, output };   // a player's tab: the block shown (input, plugins = AMP, output); mix is shown as output there
+    static constexpr int mainTab = 0, addTab = -1, bandTab = -3;
 
     void paint (Graphics&) override;
     void resized() override;
@@ -57,30 +60,34 @@ public:
     std::function<int()> phonesSeen;   // how many phones are connected (Remote)
     int topRightReserve = 600;         // the top bar's right end the window's own controls take (Play, Record take, the clock)
 
-    void showTab (int playerIdOrMain);  // 0 the Main mix, -1 Add player, else a player
+    void showTab (int playerIdOrMain);  // 0 the Main mix, -1 Add player, -3 the Band, else a player
     void showPage (Page);
     void chooseInstrument (int memberId);   // the chip: selection only (Design/10 D4; it never makes it live)
 
 private:
     class TabRow;
     class PageRow;
+    class ChainView;
     class InputPage;
     class PluginsPage;
+    class HeadphonesPanel;
     class OutputPage;
+    class BandPage;
     class AddPage;
     class SceneBar;
     class Footer;
-    class StandbyBar;
 
     friend class TabRow;
     friend class PageRow;
+    friend class ChainView;
     friend class InputPage;
     friend class PluginsPage;
+    friend class HeadphonesPanel;
     friend class OutputPage;
+    friend class BandPage;
     friend class AddPage;
     friend class SceneBar;
     friend class Footer;
-    friend class StandbyBar;
 
     void update();
     String structure() const;
@@ -102,17 +109,25 @@ private:
     void showAttachMenu (int playerId, Component* target);
     void showPlayerMenu (int playerId, Component* target);
     void renamePlayer (int playerId);
+    void renameInstrument (int memberId);
     void showInputMenu (int memberId, Component& target);
     void showMidiMenu (int memberId, Component& target);
     void toggleMute (int memberId);
+    void setDI (int memberId, bool di);         // AMP | DI: DI is no plugin (Engine::choosePlugin with none; the amp's settings kept); AMP brings the kept one back
+    bool canDI (const Member&) const;           // a guitar or bass on an input (not over MIDI, not a microphone)
+    bool midiPlayed (const Member&) const;      // played over MIDI (drums or keys through an instrument plugin), not heard from an input
+    String outputPair (const Member& player) const;   // "3-4", "9" (a single output), "" for off
+    void showAdvanced (Component* target);      // a player's tab: Advanced (rename, standby, MIDI monitor, keep a copy, remove)
+    void toggleBandMute (int playerId);         // a Band card's Mute: every live instrument of theirs, for everyone
+    void layoutContent();
     void stepInstrument (int direction);
     void stepTab (int direction);
 
     Engine& engine;
-    int tab = mainTab;
+    int tab = bandTab;
     String tabName;                       // the name of the player whose tab is open, as last seen (they may go)
     Page page = Page::mix;
-    Page playerPage = Page::input;            // the page a player tab shows (kept from tab to tab)
+    Page playerPage = Page::plugins;          // the block a player tab shows (kept from tab to tab)
     std::map<int, int> chosen;                // per player: the chip chosen
     bool stale = true, pretendTake = false;
     String shownStructure, said;
@@ -121,16 +136,18 @@ private:
 
     std::unique_ptr<TabRow> tabRow;
     std::unique_ptr<PageRow> pageRow;
-    std::unique_ptr<StandbyBar> standbyBar;
     std::unique_ptr<MixerPanel> mixer;
     std::unique_ptr<PlayerScreen> screen;
+    std::unique_ptr<ChainView> chain;
     std::unique_ptr<InputPage> inputPage;
     std::unique_ptr<PluginsPage> pluginsPage;
+    std::unique_ptr<HeadphonesPanel> headphonesPanel;
     std::unique_ptr<OutputPage> outputPage;
+    std::unique_ptr<BandPage> bandPage;
     std::unique_ptr<AddPage> addPage;
     std::unique_ptr<SceneBar> sceneBar;
     std::unique_ptr<Footer> footer;
-    Rectangle<int> contentArea;
+    Rectangle<int> contentArea, chainArea, detailArea;
 
     Component hidden;                         // the input menus are ChannelControls', borrowed (as the old Stage did)
     int menuTarget = 0;

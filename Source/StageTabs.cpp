@@ -20,8 +20,6 @@ const String removePlayerText = "This can't be undone. Keep a copy first to add 
 const String mainMix = "Main mix";
 const String speakers = "Speakers";
 const String mainLine = "What the room hears. Takes start at these levels.";
-String headphones (const String& player)   { return player + "'s headphones"; }
-String mixOf (const String& player)        { return player + "'s mix"; }
 }
 
 const String dot = String::fromUTF8 (" \xc2\xb7 ");
@@ -59,28 +57,6 @@ void drawDot (Graphics& g, Point<float> c, Colour colour, float size = 6.0f)
 {
     g.setColour (colour);
     g.fillEllipse (Rectangle<float> (size, size).withCentre (c));
-}
-
-/** A caption over a group, with a line either side (the page row's "● ELECTRIC GUITAR"). */
-void drawGroupCaption (Graphics& g, Rectangle<int> area, const String& text, Colour dotColour)
-{
-    const auto f = pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.10f);
-    const auto words = text.toUpperCase();
-    const auto w = pt::width (f, words) + (dotColour.isTransparent() ? 0 : 14);
-    auto mid = area.withSizeKeepingCentre (jmin (w, area.getWidth()), area.getHeight());
-    g.setColour (pt::line2);
-    g.fillRect (area.getX(), area.getCentreY(), jmax (0, mid.getX() - 8 - area.getX()), 1);
-    g.fillRect (mid.getRight() + 8, area.getCentreY(), jmax (0, area.getRight() - mid.getRight() - 8), 1);
-
-    if (! dotColour.isTransparent())
-    {
-        drawDot (g, { (float) mid.getX() + 3.0f, (float) area.getCentreY() }, dotColour);
-        mid.removeFromLeft (14);
-    }
-
-    g.setColour (pt::text3);
-    g.setFont (f);
-    g.drawText (words, mid, Justification::centredLeft, false);
 }
 
 /** A KeyPress from a test copy's words ("i", "0", "[", "cmd+return", "left"). */
@@ -124,7 +100,7 @@ var boxOf (Rectangle<int> r)
 
 //==============================================================================
 /** THE TAB ROW (Design/10 4.1): MAIN MIX, one tab per player, + ADD PLAYER. */
-class StageTabs::TabRow final : public Component
+class StageTabs::TabRow final : public pt::Tipped
 {
 public:
     explicit TabRow (StageTabs& s)  : stage (s)   { setRepaintsOnMouseActivity (true); }
@@ -142,7 +118,7 @@ public:
         entries.clear();
         const auto players = stage.players();
         const auto room = getWidth() - 12 - addWidth - 12 - 12;
-        const auto n = players.size() + 1;
+        const auto n = players.size() + 2;
         compact = n * (fullWidth + gap) > room;
         const auto w = compact ? compactWidth : fullWidth;
         overflow = jmax (0, n * (w + gap) - room);
@@ -150,10 +126,10 @@ public:
         const auto arrows = overflow > 0 ? 22 : 0;
         auto x = 12 + arrows - scroll;
 
-        for (int i = -1; i < players.size(); ++i)
+        for (int i = -2; i < players.size(); ++i)   // BAND, MAIN MIX, then the players (Design/10 Revision C2: the Band first)
         {
             Entry e;
-            e.id = i < 0 ? 0 : players[i]->id;
+            e.id = i == -2 ? bandTab : i < 0 ? 0 : players[i]->id;
             e.area = { x, 12, w, 52 };
             entries.push_back (e);
             x += w + gap;
@@ -237,7 +213,8 @@ public:
         g.fillEllipse (circle.toFloat());
 
         // the icon: the live instrument's, in the player's colour; the Main mix's, white
-        if (e.id == mainTab)       pt::drawIcon (g, pt::Icon::speaker, iconBox (circle, 16.0f), pt::text1, 1.5f);
+        if (e.id == bandTab)       pt::drawIcon (g, pt::Icon::band, iconBox (circle, 15.0f), pt::text1, 1.5f);
+        else if (e.id == mainTab)  pt::drawIcon (g, pt::Icon::speaker, iconBox (circle, 16.0f), pt::text1, 1.5f);
         else if (e.id == addTab)   pt::drawIcon (g, pt::Icon::plus, iconBox (circle, 16.0f), pt::text1, 1.5f);
         else if (p != nullptr)
             if (auto* live = stage.engine.find (stage.liveOf (p->id)))
@@ -279,11 +256,12 @@ public:
             r.removeFromRight (8);
         }
 
-        const auto name = e.id == mainTab ? words::mainMix : e.id == addTab ? String ("New player") : p != nullptr ? p->name : String();
+        const auto name = e.id == bandTab ? String ("Band") : e.id == mainTab ? words::mainMix : e.id == addTab ? String ("New player") : p != nullptr ? p->name : String();
         String second;
         auto secondColour = pt::text3;
 
-        if (e.id == mainTab)       second = words::speakers;
+        if (e.id == bandTab)       second = String (stage.players().size()) + (stage.players().size() == 1 ? " player" : " players");
+        else if (e.id == mainTab)  second = words::speakers;
         else if (e.id == addTab)   second = "What do they play?";
         else if (p != nullptr)
         {
@@ -355,11 +333,12 @@ public:
         auto* entry = entryAt (e.getPosition());
         auto* p = entry != nullptr && entry->id > 0 ? stage.engine.find (entry->id) : nullptr;
         const auto index = entry == nullptr ? -1 : (int) (entry - entries.data());
-        getProperties().set (ui::helpNameId, entry == nullptr ? String() : entry->id == -2 ? String ("Add player") : entry->id == mainTab ? words::mainMix : p != nullptr ? p->name : String ("New player"));
+        getProperties().set (ui::helpNameId, entry == nullptr ? String() : entry->id == -2 ? String ("Add player") : entry->id == bandTab ? String ("Band") : entry->id == mainTab ? words::mainMix : p != nullptr ? p->name : String ("New player"));
         getProperties().set (ui::helpTextId, entry == nullptr ? String()
                              : entry->id == -2 ? String ("A new tab for a player: say what they play, then plug them in.")
+                             : entry->id == bandTab ? String ("Every player at a glance: their sound, Mute, and their headphones. (B)")
                              : entry->id == mainTab ? String ("What the room hears: every channel's level and pan, and where the speakers are. (0)")
-                             : p != nullptr ? (stage.warningReason (*p).isNotEmpty() ? stage.warningReason (*p) + " " : String()) + "Everything of " + p->name + "'s: their instruments' inputs and plugins, their headphone mix and where it plays." + (index > 0 && index <= 9 ? " (" + String (index) + ")" : String()) + " Right-click: rename, keep a copy, remove."
+                             : p != nullptr ? (stage.warningReason (*p).isNotEmpty() ? stage.warningReason (*p) + " " : String()) + "Everything of " + p->name + "'s: their instruments' inputs and plugins, their headphone mix and where it plays." + (index > 1 && index <= 10 ? " (" + String (index - 1) + ")" : String()) + " Right-click: rename, keep a copy, remove."
                              : String());
     }
 
@@ -367,140 +346,143 @@ public:
 };
 
 //==============================================================================
-/** THE PAGE ROW (Design/10 4.2 and 5): the tab's name and the instrument chips; the pages; the chosen instrument's Mute for
-    everyone and In the Main mix (the Main mix: Output master); the player menu. */
-class StageTabs::PageRow final : public Component
+/** THE PAGE ROW (Design/10 Revision E): a player's name, their instrument chips (standby ones dim with ▶ Live) and Advanced;
+    the Band's name and its counters; the Main mix's name, its two pages and Speaker volume. */
+class StageTabs::PageRow final : public pt::Tipped
 {
 public:
     explicit PageRow (StageTabs& s)  : stage (s)
     {
         setRepaintsOnMouseActivity (true);
-        mute.labelText = "Mute for everyone";
-        mute.onColour = pt::mute;
-        mute.onClick = [this] { if (auto* m = stage.instrument()) stage.toggleMute (m->id); };
         level.valueRight = true;
-        level.labelText = "In the Main mix";
+        level.labelText = "Speaker volume";
         level.onChange = [this] (float db)
         {
-            if (stage.tab == mainTab)                   stage.engine.setMasterDb (db);
-            else if (auto* m = stage.instrument())      stage.engine.setGainDb (*m, db);
+            if (stage.tab == mainTab)
+                stage.engine.setMasterDb (db);
 
             stage.refresh();
         };
-        more.icon = pt::Icon::more;
-        more.outlined = false;
-        more.onClick = [this] { if (stage.tab > 0) stage.showPlayerMenu (stage.tab, &more); };
-        ui::setHelp (more, "More", "Rename the player, keep a copy of them for later, or remove them.");
-
-        for (auto* c : std::initializer_list<Component*> { &mute, &level, &more })
-            addChildComponent (c);
+        ui::setHelp (level, "Speaker volume", "How loud the speakers are, after every channel. Players' headphones do not change.");
+        addChildComponent (level);
     }
 
-    struct Chip { int id = 0; Rectangle<int> area; };
+    struct Chip { int id = 0; Rectangle<int> area, pill; };
     struct PageItem { Page page; Rectangle<int> area; };
+    struct Counter { pt::Icon icon; int count = 0; Colour colour; String name, help; Rectangle<int> area; bool dot = false; };
     std::vector<Chip> chips;
-    Rectangle<int> plusChip, titleArea, chipsRow, captionLeft, captionRight, rightCaption, divider;
+    std::vector<Counter> counters;
+    Rectangle<int> plusChip, titleArea, advanced;
     std::vector<PageItem> items;
-    pt::Switch mute;
     pt::Knob level;
-    pt::Button more;
 
-    static constexpr int itemWidth = 134;
+    static constexpr int itemWidth = 134, pillWidth = 62;
+
+    static int heightFor (int tab)   { return tab == mainTab || tab == addTab ? pt::pagesHeight : 64; }
 
     void layout()
     {
         chips.clear();
         items.clear();
+        counters.clear();
         auto r = getLocalBounds();
         auto* p = stage.player();
         const auto main = stage.tab == mainTab;
+        level.setVisible (main);
+        advanced = {};
+        plusChip = {};
 
-        // the right end first: Mute for everyone and In the Main mix (a player), Output master (the Main mix)
-        auto right = r.removeFromRight (main ? 220 : 366).withTrimmedRight (12);
-        mute.setVisible (p != nullptr);
-        level.setVisible (p != nullptr || main);
-        more.setVisible (p != nullptr);
-
-        if (p != nullptr)
+        if (main)
         {
-            more.setBounds (right.removeFromRight (30).withSizeKeepingCentre (30, 36).translated (0, 8));
-            right.removeFromRight (8);
-            rightCaption = right.withHeight (24).translated (0, 16);
-            auto controls = right.withTrimmedTop (36).withTrimmedBottom (14);
-            level.labelText = "In the Main mix";
-            level.lowest = ChannelStrip::lowestDb;
-            level.highest = ChannelStrip::highestDb;
-            level.zeroDb = ChannelStrip::lowestDb;
-            level.setBounds (controls.removeFromRight (170));
-            controls.removeFromRight (14);
-            mute.setBounds (controls.removeFromRight (152));
-        }
-        else if (main)
-        {
-            rightCaption = {};
-            level.labelText = "Speaker volume";
+            auto right = r.removeFromRight (220).withTrimmedRight (12);
             level.lowest = -60.0f;
             level.highest = 6.0f;
             level.zeroDb = -60.0f;
-            level.setBounds (right.withSizeKeepingCentre (right.getWidth(), 46).translated (0, 0));
-        }
-
-        // the left: the name, and the chips under it
-        auto left = r.removeFromLeft (jmin (r.getWidth() / 3 + 40, 460)).withTrimmedLeft (24);
-        titleArea = left.withHeight (44).translated (0, 6);
-        chipsRow = left.withTop (50).withHeight (30);
-
-        if (p != nullptr)
-        {
-            auto row = chipsRow;
-            const auto group = stage.groupOf (*p);
-            const auto narrow = getWidth() < 1340;
-
-            for (auto* m : group)
-            {
-                const auto name = stage.engine.instrumentName (*m);
-                const auto standbyWord = m->standby && ! narrow;   // (narrow: the name dimmed says standby; the bar under the page row says it in words)
-                const auto w = 14 + 16 + 8 + pt::width (pt::font (12.0f, ui::Weight::medium), name) + 10 + (standbyWord ? pt::width (pt::font (9.5f, ui::Weight::bold), "STANDBY") + 8 : 6) + (m->muted ? 18 : 0) + 6;
-                chips.push_back ({ m->id, row.removeFromLeft (w) });
-                row.removeFromLeft (6);
-            }
-
-            plusChip = row.removeFromLeft (30);
-        }
-        else
-        {
-            plusChip = {};
-        }
-
-        // the pages in the middle
-        auto mid = r.withTrimmedLeft (8);
-
-        if (p != nullptr)
-        {
-            const auto total = itemWidth * 4 + 20;
-            auto band = mid.withSizeKeepingCentre (jmin (mid.getWidth(), total), mid.getHeight());
-            captionLeft = band.withWidth (itemWidth * 2).withHeight (24).translated (0, 0);
-            captionRight = captionLeft.translated (itemWidth * 2 + 20, 0);
-            auto row = band.withTrimmedTop (20);
-            items.push_back ({ Page::input, row.removeFromLeft (itemWidth) });
-            items.push_back ({ Page::plugins, row.removeFromLeft (itemWidth) });
-            divider = row.removeFromLeft (20).withSizeKeepingCentre (1, 56).translated (0, -4);
-            items.push_back ({ Page::mix, row.removeFromLeft (itemWidth) });
-            items.push_back ({ Page::output, row.removeFromLeft (itemWidth) });
-        }
-        else if (main)
-        {
-            captionLeft = captionRight = divider = {};
-            auto band = mid.withSizeKeepingCentre (itemWidth * 2, mid.getHeight()).withTrimmedTop (8);
+            level.setBounds (right.withSizeKeepingCentre (right.getWidth(), 46));
+            auto left = r.removeFromLeft (jmin (r.getWidth() / 3 + 40, 460)).withTrimmedLeft (24);
+            titleArea = left.withHeight (44).translated (0, 6);
+            auto band = r.withTrimmedLeft (8).withSizeKeepingCentre (itemWidth * 2, r.getHeight()).withTrimmedTop (8);
             items.push_back ({ Page::mix, band.removeFromLeft (itemWidth) });
             items.push_back ({ Page::output, band.removeFromLeft (itemWidth) });
         }
-        else
+        else if (stage.tab == addTab)
         {
-            captionLeft = captionRight = divider = {};
+            titleArea = r.withTrimmedLeft (24).withHeight (44).translated (0, 6);
+        }
+        else if (stage.tab == bandTab)
+        {
+            titleArea = r.withTrimmedLeft (24).withWidth (300);
+            fillCounters();
+            auto right = r.withTrimmedRight (28);
+
+            for (auto it = counters.rbegin(); it != counters.rend(); ++it)
+            {
+                const auto w = 22 + 6 + pt::width (pt::numbers (15.0f, ui::Weight::bold), String (it->count));
+                it->area = right.removeFromRight (w).withSizeKeepingCentre (w, 30);
+                right.removeFromRight (22);
+            }
+        }
+        else if (p != nullptr)
+        {
+            auto row = r.withTrimmedLeft (24);
+            const auto nameWidth = pt::width (pt::title(), p->name.toUpperCase()) + 4;
+            titleArea = row.removeFromLeft (nameWidth);
+            row.removeFromLeft (24);
+            advanced = r.withTrimmedRight (24).removeFromRight (130).withSizeKeepingCentre (130, 30);
+            const auto chipFont = pt::font (13.0f, ui::Weight::medium);
+
+            for (auto* m : stage.groupOf (*p))
+            {
+                const auto name = stage.engine.instrumentName (*m);
+                const auto w = 14 + 18 + 10 + pt::width (chipFont, name) + 10 + (m->standby ? pillWidth : 8) + (m->muted ? 18 : 0) + 6;
+                Chip chip;
+                chip.id = m->id;
+                chip.area = row.removeFromLeft (w).withSizeKeepingCentre (w, 34);
+                chip.pill = m->standby ? chip.area.withLeft (chip.area.getRight() - pillWidth - 6).withWidth (pillWidth).withSizeKeepingCentre (pillWidth, 24) : Rectangle<int>();
+                chips.push_back (chip);
+                row.removeFromLeft (8);
+            }
+
+            plusChip = row.removeFromLeft (36).withSizeKeepingCentre (36, 34);
         }
 
         repaint();
+    }
+
+    void fillCounters()
+    {
+        auto& engine = stage.engine;
+        int players = 0, noHeadphones = 0, noPlugin = 0, clipped = 0, muted = 0, tooLoud = 0;
+
+        for (auto* p : stage.players())
+        {
+            ++players;
+            noHeadphones += needs::ears (engine, *p) != needs::Ears::fine ? 1 : 0;
+            tooLoud += p->mixTooLoud ? 1 : 0;
+
+            for (auto* m : stage.groupOf (*p))
+                if (! m->standby)
+                {
+                    noPlugin += needs::whatIsWrong (engine, *m) == needs::Why::plugin ? 1 : 0;
+                    clipped += m->inputClipped ? 1 : 0;
+                    muted += m->muted ? 1 : 0;
+                }
+        }
+
+        const auto add = [this] (pt::Icon icon, int count, Colour colour, const String& name, const String& help, bool dot = false)
+        {
+            Counter c;
+            c.icon = icon, c.count = count, c.colour = colour, c.name = name, c.help = help, c.dot = dot;
+            counters.push_back (c);
+        };
+
+        add (pt::Icon::person, players, pt::text2, "Players", "How many players are in the band.");
+
+        if (noHeadphones > 0)  add (pt::Icon::headphonesOff, noHeadphones, pt::warn, "No headphones", "Players who hear nothing: no headphones chosen, or their outputs are not connected.");
+        if (noPlugin > 0)      add (pt::Icon::module, noPlugin, pt::warn, "No plugin", "Instruments that make no sound until a plugin is chosen.");
+        if (clipped > 0)       add (pt::Icon::socket, clipped, pt::rec, "Clipped", "Inputs that came in too loud and distorted. Turn the interface's gain down a little.", true);
+        if (muted > 0)         add (pt::Icon::speakerMuted, muted, pt::mute, "Muted", "Instruments muted for everyone.");
+        if (tooLoud > 0)       add (pt::Icon::headphones, tooLoud, pt::warn, "Too loud", "Headphone mixes held down by Ear protection: lower their headphone level.");
     }
 
     void paint (Graphics& g) override
@@ -510,28 +492,35 @@ public:
         auto* m = stage.instrument();
         const auto main = stage.tab == mainTab;
         const auto mouse = getMouseXYRelative();
+        const auto over = [&] (Rectangle<int> a) { return isMouseOver() && a.contains (mouse); };
 
-        // the name, and (the Main mix) what it is
-        const auto title = main ? words::mainMix : stage.tab == addTab ? String ("New player") : p != nullptr ? p->name : String();
-        pt::drawLabel (g, title, main ? titleArea.withHeight (30).translated (0, 4) : titleArea, pt::text1, Justification::centredLeft, pt::title());
+        const auto title = main ? words::mainMix : stage.tab == addTab ? String ("New player") : stage.tab == bandTab ? String ("Band") : p != nullptr ? p->name : String();
+        pt::drawLabel (g, title, main || stage.tab == addTab ? titleArea.withHeight (30).translated (0, 4) : titleArea, pt::text1, Justification::centredLeft, pt::title());
 
-        if (main)
+        if (main || stage.tab == addTab)
         {
             g.setColour (pt::text3);
             g.setFont (pt::body());
-            g.drawText (words::mainLine, titleArea.withTrimmedTop (34).withHeight (20).translated (0, 4), Justification::centredLeft, true);
-        }
-        else if (stage.tab == addTab)
-        {
-            g.setColour (pt::text3);
-            g.setFont (pt::body());
-            g.drawText ("Say what they play; the tab is theirs at once.", titleArea.withTrimmedTop (34).withHeight (20).translated (0, 4), Justification::centredLeft, true);
+            g.drawText (main ? words::mainLine : String ("Say what they play; the tab is theirs at once."), titleArea.withTrimmedTop (34).withHeight (20).translated (0, 4), Justification::centredLeft, true);
         }
 
-        // the chips
+        for (const auto& c : counters)
+        {
+            auto a = c.area;
+            const auto icon = a.removeFromLeft (22).toFloat().withSizeKeepingCentre (20.0f, 20.0f);
+
+            if (c.dot)  drawDot (g, icon.getCentre(), c.colour, 10.0f);
+            else        pt::drawIcon (g, c.icon, icon, c.colour, 1.6f);
+
+            a.removeFromLeft (6);
+            g.setColour (c.colour == pt::text2 ? pt::text1 : c.colour);
+            g.setFont (pt::numbers (15.0f, ui::Weight::bold));
+            g.drawText (String (c.count), a, Justification::centredLeft, false);
+        }
+
         for (const auto& chip : chips)
             if (auto* c = stage.engine.find (chip.id))
-                paintChip (g, chip, *c, c->id == (m != nullptr ? m->id : 0), chip.area.contains (mouse) && isMouseOver());
+                paintChip (g, chip, *c, c->id == (m != nullptr ? m->id : 0), over (chip.area), over (chip.pill));
 
         if (! plusChip.isEmpty())
         {
@@ -539,52 +528,46 @@ public:
             outline.addRoundedRectangle (plusChip.toFloat().reduced (0.5f), pt::cornerControl);
             const float dashes[] { 3.0f, 3.0f };
             PathStrokeType (1.0f).createDashedStroke (outline, outline, dashes, 2);
-            g.setColour (plusChip.contains (mouse) && isMouseOver() ? pt::text1 : pt::line2.brighter (0.3f));
+            g.setColour (over (plusChip) ? pt::text1 : pt::line2.brighter (0.3f));
             g.fillPath (outline);
             pt::drawIcon (g, pt::Icon::plus, iconBox (plusChip, 14.0f), pt::text1, 1.5f);
         }
 
-        // the captions over the two groups of pages
-        if (p != nullptr && m != nullptr)
+        if (! advanced.isEmpty())
         {
-            drawGroupCaption (g, captionLeft, longName (stage.engine, *m), stage.colourOf (*m));
-            drawGroupCaption (g, captionRight, words::headphones (p->name), {});
-            g.setColour (pt::line2);
-            g.fillRect (divider);
+            const auto colour = over (advanced) ? pt::text1 : pt::text3;
+            auto a = advanced;
+            pt::drawIcon (g, pt::Icon::chevronRight, a.removeFromRight (16).toFloat().withSizeKeepingCentre (13.0f, 13.0f), colour, 1.6f);
+            a.removeFromRight (8);
+            pt::drawLabel (g, "Advanced", a, colour, Justification::centredRight, pt::font (12.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
         }
 
         for (const auto& item : items)
-            paintItem (g, item, item.area.contains (mouse) && isMouseOver());
-
-        if (p != nullptr && m != nullptr)
-            drawGroupCaption (g, rightCaption, stage.engine.instrumentName (*m), stage.colourOf (*m));
+            paintItem (g, item, over (item.area));
     }
 
-    void paintChip (Graphics& g, const Chip& chip, const Member& c, bool selected, bool over)
+    void paintChip (Graphics& g, const Chip& chip, const Member& c, bool selected, bool over, bool overPill)
     {
         const auto box = chip.area.toFloat().reduced (0.5f);
-        g.setColour (over ? pt::bg5 : pt::bg4);
+        const auto dim = c.standby;
+        g.setColour (over && ! overPill ? pt::bg5 : dim ? pt::bg3 : pt::bg4);
         g.fillRoundedRectangle (box, pt::cornerControl);
 
         if (selected)
         {
             g.setColour (pt::text1);
-            g.drawRoundedRectangle (box, pt::cornerControl, 1.5f);
+            g.drawRoundedRectangle (box.reduced (0.5f), pt::cornerControl, 2.0f);
         }
 
-        auto r = chip.area.reduced (10, 0);
-        const auto dim = c.standby;
-        pt::drawIcon (g, pt::iconFor (c), r.removeFromLeft (16).toFloat().withSizeKeepingCentre (15.0f, 15.0f), stage.colourOf (c).withAlpha (dim ? 0.55f : 1.0f), 1.5f);
+        auto r = chip.area.reduced (14, 0);
+        pt::drawIcon (g, pt::iconFor (c), r.removeFromLeft (18).toFloat().withSizeKeepingCentre (17.0f, 17.0f), stage.colourOf (c).withAlpha (dim ? 0.55f : 1.0f), 1.5f);
+        r.removeFromLeft (10);
+        const auto name = stage.engine.instrumentName (c);
+        const auto font = pt::font (13.0f, ui::Weight::medium);
+        g.setColour (dim ? pt::text3 : pt::text1);
+        g.setFont (font);
+        g.drawText (name, r.removeFromLeft (pt::width (font, name) + 2), Justification::centredLeft, false);
         r.removeFromLeft (8);
-
-        if (chip.area.getWidth() > 60)
-        {
-            const auto name = stage.engine.instrumentName (c);
-            g.setColour (dim ? pt::text3 : pt::text1);
-            g.setFont (pt::font (12.0f, ui::Weight::medium));
-            g.drawText (name, r.removeFromLeft (pt::width (pt::font (12.0f, ui::Weight::medium), name) + 2), Justification::centredLeft, false);
-            r.removeFromLeft (6);
-        }
 
         if (c.muted)
         {
@@ -597,15 +580,20 @@ public:
             r.removeFromLeft (4);
         }
 
-        if (c.standby && r.getWidth() >= pt::width (pt::font (9.5f, ui::Weight::bold), "STANDBY"))
+        if (! c.standby)
+            pt::drawMeter (g, r.removeFromLeft (4).withSizeKeepingCentre (4, 16).toFloat(), pt::meterAt (c.level), true);
+
+        if (! chip.pill.isEmpty())   // ▶ Live: makes it live (the chip itself only selects)
         {
-            g.setColour (pt::text3);
-            g.setFont (pt::font (9.5f, ui::Weight::bold).withExtraKerningFactor (0.06f));
-            g.drawText ("STANDBY", r, Justification::centredLeft, false);
-        }
-        else if (! c.standby)
-        {
-            pt::drawMeter (g, r.removeFromLeft (3).withSizeKeepingCentre (3, 14).toFloat(), pt::meterAt (c.level), true);
+            const auto pill = chip.pill.toFloat();
+            g.setColour (overPill ? pt::bg5 : pt::bg2);
+            g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+            g.setColour (overPill ? pt::text1 : pt::text2);
+            g.drawRoundedRectangle (pill.reduced (0.75f), pill.getHeight() * 0.5f, 1.5f);
+            auto in = chip.pill.reduced (10, 0);
+            pt::drawIcon (g, pt::Icon::play, in.removeFromLeft (12).toFloat().withSizeKeepingCentre (11.0f, 11.0f), pt::ok);
+            in.removeFromLeft (5);
+            pt::drawLabel (g, "Live", in, pt::text1, Justification::centredLeft, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.02f));
         }
 
         if (needs::isProblem (needs::whatIsWrong (stage.engine, c)))
@@ -617,24 +605,14 @@ public:
         const auto shown = stage.page == item.page;
         auto r = item.area;
         const auto iconArea = r.removeFromTop (34);
-        const auto icon = item.page == Page::input ? pt::Icon::input : item.page == Page::plugins ? pt::Icon::plugins
-                        : item.page == Page::mix ? pt::Icon::mix : stage.tab == mainTab ? pt::Icon::speaker : pt::Icon::headphones;
         const auto colour = shown ? pt::text1 : over ? pt::text2 : pt::text3;
-        pt::drawIcon (g, icon, iconBox (iconArea.withTrimmedTop (6), 24.0f), colour, 1.6f);
-
-        const auto [sub, warn, ring] = subLine (item.page);
+        pt::drawIcon (g, item.page == Page::mix ? pt::Icon::mix : pt::Icon::speaker, iconBox (iconArea.withTrimmedTop (6), 24.0f), colour, 1.6f);
+        const auto [sub, warn] = subLine (item.page);
 
         if (warn)
             drawDot (g, { (float) iconArea.getCentreX() + 16.0f, (float) iconArea.getY() + 10.0f }, pt::warn, 6.0f);
 
-        if (ring)
-        {
-            g.setColour (pt::warn);
-            g.drawEllipse (iconBox (iconArea.withTrimmedTop (6), 32.0f), 1.5f);
-        }
-
-        const auto name = item.page == Page::input ? "Input" : item.page == Page::plugins ? "Plugins" : item.page == Page::mix ? "Mix" : "Output";
-        pt::drawLabel (g, name, r.removeFromTop (18), colour, Justification::centred, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+        pt::drawLabel (g, item.page == Page::mix ? "Mix" : "Speakers output", r.removeFromTop (18), colour, Justification::centred, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.10f));
         g.setColour (warn ? pt::warn : pt::text3);
         g.setFont (pt::caption());
         g.drawFittedText (sub, r.removeFromTop (16).reduced (4, 0), Justification::centred, 1, 0.9f);
@@ -643,76 +621,31 @@ public:
             drawDot (g, { (float) item.area.getCentreX(), (float) r.getY() + 4.0f }, pt::text1, 5.0f);
     }
 
-    /** The line under a page's name, whether it shows a warning, and (Output) the Too loud ring. */
-    std::tuple<String, bool, bool> subLine (Page which) const
+    /** The line under a Main mix page's name, and whether it is a warning. */
+    std::pair<String, bool> subLine (Page which) const
     {
         auto& engine = stage.engine;
-        auto* p = stage.player();
-        auto* m = stage.instrument();
 
-        if (stage.tab == mainTab)
-        {
-            if (which == Page::mix)
-                return { "Every channel", false, false };
+        if (which == Page::mix)
+            return { "Every channel", false };
 
-            return { engine.mainOutput >= 0 ? Engine::outputName (engine.mainOutput).upToFirstOccurrenceOf (" (", false, false) : String ("Off"), engine.mainOutput < 0, false };
-        }
-
-        if (p == nullptr || m == nullptr)
-            return { {}, false, false };
-
-        const auto why = needs::whatIsWrong (engine, *m);
-
-        switch (which)
-        {
-            case Page::input:
-            {
-                String text;
-
-                if (! m->hearsModule() && (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0)))
-                    text = m->midiInput.isEmpty() ? String ("No MIDI device") : m->midiInput == Member::everyMidiDevice ? String ("All MIDI devices") : m->midiInput + " (MIDI)";
-                else if (m->inputChannel < 0)
-                    text = "No input";
-                else if (m->takesPair() && m->inputRight >= 0 && (m->source || m->hearsModule()))
-                    text = engine.inputName (m->inputChannel) + " + " + String (m->inputRight + 1);
-                else
-                    text = engine.inputName (m->inputChannel);
-
-                return { text, why == needs::Why::input || why == needs::Why::midiDevice || why == needs::Why::deviceAway, false };
-            }
-
-            case Page::plugins:
-            {
-                const auto missing = why == needs::Why::missing || why == needs::Why::failed;
-                return { missing ? (m->plugin ? m->plugin->name : String()) + (why == needs::Why::missing ? " missing" : " failed") : needs::soundName (*m),
-                         why == needs::Why::plugin || missing, false };
-            }
-
-            case Page::mix:
-                return { p->mixIndex < 0 ? String ("No mix of their own") : words::mixOf (p->name), false, false };
-
-            case Page::output:
-            {
-                const auto ears = needs::ears (engine, *p);
-                const auto text = p->mixIndex < 0 ? String ("No mix of their own")
-                                : ears == needs::Ears::notChosen ? String ("No headphones")
-                                : p->mixOutput >= 0 ? Engine::outputName (p->mixOutput).upToFirstOccurrenceOf (" (", false, false) : String ("Off");
-                return { text, ears != needs::Ears::fine, p->mixTooLoud };
-            }
-        }
-
-        return { {}, false, false };
+        return { engine.mainOutput >= 0 ? Engine::outputName (engine.mainOutput).upToFirstOccurrenceOf (" (", false, false) : String ("Off"), engine.mainOutput < 0 };
     }
 
     void mouseDown (const MouseEvent& e) override
     {
+        const auto at = e.getPosition();
+
         for (const auto& chip : chips)
-            if (chip.area.contains (e.getPosition()))
+            if (chip.area.contains (at))
             {
                 if (e.mods.isPopupMenu())
                     return showChipMenu (chip.id);
 
-                if (e.getNumberOfClicks() == 2)   // (double-click a standby chip: Make live, Design/10 4.2)
+                if (chip.pill.contains (at))
+                    return stage.setState (chip.id, true);
+
+                if (e.getNumberOfClicks() == 2)   // (double-click a standby chip: Make live)
                 {
                     if (auto* c = stage.engine.find (chip.id); c != nullptr && c->standby)
                         stage.setState (chip.id, true);
@@ -723,11 +656,18 @@ public:
                 return stage.chooseInstrument (chip.id);
             }
 
-        if (plusChip.contains (e.getPosition()) && stage.tab > 0)
+        if (plusChip.contains (at) && stage.tab > 0)
             return stage.showAttachMenu (stage.tab, this);
 
+        if (advanced.contains (at) && stage.tab > 0)
+            return stage.showAdvanced (this);
+
+        for (const auto& c : counters)
+            if (c.area.contains (at))
+                return;
+
         for (const auto& item : items)
-            if (item.area.contains (e.getPosition()))
+            if (item.area.contains (at))
                 return stage.showPage (item.page);
     }
 
@@ -765,7 +705,7 @@ public:
 
             auto& stage = safe->stage;
 
-            if (chosen == rename)        { stage.chooseInstrument (id); stage.showPage (Page::input); }
+            if (chosen == rename)        stage.renameInstrument (id);
             else if (chosen == live)     stage.setState (id, true);
             else if (chosen == standby)  stage.setState (id, false);
             else if (chosen == remove)   stage.askToRemove (id);
@@ -776,191 +716,561 @@ public:
     {
         String name, text;
         auto* p = stage.player();
+        const auto at = e.getPosition();
 
         for (const auto& chip : chips)
-            if (chip.area.contains (e.getPosition()))
+            if (chip.area.contains (at))
                 if (auto* c = stage.engine.find (chip.id))
                 {
                     name = stage.engine.instrumentName (*c);
-                    text = c->standby ? "On standby: loaded and silent. Click: see its input and plugin. Double-click: make it live."
-                         : c->type == InstrumentType::vocals ? String ("Click: see its input and plugin. A microphone is always live.")
-                         : String ("Live. Click: see its input and plugin. Right-click: rename, standby, remove.");
+                    text = chip.pill.contains (at) ? "Make live: " + p->name + " is heard on the " + needs::instrumentWords (stage.engine, *c) + ", and the one live now goes on standby."
+                         : c->standby ? String ("On standby: loaded and silent. Click: see its chain. Live: make it the one heard.")
+                         : c->type == InstrumentType::vocals ? String ("Click: see its chain. A microphone is always live.")
+                         : String ("Live. Click: see its chain. Right-click: rename, standby, remove.");
                 }
 
-        if (plusChip.contains (e.getPosition()) && p != nullptr)
+        if (plusChip.contains (at) && p != nullptr)
         {
             name = "Add";
-            text = "Add an instrument or microphone for " + p->name;
+            text = "Add an instrument or microphone for " + p->name + ".";
         }
 
+        if (advanced.contains (at) && p != nullptr)
+        {
+            name = "Advanced";
+            text = "Rename, standby, the MIDI monitor, keep a copy of " + p->name + ", remove.";
+        }
+
+        for (const auto& c : counters)
+            if (c.area.contains (at))
+                name = c.name, text = c.help;
+
         for (const auto& item : items)
-            if (item.area.contains (e.getPosition()))
+            if (item.area.contains (at))
             {
-                const auto key = item.page == Page::input ? " (I)" : item.page == Page::plugins ? " (P)" : item.page == Page::mix ? " (X)" : " (O)";
-                name = item.page == Page::input ? "Input" : item.page == Page::plugins ? "Plugins" : item.page == Page::mix ? "Mix" : "Output";
-                text = stage.tab == mainTab ? (item.page == Page::mix ? String ("Every channel's level and pan in the Main mix.") : String ("Where the room's speakers are plugged in, and how loud."))
-                     : item.page == Page::input ? String ("Where this instrument comes in.")
-                     : item.page == Page::plugins ? String ("This instrument's plugin: its amp, kit or sound.")
-                     : item.page == Page::mix && p != nullptr ? "What " + p->name + " hears in their headphones."
-                     : p != nullptr ? "Where " + p->name + "'s headphones are plugged in, and how loud." : String();
-                text << key;
+                name = item.page == Page::mix ? "Mix" : "Speakers output";
+                text = item.page == Page::mix ? String ("Every channel's level and pan in the Main mix. (X)") : String ("Where the room's speakers are plugged in, and how loud. (O)");
             }
 
-        getProperties().set (ui::helpNameId, name);
-        getProperties().set (ui::helpTextId, text);
+        setTip (name, text);
     }
 
     StageTabs& stage;
 };
 
 //==============================================================================
-/** The line under the page row while the chosen chip is on standby (the beginner-advocate's MUST 4, 2026-12-17). */
-class StageTabs::StandbyBar final : public Component
+namespace
+{
+/** A block of the chain: a dark card; the chosen one outlined white. */
+void drawBlock (Graphics& g, Rectangle<int> area, bool chosen, bool over, bool dashed = false, Colour dashColour = pt::warn)
+{
+    const auto box = area.toFloat();
+
+    if (chosen)
+    {
+        g.setColour (Colours::white.withAlpha (0.10f));
+        g.fillRoundedRectangle (box.expanded (4.0f), pt::cornerCard + 3.0f);
+    }
+
+    g.setColour (over ? pt::bg5 : pt::bg4);
+    g.fillRoundedRectangle (box, pt::cornerCard);
+
+    if (dashed)
+    {
+        Path outline;
+        outline.addRoundedRectangle (box.reduced (1.0f), pt::cornerCard);
+        const float dashes[] { 5.0f, 4.0f };
+        PathStrokeType (1.5f).createDashedStroke (outline, outline, dashes, 2);
+        g.setColour (dashColour);
+        g.fillPath (outline);
+    }
+
+    if (chosen)
+    {
+        g.setColour (pt::text1);
+        g.drawRoundedRectangle (box.reduced (1.0f), pt::cornerCard, 2.0f);
+    }
+}
+
+void drawSmallLabel (Graphics& g, const String& text, Rectangle<int> area, Colour colour, Justification j = Justification::centredLeft)
+{
+    pt::drawLabel (g, text, area, colour, j, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f));
+}
+
+/** A wire with an arrowhead at its end. */
+void drawWire (Graphics& g, const Path& path, Point<float> end, float angle, Colour colour, bool dashed)
+{
+    Path stroke;
+
+    if (dashed)
+    {
+        const float dashes[] { 6.0f, 4.0f };
+        PathStrokeType (1.5f).createDashedStroke (stroke, path, dashes, 2);
+    }
+    else
+    {
+        PathStrokeType (1.5f).createStrokedPath (stroke, path);
+    }
+
+    g.setColour (colour);
+    g.fillPath (stroke);
+    Path head;
+    head.addTriangle (0.0f, 0.0f, -8.0f, -4.5f, -8.0f, 4.5f);
+    g.fillPath (head, AffineTransform::rotation (angle).translated (end));
+}
+
+/** "1-2", "9", "" for off: an output code in the fewest words. */
+String pairText (int code)
+{
+    if (code < 0)
+        return {};
+
+    const auto first = Engine::firstChannelOf (code) + 1;
+    return Engine::isStereoOutput (code) ? String (first) + "-" + String (first + 1) : String (first);
+}
+
+/** The number of an input as the interface prints it ("2"), or its name ("EFNOTE 1") for another device; "" for none. */
+String inputNumber (const Engine& engine, const Member& m)
+{
+    if (m.inputChannel < 0)
+        return {};
+
+    auto text = engine.inputName (m.inputChannel);
+
+    if (text.startsWith ("Input "))
+        text = text.fromFirstOccurrenceOf ("Input ", false, false);
+
+    if (m.takesPair() && m.inputRight >= 0 && (m.source || m.hearsModule()))
+        text << "+" << String (m.inputRight + 1);
+
+    return text;
+}
+}
+
+//==============================================================================
+/** THE CHAIN (Design/10 Revision E1 and E2): the chosen instrument's signal path, drawn. INPUT > AMP (DI, its plugin, or ?)
+    > the mute node > a fork to SPEAKERS OUTPUT and the player's OUTPUT. A click on a block shows its panel under the chain
+    (the notch points at it); the mute node is Mute for everyone; Speakers output goes to the Main mix tab. The room between
+    the amp and the mute node is kept for the effects blocks (not in the engine yet: nothing is drawn there but the wire). */
+class StageTabs::ChainView final : public pt::Tipped
 {
 public:
-    explicit StandbyBar (StageTabs& s)  : stage (s)
-    {
-        live.text = "Make live";
-        live.onClick = [this] { if (auto* m = stage.instrument()) stage.setState (m->id, true); };
-        addAndMakeVisible (live);
-    }
+    explicit ChainView (StageTabs& s)  : stage (s)   { setRepaintsOnMouseActivity (true); }
 
-    String text;
-    pt::Button live;
+    static constexpr int notchGap = 18;
+    Rectangle<int> panel, inputBox, ampBox, speakersBox, outputBox;
+    Rectangle<float> node;
+    float shownLevel = -1.0f;
+    bool shownClip = false;
 
-    void paint (Graphics& g) override
-    {
-        auto r = getLocalBounds().reduced (16, 4);
-        g.setColour (pt::bg4);
-        g.fillRoundedRectangle (r.toFloat(), pt::cornerControl);
-        r.reduce (14, 0);
-        drawDot (g, { (float) r.getX() + 4.0f, (float) r.getCentreY() }, pt::text3, 7.0f);
-        g.setColour (pt::text1);
-        g.setFont (pt::body());
-        g.drawText (text, r.withTrimmedLeft (16).withTrimmedRight (live.getWidth() + 12), Justification::centredLeft, true);
-    }
+    enum class Part { none, input, amp, mute, speakers, output };
 
     void resized() override
     {
-        live.setBounds (getLocalBounds().reduced (16, 4).reduced (8, 3).removeFromRight (jmax (110, live.idealWidth())));
+        panel = getLocalBounds().withTrimmedBottom (notchGap);
+        const auto k = jlimit (0.80f, 1.0f, (float) panel.getWidth() / 1392.0f);
+        auto inner = panel.reduced (roundToInt (28 * k), 0);
+        const auto blockH = jmin (132, panel.getHeight() - 64);
+        const auto y = panel.getCentreY() - blockH / 2 - 4;
+        inputBox = { inner.getX(), y, roundToInt (150 * k), blockH };
+        ampBox = { inputBox.getRight() + roundToInt (108 * k), y, roundToInt (232 * k), blockH };
+        const auto outW = roundToInt (262 * k), gap = 13;
+        const auto outH = (panel.getHeight() - 3 * gap) / 2;
+        speakersBox = { inner.getRight() - outW, panel.getY() + gap, outW, outH };
+        outputBox = speakersBox.translated (0, outH + gap);
+        node = Rectangle<float> (52.0f, 52.0f).withCentre ({ (float) speakersBox.getX() - 116.0f * k, (float) panel.getCentreY() });
+    }
+
+    Part partAt (Point<int> p) const
+    {
+        if (inputBox.contains (p))                                            return Part::input;
+        if (ampBox.contains (p))                                              return Part::amp;
+        if (node.expanded (4.0f).contains (p.toFloat()))                      return Part::mute;
+        if (speakersBox.contains (p))                                         return Part::speakers;
+        if (outputBox.contains (p))                                           return Part::output;
+        return Part::none;
+    }
+
+    Rectangle<int> chosenBox() const
+    {
+        switch (stage.page)
+        {
+            case Page::input:    return inputBox;
+            case Page::plugins:  return ampBox;
+            case Page::mix:
+            case Page::output:   return outputBox;
+        }
+
+        return {};
+    }
+
+    void tick()
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr || ! isVisible())
+            return;
+
+        const auto level = pt::meterAt (m->standby ? 0.0f : stage.midiPlayed (*m) ? m->sendLevel : m->inputLevel);
+
+        if (std::abs (level - shownLevel) > 0.004f || shownClip != m->inputClipped)
+        {
+            shownLevel = level;
+            shownClip = m->inputClipped;
+            repaint (inputBox.expanded (4, 40));
+        }
+    }
+
+    void paint (Graphics& g) override
+    {
+        auto* m = stage.instrument();
+        auto* p = stage.player();
+
+        if (m == nullptr || p == nullptr)
+            return;
+
+        auto& engine = stage.engine;
+        g.setColour (Colour (0xff1e1e1e));
+        g.fillRoundedRectangle (panel.toFloat(), pt::cornerCard + 2.0f);
+        g.setColour (pt::line);
+        g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), pt::cornerCard + 2.0f, 1.0f);
+
+        // the notch: the panel under the chain points at the block it shows
+        {
+            const auto x = (float) chosenBox().getCentreX();
+            const auto bottom = (float) getHeight();
+            Path notch;
+            notch.addTriangle (x - 14.0f, bottom + 0.5f, x + 14.0f, bottom + 0.5f, x, bottom - 10.0f);
+            g.setColour (pt::bg3);
+            g.fillPath (notch);
+        }
+
+        const auto mouse = getMouseXYRelative();
+        const auto hovered = isMouseOver() ? partAt (mouse) : Part::none;
+        const auto standby = m->standby;
+
+        if (standby)
+            g.beginTransparencyLayer (0.45f);
+
+        // the wires: input > amp > (the effects' place) > the mute node > the two outputs
+        const auto cy = (float) inputBox.getCentreY();
+        const auto wire = pt::text3.withAlpha (0.8f);
+        {
+            Path a;
+            a.startNewSubPath ((float) inputBox.getRight(), cy);
+            a.lineTo ((float) ampBox.getX() - 2.0f, cy);
+            drawWire (g, a, { (float) ampBox.getX() - 2.0f, cy }, 0.0f, wire, false);
+            Path b;
+            b.startNewSubPath ((float) ampBox.getRight(), cy);
+            b.lineTo (node.getX() - 2.0f, node.getCentreY());
+            drawWire (g, b, { node.getX() - 2.0f, node.getCentreY() }, 0.0f, wire, false);
+        }
+
+        for (const auto* box : { &speakersBox, &outputBox })
+        {
+            const auto from = Point<float> (node.getRight(), node.getCentreY());
+            const auto to = Point<float> ((float) box->getX() - 2.0f, (float) box->getCentreY());
+            Path f;
+            f.startNewSubPath (from);
+            f.cubicTo (from.x + (to.x - from.x) * 0.45f, from.y, from.x + (to.x - from.x) * 0.45f, to.y, to.x, to.y);
+            drawWire (g, f, to, 0.0f, m->muted ? pt::mute : wire, m->muted);
+        }
+
+        paintInput (g, *m, hovered == Part::input);
+        paintAmp (g, *m, hovered == Part::amp);
+
+        // the mute node: a plain speaker; crossed and blue when muted for everyone
+        g.setColour (m->muted ? pt::mute : hovered == Part::mute ? pt::bg5 : pt::bg4);
+        g.fillEllipse (node);
+        g.setColour (m->muted ? pt::mute.brighter (0.3f) : pt::line2);
+        g.drawEllipse (node.reduced (0.75f), 1.5f);
+        pt::drawIcon (g, m->muted ? pt::Icon::speakerMuted : pt::Icon::speakerOn, node.withSizeKeepingCentre (24.0f, 24.0f), m->muted ? pt::bg0 : pt::text1, 1.6f);
+
+        if (m->muted)
+        {
+            const auto under = Rectangle<float> (node.getCentreX() - 50.0f, node.getBottom() + 8.0f, 100.0f, 16.0f).toNearestInt();
+            drawSmallLabel (g, "Muted", under, pt::mute, Justification::centred);
+        }
+
+        // SPEAKERS OUTPUT: the instrument's Main mix level, and where the speakers are (set on the Main mix tab)
+        {
+            drawBlock (g, speakersBox, false, hovered == Part::speakers);
+            auto r = speakersBox.reduced (16, 10);
+            drawSmallLabel (g, "Speakers output", r.removeFromTop (16), pt::text3);
+            auto right = r.removeFromRight (78);
+            const auto pair = pairText (engine.mainOutput);
+            auto socket = right.withSizeKeepingCentre (78, 26);
+            pt::drawIcon (g, pt::Icon::socket, socket.removeFromLeft (20).toFloat().withSizeKeepingCentre (17.0f, 17.0f), pair.isEmpty() ? pt::warn : pt::text1, 1.5f);
+            socket.removeFromLeft (6);
+            pt::drawLabel (g, pair.isEmpty() ? String ("Off") : pair, socket, pair.isEmpty() ? pt::warn : pt::text1, Justification::centredLeft, pt::numbers (15.0f, ui::Weight::bold));
+            pt::drawIcon (g, pt::Icon::speaker, r.removeFromLeft (34).toFloat().withSizeKeepingCentre (26.0f, 30.0f), pt::text1, 1.5f);
+            r.removeFromLeft (12);
+            drawSmallLabel (g, "Main mix", r.removeFromTop (16), pt::text2);
+            pt::drawValue (g, ChannelStrip::decibels (m->gainDb, false), "dB", r, Justification::left, pt::numbers (22.0f, ui::Weight::medium));
+        }
+
+        // <PLAYER>'S OUTPUT: their headphones, the level, and the sockets they play from
+        {
+            drawBlock (g, outputBox, chosenBox() == outputBox, hovered == Part::output);
+            auto r = outputBox.reduced (16, 10);
+            drawSmallLabel (g, p->name + "'s output", r.removeFromTop (16), stage.colourOf (*p));
+            const auto [problem, colour] = outputProblem (*p);
+            const auto off = p->mixOutput < 0 || p->mixIndex < 0;
+            auto right = r.removeFromRight (80);
+            const auto tight = outputBox.getHeight() < 76;   // (a short chain, at 1240 x 760: the problem runs along the top, where HEADPHONES is, the sockets under it)
+
+            if (! off)
+            {
+                auto pill = right.withSizeKeepingCentre (80, problem.isEmpty() ? 34 : 26).translated (0, problem.isEmpty() ? 0 : tight ? 9 : -8);
+                g.setColour (pt::bg2);
+                g.fillRoundedRectangle (pill.toFloat(), pt::cornerControl);
+                g.setColour (pt::line2);
+                g.drawRoundedRectangle (pill.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
+                auto in = pill.reduced (9, 0);
+                pt::drawIcon (g, pt::Icon::socket, in.removeFromLeft (18).toFloat().withSizeKeepingCentre (16.0f, 16.0f), problem.isEmpty() ? pt::text1 : colour, 1.5f);
+                in.removeFromLeft (6);
+                const auto pair = stage.outputPair (*p);
+                pt::drawLabel (g, pair, in, problem.isEmpty() ? pt::text1 : colour, Justification::centredLeft, pt::numbers (15.0f, ui::Weight::bold));
+
+                if (problem.isNotEmpty())
+                {
+                    g.setColour (colour);
+                    g.drawLine ((float) in.getX(), (float) in.getCentreY(), (float) in.getX() + (float) pt::width (pt::numbers (15.0f, ui::Weight::bold), pair), (float) in.getCentreY(), 1.5f);
+                }
+            }
+
+            if (problem.isNotEmpty() && ! tight)
+            {
+                // (right-aligned under the sockets, and as wide as its words need: "Not connected" is wider than the pill)
+                const auto w = 18 + pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), problem.toUpperCase());
+                const auto y = right.getCentreY() - 8 + (off ? 0 : 16);
+                auto l = Rectangle<int> (right.getRight() + 4 - w, y, w, 16);
+                drawDot (g, { (float) l.getX() + 3.0f, (float) l.getCentreY() }, colour, 7.0f);
+                drawSmallLabel (g, problem, l.withTrimmedLeft (12), colour);
+            }
+
+            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (34).toFloat().withSizeKeepingCentre (28.0f, 28.0f), off ? pt::warn : pt::text1, 1.5f);
+            r.removeFromLeft (12);
+            if (tight && problem.isNotEmpty())
+            {
+                auto l = r.removeFromTop (16).withRight (right.getRight());
+                drawDot (g, { (float) l.getX() + 3.0f, (float) l.getCentreY() }, colour, 7.0f);
+                g.setColour (colour);
+                g.setFont (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f));
+                g.drawFittedText (problem.toUpperCase(), l.withTrimmedLeft (12).withTrimmedRight (4), Justification::centredLeft, 1, 0.55f);
+            }
+            else
+            {
+                drawSmallLabel (g, "Headphones", r.removeFromTop (16), pt::text2);
+            }
+
+            pt::drawValue (g, ChannelStrip::decibels (p->mixLevelDb, false), "dB", r, Justification::left, pt::numbers (22.0f, ui::Weight::medium), p->mixTooLoud ? pt::warn : pt::text1);
+        }
+
+        if (standby)
+            g.endTransparencyLayer();
+    }
+
+    /** What is wrong with where the player's headphones play, in a word or two, and its colour; empty when nothing is. */
+    std::pair<String, Colour> outputProblem (const Member& p) const
+    {
+        if (p.mixIndex < 0)        return { "No mix", pt::text3 };
+        if (p.mixOutput < 0)       return { "Off", pt::warn };
+        if (! stage.engine.outputChoices().contains (p.mixOutput))   return { "Not connected", pt::warn };
+        return { {}, {} };
+    }
+
+    void paintInput (Graphics& g, const Member& m, bool over)
+    {
+        auto& engine = stage.engine;
+        const auto midi = stage.midiPlayed (m);
+        drawBlock (g, inputBox, chosenBox() == inputBox, over);
+        auto r = inputBox.reduced (14, 12);
+        auto top = r.removeFromTop (16);
+        drawSmallLabel (g, "Input", top, pt::text3);
+
+        if (! midi)
+            drawDot (g, { (float) top.getRight() - 4.0f, (float) top.getCentreY() }, m.inputClipped ? pt::meterClip : pt::rec.withAlpha (0.28f), 12.0f);
+
+        // the meter, at the right: what comes in (a MIDI instrument: the sound after its plugin)
+        auto meter = r.removeFromRight (8).withTrimmedTop (12);
+        pt::drawMeter (g, meter.toFloat(), jmax (0.0f, shownLevel), true);
+        r.removeFromRight (8);
+        r.removeFromTop (10);
+        pt::drawIcon (g, midi ? pt::Icon::midi : pt::Icon::socket, r.removeFromTop (30).withWidth (30).toFloat(), pt::text1, 1.6f);
+        const auto number = midi ? String ("MIDI") : inputNumber (engine, m);
+        const auto font = pt::numbers (jmin (number.length() > 3 ? 20.0f : 34.0f, (float) r.getHeight() + 4.0f), ui::Weight::medium);   // (a short chain: the number fits under the icon)
+        g.setColour (number.isEmpty() ? pt::warn : pt::text1);
+        g.setFont (font);
+        g.drawFittedText (number.isEmpty() ? String::fromUTF8 ("\xe2\x80\x93") : number, r, Justification::bottomLeft, 1, 0.7f);
+
+        // a problem, under the block
+        String problem;
+        auto colour = pt::warn;
+        const auto why = needs::whatIsWrong (engine, m);
+
+        if (! midi && m.inputClipped)               { problem = "Clipped"; colour = pt::rec; }
+        else if (why == needs::Why::input)          problem = "No input";
+        else if (why == needs::Why::midiDevice)     problem = "No device";
+        else if (why == needs::Why::deviceAway)     problem = "Not connected";
+
+        if (problem.isNotEmpty())
+        {
+            const auto w = 20 + pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), problem.toUpperCase());
+            auto line = Rectangle<int> (inputBox.getCentreX() - w / 2, inputBox.getBottom() + 10, w, 16);
+            drawDot (g, { (float) line.getX() + 4.0f, (float) line.getCentreY() }, colour, 8.0f);
+            drawSmallLabel (g, problem, line.withTrimmedLeft (14), colour);
+        }
+    }
+
+    void paintAmp (Graphics& g, const Member& m, bool over)
+    {
+        auto& engine = stage.engine;
+        const auto noSound = ! m.plugin && ! needs::isDirect (m);
+        drawBlock (g, ampBox, chosenBox() == ampBox, over, noSound);
+        auto r = ampBox.reduced (26, 18);
+        const auto why = needs::whatIsWrong (engine, m);
+        const auto roomy = r.getHeight() >= 88;   // (a short chain, at 1240 x 760: the big word and its line, no icon over them)
+
+        if (noSound)   // a MIDI instrument with no plugin: no sound yet
+        {
+            pt::drawLabel (g, "?", r.removeFromTop (r.getHeight() - 24), pt::warn, Justification::centredLeft, pt::font (40.0f, ui::Weight::bold));
+            pt::drawLabel (g, "No plugin", r, pt::warn, Justification::centredLeft, pt::font (13.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
+            return;
+        }
+
+        if (! m.plugin)   // DI: as it comes in, no amp
+        {
+            if (roomy)
+            {
+                pt::drawIcon (g, pt::Icon::diBox, r.removeFromTop (30).withWidth (30).toFloat(), pt::text1, 1.6f);
+                r.removeFromTop (8);
+            }
+
+            pt::drawLabel (g, "DI", r.removeFromTop (r.getHeight() - 26), pt::text1, Justification::bottomLeft, pt::font (34.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+            auto line = r.withTrimmedTop (4);
+            pt::drawIcon (g, pt::Icon::wave, line.removeFromLeft (34).toFloat().withSizeKeepingCentre (34.0f, 18.0f), pt::text2, 1.5f);
+            line.removeFromLeft (8);
+            g.setColour (pt::text2);
+            g.setFont (pt::font (13.0f, ui::Weight::medium));
+            g.drawText ("plain " + needs::instrumentWords (engine, m), line, Justification::centredLeft, true);
+            return;
+        }
+
+        const auto amp = (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && ! m.isInstrumentPlugin();
+        if (roomy)
+        {
+            pt::drawIcon (g, amp ? pt::Icon::amp : pt::Icon::module, r.removeFromTop (30).withWidth (30).toFloat(), pt::text1, 1.6f);
+            r.removeFromTop (8);
+        }
+
+        pt::drawLabel (g, amp ? "Amp" : "Plugin", r.removeFromTop (r.getHeight() - 26), pt::text1, Justification::bottomLeft, pt::font (amp ? 34.0f : 28.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+        const auto broken = why == needs::Why::missing || why == needs::Why::failed;
+        g.setColour (broken ? pt::warn : pt::text2);
+        g.setFont (pt::font (13.0f, ui::Weight::medium));
+        g.drawText (m.plugin->name + (why == needs::Why::missing ? " (missing)" : why == needs::Why::failed ? " (failed)" : m.loading ? String::fromUTF8 (" \xe2\x80\xa6") : String()),
+                    r.withTrimmedTop (4), Justification::centredLeft, true);
+    }
+
+    String getTooltip() override
+    {
+        auto* m = stage.instrument();
+        auto* p = stage.player();
+
+        if (m == nullptr || p == nullptr)
+            return {};
+
+        auto& engine = stage.engine;
+        const auto what = needs::instrumentWords (engine, *m);
+
+        switch (partAt (getMouseXYRelative()))
+        {
+            case Part::input:
+                return stage.midiPlayed (*m) ? "Input: the MIDI device the " + what + (needs::isMany (engine, *m) ? " are" : " is") + " played from. Click to choose it."
+                                             : (m->inputChannel >= 0 ? engine.inputName (m->inputChannel) : String ("No input")) + ": where the " + what + " comes in, and how loud. Click to choose it and see the level.";
+            case Part::amp:
+                if (! m->plugin)
+                    return needs::isDirect (*m) ? "DI: the " + what + " as it comes in, no amp. Click to switch to AMP."
+                                                : "No plugin: " + needs::possessive (engine, *m) + " make no sound until one is chosen. Click to choose.";
+                return m->plugin->name + ": the " + what + "'s sound. Click to see it here.";
+            case Part::mute:
+                return m->muted ? "Muted for everyone: nobody hears the " + what + ". Click to unmute. (M)"
+                                : "Mute for everyone: nobody hears the " + what + ", in the room or in any headphones. (M)";
+            case Part::speakers:
+                return "Speakers output: the " + what + " in the Main mix, " + ChannelStrip::decibels (m->gainDb) + ". The speakers and every level are set on the Main mix tab. Click to go there.";
+            case Part::output:
+            {
+                const auto [problem, colour] = outputProblem (*p);
+                ignoreUnused (colour);
+                return p->name + "'s output: their headphones" + (p->mixOutput >= 0 ? ", on outputs " + stage.outputPair (*p) : String()) + ", at " + ChannelStrip::decibels (p->mixLevelDb) + "."
+                     + (problem == "Off" ? " Off: " + p->name + " hears nothing." : problem == "Not connected" ? " Those outputs are not on the audio device in use." : String())
+                     + " Click: choose the sockets, and their mix.";
+            }
+            case Part::none:  break;
+        }
+
+        return {};
+    }
+
+    void mouseMove (const MouseEvent&) override   { setTip ({}, getTooltip()); }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (e.mouseWasDraggedSinceMouseDown() || e.mods.isPopupMenu())
+            return;
+
+        auto* m = stage.instrument();
+
+        if (m == nullptr)
+            return;
+
+        switch (partAt (e.getPosition()))
+        {
+            case Part::input:     stage.showPage (Page::input); break;
+            case Part::amp:       stage.showPage (Page::plugins); break;
+            case Part::mute:      stage.toggleMute (m->id); break;
+            case Part::speakers:  stage.showTab (mainTab); break;
+            case Part::output:    stage.showPage (Page::output); break;
+            case Part::none:      break;
+        }
     }
 
     StageTabs& stage;
 };
 
 //==============================================================================
-/** INPUT (Design/10 4.3): where the chosen instrument comes in, what arrives, and the instrument's own settings. */
-class StageTabs::InputPage final : public Component
+/** THE INPUT PANEL (Design/10 Revision E1, simple-sam-input.png): the input chooser, a wide meter with AIM and the CLIP
+    light, and a drawing of the interface's input (its socket, INST, GAIN). A MIDI instrument: the device chooser, its
+    sound after the plugin, and the MIDI monitor. Help is in hover tips. */
+class StageTabs::InputPage final : public pt::Tipped
 {
 public:
     explicit InputPage (StageTabs& s)  : stage (s)
     {
+        setRepaintsOnMouseActivity (true);
         field.onClick = [this] { if (auto* m = stage.instrument()) stage.showInputMenu (m->id, field); };
-        ui::setHelp (field, "Comes in on", "The socket on the audio interface it is plugged into, or the MIDI device it is played from.");
-
-        for (auto* b : { &pads, &pedal, &monitor, &choose })
-            b->upper = true;
-
-        pads.text = "Drum pads...";
-        pedal.text = "Hi-hat pedal...";
         monitor.text = "MIDI monitor...";
-        choose.text = "Choose a plugin";
-        pads.onClick = [this] { if (auto* m = stage.instrument(); m != nullptr && stage.onDrumNotes != nullptr) stage.onDrumNotes (m->id); };
-        pedal.onClick = [this] { if (stage.onHatPedal != nullptr) stage.onHatPedal(); };
         monitor.onClick = [this] { if (stage.onMidiMonitor != nullptr) stage.onMidiMonitor (&monitor); };
-        choose.onClick = [this] { stage.showPage (Page::plugins); };
-        module.text = "Kit module's own sound";
-        module.onClick = [this]
-        {
-            if (auto* m = stage.instrument())
-            {
-                if (stage.recording())
-                    return stage.say (words::notWhileRecording);
-
-                stage.engine.setModuleSound (*m, ! m->moduleSound);
-                stage.refresh();
-            }
-        };
-        ui::setHelp (module, "Kit module's own sound", "Hear the kit module's own sounds from its two inputs, in place of the plugin (which stays loaded).");
-
-        name.setFont (pt::body());
-        name.setColour (TextEditor::backgroundColourId, pt::bg0);
-        name.setColour (TextEditor::textColourId, pt::text1);
-        name.setColour (TextEditor::outlineColourId, pt::bg0);
-        name.setColour (TextEditor::focusedOutlineColourId, pt::text1);
-        name.setIndents (10, 8);
-        name.onReturnKey = [this] { commitName(); stage.grabKeyboardFocus(); };
-        name.onFocusLost = [this] { commitName(); };
-        name.onEscapeKey = [this] { shownName.clear(); fill(); stage.grabKeyboardFocus(); };
-        ui::setHelp (name, "Name", "What this instrument is called on its chip, its strips and the phones. Clear it to go back to the usual name.");
-
-        live.text = "Make live";
-        standby.text = "Put on standby";
-        standby.outlined = false;
-        remove.outlined = false;
-        live.onClick = [this] { if (auto* m = stage.instrument()) stage.setState (m->id, true); };
-        standby.onClick = [this] { if (auto* m = stage.instrument()) stage.setState (m->id, false); };
-        remove.onClick = [this] { if (auto* m = stage.instrument()) stage.askToRemove (m->id); };
-
-        for (auto* c : std::initializer_list<Component*> { &field, &pads, &pedal, &monitor, &module, &choose, &name, &live, &standby, &remove })
-            addChildComponent (c);
-
-        clipLight.onClick = [this] { clearClip(); };
-        addAndMakeVisible (clipLight);
+        ui::setHelp (monitor, "MIDI monitor", "Every note as it arrives from the MIDI device.");
+        addAndMakeVisible (field);
+        addChildComponent (monitor);
     }
-
-    /** The place of the Clip light, which paint() draws: a click puts the light out, and it has the help line. */
-    struct ClipLight final : public Component
-    {
-        std::function<void()> onClick;
-        void mouseDown (const MouseEvent&) override   { if (onClick != nullptr) onClick(); }
-    };
 
     pt::MenuField field;
-    pt::Button pads, pedal, monitor, choose, live, standby, remove;
-    pt::Switch module;
-    TextEditor name;
-    ClipLight clipLight;
-    String shownName;
-    Rectangle<int> left, right, meterArea, statusArea, gainArea, historyArea;
+    pt::Button monitor;
+    Rectangle<int> meterArea, aimArea, clipArea, card, socketArea, instArea, gainArea;
     ui::PeakHold hold;
     float level = 0.0f, held = 0.0f, loudest = -100.0f;
-    bool clipped = false, heard = false;
-    double heardAt = 0.0;
-    std::vector<float> history;       // the loudest of each half second, the last 30 seconds (the screen keeps it: nothing new in the engine)
-    float halfSecondPeak = 0.0f;
-    int halfSecondTicks = 0, historyFor = 0;
+    bool clipped = false;
+    int shownFor = 0;
 
-    /*  Played over MIDI, so the page says Played from and the bar is the sound after the plugin. A kit heard as its
-        module's own sound (Kit module's own sound: Member::hearsModule) is not: its plugin is loaded but silent, and
-        what is heard comes in on the module's input pair, so the page is an audio instrument's (Comes in on, Loudest).
-    */
-    bool midi() const
-    {
-        auto* m = stage.instrument();
-        return m != nullptr && ! m->hearsModule()
-            && (m->isInstrumentPlugin() || ((m->type == InstrumentType::drums || m->type == InstrumentType::keys) && ! m->plugin && m->inputChannel < 0));
-    }
+    static float position (float gain)   { return jlimit (0.0f, 1.0f, 1.0f + Decibels::gainToDecibels (gain, -100.0f) / 40.0f); }   // (-40 to 0 dB, as the mock-up's scale)
+    static float positionOfDb (float db) { return jlimit (0.0f, 1.0f, 1.0f + db / 40.0f); }
 
-    /*  The bar is what comes in on the instrument's input, before its plugin (Member::inputLevel; Design/10 4.3,
-        Phase 1b): every instrument that is not played over MIDI, a kit heard as its module included. A MIDI instrument
-        has no input to meter: its bar is the sound after the plugin (Member::sendLevel).
-    */
-    bool trueInput() const
-    {
-        return stage.instrument() != nullptr && ! midi();
-    }
+    bool midi() const          { auto* m = stage.instrument(); return m != nullptr && stage.midiPlayed (*m); }
+    bool trueInput() const     { return stage.instrument() != nullptr && ! midi(); }
+    bool hasInput() const      { auto* m = stage.instrument(); return trueInput() && m->inputChannel >= 0; }
 
-    bool hasInput() const    // ...and an input is chosen: the Aim here band and the words about the interface's Gain knob
-    {
-        auto* m = stage.instrument();
-        return trueInput() && m->inputChannel >= 0;
-    }
-
-    String caption() const   { return trueInput() ? "Loudest" : "Sound after the plugin"; }
-
-    /*  The Gain knob's name as it is printed on the interface ("Gain 1"; a pair has two). An input of a second device
-        has no number of the interface's: "the gain". */
     String gainName() const
     {
         auto* m = stage.instrument();
@@ -969,42 +1279,16 @@ public:
         if (m == nullptr || ! numbered (m->inputChannel))
             return "the gain";
 
-        const auto pair = m->takesPair() && numbered (m->inputRight) && (m->source || m->hearsModule());
-        return "Gain " + String (m->inputChannel + 1) + (pair ? " and Gain " + String (m->inputRight + 1) : String());
+        return "Gain " + String (m->inputChannel + 1);
     }
 
-    String gainWords() const   // the words in the box under the bar (hasInput)
-    {
-        auto* m = stage.instrument();
-        auto* p = stage.player();
-
-        if (m == nullptr || p == nullptr)
-            return {};
-
-        return "Turn " + gainName() + " on the front of the interface while " + p->name + " plays as loud as they will. Stop when the loudest notes land in AIM HERE. "
-               "If CLIP lights, turn it back a little and click the light to clear it. "
-             + (m->hearsModule() ? String ("The bar shows the kit module's own sound as it comes in. Live Room has no gain of its own for an input.")
-                : m->plugin ? "The bar shows the " + longName (stage.engine, *m).toLowerCase() + " as " + (needs::isMany (stage.engine, *m) ? "they come" : "it comes") + " in, before " + needs::soundName (*m) + ": nothing in the plugin moves it."
-                          : String ("Live Room has no gain of its own for an input."));
-    }
-
-    void clearClip()   // a click on the Clip light
+    void clearClip()
     {
         if (auto* m = stage.instrument())
             m->inputClipped = false;
 
         clipped = false;
-        repaint (meterArea.expanded (0, 40));
-    }
-
-    void commitName()
-    {
-        if (auto* m = stage.instrument(); m != nullptr && name.getText() != shownName)
-        {
-            stage.engine.setInstrumentName (*m, name.getText());
-            shownName.clear();
-            stage.refresh();
-        }
+        repaint();
     }
 
     void fill()
@@ -1014,53 +1298,22 @@ public:
         if (m == nullptr)
             return;
 
-        if (historyFor != m->id)
+        if (shownFor != m->id)
         {
-            historyFor = m->id;
-            history.clear();
-            clipped = heard = false;
+            shownFor = m->id;
+            clipped = false;
             loudest = -100.0f;
         }
 
         const auto isMidi = midi();
         field.text = isMidi ? (m->midiInput.isEmpty() ? String ("No MIDI device") : m->midiInput == Member::everyMidiDevice ? String ("All MIDI devices") : m->midiInput)
                    : m->inputChannel < 0 ? String ("No input")
-                   : m->takesPair() && m->inputRight >= 0 && (m->source || m->hearsModule()) ? stage.engine.inputName (m->inputChannel) + " + " + String (m->inputRight + 1)
-                   : stage.engine.inputName (m->inputChannel);
-        field.icon = isMidi ? pt::Icon::keys : pt::Icon::input;
+                   : "In " + inputNumber (stage.engine, *m);
+        field.icon = isMidi ? pt::Icon::midi : pt::Icon::socket;
         field.textColour = field.text.startsWith ("No ") ? pt::warn : pt::text1;
-        field.setVisible (true);
-        const auto drums = m->type == InstrumentType::drums;
-        pads.setVisible (drums && isSuperior (*m));
-        pedal.setVisible (drums && isSuperior (*m));
-        monitor.setVisible (isMidi || drums);
-        module.setVisible (drums && m->plugin.has_value());
-        module.on = m->moduleSound;
-        choose.setVisible (isMidi && ! m->plugin);
-
-        if (! name.hasKeyboardFocus (true))
-        {
-            const auto now = stage.engine.instrumentName (*m);
-
-            if (now != shownName)
-            {
-                shownName = now;
-                name.setText (now, false);
-            }
-        }
-
-        name.setVisible (true);
-        const auto vocals = m->type == InstrumentType::vocals;
-        live.setVisible (! vocals && m->standby);
-        standby.setVisible (! vocals && ! m->standby);
-        live.setEnabled (! stage.recording());
-        standby.setEnabled (! stage.recording());
-        remove.text = m->ownerId == 0 ? "Remove " + m->name + " from the band..." : "Remove " + stage.engine.instrumentName (*m) + "...";
-        remove.setVisible (true);
-        remove.setEnabled (! stage.recording());
-        ui::setHelp (clipLight, "Clip light", trueInput() ? "Lit after the sound coming in was too loud for the interface and distorted. Turn " + gainName() + " on the interface back a little, then click the light to clear it."
-                                                          : String ("Lit after the sound got too loud and distorted. Click to clear."));
-        ui::setHelp (remove, remove.text, m->ownerId == 0 ? "This is " + m->name + "'s first instrument: removing it removes " + m->name + " and everything of theirs." : "Removes this instrument; " + m->name + " keeps the rest.");
+        field.setTip (isMidi ? "Played from" : "Comes in on", isMidi ? "The MIDI device the " + needs::instrumentWords (stage.engine, *m) + " is played from. Click to choose."
+                                                                     : "The socket on the audio interface the " + needs::instrumentWords (stage.engine, *m) + " is plugged into. Click to choose.");
+        monitor.setVisible (isMidi || m->type == InstrumentType::drums);
         resized();
         repaint();
     }
@@ -1072,351 +1325,234 @@ public:
         if (m == nullptr || ! isVisible())
             return;
 
-        // what comes in, before the plugin; for an instrument played over MIDI, the sound after the plugin
         const auto input = trueInput();
         const auto now = m->standby ? 0.0f : input ? m->inputLevel : m->sendLevel;
-        const auto at = pt::meterAt (now);
+        const auto at = position (now);
         const auto peak = hold.update (at);
-        const auto db = Decibels::gainToDecibels (now, -100.0f);
-        loudest = jmax (loudest - 0.15f, db);   // (the big read-out falls back slowly)
+        loudest = jmax (loudest - 0.15f, Decibels::gainToDecibels (now, -100.0f));
 
-        // the Clip light: the input's own, kept by the engine from the samples as they came in (Member::inputClipped),
-        // so it is lit by the interface's input and by nothing the plugin or a level does
         if (const auto lit = input ? m->inputClipped : clipped || now >= 0.999f; lit != clipped)
         {
             clipped = lit;
-            repaint (meterArea.expanded (0, 40));
-        }
-
-        if (at > 0.2f)
-        {
-            heard = true;
-            heardAt = Time::getMillisecondCounterHiRes();
-        }
-
-        halfSecondPeak = jmax (halfSecondPeak, at);
-
-        if (++halfSecondTicks >= 15)
-        {
-            history.push_back (halfSecondPeak);
-
-            if (history.size() > 60)
-                history.erase (history.begin());
-
-            halfSecondPeak = 0.0f;
-            halfSecondTicks = 0;
-            repaint (historyArea);
+            repaint();
         }
 
         if (std::abs (at - level) > 0.002f || ! approximatelyEqual (peak, held))
         {
             level = at;
             held = peak;
-            repaint (meterArea.expanded (0, 40));
-            repaint (statusArea);
+            repaint (meterArea.expanded (2, 2));
         }
     }
 
     void resized() override
     {
-        auto r = getLocalBounds().reduced (16, 0).withTrimmedBottom (14);
-        right = r.removeFromRight (280);
-        r.removeFromRight (12);
-        left = r;
+        auto r = getLocalBounds();
+        const auto k = jlimit (0.78f, 1.0f, (float) r.getWidth() / 1392.0f);
+        auto row = r.reduced (roundToInt (40 * k), 0).withSizeKeepingCentre (r.getWidth() - roundToInt (80 * k), jmin (r.getHeight() - 40, 170));
+        field.setBounds (row.removeFromLeft (roundToInt (210 * k)).withSizeKeepingCentre (roundToInt (210 * k), 44));
+        row.removeFromLeft (roundToInt (60 * k));
+        const auto isMidi = midi();
+        card = isMidi ? Rectangle<int>() : row.removeFromRight (roundToInt (340 * k)).withSizeKeepingCentre (roundToInt (340 * k), jmin (row.getHeight(), 160));
 
-        auto l = left.reduced (16, 14);
-        l.removeFromTop (24);   // the instrument's name and LIVE
-        l.removeFromTop (6);
-        l.removeFromTop (20);   // COMES IN ON
-        auto fieldRow = l.removeFromTop (pt::controlHeight);
-        field.setBounds (fieldRow.removeFromLeft (220));
-        l.removeFromTop (24);
-
-        // the MIDI buttons in a row under the field
-        auto buttons = Rectangle<int>();
-
-        if (pads.isVisible() || pedal.isVisible() || monitor.isVisible() || choose.isVisible() || module.isVisible())
+        if (isMidi)
         {
-            buttons = l.removeFromTop (pt::controlHeight);
-            l.removeFromTop (22);
-
-            for (auto* b : { &choose, &pads, &pedal, &monitor })
-                if (b->isVisible())
-                {
-                    b->setBounds (buttons.removeFromLeft (b->idealWidth()));
-                    buttons.removeFromLeft (8);
-                }
-
-            if (module.isVisible())
-                module.setBounds (buttons.removeFromLeft (260));
+            auto b = row.removeFromRight (jmax (150, monitor.idealWidth())).withSizeKeepingCentre (jmax (150, monitor.idealWidth()), pt::controlHeight);
+            monitor.setBounds (b);
         }
 
-        meterArea = l.removeFromTop (30);
-        clipLight.setBounds (meterArea.withLeft (meterArea.getRight() - 40).withBottom (meterArea.getBottom() + 6).withTop (meterArea.getY() - 8));
-        l.removeFromTop (40);   // the scale and Aim here
-        gainArea = hasInput() ? l.removeFromTop (108) : l.removeFromTop (40);
-        l.removeFromTop (24);
+        row.removeFromRight (roundToInt (64 * k));
+        clipArea = row.removeFromRight (64).withSizeKeepingCentre (64, 64);
+        row.removeFromRight (24);
+        meterArea = row.withSizeKeepingCentre (row.getWidth(), 44);
+        aimArea = Rectangle<int> (meterArea.getX() + roundToInt (meterArea.getWidth() * positionOfDb (-18.0f)), meterArea.getY() - 36,
+                                  roundToInt (meterArea.getWidth() * (positionOfDb (-6.0f) - positionOfDb (-18.0f))), 30);
 
-        // the status line at the panel's foot, the last 30 seconds taking every pixel between (nothing floats in an
-        // empty half of the panel at 1440 x 900: step a's pictures). Too short for a graph: the status line only.
-        statusArea = l.removeFromBottom (22);
-        l.removeFromBottom (18);
-        historyArea = l.getHeight() >= 80 ? l : Rectangle<int>();
-
-        auto rr = right.reduced (16, 14);
-        rr.removeFromTop (24);   // THIS INSTRUMENT
-        rr.removeFromTop (20);   // NAME
-        name.setBounds (rr.removeFromTop (pt::controlHeight));
-        rr.removeFromTop (24 + 10 + 20 + 44 + 8);   // the line under it, SOUNDING, Live or Standby and its line (as paint draws them)
-        auto b = rr.removeFromTop (pt::controlHeight);
-        live.setBounds (b.withWidth (jmax (120, live.idealWidth())));
-        standby.setBounds (b.withWidth (jmax (150, standby.idealWidth())));
-        rr.removeFromTop (14);
-        remove.setBounds (rr.removeFromTop (pt::controlHeight).withWidth (jmin (rr.getWidth(), remove.idealWidth())));
+        if (! card.isEmpty())
+        {
+            auto c = card.reduced (24, 18);
+            const auto third = c.getWidth() / 3;
+            socketArea = c.removeFromLeft (third);
+            instArea = c.removeFromLeft (third);
+            gainArea = c;
+        }
     }
 
     void paint (Graphics& g) override
     {
         auto* m = stage.instrument();
-        auto* p = stage.player();
 
-        if (m == nullptr || p == nullptr)
+        if (m == nullptr)
             return;
 
-        pt::drawPanel (g, left);
-        pt::drawPanel (g, right);
-
-        auto l = left.reduced (16, 14);
-        auto head = l.removeFromTop (24);
-        const auto title = longName (stage.engine, *m).toUpperCase();
-        pt::drawLabel (g, title, head, pt::text1);
-        head.removeFromLeft (pt::width (pt::label(), title) + 14);
-        const auto liveNow = ! m->standby;
-        drawDot (g, { (float) head.getX() + 3.0f, (float) head.getCentreY() }, liveNow ? pt::ok : pt::text3);
-        pt::drawLabel (g, m->type == InstrumentType::vocals ? String ("Always live") : liveNow ? String ("Live") : String ("Standby"), head.withTrimmedLeft (12), liveNow ? pt::ok : pt::text3,
-                       Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
-
+        pt::drawPanel (g, getLocalBounds(), pt::bg3);
+        g.setColour (pt::line);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
         const auto isMidi = midi();
-        l.removeFromTop (6);
-        pt::drawLabel (g, isMidi ? "Played from" : "Comes in on", l.removeFromTop (20), pt::text1);
-        g.setColour (pt::text3);
-        g.setFont (pt::body());
-        const auto what = longName (stage.engine, *m).toLowerCase();
-        const auto is = needs::isMany (stage.engine, *m) ? " are" : " is";
-        g.drawText (isMidi ? "The MIDI device the " + what + is + " played from." : "The socket on the audio interface the " + what + is + " plugged into.",
-                    field.getBounds().withX (field.getRight() + 28).withRight (l.getRight() - 230), Justification::centredLeft, true);
 
-        // the read-out: Loudest (what comes in, before the plugin), or for a MIDI instrument the sound after the plugin
-        const auto readout = Rectangle<int> (l.getRight() - 220, field.getY() - 26, 220, 60);
-        pt::drawLabel (g, caption(), readout.withHeight (18), pt::text1, Justification::centredRight);
-        pt::drawValue (g, loudest <= -99.0f ? String::fromUTF8 ("\xe2\x80\x93") : String (loudest, 1), "dB", readout.withTrimmedTop (20), Justification::right, pt::big());
-
-        // the bar: -60 to 0 dB, a peak line, Aim here (-18 to -6) where the bar is what comes in, the latching Clip light
-        auto bar = meterArea.withTrimmedRight (44);
-        const auto clip = meterArea.withLeft (meterArea.getRight() - 34).withTrimmedTop (2);
+        // the meter: -40 to 0 dB; white, amber in the top 6 dB, red at the top
+        const auto bar = meterArea.toFloat();
         g.setColour (pt::meterWell);
-        g.fillRect (bar);
-
-        if (hasInput())
+        g.fillRoundedRectangle (bar, 3.0f);
+        const auto zone = [&] (float fromDb, float toDb, Colour c)
         {
-            const auto x1 = bar.getX() + roundToInt (bar.getWidth() * (1.0f - 18.0f / 60.0f)), x2 = bar.getX() + roundToInt (bar.getWidth() * (1.0f - 6.0f / 60.0f));
-            g.setColour (Colours::white.withAlpha (0.10f));
-            g.fillRect (Rectangle<int> (x1, bar.getY(), x2 - x1, bar.getHeight()));
+            const auto a = positionOfDb (fromDb), b = jmin (positionOfDb (toDb), level);
+
+            if (b > a)
+            {
+                g.setColour (c);
+                g.fillRect (bar.withLeft (bar.getX() + bar.getWidth() * a).withRight (bar.getX() + bar.getWidth() * b));
+            }
+        };
+        zone (-40.0f, -6.0f, Colour (0xffe9e9e9));
+        zone (-6.0f, -1.0f, pt::meterHot);
+        zone (-1.0f, 0.0f, pt::meterClip);
+
+        if (held > 0.005f)
+        {
+            g.setColour (pt::meterPeak);
+            g.fillRect (bar.getX() + bar.getWidth() * held - 1.0f, bar.getY(), 2.0f, bar.getHeight());
         }
 
-        pt::drawMeter (g, bar.reduced (0, 7).toFloat(), level, false, held);
+        g.setFont (pt::numbers (12.0f));
 
-        g.setFont (pt::numbers (10.5f));
-
-        for (const auto db : { -60, -48, -36, -24, -18, -12, -6, -3, 0 })
+        for (const auto db : { -40, -30, -20, -12, -6, 0 })
         {
-            const auto x = (float) bar.getX() + (float) bar.getWidth() * (1.0f + (float) db / 60.0f);
-            g.setColour (pt::tick);
-            g.fillRect (x, (float) bar.getBottom() + 2.0f, 1.0f, 4.0f);
+            const auto x = bar.getX() + bar.getWidth() * positionOfDb ((float) db);
             g.setColour (pt::text3);
-            g.drawText (String (db), Rectangle<float> (x - 16.0f, (float) bar.getBottom() + 7.0f, 32.0f, 14.0f), Justification::centred, false);
+            g.drawText (String (db), Rectangle<float> (x - 20.0f, bar.getBottom() + 12.0f, 40.0f, 16.0f), Justification::centred, false);
         }
 
-        if (hasInput())
+        if (hasInput())   // AIM: where the loudest notes should land (-18 to -6 dB)
         {
-            const auto x = (float) bar.getX() + (float) bar.getWidth() * (1.0f - 12.0f / 60.0f);
-            pt::drawLabel (g, "Aim here", Rectangle<float> (x - 50.0f, (float) bar.getBottom() + 24.0f, 100.0f, 14.0f).toNearestInt(), pt::text2, Justification::centred, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+            const auto a = aimArea.toFloat();
+            g.setColour (pt::text1);
+            g.fillRect (a.getX(), a.getBottom() - 2.0f, a.getWidth(), 2.0f);
+            g.fillRect (a.getX(), a.getY() + 8.0f, 2.0f, a.getHeight() - 8.0f);
+            g.fillRect (a.getRight() - 2.0f, a.getY() + 8.0f, 2.0f, a.getHeight() - 8.0f);
+            drawSmallLabel (g, "Aim", aimArea.withTrimmedBottom (4).withTrimmedTop (4), pt::text1, Justification::centred);
         }
 
-        g.setColour (clipped ? pt::meterClip : pt::rec.withAlpha (0.25f));
-        g.fillEllipse (clip.withSizeKeepingCentre (12, 12).translated (0, -6).toFloat());
-        pt::drawLabel (g, "Clip", clip.withTrimmedTop (16).withHeight (14).translated (0, 2).expanded (6, 0), pt::text3, Justification::centred, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
-
-        // where the gain is
-        if (hasInput())
+        // CLIP: lit after a sound too loud for the interface; a click puts it out
         {
-            auto box = gainArea;
+            const auto c = clipArea.toFloat();
+
+            if (clipped)
+            {
+                g.setColour (pt::meterClip.withAlpha (0.25f));
+                g.fillEllipse (c.expanded (6.0f));
+            }
+
+            g.setColour (clipped ? pt::meterClip : pt::rec.withAlpha (0.16f));
+            g.fillEllipse (c);
+            pt::drawLabel (g, "Clip", clipArea, clipped ? pt::text1 : pt::rec.withAlpha (0.55f), Justification::centred, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+        }
+
+        // the interface's input: its socket, INST and GAIN (a drawing: what to do on the front of the interface)
+        if (! card.isEmpty())
+        {
+            pt::drawPanel (g, card, pt::bg4);
             g.setColour (pt::line2);
-            g.drawRoundedRectangle (box.toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
-            box.reduce (16, 12);
-            pt::drawKnob (g, box.removeFromLeft (box.getHeight()).toFloat(), 0.62f, 0.0f, true);
-            box.removeFromLeft (18);
-            pt::drawLabel (g, "The gain is the knob on the interface", box.removeFromTop (22), pt::text1);
-            g.setColour (pt::text2);
-            g.setFont (pt::body());
-            g.drawFittedText (gainWords(), box, Justification::topLeft, 3, 1.0f);   // (wrapped, never squeezed into fewer lines)
-        }
-        else if (! isMidi)   // no input chosen: nothing comes in to show
-        {
-            g.setColour (pt::text3);
-            g.setFont (pt::body());
-            g.drawFittedText ("No input is chosen: choose the socket above, and the bar shows what comes in.", gainArea.withTrimmedLeft (2), Justification::centredLeft, 2);
-        }
-        else if (! m->plugin)
-        {
-            g.setColour (pt::warn);
-            g.setFont (pt::body());
-            g.drawText ("No sound yet: " + needs::possessive (stage.engine, *m) + " need" + (needs::isMany (stage.engine, *m) ? "" : "s") + " a plugin.", gainArea, Justification::centredLeft, true);
-        }
+            g.drawRoundedRectangle (card.toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+            const auto labelRow = [] (Rectangle<int> a) { return a.removeFromBottom (18); };
+            const auto instrument = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
 
-        // the last 30 seconds: the loudest of each half second
-        if (auto history30 = historyArea; ! history30.isEmpty())
-        {
-            pt::drawLabel (g, "The last 30 seconds", history30.removeFromTop (22), pt::text1);
-            history30.removeFromTop (4);
-            auto graph = history30;
+            auto s = socketArea;
+            const auto number = inputNumber (stage.engine, *m);
+            drawSmallLabel (g, number.isEmpty() ? String::fromUTF8 ("\xe2\x80\x93") : number, labelRow (s), pt::text1, Justification::centred);
+            const auto ring = s.withTrimmedBottom (24).toFloat().withSizeKeepingCentre (64.0f, 64.0f);
             g.setColour (pt::bg0);
-            g.fillRect (graph);
+            g.fillEllipse (ring);
+            g.setColour (pt::line2.brighter (0.2f));
+            g.drawEllipse (ring.reduced (1.0f), 3.0f);
+            g.drawEllipse (ring.withSizeKeepingCentre (14.0f, 14.0f), 2.0f);
 
-            if (hasInput())
-            {
-                const auto y1 = graph.getBottom() - graph.getHeight() * (1.0f - 6.0f / 60.0f), y2 = graph.getBottom() - graph.getHeight() * (1.0f - 18.0f / 60.0f);
-                g.setColour (Colours::white.withAlpha (0.06f));
-                g.fillRect (Rectangle<float> ((float) graph.getX(), y1, (float) graph.getWidth(), y2 - y1));
-            }
+            auto i = instArea;
+            drawSmallLabel (g, "Inst", labelRow (i), pt::text1, Justification::centred);
+            const auto key = i.withTrimmedBottom (24).toFloat().withSizeKeepingCentre (54.0f, 32.0f);
+            g.setColour (instrument ? pt::text1 : pt::bg5);
+            g.fillRoundedRectangle (key, 4.0f);
+            drawDot (g, key.getCentre(), instrument ? pt::ok : pt::textOff, 8.0f);
 
-            // its levels, as the bar's scale reads them, at its left edge, and the time along its foot
-            if (graph.getHeight() >= 120)
-            {
-                g.setFont (pt::numbers (10.5f));
+            auto gn = gainArea;
+            drawSmallLabel (g, "Gain", labelRow (gn), pt::text1, Justification::centred);
+            const auto knob = gn.withTrimmedBottom (24).toFloat().withSizeKeepingCentre (70.0f, 70.0f);
+            pt::drawKnob (g, knob, 0.62f, 0.0f, true);
 
-                for (const auto db : { 0, -12, -24, -36, -48 })
-                {
-                    const auto y = (float) graph.getBottom() - (float) graph.getHeight() * (1.0f + (float) db / 60.0f);
-                    g.setColour (Colours::white.withAlpha (0.05f));
-                    g.fillRect (Rectangle<float> ((float) graph.getX() + 34.0f, std::floor (y), (float) graph.getWidth() - 34.0f, 1.0f));
-                    g.setColour (pt::text3);
-                    g.drawText (db == 0 ? String ("0") : String::fromUTF8 ("\xe2\x88\x92") + String (-db),
-                                Rectangle<float> ((float) graph.getX() + 4.0f, y - (db == 0 ? 0.0f : 7.0f), 26.0f, 14.0f), Justification::centredRight, false);
-                }
-
-                g.setColour (pt::text3);
-                g.drawText ("30 s ago", graph.reduced (8, 6).removeFromBottom (14).withTrimmedLeft (30), Justification::centredLeft, false);
-                g.drawText ("now", graph.reduced (8, 6).removeFromBottom (14), Justification::centredRight, false);
-            }
-
-            if (history.size() > 1)
-            {
-                Path p;
-                const auto step = (float) graph.getWidth() / 59.0f;
-                auto x = (float) graph.getRight() - step * (float) (history.size() - 1);
-                p.startNewSubPath (x, (float) graph.getBottom());
-
-                for (auto v : history)
-                {
-                    p.lineTo (x, (float) graph.getBottom() - (float) graph.getHeight() * v);
-                    x += step;
-                }
-
-                p.lineTo (x - step, (float) graph.getBottom());
-                p.closeSubPath();
-                g.setColour (pt::bg5);
-                g.fillPath (p);
-                g.setColour (pt::text2);
-                g.strokePath (p, PathStrokeType (1.2f));
-            }
-            else
-            {
-                g.setColour (pt::text3);
-                g.setFont (pt::caption());
-                g.drawText ("What arrives is drawn here as it plays.", graph, Justification::centred, false);
-            }
+            if (clipped)   // turn it back a little
+                pt::drawIcon (g, pt::Icon::turnBack, Rectangle<float> (26.0f, 26.0f).withCentre ({ knob.getRight() + 2.0f, knob.getY() + 2.0f }), pt::meterClip, 1.8f);
         }
 
-        // the status line
-        {
-            // (nothing to meter, the box above says why: no input chosen, or a MIDI instrument with no plugin; "Play
-            // something" beside "No sound yet" would contradict it, the beginner-advocate's pass, 2026-12-17)
-            const auto nothingToMeter = ! m->standby && ! hasInput() && (! isMidi || ! m->plugin);
-            const auto recent = heard && Time::getMillisecondCounterHiRes() - heardAt < 4000.0;
-            const auto colour = m->standby ? pt::text3 : recent ? pt::ok : pt::warn;
-            const auto text = m->standby ? String ("On standby: nothing comes in until it is made live.")
-                            : recent ? String ("Sound is coming in.") : String ("Play something: the bar should move.");
-            if (! nothingToMeter)
-            {
-                drawDot (g, { (float) statusArea.getX() + 4.0f, (float) statusArea.getCentreY() }, colour, 8.0f);
-                g.setColour (colour);
-                g.setFont (pt::body());
-                g.drawText (text, statusArea.withTrimmedLeft (14), Justification::centredLeft, true);
-            }
-        }
-
-        // this instrument
-        auto rr = right.reduced (16, 14);
-        pt::drawLabel (g, "This instrument", rr.removeFromTop (24), pt::text1);
-        pt::drawLabel (g, "Name", rr.removeFromTop (20), pt::text1, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
-        rr.removeFromTop (pt::controlHeight);
-        g.setColour (pt::text3);
-        g.setFont (pt::caption());
-        g.drawText ("Clear it to go back to the usual name.", rr.removeFromTop (24), Justification::centredLeft, true);
-        rr.removeFromTop (10);
-        pt::drawLabel (g, "Sounding", rr.removeFromTop (20), pt::text1, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
-        auto state = rr.removeFromTop (44);
-
-        if (m->type == InstrumentType::vocals)
-        {
-            drawDot (g, { (float) state.getX() + 4.0f, (float) state.getY() + 9.0f }, pt::ok);
-            g.setColour (pt::text3);
-            g.setFont (pt::caption());
-            g.drawText (m->source ? "An audio source is always live." : "A microphone is always live.", state.withTrimmedLeft (14), Justification::topLeft, true);
-        }
-        else
-        {
-            const auto liveName = [this, m]
-            {
-                auto* owner = m->ownerId != 0 ? stage.engine.find (m->ownerId) : m;
-                auto* active = owner != nullptr ? stage.engine.activeInstrument (*owner) : nullptr;
-                return active != nullptr && active != m ? stage.engine.instrumentName (*active) : String();
-            }();
-
-            drawDot (g, { (float) state.getX() + 4.0f, (float) state.getY() + 9.0f }, m->standby ? pt::text3 : pt::ok);
-            pt::drawLabel (g, m->standby ? "Standby" : "Live", state.withHeight (18).withTrimmedLeft (14), m->standby ? pt::text3 : pt::ok, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
-            g.setColour (pt::text3);
-            g.setFont (pt::caption());
-            g.drawFittedText (m->standby ? (liveName.isNotEmpty() ? "Loaded and silent. Making it live puts the " + liveName.toLowerCase() + " on standby." : String ("Loaded and silent."))
-                                         : "Choosing another instrument puts this one on standby. It stays ready but silent.",
-                              state.withTrimmedTop (18), Justification::topLeft, 2);
-        }
-
-        if (stage.recording())
+        if (isMidi && ! m->plugin)
         {
             g.setColour (pt::warn);
-            g.setFont (pt::caption());
-            g.drawText (words::notWhileRecording, remove.getBounds().translated (0, pt::controlHeight + 6).withWidth (rr.getWidth()), Justification::centredLeft, true);
+            g.setFont (pt::body());
+            g.drawText ("No sound until a plugin is chosen", meterArea.translated (0, 54), Justification::centredLeft, true);
         }
+    }
+
+    String getTooltip() override
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr)
+            return {};
+
+        const auto at = getMouseXYRelative();
+        const auto what = needs::instrumentWords (stage.engine, *m);
+        const auto in = m->inputChannel >= 0 ? stage.engine.inputName (m->inputChannel) : String ("the input");
+
+        if (meterArea.expanded (0, 30).contains (at) || aimArea.contains (at))
+            return midi() ? "The " + what + "'s sound after its plugin: no input to meter, it is played over MIDI."
+                          : "What comes in on " + in + ", before the plugin. Play your loudest: the loudest notes should land in AIM.";
+
+        if (clipArea.contains (at))
+            return "Clip: lit when the sound coming in was too loud for the interface and distorted. Turn " + gainName() + " back a little, then click to clear it.";
+
+        if (socketArea.contains (at))
+            return in + " on the front of the interface: plug the " + what + " in here.";
+
+        if (instArea.contains (at))
+            return m->type == InstrumentType::guitar || m->type == InstrumentType::bass
+                 ? "INST: press it on the interface for a guitar or bass plugged straight in (if " + in + " has one)."
+                 : "INST: leave it off for a microphone or a line source.";
+
+        if (gainArea.contains (at))
+            return gainName().substring (0, 1).toUpperCase() + gainName().substring (1) + ", on the interface: turn it while playing your loudest, until the loudest notes land in AIM."
+                 + (clipped ? " Clip is lit: turn it back a little." : String());
+
+        return {};
+    }
+
+    void mouseMove (const MouseEvent&) override   { setTip ({}, getTooltip()); }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (clipArea.contains (e.getPosition()))
+            clearClip();
     }
 
     StageTabs& stage;
 };
 
 //==============================================================================
-/** PLUGINS (Design/10 4.4): the chain column (its input, its plugin, to the mixes) and the plugin itself (PlayerScreen). */
-class StageTabs::PluginsPage final : public Component
+/** THE AMP PANEL (Design/10 Revision E1, simple-mike-amp.png): AMP | DI (a guitar or bass), the plugin's name, Change,
+    presets ← name →, Open full size; under them the plugin's own window (PlayerScreen, which never leaves this panel).
+    DI: no plugin; the amp's settings are kept and AMP brings them back. A MIDI instrument with no plugin: the list to
+    choose one (the PlayerScreen's own list). */
+class StageTabs::PluginsPage final : public pt::Tipped
 {
 public:
     explicit PluginsPage (StageTabs& s, PlayerScreen& screen)  : stage (s), plugin (screen)
     {
-        addAndMakeVisible (plugin);   // (its one parent: it is shown and hidden with this page, never moved)
+        setRepaintsOnMouseActivity (true);
+        addAndMakeVisible (plugin);   // (its one parent: it is shown and hidden with this panel, never moved)
 
         change.text = "Change...";
+        change.outlined = false;
         change.onClick = [this] { plugin.showPluginList(); stage.refresh(); };
-        open.text = "Open full size";
-        open.icon = pt::Icon::window;
+        open.icon = pt::Icon::expand;
+        open.outlined = false;
         open.onClick = [this] { plugin.toggleOwnWindow(); stage.refresh(); };
         previous.icon = pt::Icon::chevronLeft;
         next.icon = pt::Icon::chevronRight;
@@ -1434,28 +1570,23 @@ public:
         back.outlined = false;
         back.onClick = [this] { plugin.putEditedBack(); stage.refresh(); };
 
-        for (const auto& [b, page, text] : { std::tuple (&pedals, PluginPage::pedals, "Pedals"), std::tuple (&amp, PluginPage::amp, "Amp"), std::tuple (&cab, PluginPage::cab, "Cab") })
-        {
-            b->text = text;
-            b->onClick = [this, which = page] { if (auto* m = stage.instrument()) { stage.engine.showPluginPage (*m, which); shownPage = which; stage.refresh(); } };
-            addChildComponent (b);
-        }
-
-        ui::setHelp (change, "Change...", "The list of plugins for this instrument. Its settings are kept if you come back to it.");
         ui::setHelp (open, "Open full size", "The plugin in a window of its own, as large as it likes. (Cmd Return)");
         ui::setHelp (preset, "Preset", "The plugin's presets, as the phones list them.");
+        ui::setHelp (previous, "Previous preset", "The preset before this one.");
+        ui::setHelp (next, "Next preset", "The preset after this one.");
+        ui::setHelp (save, "Save", "Saves the amp as it is now into this preset.");
+        ui::setHelp (saveAs, "Save as", "Saves the amp as it is now as a new preset.");
 
         for (auto* c : std::initializer_list<Component*> { &change, &open, &previous, &next, &preset, &save, &saveAs, &back })
             addChildComponent (c);
     }
 
     PlayerScreen& plugin;
-    pt::Button change, open, previous, next, save, saveAs, back, pedals, amp, cab;
+    pt::Button change, open, previous, next, save, saveAs, back;
     pt::MenuField preset;
-    Rectangle<int> column, card, head, well;
-    std::optional<PluginPage> shownPage;
-    String headName, headLine;
-    int shownFor = 0;
+    Rectangle<int> bar, well, ampButton, diButton, nameArea, separator;
+    String headName;
+    bool showSwitch = false, di = false;
 
     void step (int direction)
     {
@@ -1487,20 +1618,19 @@ public:
         if (m == nullptr)
             return;
 
-        if (shownFor != m->id)
-        {
-            shownFor = m->id;
-            shownPage.reset();
-        }
-
         const auto hasPlugin = m->plugin.has_value();
         const auto list = plugin.listShown();
         const auto taking = stage.recording();
+        showSwitch = stage.canDI (*m);
+        di = showSwitch && ! hasPlugin && ! list;
+        plugin.setVisible (! di);
         change.setVisible (hasPlugin && ! list);
         change.setEnabled (! taking);
-        ui::setHelp (change, "Change...", taking ? words::notWhileRecording : String ("The list of plugins for this instrument. Its settings are kept if you come back to it."));
+        change.setTip ("Change...", taking ? words::notWhileRecording : String ("The list of plugins for this instrument. Its settings are kept if you come back to it."));
         open.setVisible (hasPlugin && ! list && m->processor() != nullptr);
-        open.text = plugin.state() == PlayerScreen::State::ownWindow ? "Show it here" : "Open full size";
+        open.setTip (plugin.state() == PlayerScreen::State::ownWindow ? "Show it here" : "Open full size",
+                     plugin.state() == PlayerScreen::State::ownWindow ? String ("The plugin is in its own window: show it here again. (Cmd Return)")
+                                                                      : String ("The plugin in a window of its own, as large as it likes. (Cmd Return)"));
         const auto presets = hasPlugin && ! list && m->processor() != nullptr && (plugin.presetReadable() || builtInAmp());
         preset.setVisible (presets);
         previous.setVisible (presets);
@@ -1511,62 +1641,56 @@ public:
         saveAs.setVisible (presets && builtInAmp());
         back.setVisible (! list && m->edited.has_value());
         back.text = m->edited && m->edited->name.isNotEmpty() ? "Put my edited " + m->edited->name + " back" : String ("Put my own settings back");
-
-        const auto pages = hasPlugin && m->processor() != nullptr && (builtInAmp() || presets::pageNumber (m->plugin->name, presets::Page::amp) >= 0);
-        pedals.setVisible (pages);
-        amp.setVisible (pages);
-        cab.setVisible (pages && builtInAmp());
-
-        for (auto* b : { &pedals, &amp, &cab })
-            b->lit = shownPage.has_value() && ((b == &pedals && *shownPage == PluginPage::pedals) || (b == &amp && *shownPage == PluginPage::amp) || (b == &cab && *shownPage == PluginPage::cab));
-
-        headName = list ? "Choose a plugin for " + needs::possessive (stage.engine, *m) : needs::soundName (*m);
-        headLine = longName (stage.engine, *m) + (plugin.state() == PlayerScreen::State::plugin ? dot + "its own window, drawn here" : String());
+        headName = list ? "Choose a plugin for " + needs::possessive (stage.engine, *m) : di ? String ("Plain " + needs::instrumentWords (stage.engine, *m)) : needs::soundName (*m);
         resized();
         repaint();
     }
 
     void resized() override
     {
-        auto r = getLocalBounds().reduced (16, 0).withTrimmedBottom (14);
-        column = r.removeFromLeft (getWidth() < 1340 ? 230 : 270);
-        r.removeFromLeft (16);
-        head = r.removeFromTop (44);
-        well = r.withTrimmedTop (4);
+        auto r = getLocalBounds();
+        bar = r.removeFromTop (72).reduced (24, 0);
+        r.removeFromTop (2);
+        well = r.reduced (24, 0).withTrimmedBottom (24);
+        auto row = bar.withSizeKeepingCentre (bar.getWidth(), 48);
 
-        auto row = head.withTrimmedLeft (jmin (210, head.getWidth() / 4));
-        change.setBounds (row.removeFromLeft (100).withSizeKeepingCentre (96, pt::controlHeight));
-        open.setBounds (row.removeFromRight (jmax (150, open.idealWidth())).withSizeKeepingCentre (jmax (150, open.idealWidth()), pt::controlHeight));
-        row.removeFromRight (20);
-        auto presetRow = row.withSizeKeepingCentre (jmin (row.getWidth(), 460), pt::controlHeight);
-        previous.setBounds (presetRow.removeFromLeft (28));
-        next.setBounds (presetRow.removeFromLeft (28));
-        presetRow.removeFromLeft (6);
-
-        if (save.isVisible())
+        if (showSwitch)
         {
-            saveAs.setBounds (presetRow.removeFromRight (78));
-            save.setBounds (presetRow.removeFromRight (56));
-            presetRow.removeFromRight (6);
+            auto sw = row.removeFromLeft (170);
+            ampButton = sw.removeFromLeft (85).reduced (4);
+            diButton = sw.reduced (4);
+            row.removeFromLeft (16);
+            separator = row.removeFromLeft (1).withSizeKeepingCentre (1, 32);
+            row.removeFromLeft (24);
+        }
+        else
+        {
+            ampButton = diButton = separator = {};
         }
 
-        preset.setBounds (presetRow);
+        open.setBounds (row.removeFromRight (40).withSizeKeepingCentre (40, 40));
+        row.removeFromRight (16);
 
-        // the chain column: input, the plugin card, to the mixes
-        auto c = column.reduced (12, 14);
-        c.removeFromTop (24 + 26 + 24 + 10);   // PLUGINS, the instrument, its input
-        card = c.removeFromTop (pedals.isVisible() ? 96 : 66);
-        auto buttons = card.reduced (12, 10).removeFromBottom (22);
-        const auto n = cab.isVisible() ? 3 : 2;
-        const auto w = (buttons.getWidth() - (n - 1) * 4) / n;
-
-        for (auto* b : { &pedals, &amp, &cab })
-            if (b->isVisible())
+        if (preset.isVisible())
+        {
+            if (save.isVisible())
             {
-                b->setBounds (buttons.removeFromLeft (w));
-                buttons.removeFromLeft (4);
+                saveAs.setBounds (row.removeFromRight (78).withSizeKeepingCentre (78, pt::controlHeight));
+                save.setBounds (row.removeFromRight (56).withSizeKeepingCentre (56, pt::controlHeight));
+                row.removeFromRight (8);
             }
 
+            next.setBounds (row.removeFromRight (36).withSizeKeepingCentre (36, 40));
+            auto field = row.removeFromRight (jmin (260, row.getWidth() / 3));
+            preset.setBounds (field.withSizeKeepingCentre (field.getWidth(), 40));
+            previous.setBounds (row.removeFromRight (36).withSizeKeepingCentre (36, 40));
+            row.removeFromRight (16);
+        }
+
+        const auto nameWidth = jmin (row.getWidth() - 110, pt::width (pt::font (17.0f, ui::Weight::medium), headName) + 8);
+        nameArea = row.removeFromLeft (jmax (0, nameWidth));
+        row.removeFromLeft (8);
+        change.setBounds (row.removeFromLeft (jmin (row.getWidth(), change.idealWidth())).withSizeKeepingCentre (jmin (row.getWidth(), change.idealWidth()), pt::controlHeight));
         back.setBounds (well.getX(), well.getY(), jmin (well.getWidth(), back.idealWidth() + 20), 0);
         plugin.setHome (well);
         plugin.setBounds (well);
@@ -1579,80 +1703,1073 @@ public:
         if (m == nullptr)
             return;
 
-        pt::drawPanel (g, column);
-        auto c = column.reduced (12, 14);
-        auto top = c.removeFromTop (24);
-        pt::drawLabel (g, "Plugins", top, pt::text1);
-        g.setColour (pt::text3);
-        g.setFont (pt::caption());
-        g.drawText ("its plugin", top, Justification::centredRight, false);
+        pt::drawPanel (g, getLocalBounds(), pt::bg3);
+        g.setColour (pt::line);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+        g.fillRect (getLocalBounds().reduced (1, 0).withY (bar.getBottom()).withHeight (1));
+        const auto mouse = getMouseXYRelative();
 
-        auto who = c.removeFromTop (26);
-        pt::drawIcon (g, pt::iconFor (*m), who.removeFromLeft (18).toFloat().withSizeKeepingCentre (15.0f, 15.0f), stage.colourOf (*m), 1.5f);
-        who.removeFromLeft (8);
-        pt::drawLabel (g, longName (stage.engine, *m), who, pt::text1, Justification::centredLeft, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
-        pt::drawLabel (g, m->type == InstrumentType::vocals ? String ("Always live") : m->standby ? String ("Standby") : String ("Live"), who, m->standby ? pt::text3 : pt::ok,
-                       Justification::centredRight, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+        if (showSwitch)   // AMP | DI
+        {
+            const auto sw = ampButton.getUnion (diButton).expanded (4).toFloat();
+            g.setColour (pt::bg1);
+            g.fillRoundedRectangle (sw, pt::cornerControl + 2.0f);
+            const auto taking = stage.recording();
 
-        // the wire from the input to the card and on to the mixes
-        const auto wireX = (float) c.getX() + 7.0f;
-        auto input = c.removeFromTop (24);
-        pt::drawIcon (g, pt::Icon::input, input.removeFromLeft (14).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text3, 1.4f);
-        input.removeFromLeft (10);
-        g.setColour (pt::text3);
-        g.setFont (pt::caption());
-        g.drawText (m->inputChannel >= 0 ? stage.engine.inputName (m->inputChannel) : m->midiInput.isNotEmpty() ? m->midiInput : String ("No input"), input, Justification::centredLeft, true);
-        g.setColour (pt::line2);
-        g.fillRect (Rectangle<float> (wireX, (float) input.getBottom(), 1.0f, (float) card.getY() - (float) input.getBottom()));
+            for (const auto& [area, name, icon, lit] : { std::tuple (ampButton, "Amp", pt::Icon::amp, ! di), std::tuple (diButton, "DI", pt::Icon::diBox, di) })
+            {
+                const auto over = isMouseOver() && area.contains (mouse) && ! lit;
 
-        const auto standby = m->standby;
-        g.setColour (pt::bg2);
-        g.fillRoundedRectangle (card.toFloat(), pt::cornerControl);
-        g.setColour (standby ? pt::line2 : pt::text1);
-        g.drawRoundedRectangle (card.toFloat().reduced (0.75f), pt::cornerControl, 1.5f);
-        auto inner = card.reduced (12, 10);
-        auto line1 = inner.removeFromTop (20);
-        const auto kind = m->isInstrumentPlugin() ? (m->type == InstrumentType::drums ? "DRUMS" : "KEYS") : m->plugin ? (m->type == InstrumentType::guitar || m->type == InstrumentType::bass ? "AMP" : "EFFECT") : "";
-        g.setColour (pt::text3);
-        g.setFont (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
-        g.drawText (kind, line1.removeFromRight (50), Justification::centredRight, false);
-        g.setColour (standby ? pt::text3 : pt::text1);
-        g.setFont (pt::name());
-        g.drawText (needs::soundName (*m), line1, Justification::centredLeft, true);
-        g.setColour (pt::text3);
-        g.setFont (pt::caption());
-        const auto presetName = plugin.presetName();
-        g.drawText (! m->plugin ? String (needs::isDirect (*m) ? needs::directLine : "No plugin chosen")
-                    : presetName.isNotEmpty() ? "Preset: " + presetName + (plugin.presetEdited() ? " (edited)" : "") : String ("Its own settings"),
-                    inner.removeFromTop (18), Justification::centredLeft, true);
+                if (lit || over)
+                {
+                    g.setColour (lit ? pt::bg5 : pt::bg4);
+                    g.fillRoundedRectangle (area.toFloat(), pt::cornerControl);
+                }
 
-        g.setColour (pt::line2);
-        g.fillRect (Rectangle<float> (wireX, (float) card.getBottom(), 1.0f, 18.0f));
-        auto out = Rectangle<int> (c.getX(), card.getBottom() + 12, c.getWidth(), 20);
-        pt::drawIcon (g, pt::Icon::mix, out.removeFromLeft (14).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text3, 1.4f);
-        out.removeFromLeft (10);
-        g.setColour (pt::text3);
-        g.drawText ("To the mixes", out, Justification::centredLeft, false);
+                if (lit)
+                {
+                    g.setColour (pt::text1);
+                    g.drawRoundedRectangle (area.toFloat().reduced (0.75f), pt::cornerControl, 1.5f);
+                }
 
-        auto foot = column.reduced (14, 14).removeFromBottom (60);
-        g.setFont (pt::caption());
-        g.setColour (stage.recording() ? pt::warn : pt::text3);
-        auto* p = stage.player();
-        g.drawFittedText (stage.recording() ? String ("Recording: plugins can't be changed. Presets can.")
-                          : "Each instrument has its own plugin." + (p != nullptr && stage.groupOf (*p).size() > 1 ? " Choose another of " + p->name + "'s instruments above to see its plugin." : String()),
-                          foot, Justification::bottomLeft, 4);
+                const auto colour = taking && ! lit ? pt::textOff : lit ? pt::text1 : pt::text3;
+                const auto font = pt::font (12.5f, ui::Weight::bold).withExtraKerningFactor (0.10f);
+                auto in = area.withSizeKeepingCentre (jmin (area.getWidth(), 18 + 8 + 6 + pt::width (font, String (name).toUpperCase())), area.getHeight());
+                pt::drawIcon (g, icon, in.removeFromLeft (18).toFloat().withSizeKeepingCentre (17.0f, 17.0f), colour, 1.5f);
+                in.removeFromLeft (8);
+                pt::drawLabel (g, name, in, colour, Justification::centredLeft, font);
+            }
 
-        // the head over the plugin
-        auto h = head.withWidth (jmin (210, head.getWidth() / 4));
+            g.setColour (pt::line2);
+            g.fillRect (separator);
+        }
+
         g.setColour (pt::text1);
-        g.setFont (pt::name().boldened());
-        g.drawText (headName, h.removeFromTop (24).translated (0, 2), Justification::bottomLeft, true);
-        g.setColour (pt::text3);
-        g.setFont (pt::caption());
-        g.drawText (headLine, h, Justification::topLeft, true);
+        g.setFont (pt::font (17.0f, ui::Weight::medium));
+        g.drawText (headName, nameArea, Justification::centredLeft, true);
 
-        g.setColour (pt::bg0);
-        g.fillRoundedRectangle (well.toFloat(), pt::cornerControl);
+        if (di)   // DI: no plugin; what AMP brings back
+        {
+            g.setColour (pt::bg2);
+            g.fillRoundedRectangle (well.toFloat(), pt::cornerControl);
+            auto c = well.withSizeKeepingCentre (jmin (well.getWidth(), 520), 140);
+            pt::drawIcon (g, pt::Icon::diBox, c.removeFromTop (48).toFloat().withSizeKeepingCentre (48.0f, 48.0f), pt::text2, 1.5f);
+            c.removeFromTop (10);
+            pt::drawLabel (g, "DI", c.removeFromTop (30), pt::text1, Justification::centred, pt::font (24.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+            g.setColour (pt::text3);
+            g.setFont (pt::body());
+            const auto kept = ! m->kept.empty() ? m->kept.front().plugin.name : String();
+            g.drawText (kept.isNotEmpty() ? "AMP brings back " + kept + ", as it was." : String ("AMP: choose an amp."), c.removeFromTop (24), Justification::centred, true);
+        }
+    }
+
+    String getTooltip() override
+    {
+        const auto at = getMouseXYRelative();
+        auto* m = stage.instrument();
+
+        if (m == nullptr || ! showSwitch)
+            return getProperties()[ui::helpTextId].toString();
+
+        const auto taking = stage.recording();
+        const auto what = needs::instrumentWords (stage.engine, *m);
+
+        if (ampButton.contains (at))
+            return taking ? words::notWhileRecording : "AMP: the " + what + " through an amp plugin." + (! m->plugin && ! m->kept.empty() ? " Brings back " + m->kept.front().plugin.name + ", as it was." : String());
+
+        if (diButton.contains (at))
+            return taking ? words::notWhileRecording : "DI: the " + what + " as it comes in, no amp. The amp's settings are kept for AMP.";
+
+        return {};
+    }
+
+    void mouseMove (const MouseEvent&) override   { setTip ({}, getTooltip()); }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr || ! showSwitch)
+            return;
+
+        if (ampButton.contains (e.getPosition()) && di)          stage.setDI (m->id, false);
+        else if (diButton.contains (e.getPosition()) && ! di)    stage.setDI (m->id, true);
+    }
+
+    StageTabs& stage;
+};
+
+//==============================================================================
+/** THE PLAYER'S OUTPUT PANEL (Design/10 Revision E2, simple-mike-headphones.png): across the top, the interface's output
+    sockets (pairs as brackets, each socket alone too), each labelled by who plays there, and Off; a click chooses where the
+    player's headphones play. Under it the player's mix (the Stage's MixerPanel, laid over mixArea in its headphones form). */
+class StageTabs::HeadphonesPanel final : public pt::Tipped
+{
+public:
+    explicit HeadphonesPanel (StageTabs& s)  : stage (s)   { setRepaintsOnMouseActivity (true); }
+
+    struct Socket { int channel = 0; Rectangle<int> area; };
+    struct Plate { int code = 0; Rectangle<int> area; String who; Colour colour; bool free = true; };
+    std::vector<Socket> sockets;
+    std::vector<Plate> plates;
+    Rectangle<int> strip, offButton, offPlate, mixArea, note;
+    String shownState;
+
+    int mixId() const   { return stage.tab > 0 ? stage.tab : 0; }
+
+    /** Who plays from an output: the names of the mixes whose output takes any of its sockets, and the first one's colour. */
+    std::pair<StringArray, Colour> whoOn (int code) const
+    {
+        const auto overlaps = [code] (int other)
+        {
+            if (code < 0 || other < 0)
+                return false;
+
+            const auto a = Engine::firstChannelOf (code), b = Engine::firstChannelOf (other);
+            const auto aEnd = a + (Engine::isStereoOutput (code) ? 1 : 0), bEnd = b + (Engine::isStereoOutput (other) ? 1 : 0);
+            return a <= bEnd && b <= aEnd;
+        };
+
+        StringArray names;
+        Colour colour;
+        auto& engine = stage.engine;
+
+        if (overlaps (engine.mainOutput))
+        {
+            names.add (Engine::isStereoOutput (engine.mainOutput) || ! Engine::isStereoOutput (code) ? String ("Speakers") : "Speakers " + pairText (engine.mainOutput) + String::fromUTF8 (" \xc2\xb7 mono"));
+            colour = pt::text2;
+        }
+
+        for (auto* p : stage.players())
+            if (p->mixIndex >= 0 && overlaps (p->mixOutput))
+            {
+                names.add (Engine::isStereoOutput (p->mixOutput) || ! Engine::isStereoOutput (code) ? p->name : p->name + " " + pairText (p->mixOutput) + String::fromUTF8 (" \xc2\xb7 mono"));
+
+                if (colour.isTransparent())
+                    colour = stage.colourOf (*p);
+            }
+
+        return { names, colour };
+    }
+
+    String state() const
+    {
+        String s;
+        s << stage.engine.mainOutput << ":";
+
+        for (auto* p : stage.players())
+            s << p->id << "=" << p->mixOutput << "," << p->name << ";";
+
+        for (auto c : stage.engine.outputChoices())
+            s << c << ",";
+
+        return s + String (mixId());
+    }
+
+    void fill()
+    {
+        shownState = state();
+        resized();
+        repaint();
+    }
+
+    void tick()
+    {
+        if (isVisible() && state() != shownState)
+            fill();
+    }
+
+    void resized() override
+    {
+        sockets.clear();
+        plates.clear();
+        auto r = getLocalBounds().reduced (20, 16);
+        const auto choices = stage.engine.outputChoices();
+        Array<int> pairs;
+
+        for (auto c : choices)
+            if (Engine::isStereoOutput (c))
+                pairs.add (c);
+
+        const auto offWidth = 96;
+        const auto pairWidth = jmin (132, (r.getWidth() - offWidth - 40) / jmax (1, pairs.size()));
+        const auto height = jlimit (92, 116, getHeight() / 4);
+        const auto width = pairWidth * pairs.size() + 24 + offWidth + 20;
+        strip = r.removeFromTop (height).withSizeKeepingCentre (jmin (r.getWidth(), width), height);
+        r.removeFromTop (12);
+        mixArea = r;
+        auto row = strip.reduced (12, 10);
+        auto offColumn = row.removeFromRight (offWidth);
+        const auto socketSize = jlimit (26, 34, pairWidth / 4);
+        const auto plateHeight = 30;
+
+        for (auto code : pairs)
+        {
+            auto column = row.removeFromLeft (pairWidth).reduced (6, 0);
+            Plate plate;
+            plate.code = code;
+            plate.area = column.removeFromBottom (plateHeight);
+            const auto [names, colour] = whoOn (code);
+            plate.who = names.isEmpty() ? String ("Free") : names.joinIntoString (" + ");
+            plate.colour = colour;
+            plate.free = names.isEmpty();
+            plates.push_back (plate);
+            column.removeFromBottom (8);
+            auto sockRow = column.withTrimmedTop (16);
+            const auto first = Engine::firstChannelOf (code);
+
+            for (int i = 0; i < 2; ++i)
+            {
+                Socket s;
+                s.channel = first + i;
+                s.area = sockRow.removeFromLeft (sockRow.getWidth() / (2 - i)).withSizeKeepingCentre (socketSize, socketSize).withY (column.getBottom() - socketSize);
+                sockets.push_back (s);
+            }
+        }
+
+        offPlate = offColumn.removeFromBottom (plateHeight).reduced (6, 0);
+        offButton = offColumn.withTrimmedBottom (8).withTrimmedTop (16).withSizeKeepingCentre (socketSize, socketSize).withY (offPlate.getY() - 8 - socketSize);
+        note = strip.withY (strip.getBottom() + 2).withHeight (0);
+    }
+
+    void paint (Graphics& g) override
+    {
+        pt::drawPanel (g, getLocalBounds(), pt::bg3);
+        g.setColour (pt::line);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+        auto* p = stage.player();
+
+        if (p == nullptr)
+            return;
+
+        pt::drawPanel (g, strip, pt::bg2);
+        const auto chosen = p->mixOutput;
+        const auto mouse = getMouseXYRelative();
+        const auto over = [&] (Rectangle<int> a) { return isMouseOver() && a.contains (mouse); };
+        const auto numberFont = pt::numbers (12.0f, ui::Weight::medium);
+
+        for (const auto& s : sockets)
+        {
+            const auto mine = chosen >= 0 && (Engine::isStereoOutput (chosen) ? Engine::firstChannelOf (chosen) == (s.channel & ~1) : chosen == s.channel);
+            g.setColour (pt::text3);
+            g.setFont (numberFont);
+            g.drawText (String (s.channel + 1), s.area.withY (s.area.getY() - 20).withHeight (16).expanded (10, 0), Justification::centred, false);
+            const auto c = s.area.toFloat();
+            g.setColour (pt::bg0);
+            g.fillEllipse (c);
+            g.setColour (mine ? pt::text1 : over (s.area) ? pt::text2 : pt::line2.brighter (0.2f));
+            g.drawEllipse (c.reduced (1.0f), mine ? 2.5f : 2.0f);
+            g.setColour (pt::line2.brighter (0.3f));
+            g.drawEllipse (c.withSizeKeepingCentre (c.getWidth() * 0.3f, c.getWidth() * 0.3f), 1.5f);
+        }
+
+        for (const auto& plate : plates)
+        {
+            const auto mine = chosen >= 0 && (Engine::isStereoOutput (chosen) ? chosen == plate.code : Engine::firstChannelOf (plate.code) == (chosen & ~1));
+            const auto box = plate.area.toFloat();
+            g.setColour (over (plate.area) ? pt::bg5 : mine ? pt::bg4 : pt::bg3);
+            g.fillRoundedRectangle (box, 5.0f);
+
+            if (plate.free)
+            {
+                Path outline;
+                outline.addRoundedRectangle (box.reduced (0.75f), 5.0f);
+                const float dashes[] { 4.0f, 3.0f };
+                PathStrokeType (1.0f).createDashedStroke (outline, outline, dashes, 2);
+                g.setColour (pt::line2.brighter (0.2f));
+                g.fillPath (outline);
+            }
+            else
+            {
+                g.setColour (mine ? pt::text1 : pt::line2);
+                g.drawRoundedRectangle (box.reduced (0.75f), 5.0f, mine ? 2.0f : 1.0f);
+                g.setColour (plate.colour);
+                g.fillRect (box.reduced (5.0f, 0.0f).withHeight (2.0f).translated (0.0f, mine ? 1.0f : 0.5f));
+            }
+
+            pt::drawLabel (g, plate.who, plate.area.reduced (6, 0), plate.free ? pt::text3 : pt::text1, Justification::centred,
+                           pt::font (plate.who.length() > 12 ? 9.5f : 11.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+
+            if (mine && ! plate.free)
+            {
+                const auto badge = Rectangle<float> (18.0f, 18.0f).withCentre ({ box.getRight() - 1.0f, box.getY() + 1.0f });
+                g.setColour (pt::bg2);
+                g.fillEllipse (badge);
+                g.setColour (pt::ok);
+                g.drawEllipse (badge.reduced (1.0f), 1.5f);
+                pt::drawIcon (g, pt::Icon::check, badge.reduced (4.0f), pt::ok, 2.0f);
+            }
+        }
+
+        // Off
+        g.setColour (pt::line2);
+        g.fillRect (Rectangle<int> (offPlate.getX() - 10, strip.getY() + 14, 1, strip.getHeight() - 28));
+        pt::drawIcon (g, pt::Icon::power, offButton.toFloat().withSizeKeepingCentre (24.0f, 24.0f), chosen < 0 ? pt::warn : over (offButton) || over (offPlate) ? pt::text1 : pt::text2, 1.6f);
+        g.setColour (over (offPlate) ? pt::bg5 : pt::bg3);
+        g.fillRoundedRectangle (offPlate.toFloat(), 5.0f);
+        g.setColour (chosen < 0 ? pt::warn : pt::line2);
+        g.drawRoundedRectangle (offPlate.toFloat().reduced (0.75f), 5.0f, chosen < 0 ? 2.0f : 1.0f);
+        pt::drawLabel (g, "Off", offPlate, chosen < 0 ? pt::warn : pt::text1, Justification::centred, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+
+        // the chosen output is not on the device in use
+        if (chosen >= 0 && ! stage.engine.outputChoices().contains (chosen))
+        {
+            const auto text = (Engine::isStereoOutput (chosen) ? "Outputs " : "Output ") + pairText (chosen) + " not connected";
+            const auto w = 16 + pt::width (pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f), text.toUpperCase());
+            auto line = Rectangle<int> (strip.getX() - 20 - w, strip.getCentreY() - 8, w, 16);   // (at the strip's left: over it, it ran into the socket numbers)
+            drawDot (g, { (float) line.getX() + 4.0f, (float) line.getCentreY() }, pt::warn, 7.0f);
+            drawSmallLabel (g, text, line.withTrimmedLeft (14), pt::warn);
+        }
+
+        if (p->mixIndex < 0)
+        {
+            g.setColour (pt::text3);
+            g.setFont (pt::body());
+            g.drawText ("No mix of their own: Live Room carries eight player mixes.", mixArea, Justification::centred, true);
+        }
+    }
+
+    String getTooltip() override
+    {
+        auto* p = stage.player();
+
+        if (p == nullptr)
+            return {};
+
+        const auto at = getMouseXYRelative();
+
+        for (const auto& s : sockets)
+            if (s.area.expanded (4).contains (at))
+                return "Output " + String (s.channel + 1) + " alone: " + p->name + " hears the same sound in both ears. Click to choose it.";
+
+        for (const auto& plate : plates)
+            if (plate.area.contains (at))
+                return "Outputs " + pairText (plate.code) + (plate.free ? String (": free.") : ": " + plate.who + ".")
+                     + (plate.free || plate.who == p->name ? " Click: " + p->name + "'s headphones play here."
+                                                           : " Choosing them for " + p->name + " too means both play there, added together.");
+
+        if (offButton.contains (at) || offPlate.contains (at))
+            return "Off: " + p->name + " hears nothing.";
+
+        return {};
+    }
+
+    void mouseMove (const MouseEvent&) override   { setTip ({}, getTooltip()); }
+
+    /** A click on a socket (that output alone), a plate (the pair) or Off: where the player's headphones play. */
+    bool choose (int code)
+    {
+        auto* p = stage.player();
+
+        if (p == nullptr || p->mixIndex < 0)
+            return false;
+
+        stage.mixer->chooseOutputFor (p->id, code);
+        stage.refresh();
+        fill();
+        return true;
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        const auto at = e.getPosition();
+
+        for (const auto& s : sockets)
+            if (s.area.expanded (4).contains (at))
+                return (void) choose (s.channel);
+
+        for (const auto& plate : plates)
+            if (plate.area.contains (at))
+                return (void) choose (plate.code);
+
+        if (offButton.contains (at) || offPlate.contains (at))
+            choose (-1);
+    }
+
+    StageTabs& stage;
+};
+
+//==============================================================================
+/** THE BAND (Design/10 Revision C2 and E2, simple-band-4.png): one portrait card per player. Their colour, icon and name
+    (a click opens their tab) and one status; per live instrument the chain in small; standby ones as a dim row with ▶ Live;
+    one big Mute (every live instrument of theirs, for everyone); OUTPUT: the headphones' sockets and level (a fader with
+    its meter); More me; the click. Help in hover tips only. */
+class StageTabs::BandPage final : public Component
+{
+public:
+    explicit BandPage (StageTabs& s)  : stage (s)   {}
+
+    /** A player's headphone level: a vertical fader, -40 to +6 dB drawn evenly (lower squeezed into the bottom tenth), with the mix's meter. */
+    class Fader final : public pt::Tipped
+    {
+    public:
+        Fader()   { setRepaintsOnMouseActivity (true); }
+
+        float value = 0.0f, meter = 0.0f;
+        bool tooLoud = false;
+        std::function<void (float)> onChange;
+        Rectangle<int> slot, meters, scale, readout;
+
+        static float positionOf (float db)   { return db >= -40.0f ? 0.1f + 0.9f * (jmin (6.0f, db) + 40.0f) / 46.0f : 0.1f * jmax (0.0f, db + 60.0f) / 20.0f; }
+        static float dbAt (float pos)        { pos = jlimit (0.0f, 1.0f, pos); return pos >= 0.1f ? -40.0f + (pos - 0.1f) / 0.9f * 46.0f : -60.0f + pos / 0.1f * 20.0f; }
+
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            readout = r.removeFromBottom (34);
+            r.removeFromBottom (6);
+            auto column = r.withSizeKeepingCentre (jmin (r.getWidth(), 92), r.getHeight());
+            scale = column.removeFromLeft (28);
+            slot = column.removeFromLeft (28).reduced (0, 6);
+            column.removeFromLeft (8);
+            meters = column.removeFromLeft (14).reduced (0, 6);
+        }
+
+        float yOf (float db) const   { return (float) slot.getBottom() - (float) slot.getHeight() * positionOf (db); }
+
+        void paint (Graphics& g) override
+        {
+            const auto enabled = isEnabled();
+            g.setFont (pt::numbers (11.0f));
+
+            for (const auto db : { 6, 0, -10, -20, -40 })
+            {
+                g.setColour (pt::text3);
+                g.drawText (db > 0 ? "+" + String (db) : String (db), Rectangle<float> ((float) scale.getX(), yOf ((float) db) - 7.0f, (float) scale.getWidth() - 4.0f, 14.0f), Justification::centredRight, false);
+            }
+
+            g.setColour (pt::faderSlot);
+            g.fillRoundedRectangle (slot.toFloat().withSizeKeepingCentre (4.0f, (float) slot.getHeight()), 2.0f);
+            g.setColour (pt::tick);
+            g.fillRect (Rectangle<float> ((float) slot.getX() + 4.0f, yOf (0.0f), (float) slot.getWidth() - 8.0f, 1.0f));
+            const auto m = meters.toFloat();
+            pt::drawMeter (g, m.withWidth (m.getWidth() * 0.5f - 1.5f), meter, true, -1.0f, ! enabled);
+            pt::drawMeter (g, m.withLeft (m.getCentreX() + 1.5f), meter * 0.97f, true, -1.0f, ! enabled);
+            const auto cap = Rectangle<float> ((float) slot.getWidth(), 16.0f).withCentre ({ (float) slot.getCentreX(), yOf (value) });
+            pt::drawFaderCap (g, cap, isMouseOver() || dragging, enabled);
+            pt::drawValue (g, ChannelStrip::decibels (value, false), "dB", readout, Justification::centred, pt::numbers (readout.getHeight() > 30 ? 24.0f : 18.0f, ui::Weight::medium),
+                           ! enabled ? pt::textOff : tooLoud ? pt::warn : pt::text1);
+        }
+
+        void setValue (float db)   { if (! dragging && ! approximatelyEqual (db, value)) { value = db; repaint(); } }
+        void setMeter (float position, bool loud)   { if (std::abs (position - meter) > 0.004f || loud != tooLoud) { meter = position; tooLoud = loud; repaint (meters.getUnion (readout)); } }
+
+        void mouseDown (const MouseEvent& e) override
+        {
+            atDown = value;
+            dragging = false;
+            ignoreUnused (e);
+        }
+
+        void mouseDrag (const MouseEvent& e) override
+        {
+            if (! isEnabled())
+                return;
+
+            dragging = true;
+            const auto pos = positionOf (atDown) - (float) e.getDistanceFromDragStartY() / (float) jmax (1, slot.getHeight()) * (e.mods.isShiftDown() ? 0.1f : 1.0f);
+            move (std::round (dbAt (pos) * 10.0f) / 10.0f);
+        }
+
+        void mouseUp (const MouseEvent&) override   { dragging = false; repaint(); }
+        void mouseDoubleClick (const MouseEvent&) override   { if (isEnabled()) move (0.0f); }
+
+        void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override
+        {
+            if (isEnabled() && std::abs (w.deltaY) > 0.0f)
+                move (jlimit (-60.0f, 6.0f, value + (w.deltaY > 0 ? 0.5f : -0.5f)));
+        }
+
+        void move (float db)
+        {
+            db = jlimit (-60.0f, 6.0f, db);
+
+            if (approximatelyEqual (db, value))
+                return;
+
+            value = db;
+            repaint();
+
+            if (onChange != nullptr)
+                onChange (db);
+        }
+
+    private:
+        float atDown = 0.0f;
+        bool dragging = false;
+    };
+
+    /** One player's card. */
+    class Card final : public pt::Tipped
+    {
+    public:
+        Card (StageTabs& s, int id)  : stage (s), playerId (id)
+        {
+            setRepaintsOnMouseActivity (true);
+            fader.onChange = [this] (float db)
+            {
+                if (auto* p = player())
+                    stage.engine.setMixLevelDb (*p, db);
+
+                stage.refresh();
+            };
+            moreMe.lowest = -12.0f;
+            moreMe.highest = 12.0f;
+            moreMe.zeroDb = moreMe.restDb = 0.0f;
+            moreMe.maxStep = 6.0f;
+            moreMe.showValue = true;
+            moreMe.onChange = [this] (float target)
+            {
+                if (const auto text = stage.mixer->setMoreMeOf (playerId, target); text.isNotEmpty())
+                    stage.say (text);
+
+                stage.refresh();
+            };
+            addAndMakeVisible (fader);
+            addAndMakeVisible (moreMe);
+        }
+
+        StageTabs& stage;
+        const int playerId;
+        Fader fader;
+        pt::Knob moreMe;
+        struct Tile { int id = 0; Rectangle<int> area, pill; bool standby = false; };
+        std::vector<Tile> tiles;
+        Rectangle<int> header, nameArea, tilesArea, muteButton, section, outputHalf, moreHalf, clickButton, pairArea;
+        int tilesHeight = 0;   // (the band's tallest set of tiles: every card's are as tall)
+
+        Member* player() const   { return stage.engine.find (playerId); }
+
+        Array<Member*> live() const
+        {
+            Array<Member*> list;
+
+            if (auto* p = player())
+                for (auto* m : stage.groupOf (*p))
+                    if (! m->standby)
+                        list.add (m);
+
+            return list;
+        }
+
+        static int liveTileHeight (int cardHeight)    { return cardHeight < 600 ? 70 : 84; }
+        static int standbyTileHeight (int cardHeight) { return cardHeight < 600 ? 38 : 44; }
+
+        int tilesNeeded (int cardHeight) const
+        {
+            auto h = 0;
+
+            if (auto* p = player())
+                for (auto* m : stage.groupOf (*p))
+                    h += (m->standby ? standbyTileHeight (cardHeight) : liveTileHeight (cardHeight)) + 8;
+
+            return jmax (0, h - 8);
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            const auto small = getHeight() < 600;
+            header = r.removeFromTop (small ? 72 : 96);
+            nameArea = header.reduced (12, 10);
+            auto body = r.reduced (small ? 10 : 14, 0).withTrimmedBottom (small ? 10 : 14);
+            tilesArea = body.removeFromTop (tilesHeight);
+            body.removeFromTop (small ? 10 : 14);
+            muteButton = body.removeFromTop (small ? 42 : 54);
+            body.removeFromTop (small ? 10 : 14);
+            section = body;
+            tiles.clear();
+            auto t = tilesArea;
+
+            if (auto* p = player())
+            {
+                const auto group = stage.groupOf (*p);
+                const auto needed = tilesNeeded (getHeight());
+                t = t.withSizeKeepingCentre (t.getWidth(), jmin (t.getHeight(), needed));
+
+                for (auto* m : group)
+                {
+                    Tile tile;
+                    tile.id = m->id;
+                    tile.standby = m->standby;
+                    tile.area = t.removeFromTop (m->standby ? standbyTileHeight (getHeight()) : liveTileHeight (getHeight()));
+                    tile.pill = m->standby ? tile.area.reduced (10, 0).removeFromRight (64).withSizeKeepingCentre (64, 24) : Rectangle<int>();
+                    tiles.push_back (tile);
+                    t.removeFromTop (8);
+                }
+            }
+
+            auto s = section.reduced (small ? 6 : 10, small ? 8 : 12);
+            outputHalf = s.removeFromLeft (s.getWidth() / 2);
+            moreHalf = s;
+            auto o = outputHalf;
+            o.removeFromTop (16);   // OUTPUT
+            pairArea = o.removeFromTop (28);
+            o.removeFromTop (4);
+            fader.setBounds (o);
+            auto mh = moreHalf.reduced (6, 0);
+            mh.removeFromTop (16);
+            const auto clickHeight = small ? 40 : 52;
+            clickButton = mh.removeFromBottom (clickHeight);
+            mh.removeFromBottom (small ? 8 : 16);
+            mh.removeFromTop (28);   // the icon and MORE ME
+            moreMe.setBounds (mh.withSizeKeepingCentre (jmin (mh.getWidth(), 110), jmin (mh.getHeight(), small ? 96 : 140)));
+        }
+
+        void fill()
+        {
+            auto* p = player();
+
+            if (p == nullptr)
+                return;
+
+            const auto noMix = p->mixIndex < 0;
+            const auto off = p->mixOutput < 0;
+            fader.setValue (p->mixLevelDb);
+            fader.setEnabled (! noMix);
+            fader.setAlpha (off ? 0.45f : 1.0f);
+            moreMe.setValue (std::round (stage.mixer->moreMeOf (p->id) * 10.0f) / 10.0f);
+            moreMe.setEnabled (! noMix);
+            moreMe.setAlpha (off ? 0.45f : 1.0f);
+            fader.setTip ("Headphones", "How loud " + p->name + "'s headphones are, after all their channels. Double-click: 0 dB.");
+            moreMe.setTip ("More me", p->name + "'s own channels, louder or softer than the rest of their mix (at most 6 dB a move).");
+            repaint();
+        }
+
+        void tick()
+        {
+            if (auto* p = player())
+                fader.setMeter (pt::meterAt (p->mixMeter), p->mixTooLoud);
+
+            repaint (tilesArea);
+        }
+
+        /** The status: one dot and at most two words, the most urgent first; nothing when all is well. */
+        std::pair<String, Colour> status() const
+        {
+            auto* p = player();
+
+            if (p == nullptr)
+                return {};
+
+            auto& engine = stage.engine;
+
+            if (needs::ears (engine, *p) == needs::Ears::notChosen)   return { "No headphones", pt::warn };
+            if (needs::ears (engine, *p) != needs::Ears::fine)        return { "Hears nothing", pt::warn };
+
+            for (auto* m : live())
+                if (m->inputClipped)   return { "Clipped", pt::rec };
+
+            for (auto* m : live())
+                if (needs::whatIsWrong (engine, *m) == needs::Why::plugin)   return { "No plugin", pt::warn };
+
+            for (auto* m : live())
+                if (needs::isProblem (needs::whatIsWrong (engine, *m)))   return { needs::whatIsWrong (engine, *m) == needs::Why::input ? "No input" : "To fix", pt::warn };
+
+            if (allMuted())         return { "Muted", pt::mute };
+            if (p->mixTooLoud)      return { "Too loud", pt::warn };
+            return {};
+        }
+
+        bool allMuted() const
+        {
+            const auto list = live();
+
+            if (list.isEmpty())
+                return false;
+
+            for (auto* m : list)
+                if (! m->muted)
+                    return false;
+
+            return true;
+        }
+
+        void paint (Graphics& g) override
+        {
+            auto* p = player();
+
+            if (p == nullptr)
+                return;
+
+            auto& engine = stage.engine;
+            const auto colour = stage.colourOf (*p);
+            const auto small = getHeight() < 600;
+            const auto narrow = getWidth() < 240;
+            const auto box = getLocalBounds().toFloat();
+            const auto mouse = getMouseXYRelative();
+            const auto over = [&] (Rectangle<int> a) { return isMouseOver() && a.contains (mouse); };
+
+            g.setColour (pt::bg3);
+            g.fillRoundedRectangle (box, pt::cornerCard + 2.0f);
+            {
+                Graphics::ScopedSaveState save (g);
+                Path clip;
+                clip.addRoundedRectangle (box, pt::cornerCard + 2.0f);
+                g.reduceClipRegion (clip);
+                g.setGradientFill (ColourGradient (colour.withAlpha (0.20f), 0.0f, 0.0f, colour.withAlpha (0.0f), 0.0f, (float) header.getBottom() + 30.0f, false));
+                g.fillRect (header.withBottom (header.getBottom() + 30));
+                g.setColour (colour);
+                g.fillRect (box.withHeight (3.0f));
+            }
+
+            g.setColour (pt::line);
+            g.drawRoundedRectangle (box.reduced (0.5f), pt::cornerCard + 2.0f, 1.0f);
+
+            // the head: icon, name, status, the way to their tab
+            auto h = nameArea;
+            const auto circleSize = small || narrow ? 44 : 56;
+            const auto circle = h.removeFromLeft (circleSize).withSizeKeepingCentre (circleSize, circleSize).toFloat();
+            g.setColour (pt::bg0.withAlpha (0.55f));
+            g.fillEllipse (circle);
+            g.setColour (colour.withAlpha (0.7f));
+            g.drawEllipse (circle.reduced (1.0f), 1.5f);
+
+            if (auto* shown = engine.find (stage.liveOf (p->id)))
+                pt::drawIcon (g, pt::iconFor (*shown), circle.reduced (circleSize * 0.24f), stage.colourOf (*shown), 1.6f);
+
+            h.removeFromLeft (narrow ? 10 : 16);
+            pt::drawIcon (g, pt::Icon::chevronRight, h.removeFromRight (18).toFloat().withSizeKeepingCentre (14.0f, 14.0f), over (header) ? pt::text1 : pt::text3, 1.6f);
+            const auto [words, statusColour] = status();
+            const auto nameFont = pt::font (narrow ? 17.0f : small ? 19.0f : 23.0f, ui::Weight::bold).withExtraKerningFactor (0.10f);
+
+            if (words.isEmpty())
+            {
+                pt::drawLabel (g, p->name, h, pt::text1, Justification::centredLeft, nameFont);
+            }
+            else
+            {
+                pt::drawLabel (g, p->name, h.removeFromTop (h.getHeight() / 2 + 4), pt::text1, Justification::bottomLeft, nameFont);
+                auto line = h.withTrimmedTop (4).withHeight (18);
+                drawDot (g, { (float) line.getX() + 5.0f, (float) line.getCentreY() }, statusColour, 9.0f);
+                g.setColour (statusColour);
+                g.setFont (pt::font (narrow ? 10.0f : 11.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+                g.drawFittedText (words.toUpperCase(), line.withTrimmedLeft (16), Justification::centredLeft, 1, 0.6f);
+            }
+
+            // the instruments: a live one's chain in small; a standby one dim, with ▶ Live
+            for (const auto& tile : tiles)
+                if (auto* m = engine.find (tile.id))
+                    paintTile (g, tile, *m, over (tile.area), over (tile.pill));
+
+            // Mute: every live instrument of theirs, for everyone
+            {
+                const auto muted = allMuted();
+                const auto b = muteButton.toFloat();
+                g.setColour (muted ? pt::mute : over (muteButton) ? pt::bg5 : pt::bg3.brighter (0.03f));
+                g.fillRoundedRectangle (b, pt::cornerCard);
+                g.setColour (muted ? pt::mute.brighter (0.2f) : pt::line2);
+                g.drawRoundedRectangle (b.reduced (0.75f), pt::cornerCard, 1.5f);
+                const auto text = muted ? String ("Muted") : String ("Mute");
+                const auto font = pt::font (small ? 14.0f : 16.0f, ui::Weight::bold).withExtraKerningFactor (0.12f);
+                auto in = muteButton.withSizeKeepingCentre (26 + 12 + pt::width (font, text.toUpperCase()), muteButton.getHeight());
+                pt::drawIcon (g, pt::Icon::speakerMuted, in.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), muted ? pt::bg0 : pt::text1, 1.6f);
+                in.removeFromLeft (12);
+                pt::drawLabel (g, text, in, muted ? pt::bg0 : pt::text1, Justification::centredLeft, font);
+            }
+
+            // the section: OUTPUT (the headphones' sockets and level) | More me and the click
+            g.setColour (Colour (0xff1c1c1c));
+            g.fillRoundedRectangle (section.toFloat(), pt::cornerCard);
+            g.setColour (pt::line);
+            g.fillRect (Rectangle<int> (outputHalf.getRight(), section.getY() + 18, 1, section.getHeight() - 36));
+            const auto off = p->mixOutput < 0;
+            drawSmallLabel (g, "Output", outputHalf.withHeight (16), pt::text3, Justification::centred);
+            {
+                const auto pair = stage.outputPair (*p);
+                const auto font = pt::numbers (narrow ? 13.0f : 15.0f, ui::Weight::bold);
+                const auto w = 24 + (off ? 0 : 8 + 16 + 4 + pt::width (font, pair));
+                auto a = pairArea.withSizeKeepingCentre (jmin (pairArea.getWidth(), w), pairArea.getHeight());
+                pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, a.removeFromLeft (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), off ? pt::warn : pt::text1, 1.6f);
+
+                if (! off)
+                {
+                    a.removeFromLeft (8);
+                    const auto connected = engine.outputChoices().contains (p->mixOutput);
+                    pt::drawIcon (g, pt::Icon::socket, a.removeFromLeft (16).toFloat().withSizeKeepingCentre (14.0f, 14.0f), connected ? pt::text2 : pt::warn, 1.5f);
+                    a.removeFromLeft (4);
+                    pt::drawLabel (g, pair, a, connected ? pt::text1 : pt::warn, Justification::centredLeft, font);
+                }
+            }
+
+            auto mh = moreHalf.reduced (6, 0);
+            mh.removeFromTop (16);
+            const auto offAlpha = off ? 0.45f : 1.0f;
+            pt::drawIcon (g, pt::Icon::moreMe, mh.removeFromTop (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), pt::text1.withMultipliedAlpha (offAlpha), 1.6f);
+            drawSmallLabel (g, "More me", mh.removeFromTop (16), pt::text3.withMultipliedAlpha (offAlpha), Justification::centred);
+
+            // the click
+            {
+                const auto on = p->mixClick;
+                const auto b = clickButton.toFloat();
+                g.setColour (over (clickButton) ? pt::bg5 : pt::bg4);
+                g.fillRoundedRectangle (b, pt::cornerControl);
+                g.setColour ((on ? pt::text2 : pt::line2).withMultipliedAlpha (offAlpha));
+                g.drawRoundedRectangle (b.reduced (0.75f), pt::cornerControl, 1.5f);
+                auto in = clickButton.withSizeKeepingCentre (46, clickButton.getHeight());
+                pt::drawIcon (g, pt::Icon::metronome, in.removeFromLeft (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), pt::text1.withMultipliedAlpha (offAlpha), 1.6f);
+                drawDot (g, in.withTrimmedLeft (10).toFloat().getCentre(), on ? pt::ok : pt::textOff, 8.0f);
+            }
+        }
+
+        void paintTile (Graphics& g, const Tile& tile, const Member& m, bool over, bool overPill)
+        {
+            auto& engine = stage.engine;
+            const auto box = tile.area.toFloat();
+            g.setColour (over && ! overPill ? pt::bg5 : tile.standby ? pt::bg3.brighter (0.02f) : pt::bg4);
+            g.fillRoundedRectangle (box, pt::cornerCard);
+            g.setColour (pt::line);
+            g.drawRoundedRectangle (box.reduced (0.5f), pt::cornerCard, 1.0f);
+            auto r = tile.area.reduced (12, 0);
+            const auto nameFont = pt::font (13.5f, ui::Weight::medium);
+
+            if (tile.standby)
+            {
+                pt::drawIcon (g, pt::iconFor (m), r.removeFromLeft (18).toFloat().withSizeKeepingCentre (17.0f, 17.0f), stage.colourOf (m).withAlpha (0.55f), 1.5f);
+                r.removeFromLeft (10);
+                g.setColour (pt::text3);
+                g.setFont (nameFont);
+                g.drawText (engine.instrumentName (m), r.withTrimmedRight (tile.pill.getWidth() + 8), Justification::centredLeft, true);
+                const auto pill = tile.pill.toFloat();
+                g.setColour (overPill ? pt::bg5 : pt::bg2);
+                g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+                g.setColour (overPill ? pt::text1 : pt::text2);
+                g.drawRoundedRectangle (pill.reduced (0.75f), pill.getHeight() * 0.5f, 1.5f);
+                auto in = tile.pill.reduced (10, 0);
+                pt::drawIcon (g, pt::Icon::play, in.removeFromLeft (12).toFloat().withSizeKeepingCentre (11.0f, 11.0f), pt::ok);
+                in.removeFromLeft (5);
+                pt::drawLabel (g, "Live", in, pt::text1, Justification::centredLeft, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.02f));
+                return;
+            }
+
+            // its name
+            auto top = r.removeFromTop (r.getHeight() * 2 / 5).withTrimmedTop (4);
+            pt::drawIcon (g, pt::iconFor (m), top.removeFromLeft (18).toFloat().withSizeKeepingCentre (17.0f, 17.0f), stage.colourOf (m), 1.5f);
+            top.removeFromLeft (10);
+            g.setColour (pt::text1);
+            g.setFont (nameFont);
+            g.drawText (engine.instrumentName (m), top, Justification::centredLeft, true);
+
+            // the chain in small: the input (socket, number, meter) > the amp, DI, the plugin or ? > the speakers and the headphones
+            auto row = r.withTrimmedBottom (8);
+            const auto cy = (float) row.getCentreY();
+            const auto midi = stage.midiPlayed (m);
+            auto in = row.removeFromLeft (midi ? 28 : 50);
+            pt::drawIcon (g, midi ? pt::Icon::midi : pt::Icon::socket, in.removeFromLeft (20).toFloat().withSizeKeepingCentre (18.0f, 18.0f), pt::text2, 1.5f);
+
+            if (! midi)
+            {
+                in.removeFromLeft (6);
+                const auto number = inputNumber (engine, m);
+                g.setColour (number.isEmpty() ? pt::warn : pt::text1);
+                g.setFont (pt::numbers (15.0f, ui::Weight::medium));
+                g.drawText (number.isEmpty() ? String::fromUTF8 ("\xe2\x80\x93") : number, in.removeFromLeft (14), Justification::centredLeft, false);
+            }
+
+            auto meter = row.removeFromLeft (6).withSizeKeepingCentre (5, 24).toFloat();
+            pt::drawMeter (g, meter, pt::meterAt (midi ? m.sendLevel : m.inputLevel), true);
+
+            if (! midi)
+                drawDot (g, { meter.getCentreX(), meter.getY() - 6.0f }, m.inputClipped ? pt::meterClip : pt::rec.withAlpha (0.25f), 7.0f);
+
+            auto ends = row.removeFromRight (20);
+            const auto off = player() != nullptr && player()->mixOutput < 0;
+            pt::drawIcon (g, pt::Icon::speaker, ends.withHeight (ends.getHeight() / 2).toFloat().withSizeKeepingCentre (14.0f, 16.0f), pt::text2, 1.4f);
+            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, ends.withTrimmedTop (ends.getHeight() / 2).toFloat().withSizeKeepingCentre (16.0f, 16.0f), off ? pt::warn : pt::text2, 1.4f);
+            row.removeFromRight (6);
+            row.removeFromLeft (6);
+            const auto wire = [&] (float x1, float x2) { g.setColour (pt::text3.withAlpha (0.7f)); g.fillRect (Rectangle<float> (x1, cy - 0.75f, jmax (0.0f, x2 - x1), 1.5f)); };
+            const auto noSound = ! m.plugin && ! needs::isDirect (m);
+            const auto hasBlock = m.plugin || noSound || stage.canDI (m);
+
+            if (! hasBlock)   // (a microphone with nothing after it: the wire runs straight on)
+            {
+                wire ((float) row.getX(), (float) row.getRight());
+                return;
+            }
+
+            const auto block = row.withSizeKeepingCentre (jmin (row.getWidth() - 20, 48), 34);
+            wire ((float) row.getX(), (float) block.getX());
+            wire ((float) block.getRight(), (float) row.getRight());
+            const auto b = block.toFloat();
+
+            if (noSound)
+            {
+                Path outline;
+                outline.addRoundedRectangle (b.reduced (0.75f), 5.0f);
+                const float dashes[] { 4.0f, 3.0f };
+                PathStrokeType (1.5f).createDashedStroke (outline, outline, dashes, 2);
+                g.setColour (pt::warn);
+                g.fillPath (outline);
+                pt::drawLabel (g, "?", block, pt::warn, Justification::centred, pt::font (15.0f, ui::Weight::bold));
+                return;
+            }
+
+            g.setColour (pt::bg2);
+            g.fillRoundedRectangle (b, 5.0f);
+            g.setColour (pt::line2);
+            g.drawRoundedRectangle (b.reduced (0.5f), 5.0f, 1.0f);
+
+            if (! m.plugin)
+                pt::drawLabel (g, "DI", block, pt::text1, Justification::centred, pt::font (12.5f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+            else
+                pt::drawIcon (g, (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && ! m.isInstrumentPlugin() ? pt::Icon::amp : pt::Icon::module,
+                              b.withSizeKeepingCentre (22.0f, 22.0f), pt::text1, 1.5f);
+        }
+
+        String getTooltip() override
+        {
+            auto* p = player();
+
+            if (p == nullptr)
+                return {};
+
+            const auto at = getMouseXYRelative();
+            auto& engine = stage.engine;
+
+            if (header.contains (at))
+            {
+                const auto reason = stage.warningReason (*p);
+                return (reason.isNotEmpty() ? reason + " " : String()) + "Click: " + p->name + "'s tab, with everything of theirs.";
+            }
+
+            for (const auto& tile : tiles)
+                if (tile.area.contains (at))
+                    if (auto* m = engine.find (tile.id))
+                    {
+                        if (tile.pill.contains (at))
+                            return "Make live: " + p->name + " is heard on the " + needs::instrumentWords (engine, *m) + "; the one live now goes on standby.";
+
+                        if (tile.standby)
+                            return "On standby: loaded and silent.";
+
+                        const auto what = needs::instrumentWords (engine, *m);
+                        const auto sound = m->plugin ? m->plugin->name : needs::isDirect (*m) ? String ("DI: as it comes in, no amp") : String ("No plugin: no sound yet");
+                        return engine.instrumentName (*m) + (stage.midiPlayed (*m) ? String (", played over MIDI") : m->inputChannel >= 0 ? " on " + engine.inputName (m->inputChannel) : String (", no input")) + " > " + sound
+                             + " > the speakers and " + p->name + "'s headphones." + (m->inputClipped ? " Clipped: turn the gain on the interface down a little." : String()) + " Click: " + what + "'s chain.";
+                    }
+
+            if (muteButton.contains (at))
+                return allMuted() ? "Muted for everyone. Click to unmute." : "Mute " + p->name + " for everyone: nobody hears their live instruments, in the room or in any headphones.";
+
+            if (pairArea.contains (at) || outputHalf.withHeight (16).contains (at))
+                return p->mixOutput < 0 ? "No headphones chosen: " + p->name + " hears nothing. Choose them on " + p->name + "'s tab (OUTPUT)."
+                                        : p->name + "'s headphones play from outputs " + stage.outputPair (*p) + ".";
+
+            if (clickButton.contains (at))
+                return String ("Hears the click: whether ") + p->name + " hears the click when the band's click is on (K). " + (p->mixClick ? "On." : "Off.");
+
+            if (moreHalf.contains (at))
+                return p->name + "'s own channels, louder or softer than the rest of their mix.";
+
+            return {};
+        }
+
+        void mouseMove (const MouseEvent&) override   { setTip ({}, getTooltip()); }
+
+        void mouseUp (const MouseEvent& e) override
+        {
+            auto* p = player();
+
+            if (p == nullptr || e.mouseWasDraggedSinceMouseDown())
+                return;
+
+            const auto at = e.getPosition();
+
+            if (header.contains (at))
+                return stage.showTab (p->id);
+
+            for (const auto& tile : tiles)
+                if (tile.area.contains (at))
+                {
+                    if (tile.pill.contains (at))
+                        return stage.setState (tile.id, true);
+
+                    stage.chooseInstrument (tile.id);
+                    return stage.showPage (Page::input);
+                }
+
+            if (muteButton.contains (at))
+                return stage.toggleBandMute (p->id);
+
+            if (clickButton.contains (at) && p->mixIndex >= 0)
+            {
+                stage.engine.setMixClick (*p, ! p->mixClick);
+                stage.refresh();
+                repaint();
+            }
+        }
+    };
+
+    OwnedArray<Card> cards;
+    String shownIds;
+
+    void fill()
+    {
+        String ids;
+
+        for (auto* p : stage.players())
+            ids << p->id << ":" << stage.groupOf (*p).size() << ",";
+
+        if (ids != shownIds)
+        {
+            shownIds = ids;
+            cards.clear();
+
+            for (auto* p : stage.players())
+                addAndMakeVisible (cards.add (new Card (stage, p->id)));
+
+            resized();
+        }
+
+        for (auto* c : cards)
+            c->fill();
+    }
+
+    void tick()
+    {
+        if (isVisible())
+            for (auto* c : cards)
+                c->tick();
+    }
+
+    Card* cardOf (int playerId) const
+    {
+        for (auto* c : cards)
+            if (c->playerId == playerId)
+                return c;
+
+        return nullptr;
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (24, 0).withTrimmedBottom (20).withTrimmedTop (4);
+        const auto n = cards.size();
+
+        if (n == 0)
+            return;
+
+        const auto perRow = n <= 6 ? n : (n + 1) / 2;
+        const auto rows = (n + perRow - 1) / perRow;
+        const auto gap = n <= 4 ? 20 : 12;
+        const auto w = jmin (420, (r.getWidth() - gap * (perRow - 1)) / perRow);
+        const auto h = (r.getHeight() - gap * (rows - 1)) / rows;
+        const auto total = w * perRow + gap * (perRow - 1);
+        auto x0 = r.getX() + (r.getWidth() - total) / 2;
+
+        // every card's instruments take as much room as the most any player needs, so their Mute buttons and faders line up
+        auto tiles = 0;
+
+        for (auto* c : cards)
+            tiles = jmax (tiles, c->tilesNeeded (h));
+
+        for (int i = 0; i < n; ++i)
+        {
+            auto* c = cards[i];
+            c->tilesHeight = tiles;
+            c->setBounds (x0 + (i % perRow) * (w + gap), r.getY() + (i / perRow) * (h + gap), w, h);
+        }
     }
 
     StageTabs& stage;
@@ -1761,7 +2878,7 @@ public:
         pt::drawPanel (g, right);
         auto l = left.reduced (16, 14);
         auto head = l.removeFromTop (24);
-        pt::drawLabel (g, main ? "Output" : "Hears through", head, pt::text1);
+        pt::drawLabel (g, main ? "Speakers output" : "Hears through", head, pt::text1);
         g.setColour (pt::text3);
         g.setFont (pt::caption());
         g.drawText (main ? String ("where the room's speakers are plugged in") : "where " + p->name + "'s headphones are plugged in", head, Justification::centredRight, true);
@@ -2372,18 +3489,15 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
 
     tabRow = std::make_unique<TabRow> (*this);
     pageRow = std::make_unique<PageRow> (*this);
-    standbyBar = std::make_unique<StandbyBar> (*this);
     sceneBar = std::make_unique<SceneBar> (*this);
     footer = std::make_unique<Footer> (*this);
 
     for (auto* c : std::initializer_list<Component*> { tabRow.get(), pageRow.get(), sceneBar.get(), footer.get() })
         addAndMakeVisible (c);
 
-    addChildComponent (*standbyBar);
-
     mixer = std::make_unique<MixerPanel> (engine);
     addChildComponent (*mixer);
-    mixer->onShowOnStage = [this] (int channelId) { select (channelId); showPage (Page::input); };
+    mixer->onShowOnStage = [this] (int channelId) { select (channelId); };
     mixer->onMessage = [this] (const String& t) { say (t); };
     mixer->onAddPlayer = [this] { showTab (addTab); };
 
@@ -2422,11 +3536,14 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
         s.onFinished = [] {};
     }
 
+    chain = std::make_unique<ChainView> (*this);
     inputPage = std::make_unique<InputPage> (*this);
+    headphonesPanel = std::make_unique<HeadphonesPanel> (*this);
     outputPage = std::make_unique<OutputPage> (*this);
+    bandPage = std::make_unique<BandPage> (*this);
     addPage = std::make_unique<AddPage> (*this);
 
-    for (auto* c : std::initializer_list<Component*> { inputPage.get(), outputPage.get(), addPage.get() })
+    for (auto* c : std::initializer_list<Component*> { chain.get(), inputPage.get(), headphonesPanel.get(), outputPage.get(), bandPage.get(), addPage.get() })
         addChildComponent (c);
 
     picker = std::make_unique<ChannelControls> (hidden, engine, [this] { return engine.find (menuTarget); });
@@ -2436,6 +3553,7 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
 
 StageTabs::~StageTabs()
 {
+    bandPage.reset();
     mixer.reset();
     pluginsPage.reset();   // (the plugin's place goes with the screen, after the page that holds it)
     screen.reset();
@@ -2583,6 +3701,9 @@ void StageTabs::showTab (int id)
     else if (tab > 0)
         page = playerPage;
 
+    if (tab > 0 && page == Page::mix)   // (a player's mix is in their Output block's panel)
+        page = Page::output;
+
     if (tab == addTab)
         addPage->fill();
 
@@ -2598,8 +3719,11 @@ void StageTabs::showPage (Page p)
     if (tab == mainTab && (p == Page::input || p == Page::plugins))
         return;
 
-    if (tab == addTab)
+    if (tab == addTab || tab == bandTab)
         return;
+
+    if (tab > 0 && p == Page::mix)
+        p = Page::output;
 
     page = p;
 
@@ -2666,6 +3790,184 @@ void StageTabs::openFromStudio (int memberId)
 {
     select (memberId);
     showPage (Page::plugins);
+}
+
+bool StageTabs::midiPlayed (const Member& m) const
+{
+    return ! m.hearsModule() && (m.isInstrumentPlugin() || ((m.type == InstrumentType::drums || m.type == InstrumentType::keys) && ! m.plugin && m.inputChannel < 0));
+}
+
+bool StageTabs::canDI (const Member& m) const
+{
+    return (m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && ! m.source && ! m.isInstrumentPlugin();
+}
+
+String StageTabs::outputPair (const Member& p) const   { return pairText (p.mixOutput); }
+
+void StageTabs::setDI (int memberId, bool di)
+{
+    // DI is no plugin (needs::isDirect): Engine::choosePlugin with none keeps the outgoing plugin's settings in Member::kept,
+    // most recent first; AMP chooses that plugin again, and choosePlugin hands it back its settings. Nothing kept: the list.
+    auto* m = engine.find (memberId);
+
+    if (m == nullptr || ! canDI (*m))
+        return;
+
+    if (recording())
+        return say (words::notWhileRecording);
+
+    if (di)
+    {
+        if (m->plugin)
+            engine.choosePlugin (*m, nullptr);
+    }
+    else if (! m->plugin)
+    {
+        if (! m->kept.empty())
+        {
+            const auto wanted = m->kept.front().plugin;
+            engine.choosePlugin (*m, &wanted);
+        }
+        else
+        {
+            chooseInstrument (memberId);
+            showPage (Page::plugins);
+            screen->showPluginList();
+        }
+    }
+
+    refresh();
+}
+
+void StageTabs::toggleBandMute (int playerId)
+{
+    auto* p = engine.find (playerId);
+
+    if (p == nullptr)
+        return;
+
+    Array<Member*> live;
+
+    for (auto* m : groupOf (*p))
+        if (! m->standby)
+            live.add (m);
+
+    auto all = ! live.isEmpty();
+
+    for (auto* m : live)
+        all = all && m->muted;
+
+    for (auto* m : live)
+        engine.setMuted (*m, ! all);
+
+    say (all ? String() : p->name + " muted for everyone: nobody hears them, in any mix.");
+    refresh();
+}
+
+void StageTabs::renameInstrument (int memberId)
+{
+    auto* m = engine.find (memberId);
+
+    if (m == nullptr)
+        return;
+
+    auto* window = new AlertWindow ("Rename " + engine.instrumentName (*m), "What it is called on its chip, its strips and the phones. Empty: the usual name.", MessageBoxIconType::NoIcon);
+    window->addTextEditor ("name", m->label);
+    window->addButton ("Rename", 1, KeyPress (KeyPress::returnKey));
+    window->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+    window->enterModalState (true, ModalCallbackFunction::create ([safe = SafePointer<StageTabs> (this), memberId, window] (int result)
+    {
+        if (safe != nullptr && result == 1)
+            if (auto* c = safe->engine.find (memberId))
+            {
+                safe->engine.setInstrumentName (*c, window->getTextEditorContents ("name").trim().substring (0, 40));
+                safe->refresh();
+            }
+    }), true);
+}
+
+void StageTabs::showAdvanced (Component* target)
+{
+    // what a player's tab no longer shows (Design/10 Revision E3), in one menu
+    auto* p = player();
+    auto* m = instrument();
+
+    if (p == nullptr || m == nullptr)
+        return;
+
+    enum { renamePlayerItem = 1, renameItem, liveItem, standbyItem, monitorItem, padsItem, pedalItem, moduleItem, keepItem, removeItem, removePlayerItem };
+    const auto taking = recording();
+    const auto name = engine.instrumentName (*m);
+    PopupMenu menu;
+    menu.addSectionHeader (p->name);
+    menu.addItem (renamePlayerItem, "Rename " + p->name + "...");
+    menu.addItem (keepItem, engine.isSaved (*p) ? "Keep a copy of " + p->name + " again" : "Keep a copy of " + p->name + " for later");
+    menu.addSectionHeader (name);
+    menu.addItem (renameItem, "Rename " + name + "...");
+
+    if (m->type != InstrumentType::vocals)
+    {
+        if (m->standby)   menu.addItem (liveItem, "Make live", ! taking);
+        else              menu.addItem (standbyItem, "Put on standby", ! taking);
+    }
+
+    if (midiPlayed (*m) || m->type == InstrumentType::drums)
+        menu.addItem (monitorItem, "MIDI monitor...");
+
+    if (m->type == InstrumentType::drums && isSuperior (*m))
+    {
+        menu.addItem (padsItem, "Drum pads...");
+        menu.addItem (pedalItem, "Hi-hat pedal...");
+    }
+
+    if (m->type == InstrumentType::drums && m->plugin)
+        menu.addItem (moduleItem, "Kit module's own sound", ! taking, m->moduleSound);
+
+    menu.addSeparator();
+
+    if (m->ownerId != 0)
+        menu.addItem (removeItem, "Remove " + name + "...", ! taking);
+
+    menu.addItem (removePlayerItem, "Remove " + p->name + " from the band...", ! taking);
+    lastMenu.clear();
+
+    for (PopupMenu::MenuItemIterator it (menu); it.next();)
+        if (const auto& item = it.getItem(); item.itemID != 0 && ! item.isSectionHeader)
+            lastMenu.add (item.text);
+
+    if (target == nullptr)
+        return;
+
+    const auto playerId = p->id, id = m->id;
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target).withTargetScreenArea (Rectangle<int> (1, 1).withPosition (Desktop::getMousePosition())),
+                        [safe = SafePointer<StageTabs> (this), playerId, id, target = SafePointer<Component> (target)] (int chosen)
+    {
+        if (safe == nullptr || chosen <= 0)
+            return;
+
+        auto& s = *safe;
+
+        switch (chosen)
+        {
+            case renamePlayerItem:  s.renamePlayer (playerId); break;
+            case renameItem:        s.renameInstrument (id); break;
+            case liveItem:          s.setState (id, true); break;
+            case standbyItem:       s.setState (id, false); break;
+            case monitorItem:       if (s.onMidiMonitor != nullptr) s.onMidiMonitor (target.getComponent()); break;
+            case padsItem:          if (s.onDrumNotes != nullptr) s.onDrumNotes (id); break;
+            case pedalItem:         if (s.onHatPedal != nullptr) s.onHatPedal(); break;
+            case moduleItem:        if (auto* c = s.engine.find (id)) { s.engine.setModuleSound (*c, ! c->moduleSound); s.refresh(); } break;
+            case keepItem:
+                s.engine.saveMember (playerId);
+
+                if (auto* o = s.engine.find (playerId))
+                    s.say (o->name + " is kept: Add player brings them back as they are now.");
+                break;
+            case removeItem:        s.askToRemove (id); break;
+            case removePlayerItem:  s.askToRemove (playerId); break;
+            default: break;
+        }
+    });
 }
 
 void StageTabs::makeLive (int memberId)   { setState (memberId, true); }
@@ -2903,7 +4205,7 @@ void StageTabs::stepInstrument (int direction)
 
 void StageTabs::stepTab (int direction)
 {
-    Array<int> ids { mainTab };
+    Array<int> ids { bandTab, mainTab };
     ids.addArray (playersInOrder());
     const auto at = jmax (0, ids.indexOf (tab));
     showTab (ids[(at + direction + ids.size()) % ids.size()]);
@@ -2942,7 +4244,6 @@ void StageTabs::update()
     if (tab > 0)
     {
         mixer->selectMix (engine.find (tab) != nullptr && engine.find (tab)->mixIndex >= 0 ? tab : 0);
-
         screen->show (instrumentOf (tab));
     }
     else
@@ -2956,21 +4257,8 @@ void StageTabs::update()
     tabRow->layout();
     pageRow->layout();
 
-    if (auto* m = instrument())
-    {
-        pageRow->mute.on = m->muted;
-        pageRow->level.setValue (m->gainDb);
-        pageRow->mute.repaint();
-
-        auto* p = player();
-        auto* live = p != nullptr ? engine.activeInstrument (*p) : nullptr;
-        standbyBar->text = engine.instrumentName (*m) + " is on standby: " + (p != nullptr ? p->name : String()) + " is heard on "
-                         + (live != nullptr ? engine.instrumentName (*live) : String ("nothing")) + ".";
-    }
-    else if (tab == mainTab)
-    {
+    if (tab == mainTab)
         pageRow->level.setValue (engine.masterDb);
-    }
 
     sceneBar->fill();
     footer->layout();
@@ -2978,11 +4266,13 @@ void StageTabs::update()
     if (changed)
         layoutPages();
 
-    if (inputPage->isVisible())    inputPage->fill();
-    if (pluginsPage->isVisible())  pluginsPage->fill();
-    if (outputPage->isVisible())   outputPage->fill();
+    if (inputPage->isVisible())        inputPage->fill();
+    if (pluginsPage->isVisible())      pluginsPage->fill();
+    if (outputPage->isVisible())       outputPage->fill();
+    if (headphonesPanel->isVisible())  headphonesPanel->fill();
+    if (bandPage->isVisible())         bandPage->fill();
 
-    standbyBar->repaint();
+    chain->repaint();
     repaint();
 }
 
@@ -3007,13 +4297,16 @@ void StageTabs::tick()
             pluginsPage->fill();
     }
 
+    chain->tick();
     inputPage->tick();
     outputPage->tick();
+    headphonesPanel->tick();
 
-    if (ticks % 3 == 0)   // the meters on the tabs and chips
+    if (ticks % 3 == 0)   // the meters on the tabs, chips and cards
     {
         tabRow->repaint();
-        pageRow->repaint (pageRow->chipsRow.expanded (4));
+        pageRow->repaint();
+        bandPage->tick();
     }
 
     if (ticks % 15 == 0)   // (a level or a mute from a phone, the click, a scene: nobody tells)
@@ -3055,40 +4348,62 @@ void StageTabs::resized()
     footer->layout();
     tabRow->setBounds (r.removeFromTop (pt::tabsHeight));
     tabRow->layout();
-    pageRow->setBounds (r.removeFromTop (pt::pagesHeight));
-    pageRow->layout();
     contentArea = r;
     layoutPages();
 }
 
 void StageTabs::layoutPages()
 {
+    // the page row is as tall as the tab needs (a player's and the Band's: one line), then what the tab shows
     auto r = contentArea;
-    auto* m = instrument();
-    const auto standby = tab > 0 && m != nullptr && m->standby;
-    standbyBar->setVisible (standby);
-
-    if (standby)
-        standbyBar->setBounds (r.removeFromTop (44));
-
-    r.removeFromTop (standby ? 4 : 8);
-
+    pageRow->setBounds (r.removeFromTop (PageRow::heightFor (tab)));
     const auto player = tab > 0;
-    inputPage->setVisible (player && page == Page::input);
-    pluginsPage->setVisible (player && page == Page::plugins);
-    mixer->setVisible ((player || tab == mainTab) && page == Page::mix);
-    outputPage->setVisible ((player || tab == mainTab) && page == Page::output);
+    const auto playerPage = page == Page::mix ? Page::output : page;
+    chain->setVisible (player);
+    inputPage->setVisible (player && playerPage == Page::input);
+    pluginsPage->setVisible (player && playerPage == Page::plugins);
+    headphonesPanel->setVisible (player && playerPage == Page::output);
+    mixer->setVisible ((player && playerPage == Page::output) || (tab == mainTab && page == Page::mix));
+    outputPage->setVisible (tab == mainTab && page == Page::output);
+    bandPage->setVisible (tab == bandTab);
     addPage->setVisible (tab == addTab);
+    mixer->setHeadphonesPanel (player);
 
-    for (auto* c : std::initializer_list<Component*> { inputPage.get(), pluginsPage.get(), mixer.get(), outputPage.get(), addPage.get() })
-        c->setBounds (r);
+    if (player)
+    {
+        // the chain over the chosen block's panel (Design/mockups/simple.html: 210 pt of chain at 1440 x 900)
+        auto body = r.reduced (24, 0).withTrimmedBottom (20);
+        const auto chainHeight = jlimit (176, 214, roundToInt (body.getHeight() * 0.31f));
+        chainArea = body.removeFromTop (chainHeight + ChainView::notchGap);
+        detailArea = body;
+        chain->setBounds (chainArea);
 
-    if (inputPage->isVisible())    inputPage->fill();
-    if (pluginsPage->isVisible())  pluginsPage->fill();
-    if (outputPage->isVisible())   outputPage->fill();
-    if (addPage->isVisible())      addPage->fill();
+        for (auto* c : std::initializer_list<Component*> { inputPage.get(), pluginsPage.get(), headphonesPanel.get() })
+            c->setBounds (detailArea);
+
+        headphonesPanel->resized();
+        mixer->setBounds (headphonesPanel->mixArea + detailArea.getPosition());
+        mixer->toFront (false);
+    }
+    else
+    {
+        r.removeFromTop (8);
+
+        for (auto* c : std::initializer_list<Component*> { mixer.get(), outputPage.get(), addPage.get() })
+            c->setBounds (r);
+
+        bandPage->setBounds (contentArea.withTrimmedTop (PageRow::heightFor (tab)));
+    }
+
+    if (inputPage->isVisible())        inputPage->fill();
+    if (pluginsPage->isVisible())      pluginsPage->fill();
+    if (outputPage->isVisible())       outputPage->fill();
+    if (headphonesPanel->isVisible())  headphonesPanel->fill();
+    if (addPage->isVisible())          addPage->fill();
+    if (bandPage->isVisible())         bandPage->fill();
 
     pageRow->layout();
+    chain->repaint();
 }
 
 //==============================================================================
@@ -3097,6 +4412,9 @@ String StageTabs::idleHelp() const
     if (engine.members.isEmpty())
         return "Add the first player with + Add player, at the right of the tabs.";
 
+    if (tab == bandTab)
+        return "Hover for what it does. Click a name for the rest.";
+
     if (tab == mainTab)
         return page == Page::mix ? "Main mix: what the room hears. The level of each channel here does not change anyone's headphones."
                                  : "Where the room's speakers are plugged in, and the last level before them.";
@@ -3104,15 +4422,7 @@ String StageTabs::idleHelp() const
     if (tab == addTab)
         return "Choose what they play.";
 
-    switch (page)
-    {
-        case Page::input:   return "Where this instrument comes in. Gain is set on the interface; the bar shows what arrives.";
-        case Page::plugins: return "The plugin draws itself here. Cmd Return opens it full size in a window of its own.";
-        case Page::mix:     return "Only this player's headphones change. Drag a fader; double-click to type a level.";
-        case Page::output:  return "Where this player hears, and how loud.";
-    }
-
-    return {};
+    return "Click a block to see it below. Hover for what it does.";
 }
 
 bool StageTabs::pluginMayShow() const   { return isVisible() && pluginsPage->isVisible(); }
@@ -3207,6 +4517,7 @@ bool StageTabs::keyPressed (const KeyPress& key)
     {
         const auto upper = CharacterFunctions::toUpperCase (c);
 
+        if (upper == 'B')              { showTab (bandTab); return true; }
         if (upper == 'I' && tab > 0)   { showPage (Page::input); return true; }
         if (upper == 'P' && tab > 0)   { showPage (Page::plugins); return true; }
         if (upper == 'X')              { showPage (Page::mix); return true; }
@@ -3267,16 +4578,16 @@ String StageTabs::test (const StringArray& w)
 {
     update();
     const auto verb = w[0];
-    const auto pageOf = [] (const String& s) { return s == "input" ? Page::input : s == "plugins" ? Page::plugins : s == "output" ? Page::output : Page::mix; };
-    const auto pageName = [] (Page p) { return p == Page::input ? "input" : p == Page::plugins ? "plugins" : p == Page::mix ? "mix" : "output"; };
+    const auto pageOf = [] (const String& s) { return s == "input" ? Page::input : s == "plugins" || s == "amp" ? Page::plugins : s == "output" ? Page::output : Page::mix; };
+    const auto pageName = [this] (Page p) { return p == Page::input ? "input" : p == Page::plugins ? "plugins" : p == Page::mix && tab <= 0 ? "mix" : "output"; };
 
-    if (verb == "tab")              showTab (w[1] == "main" ? mainTab : w[1] == "add" ? addTab : w[1].getIntValue());
-    else if (verb == "section")     showPage (pageOf (w[1]));
+    if (verb == "tab")              showTab (w[1] == "main" ? mainTab : w[1] == "add" ? addTab : w[1] == "band" ? bandTab : w[1].getIntValue());
+    else if (verb == "section" || verb == "block")   showPage (pageOf (w[1]));
     else if (verb == "instrument")  chooseInstrument (w[1].getIntValue());
     else if (verb == "select")      select (w[1] == "none" ? 0 : w[1].getIntValue());
     else if (verb == "activate")    { select (w[1].getIntValue()); showPage (Page::plugins); }
     else if (verb == "amppage")     // amppage <id> <words>: Neural Amp Modeler's page of that instrument (AmpPage.cpp, amp::pageTest),
-    {                               // on its player's Plugins page (opened first when another instrument or page is showing)
+    {                               // in its player's AMP panel (opened first when another instrument or block is showing)
         auto* m = engine.find (w[1].getIntValue());
         auto* a = m != nullptr ? dynamic_cast<amp::Processor*> (m->processor()) : nullptr;
 
@@ -3298,7 +4609,58 @@ String StageTabs::test (const StringArray& w)
     else if (verb == "live")        setState (w[1].getIntValue(), true);
     else if (verb == "standby")     setState (w[1].getIntValue(), false);
     else if (verb == "mute")        toggleMute (w[1].getIntValue());
-    else if (verb == "knob")        // knob page|output <dB>: the page row's knob (In the Main mix, Output master) or the Output page's, turned there
+    else if (verb == "pill")        // pill <id>: a standby chip's ▶ Live, clicked
+    {
+        for (const auto& chip : pageRow->chips)
+            if (chip.id == w[1].getIntValue())
+            {
+                if (chip.pill.isEmpty())
+                    return "no Live on that chip";
+
+                pageRow->mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), chip.pill.getCentre().toFloat(), {}, MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                                pageRow.get(), pageRow.get(), Time::getCurrentTime(), chip.pill.getCentre().toFloat(), Time::getCurrentTime(), 1, false));
+                update();
+                return {};
+            }
+
+        return "no such chip";
+    }
+    else if (verb == "chain")       // chain input|amp|mute|speakers|output: that part of the chain, clicked
+    {
+        if (! chain->isVisible())
+            return "no chain here";
+
+        const auto box = w[1] == "input" ? chain->inputBox : w[1] == "amp" ? chain->ampBox : w[1] == "speakers" ? chain->speakersBox : w[1] == "output" ? chain->outputBox
+                       : chain->node.toNearestInt();
+        const auto at = box.getCentre().toFloat();
+        chain->mouseUp (MouseEvent (Desktop::getInstance().getMainMouseSource(), at, {}, MouseInputSource::defaultPressure, 0.0f, 0.0f, 0.0f, 0.0f,
+                                    chain.get(), chain.get(), Time::getCurrentTime(), at, Time::getCurrentTime(), 1, false));
+    }
+    else if (verb == "di")          setDI (w[1].getIntValue(), w[2] != "off");   // di <id> on|off: the AMP | DI switch
+    else if (verb == "socket")      // socket <code>: the Output panel's socket (a single output), plate (a pair) or Off (-1), clicked
+    {
+        if (! headphonesPanel->isVisible())
+            return "the Output panel is not showing";
+
+        if (! headphonesPanel->choose (w[1].getIntValue()))
+            return "no mix to choose an output for";
+    }
+    else if (verb == "card")        // card <player> mute | click | level <dB> | moreme <dB> | name: a Band card's control
+    {
+        auto* card = bandPage->cardOf (w[1].getIntValue());
+
+        if (card == nullptr || ! bandPage->isVisible())
+            return "no such card showing";
+
+        if (w[2] == "mute")         toggleBandMute (card->playerId);
+        else if (w[2] == "click")   { if (auto* p = card->player()) engine.setMixClick (*p, ! p->mixClick); }
+        else if (w[2] == "level")   card->fader.move (w[3].getFloatValue());
+        else if (w[2] == "moreme")  card->moreMe.turnTo (w[3].getFloatValue());
+        else if (w[2] == "name")    showTab (card->playerId);
+        else return "no such part: " + w[2];
+    }
+    else if (verb == "advanced")    { showAdvanced (nullptr); }
+    else if (verb == "knob")        // knob page|output <dB>: the Main mix's Speaker volume (page row) or its Output page's knob
     {
         auto& knob = w[1] == "page" ? pageRow->level : outputPage->knob;
 
@@ -3306,13 +4668,6 @@ String StageTabs::test (const StringArray& w)
             return "that knob is not showing";
 
         knob.turnTo (w[2].getFloatValue());
-    }
-    else if (verb == "switch")      // switch mute: the page row's Mute for everyone, clicked
-    {
-        if (! pageRow->mute.isVisible())
-            return "no Mute for everyone here";
-
-        pageRow->mute.onClick();
     }
     else if (verb == "pretend")     { pretendTake = w[1] != "off"; screen->pretendTake = pretendTake; }
     else if (verb == "quiet")       { say ({}); PopupMenu::dismissAllActiveMenus(); }   // nothing said in the help line, no menu open (before a picture)
@@ -3360,14 +4715,14 @@ String StageTabs::test (const StringArray& w)
 
         question->exitModalState (w[1].getIntValue());
     }
-    else if (verb == "input")   // input choose <item text>: the Comes in on menu, chosen as if clicked; input clip: the Clip light, clicked
+    else if (verb == "input")   // input choose <item text>: the input menu, chosen as if clicked; input clip: the Clip light, clicked
     {
         auto* m = instrument();
 
         if (m == nullptr)
             return "no instrument";
 
-        if (w[1] == "clip")   // input clip: the Clip light, clicked
+        if (w[1] == "clip")
         {
             inputPage->clearClip();
             return {};
@@ -3436,14 +4791,13 @@ String StageTabs::test (const StringArray& w)
     else if (verb == "dump")
     {
         auto* o = new DynamicObject();
-        o->setProperty ("tab", tab == mainTab ? var ("main") : tab == addTab ? var ("add") : var (tab));
+        o->setProperty ("tab", tab == mainTab ? var ("main") : tab == addTab ? var ("add") : tab == bandTab ? var ("band") : var (tab));
         o->setProperty ("section", pageName (page));
         o->setProperty ("player", openPlayer());
         o->setProperty ("instrument", selected());
         o->setProperty ("selected", selected());
         o->setProperty ("idleHelp", idleHelp());
         o->setProperty ("compact", tabRow->compact);
-        o->setProperty ("standbyBar", standbyBar->isVisible() ? standbyBar->text : String());
         o->setProperty ("menu", lastMenu.joinIntoString ("|"));
         o->setProperty ("said", said);
         Array<var> tabs;
@@ -3451,7 +4805,7 @@ String StageTabs::test (const StringArray& w)
         for (const auto& e : tabRow->entries)
         {
             auto* t = new DynamicObject();
-            t->setProperty ("id", e.id == -2 ? var ("addButton") : e.id == mainTab ? var ("main") : e.id == addTab ? var ("add") : var (e.id));
+            t->setProperty ("id", e.id == -2 ? var ("addButton") : e.id == mainTab ? var ("main") : e.id == addTab ? var ("add") : e.id == bandTab ? var ("band") : var (e.id));
             t->setProperty ("rect", boxOf (e.area));
 
             if (auto* p = e.id > 0 ? engine.find (e.id) : nullptr)
@@ -3475,6 +4829,7 @@ String StageTabs::test (const StringArray& w)
                 c->setProperty ("type", (int) m->type);
                 c->setProperty ("live", ! m->standby);
                 c->setProperty ("standby", m->standby);
+                c->setProperty ("pill", ! chip.pill.isEmpty());
                 c->setProperty ("muted", m->muted);
                 c->setProperty ("selected", m->id == selected());
                 c->setProperty ("warning", needs::shortWords (engine, *m));
@@ -3487,17 +4842,46 @@ String StageTabs::test (const StringArray& w)
 
         for (const auto& item : pageRow->items)
         {
-            auto* s = new DynamicObject();
-            const auto [sub, warn, ring] = pageRow->subLine (item.page);
-            s->setProperty ("name", pageName (item.page));
-            s->setProperty ("sub", sub);
-            s->setProperty ("warning", warn);
-            s->setProperty ("ring", ring);
-            s->setProperty ("rect", boxOf (item.area));
-            sections.add (var (s));
+            auto* sct = new DynamicObject();
+            const auto [sub, warn] = pageRow->subLine (item.page);
+            sct->setProperty ("name", pageName (item.page));
+            sct->setProperty ("sub", sub);
+            sct->setProperty ("warning", warn);
+            sct->setProperty ("rect", boxOf (item.area));
+            sections.add (var (sct));
         }
 
         o->setProperty ("sections", sections);
+        o->setProperty ("advanced", ! pageRow->advanced.isEmpty());
+
+        // the chain: what each block says, from the engine's figures
+        auto* ch = new DynamicObject();
+        ch->setProperty ("visible", chain->isVisible());
+
+        if (auto* m = instrument(); m != nullptr && chain->isVisible())
+        {
+            auto* p = player();
+            ch->setProperty ("inputNumber", midiPlayed (*m) ? String ("MIDI") : inputNumber (engine, *m));
+            ch->setProperty ("amp", ! m->plugin ? (needs::isDirect (*m) ? "DI" : "?") : m->plugin->name);
+            ch->setProperty ("muted", m->muted);
+            ch->setProperty ("speakersDb", m->gainDb);
+            ch->setProperty ("speakersPair", pairText (engine.mainOutput));
+            ch->setProperty ("outputLabel", p->name + "'s output");
+            ch->setProperty ("outputDb", p->mixLevelDb);
+            ch->setProperty ("outputPair", outputPair (*p));
+            ch->setProperty ("outputProblem", chain->outputProblem (*p).first);
+            ch->setProperty ("chosen", boxOf (chain->chosenBox()));
+            ch->setProperty ("rect", boxOf (chain->getBounds()));
+            ch->setProperty ("inputBox", boxOf (chain->inputBox + chain->getPosition()));
+            ch->setProperty ("ampBox", boxOf (chain->ampBox + chain->getPosition()));
+            ch->setProperty ("speakersBox", boxOf (chain->speakersBox + chain->getPosition()));
+            ch->setProperty ("outputBox", boxOf (chain->outputBox + chain->getPosition()));
+        }
+
+        o->setProperty ("chain", var (ch));
+        o->setProperty ("panel", inputPage->isVisible() ? "input" : pluginsPage->isVisible() ? "amp" : headphonesPanel->isVisible() ? "output" : "");
+        o->setProperty ("mixerCompact", mixer->isHeadphonesPanel() && mixer->isVisible());
+
         auto* input = new DynamicObject();
         input->setProperty ("field", inputPage->field.text);
         input->setProperty ("visible", inputPage->isVisible());
@@ -3505,21 +4889,49 @@ String StageTabs::test (const StringArray& w)
 
         if (auto* m = instrument())
         {
-            // the engine's own figures (dB, -100 for nothing), whatever the page shows: before the plugin, and after it
+            // the engine's own figures (dB, -100 for nothing), whatever the panel shows: before the plugin, and after it
             input->setProperty ("level", Decibels::gainToDecibels (m->inputLevel, -100.0f));
             input->setProperty ("clipped", m->inputClipped);
             input->setProperty ("after", Decibels::gainToDecibels (m->sendLevel, -100.0f));
-            input->setProperty ("stageMeter", static_cast<GainProcessor*> (m->gainNode->getProcessor())->isMeteringInput());   // its input pair goes past the feed: metered at its volume stage
-            // ...and what the page shows of them
+            input->setProperty ("stageMeter", static_cast<GainProcessor*> (m->gainNode->getProcessor())->isMeteringInput());
+            // ...and what the panel shows of them (the bar: -40 to 0 dB)
             input->setProperty ("shows", inputPage->trueInput() ? "input" : "afterPlugin");
-            input->setProperty ("caption", inputPage->caption());
             input->setProperty ("bar", inputPage->level);
             input->setProperty ("loudest", inputPage->loudest);
             input->setProperty ("clipLight", inputPage->clipped);
             input->setProperty ("aimHere", inputPage->hasInput());
-            input->setProperty ("gainWords", inputPage->hasInput() ? inputPage->gainWords() : String());
+            input->setProperty ("card", ! inputPage->card.isEmpty());
         }
+
         o->setProperty ("input", var (input));
+
+        auto* amp = new DynamicObject();
+        amp->setProperty ("visible", pluginsPage->isVisible());
+        amp->setProperty ("switch", pluginsPage->showSwitch);
+        amp->setProperty ("di", pluginsPage->di);
+        amp->setProperty ("head", pluginsPage->headName);
+        amp->setProperty ("screenShown", screen->isVisible());
+        o->setProperty ("amp", var (amp));
+
+        auto* hp = new DynamicObject();
+        hp->setProperty ("visible", headphonesPanel->isVisible());
+        Array<var> plates;
+
+        for (const auto& plate : headphonesPanel->plates)
+        {
+            auto* v = new DynamicObject();
+            v->setProperty ("code", plate.code);
+            v->setProperty ("who", plate.who);
+            v->setProperty ("free", plate.free);
+            plates.add (var (v));
+        }
+
+        hp->setProperty ("plates", plates);
+        hp->setProperty ("sockets", (int) headphonesPanel->sockets.size());
+        hp->setProperty ("strip", boxOf (headphonesPanel->strip + headphonesPanel->getPosition()));
+        hp->setProperty ("mix", boxOf (mixer->getBounds()));
+        o->setProperty ("headphones", var (hp));
+
         auto* output = new DynamicObject();
         Array<var> rows;
 
@@ -3541,9 +4953,41 @@ String StageTabs::test (const StringArray& w)
         output->setProperty ("tooLoud", outputPage->tooLoud);
         output->setProperty ("visible", outputPage->isVisible());
         o->setProperty ("output", var (output));
+
+        auto* band = new DynamicObject();
+        band->setProperty ("visible", bandPage->isVisible());
+        Array<var> cards, counters;
+
+        for (auto* c : bandPage->cards)
+            if (auto* p = c->player())
+            {
+                auto* v = new DynamicObject();
+                v->setProperty ("id", p->id);
+                v->setProperty ("rect", boxOf (c->getBounds() + bandPage->getPosition()));
+                v->setProperty ("status", c->status().first);
+                v->setProperty ("allMuted", c->allMuted());
+                v->setProperty ("level", c->fader.value);
+                v->setProperty ("moreMe", c->moreMe.value);
+                v->setProperty ("tiles", (int) c->tiles.size());
+                v->setProperty ("mute", boxOf (c->muteButton + c->getPosition() + bandPage->getPosition()));
+                v->setProperty ("section", boxOf (c->section + c->getPosition() + bandPage->getPosition()));
+                cards.add (var (v));
+            }
+
+        for (const auto& c : pageRow->counters)
+        {
+            auto* v = new DynamicObject();
+            v->setProperty ("name", c.name);
+            v->setProperty ("count", c.count);
+            counters.add (var (v));
+        }
+
+        band->setProperty ("cards", cards);
+        band->setProperty ("counters", counters);
+        o->setProperty ("band", var (band));
+
         o->setProperty ("mixer", var (mixer->isVisible()));
         o->setProperty ("pageRowLevel", pageRow->level.value);
-        o->setProperty ("pageRowMute", pageRow->mute.on);
         o->setProperty ("screen", screen->describe());
         o->setProperty ("plugins", pluginsPage->isVisible());
         o->setProperty ("pluginHead", pluginsPage->headName);
@@ -3559,8 +5003,8 @@ String StageTabs::test (const StringArray& w)
         }
         o->setProperty ("footer", footer->idealWidth());
 
-        if (auto* pl = screen->isVisible() ? pluginsPage.get() : nullptr)
-            o->setProperty ("pluginWell", boxOf (pl->well));
+        if (pluginsPage->isVisible())
+            o->setProperty ("pluginWell", boxOf (pluginsPage->well + pluginsPage->getPosition()));
 
         FileOutputStream out { File (w[1]) };
 
