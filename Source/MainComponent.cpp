@@ -1789,7 +1789,7 @@ MainComponent::MainComponent()
     settingsButton.onClick = [this] { showSettingsMenu(); };
 
     setWantsKeyboardFocus (true);
-    stage = std::make_unique<StagePanel> (engine);
+    stage = std::make_unique<StagePanel> (engine);   // (the room: LIVEROOM_STAGE=room)
     addAndMakeVisible (*stage);
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
     stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8;   // (a narrow Stage: no "Song" caption)
@@ -3362,13 +3362,13 @@ bool MainComponent::perform (const InvocationInfo& info)
 //==============================================================================
 void MainComponent::showPhones()
 {
-    StagePanel::callOut (std::make_unique<RemotePanel> (remote), settingsButton, *this, stage->pluginMayShow());
+    StageView::callOut (std::make_unique<RemotePanel> (remote), settingsButton, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showMidi (Component* from)
 {
     auto* target = from != nullptr ? from : static_cast<Component*> (&settingsButton);
-    StagePanel::callOut (std::make_unique<MidiMonitor> (engine), *target, *this, stage->pluginMayShow());
+    StageView::callOut (std::make_unique<MidiMonitor> (engine), *target, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showHatPedal()
@@ -3533,4 +3533,16 @@ void MainComponent::showAudioSettings()
     options.useNativeTitleBar = true;
     options.resizable = false;
     options.launchAsync();
+}
+
+//==============================================================================
+bool StageView::stageTabsOn()
+{
+    // docs/stage-tabs-plan.md 3.3: asked once, at start. The constant is the room until step a's last commit.
+    static const bool on = []
+    {
+        const auto wanted = SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE", {});
+        return wanted == "tabs" ? true : wanted == "room" ? false : false;
+    }();
+    return on;
 }

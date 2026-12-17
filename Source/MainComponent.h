@@ -277,6 +277,7 @@ namespace stage { class Art; struct Piece; }
 class RecordBandControl;
 class MixerPanel;
 class StagePanel;
+class StageView;
 namespace studio { class StudioView; }
 
 //==============================================================================
@@ -687,7 +688,7 @@ private:
 
     Engine engine;
     ApplicationCommandManager commands;
-    std::unique_ptr<StagePanel> stage;            // the Stage tab (StagePanel.h): the room
+    std::unique_ptr<StageView> stage;             // the Stage tab: the room (StagePanel.h) or the player tabs (StageTabs.h), StageView::stageTabsOn
     MasterControls masterControls { engine };
     std::unique_ptr<MixerPanel> mixer;            // the Mixer tab (MixerPanel.h)
     Remote remote { engine };

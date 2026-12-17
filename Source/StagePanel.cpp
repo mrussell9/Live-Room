@@ -2635,13 +2635,6 @@ String StagePanel::idleHelp() const
 
 bool StagePanel::pluginMayShow() const   { return isVisible() && screen->isVisible(); }
 
-void StagePanel::callOut (std::unique_ptr<Component> content, Component& from, Component& window, bool ownWindow)
-{
-    // a small panel pointing at its button: inside the window, or in a window of its own while a plugin, which is above
-    // everything we draw, may be under it (S5)
-    if (ownWindow)   CallOutBox::launchAsynchronously (std::move (content), from.getScreenBounds(), nullptr);
-    else             CallOutBox::launchAsynchronously (std::move (content), window.getLocalArea (&from, from.getLocalBounds()), &window);
-}
 
 void StagePanel::openGear (int memberId, needs::Fix fix)
 {

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "ChannelStrip.h"
-#include "PlayerNeeds.h"
+#include "StageView.h"
 
 class PlayerScreen;
 class ThinStrip;
@@ -19,7 +18,7 @@ class ThinStrip;
     that something changed; tick() (30 times a second) does the work. No Member* is kept between calls:
     callbacks hold ids and look the member up again.
 */
-class StagePanel final : public Component
+class StagePanel final : public StageView
 {
 public:
     explicit StagePanel (Engine&);
@@ -28,54 +27,42 @@ public:
     void paint (Graphics&) override;
     void resized() override;
     bool keyPressed (const KeyPress&) override;   // the Stage's keys; the rest go to the window's commands
-    void refresh()                     { stale = true; }
-    void tick();
-    void select (int memberId);        // a player or one of their instruments (0: nobody)
-    int selected() const               { return selectedId; }
+    void refresh() override            { stale = true; }
+    void tick() override;
+    void select (int memberId) override;   // a player or one of their instruments (0: nobody)
+    int selected() const override      { return selectedId; }
 
     /*  A PLAYER'S SCREEN (Design/03-stage.md revision S; PlayerScreen.h). Somebody is selected: their screen shows, over the
         room. Nobody is: the whole room. */
-    int openPlayer() const;                              // whose screen is open (0: the whole room)
-    Array<int> playersInOrder() const;                   // as the strip has them
-    needs::Take take() const;                            // the band take being recorded, if one is
-    void goToFix (const needs::Need&);                   // S3.1: the one place that mends it
-    void makeLive (int memberId)       { setState (memberId, true); }
-    String idleHelp() const;                             // the help line while the pointer is over nothing in particular
-    bool pluginMayShow() const;                          // small panels open in windows of their own then (S5): a plugin is above all we draw
-    static void callOut (std::unique_ptr<Component> content, Component& from, Component& window, bool ownWindow);
-    void saveNewScene();               // the band as it is now, as a new scene after the current one, then its name is typed
-    void updateScene();                // the current scene replaced with the band as it is now (the setlist's Update, Cmd S)
-    String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
+    int openPlayer() const override;                            // whose screen is open (0: the whole room)
+    Array<int> playersInOrder() const override;                 // as the strip has them
+    needs::Take take() const override;                          // the band take being recorded, if one is
+    void goToFix (const needs::Need&) override;                 // S3.1: the one place that mends it
+    void makeLive (int memberId) override   { setState (memberId, true); }
+    String idleHelp() const override;                           // the help line while the pointer is over nothing in particular
+    bool pluginMayShow() const override;                        // small panels open in windows of their own then (S5): a plugin is above all we draw
+    void saveNewScene() override;             // the band as it is now, as a new scene after the current one, then its name is typed
+    void updateScene() override;              // the current scene replaced with the band as it is now (the setlist's Update, Cmd S)
+    String test (const StringArray& words) override; // developer aid (Studio/StudioTest.cpp, "do stagetab ..."): puts the tab in a given state
 
-    // what the window does for it (MainComponent keeps the menus every tab shares)
-    std::function<void (const String&)> onMessage;   // something to say in the help line until the next thing
-    std::function<void()> onAudioSettings;
-    std::function<void (int memberId)> onDrumNotes, onSelectionChanged;
-    std::function<void (int playerId, bool withOutputMenu)> onOpenMix;   // the Mixes tab, on this player's mix (the Mix link; "No headphones chosen" with its Hears through menu open)
-    std::function<void()> onHatPedal, onShowPhones;
-    void openFromStudio (int memberId);      // a track's plugin is its player's: their screen, with the way back to the Studio
-    std::function<void()> onBackToStudio;
-    std::function<void (Component* from)> onMidiMonitor;
-    void showAddSheet();               // Add player: the adding of a player, in the equipment room (T7)
+    void openFromStudio (int memberId) override;   // a track's plugin is its player's: their screen, with the way back to the Studio
+    void showAddSheet() override;             // Add player: the adding of a player, in the equipment room (T7)
     void showAddSheet (const String& place);   // ...opened from a free place in the room (P4): that place wished for
-    void added (int memberId);         // something was just added (a test copy's "add"): it selected, their screen open
+    void added (int memberId) override;       // something was just added (a test copy's "add"): it selected, their screen open
 
     /*  THE BAND'S ROOM (Design/09-rooms.md; docs/rooms-plan.md 10). The picker is "Choose a room for the band" while a new
         band has none (Engine::roomChosen), and Change room when asked for: from the room's plate at the live room's top
         left, or File > Change room... A full room is said on Add player's page (GearSidebar), a scene refused for the
         room over the room with its one button. */
-    void showRoomPicker();             // Change room (a player's screen goes first: it is reached from the live room)
+    void showRoomPicker() override;           // Change room (a player's screen goes first: it is reached from the live room)
     void closeRoomPicker();            // ‹ Live room, Escape: nothing changed
     bool roomPickerShown() const;
-    bool refusedSceneShown() const;    // the refused scene's notice is over the room (the window's status line leaves it out)
+    bool refusedSceneShown() const override;    // the refused scene's notice is over the room (the window's status line leaves it out)
     void chooseRoom (const String& roomId);   // a card's button: the first choice, or a move
-    void showAddSaved (const String& uid);    // a saved player who cannot come into a full room: Add player's page says so (R4)
+    void showAddSaved (const String& uid) override;    // a saved player who cannot come into a full room: Add player's page says so (R4)
     void moveForRefusedScene();        // the refused scene's button: the band moved to the room that holds it, then the scene recalled
-    bool recordingNow() const;         // a take is recorded or counted in (or a test copy's pretended take)
-    int toolbarRightReserve = 0;       // room left free at the toolbar's right end for Record take
-    int toolbarRightReserveNoCaption = 0;   // the same without its "Song" caption, when the toolbar gives way
-    std::function<void()> onRightNarrow;    // wantsNoCaption() changed: the window places Record take again
-    bool wantsNoCaption() const        { return noCaption; }
+    bool recordingNow() const override;       // a take is recorded or counted in (or a test copy's pretended take)
+    bool wantsNoCaption() const override   { return noCaption; }
 
     RoomComponent room;
 
