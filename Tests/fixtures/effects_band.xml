@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- A made-up band for Tests/instrument_effects.py (an instrument's effects chain). Made by hand; nothing in it comes
+     from the real band, and it is written as a band was before effects: no Effect element anywhere.
+     Ada plays an electric guitar with no plugin (Direct, "DI") on input 1.
+     Ben plays bass through the built-in amp (no amp sound chosen) on input 2. Inputs count from 0 in the file. -->
+<LiveRoom masterDb="0.0" directInputs="1" mainOutput="1000" outputCodes="1" bpm="120.0" beatsPerBar="4"
+          click="0" velocityForm="3" currentScene="-1" recordStems="1" studioColourBy="0" studioColourScheme="0" anyPlugin="0">
+  <Member id="1" type="1" name="Ada" model="0" amp="0" toneKingColour="3" owner="0" active="1" input="0" gainDb="0.0"
+          muted="0" mixOutput="-1" mixLevelDb="0.0" mixClick="0" uid="effects-ada"/>
+  <Member id="2" type="2" name="Ben" model="0" amp="0" toneKingColour="3" owner="0" active="2" input="1" gainDb="0.0"
+          muted="0" mixOutput="-1" mixLevelDb="0.0" mixClick="0" uid="effects-ben">
+    <PLUGIN name="Neural Amp Modeler" descriptiveName="Neural Amp Modeler" format="Live Room" category="Amp" manufacturer="Live Room"
+            version="1" file="amp" uniqueId="4c52416d" isInstrument="0" fileTime="0" infoUpdateTime="0" numInputs="1" numOutputs="2"
+            isShell="0" hasARAExtension="0" uid="4c52416d"/>
+  </Member>
+</LiveRoom>
