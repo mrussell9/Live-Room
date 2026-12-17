@@ -1,5 +1,5 @@
-# The Stage as player tabs (Design/10-player-tabs.md; docs/stage-tabs-plan.md step a): the tab row, a player's chips
-# and four pages, the Main mix tab, and that each control lands where it says. Since step c1 also what the old Stage's
+# The Stage as player tabs (Design/10-player-tabs.md, Revision E2; docs/stage-tabs-plan.md step a): the tab row, the
+# Band tab's cards, a player's chips, their chain and its three panels (INPUT, AMP, OUTPUT), the Main mix tab, and that each control lands where it says. Since step c1 also what the old Stage's
 # tests checked that still means something (Tests/stage_tab.py, stage_edges.py, stage_gear.py, stage_screen.py, folded
 # in): mute for everyone from the phone, live and standby, names, the tab's right-click menu, warnings and the "left out"
 # sign, the plugin place's states (its own window, missing, will not load), the phone adding and removing players while
@@ -54,9 +54,36 @@ try:
     print('== the tab row')
     d = dump()
     ids = [t['id'] for t in d['tabs']]
-    check('MAIN MIX first, one tab per player in the band\'s order, + ADD PLAYER last', ids == ['main', MIKE, SAM, YASH, ANA, 'addButton'], ids)
-    check('the Stage opens on the Main mix, its Mix page', d['tab'] == 'main' and d['section'] == 'mix' and d['mixer'], (d['tab'], d['section'], d['mixer']))
-    check('...the Main mix has two pages, Mix and Output', [s['name'] for s in d['sections']] == ['mix', 'output'], d['sections'])
+    check('BAND first, then MAIN MIX, one tab per player in the band\'s order, + ADD PLAYER last', ids == ['band', 'main', MIKE, SAM, YASH, ANA, 'addButton'], ids)
+    check('the Stage opens on the Band: a card per player', d['tab'] == 'band' and d['band']['visible'] and [c['id'] for c in d['band']['cards']] == [MIKE, SAM, YASH, ANA], (d['tab'], d['band']))
+    check('...the cards stand in one row, none cut, inside the window', all(a['rect']['x'] + a['rect']['w'] <= b['rect']['x'] for a, b in zip(d['band']['cards'], d['band']['cards'][1:]))
+          and d['band']['cards'][-1]['rect']['x'] + d['band']['cards'][-1]['rect']['w'] <= 1440 and all(c['rect']['y'] + c['rect']['h'] <= 900 - 28 for c in d['band']['cards']), [c['rect'] for c in d['band']['cards']])
+    check('...Ana\'s card says No headphones', next(c for c in d['band']['cards'] if c['id'] == ANA)['status'] == 'No headphones', d['band']['cards'])
+    check('...counters for the players and what to fix', d['band']['counters'] and d['band']['counters'][0]['count'] == 4, d['band']['counters'])
+
+    print('== the Band\'s cards change the engine')
+    do('card %d mute' % MIKE, 400)
+    r = rigs()
+    check('Mute on Mike\'s card: his live electric is muted for everyone, the standby acoustic not', r[MIKE]['muted'] and not r[ACOUSTIC]['muted'], (r[MIKE]['muted'], r[ACOUSTIC]['muted']))
+    check('...the card says Muted', next(c for c in dump()['band']['cards'] if c['id'] == MIKE)['allMuted'])
+    do('card %d mute' % MIKE, 400)
+    check('...and again: unmuted', not rigs()[MIKE]['muted'])
+    do('card %d level -8' % SAM, 400)
+    check('the headphone fader on Sam\'s card: his mix is -8 dB, Mike\'s is not', abs(person(SAM)['mix']['db'] + 8) < 0.06 and abs(person(MIKE)['mix']['db']) < 0.06, (person(SAM)['mix']['db'], person(MIKE)['mix']['db']))
+    do('card %d level 0' % SAM, 300)
+    y0 = send(SAM, YASH)['db']; s0 = send(SAM, SAM)['db']
+    do('card %d moreme 4' % SAM, 400)
+    check('More me +4 on Sam\'s card: his own bass up against the rest of his mix (%.1f -> %.1f, Yash %.1f -> %.1f)' % (s0, send(SAM, SAM)['db'], y0, send(SAM, YASH)['db']),
+          send(SAM, SAM)['db'] - send(SAM, YASH)['db'] > s0 - y0 + 3.9, (send(SAM, SAM), send(SAM, YASH)))
+    do('card %d moreme 0' % SAM, 300)
+    c0 = person(MIKE)['mix'].get('click')
+    do('card %d click' % MIKE, 400)
+    check('the click button on Mike\'s card: whether he hears the click flips', person(MIKE)['mix'].get('click') == (not c0), (c0, person(MIKE)['mix']))
+    do('card %d click' % MIKE, 300)
+    do('card %d name' % SAM, 400)
+    check('a click on Sam\'s name: his tab', dump()['tab'] == SAM)
+    do('tab main', 300)
+    check('the Main mix has two pages, Mix and Speakers output', [s['name'] for s in dump()['sections']] == ['mix', 'output'], dump()['sections'])
     check('...no chips on the Main mix', d['instruments'] == [], d['instruments'])
     ana = next(t for t in d['tabs'] if t['id'] == ANA)
     check('Ana\'s tab says what to fix (no headphones chosen)', ana['warning'] != '', ana)
@@ -65,30 +92,38 @@ try:
     print('== a player\'s tab')
     do('tab %d' % MIKE, 500)
     d = dump()
-    check('Mike\'s tab: his player, on Input', d['tab'] == MIKE and d['player'] == MIKE and d['section'] == 'input', (d['tab'], d['section']))
-    check('...four pages: Input, Plugins, Mix, Output', [s['name'] for s in d['sections']] == ['input', 'plugins', 'mix', 'output'], [s['name'] for s in d['sections']])
+    check('Mike\'s tab: his player, his chain, the AMP block chosen', d['tab'] == MIKE and d['player'] == MIKE and d['section'] == 'plugins' and d['chain']['visible'] and d['panel'] == 'amp', (d['tab'], d['section'], d['panel']))
+    check('...no row of pages on a player\'s tab', d['sections'] == [], d['sections'])
+    c = d['chain']
+    check('...the chain says: input 1, Neural Amp Modeler, the Main mix level, his headphones on 3-4 (%s)' % c, c['inputNumber'] == '1' and 'Neural Amp Modeler' in c['amp'] and c['outputPair'] == '3-4' and c['outputLabel'] == "Mike's output", c)
     chips = d['instruments']
     check('...one chip per instrument: Electric and Acoustic', [c['id'] for c in chips] == [MIKE, ACOUSTIC], [(c['id'], c['name']) for c in chips])
     check('...the live one chosen, the acoustic on standby', chips[0]['selected'] and chips[0]['live'] and chips[1]['standby'] and not chips[1]['selected'], chips)
-    check('...Input shows where the electric comes in', d['input']['visible'] and d['input']['field'] != '' and d['sections'][0]['sub'] == d['input']['field'], (d['input'], d['sections'][0]))
+    check('...the acoustic\'s chip has a Live pill', chips[1]['pill'] and not chips[0]['pill'], chips)
     do('tab %d' % ANA, 400)
     chips = dump()['instruments']
     check('Ana\'s chips: keys and her microphone', [c['id'] for c in chips] == [ANA, MIC], chips)
 
-    print('== every page')
+    print('== every block')
     do('tab %d' % MIKE, 400)
-    for page in ('input', 'plugins', 'mix', 'output'):
-        do('section ' + page, 400)
+    for block, panel in (('input', 'input'), ('amp', 'amp'), ('output', 'output')):
+        do('chain ' + block, 400)
         d = dump()
-        shown = {'input': d['input']['visible'], 'plugins': d['plugins'], 'mix': d['mixer'], 'output': d['output']['visible']}
-        check('%s: shown, and only it' % page, d['section'] == page and shown[page] and sum(shown.values()) == 1, shown)
-    for key, page in (('i', 'input'), ('p', 'plugins'), ('x', 'mix'), ('o', 'output')):
+        shown = {'input': d['input']['visible'], 'amp': d['amp']['visible'], 'output': d['headphones']['visible']}
+        check('a click on the %s block: its panel, and only it' % block.upper(), d['panel'] == panel and shown[panel] and sum(shown.values()) == 1, shown)
+    check('...the OUTPUT panel: sockets, and Mike\'s mix in small under them', d['headphones']['sockets'] > 0 and d['mixerCompact'] and d['headphones']['mix']['y'] > d['headphones']['strip']['y'], d['headphones'])
+    do('chain speakers', 400)
+    check('a click on SPEAKERS OUTPUT: the Main mix tab', dump()['tab'] == 'main')
+    do('tab %d' % MIKE, 400)
+    for key, page in (('i', 'input'), ('p', 'plugins'), ('x', 'output'), ('o', 'output')):
         do('key ' + key, 300)
         check('key %s opens %s' % (key.upper(), page), dump()['section'] == page)
     do('key 2', 300)
-    check('key 2: the second player\'s tab (Sam), on the page last shown', dump()['tab'] == SAM and dump()['section'] == 'output', (dump()['tab'], dump()['section']))
+    check('key 2: the second player\'s tab (Sam), on the block last shown', dump()['tab'] == SAM and dump()['section'] == 'output', (dump()['tab'], dump()['section']))
     do('key 0', 300)
     check('key 0: the Main mix', dump()['tab'] == 'main')
+    do('key b', 300)
+    check('key B: the Band', dump()['tab'] == 'band')
     do('key 1', 300); do('key p', 300)
     d = dump()
     check('Plugins: the electric\'s built-in amp, the plugin place shows it', d['screen']['shown'] == MIKE and 'Neural Amp Modeler' in d['pluginHead'], (d['screen'].get('shown'), d['pluginHead']))
@@ -97,13 +132,12 @@ try:
     # The engine meters an instrument's input before its plugin (studio::MemberFeed::readInputPeak -> Member::inputLevel),
     # and the Input page shows that. A made-up signal stands in for the socket (the Studio's test aid, inside the copy,
     # which is muted: nothing is heard).
-    do('section input', 400)
+    do('chain input', 400)
     d = dump()['input']
     check('the dump has the engine\'s figure for what comes in, the sound after the plugin, and the Clip light',
           all(isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool) for k in ('level', 'after', 'bar', 'loudest')) and isinstance(d.get('clipped'), bool), d)
-    gain = 'Gain %d' % (rigs()[MIKE]['input'] + 1)
-    check('the electric plays through a plugin and its bar is what comes in: Loudest, Aim here, the words about %s' % gain,
-          d['trueInput'] and d['shows'] == 'input' and d['caption'] == 'Loudest' and d['aimHere'] and gain in d['gainWords'] and 'before Neural Amp Modeler' in d['gainWords'], d)
+    check('the electric plays through a plugin and its bar is what comes in: AIM, the interface drawing with GAIN',
+          d['trueInput'] and d['shows'] == 'input' and d['aimHere'] and d['card'], d)
     lr.studio('signal', member=MIKE, mode='silence', wait=2.0)
     do('input clip', 200)
     d = dump()['input']
@@ -111,12 +145,12 @@ try:
     lr.studio('signal', member=MIKE, mode='sine', level=0.25, frequency=440, wait=1.0)   # 0.25 is -12.04 dB
     d = dump()['input']
     check('a tone of -12 dB coming in: the meter reads %.2f dB, the bar stands there (%.3f), no Clip' % (d['level'], d['bar']),
-          abs(d['level'] + 12.04) < 0.2 and abs(d['bar'] - (1 - 12.04 / 60)) < 0.01 and not d['clipped'] and not d['clipLight'], d)
-    do('switch mute', 2000)
+          abs(d['level'] + 12.04) < 0.2 and abs(d['bar'] - (1 - 12.04 / 40)) < 0.01 and not d['clipped'] and not d['clipLight'], d)
+    do('chain mute', 2000)
     d = dump()['input']
     check('muted for everyone: the sound after the plugin is gone (%.1f dB); what comes in still reads %.2f dB' % (d['after'], d['level']),
           rigs()[MIKE]['muted'] and d['after'] <= -99.9 and abs(d['level'] + 12.04) < 0.2, d)
-    do('switch mute', 400)
+    do('chain mute', 400)
     lr.studio('signal', member=MIKE, mode='sine', level=1.0, frequency=440, wait=0.8)
     d = dump()['input']
     check('full scale coming in (%.2f dB): the Clip light' % d['level'], d['clipped'] and d['clipLight'] and d['level'] > -0.1, d)
@@ -128,29 +162,26 @@ try:
     check('...until the light is clicked', not d['clipped'] and not d['clipLight'], d)
     lr.studio('signal', member=MIKE, mode='off', wait=0.3)
     check('...and the electric is not left muted', not rigs()[MIKE]['muted'])
-    do('tab %d' % ANA, 400); do('section input', 400)
+    do('tab %d' % ANA, 400); do('chain input', 400)
     d = dump()['input']
     check('Ana\'s keys are played over MIDI: nothing comes in to meter, the bar is the sound after the plugin',
-          not d['trueInput'] and d['shows'] == 'afterPlugin' and d['caption'] == 'Sound after the plugin' and not d['aimHere'] and d['level'] <= -99.9, d)
-    do('tab %d' % MIKE, 400); do('section plugins', 400)
+          not d['trueInput'] and d['shows'] == 'afterPlugin' and not d['aimHere'] and not d['card'] and d['level'] <= -99.9, d)
+    do('tab %d' % MIKE, 400); do('chain amp', 400)
 
     print('== a chip is only a selection (the beginner-advocate\'s MUST 4)')
     do('instrument %d' % ACOUSTIC, 500)
     d = dump(); r = rigs()
     check('the acoustic chosen: selected, and still on standby (the electric is still live)', d['instrument'] == ACOUSTIC and not r[ACOUSTIC]['live'] and r[MIKE]['live'], (d['instrument'], r[ACOUSTIC]['live'], r[MIKE]['live']))
-    check('...one bar under the page row says so, with Make live', d['standbyBar'] == 'Acoustic is on standby: Mike is heard on Electric.', d['standbyBar'])
-    do('section mix', 300)
-    check('...on every page', dump()['standbyBar'] != '')
-    do('live %d' % ACOUSTIC, 600)
+    do('pill %d' % ACOUSTIC, 600)
     r = rigs(); d = dump()
-    check('Make live: the acoustic is live, the electric on standby, the bar gone', r[ACOUSTIC]['live'] and not r[MIKE]['live'] and d['standbyBar'] == '', (r[ACOUSTIC]['live'], r[MIKE]['live'], d['standbyBar']))
+    check('Live on the acoustic\'s chip: the acoustic is live, the electric on standby, the pill now on the electric', r[ACOUSTIC]['live'] and not r[MIKE]['live'] and {c['id']: c['pill'] for c in d['instruments']} == {MIKE: True, ACOUSTIC: False}, (r[ACOUSTIC]['live'], r[MIKE]['live'], d['instruments']))
     do('live %d' % MIKE, 600); do('instrument %d' % MIKE, 300)
     check('...and back', rigs()[MIKE]['live'])
     do('chipmenu %d' % ACOUSTIC, 200)
     check('a chip\'s right-click menu: rename, make live, remove', dump()['menu'].split('|') == ['Rename...', 'Make live', 'Remove Acoustic...'], dump()['menu'])
 
     print('== the controls land where they say')
-    do('section input', 300)
+    do('chain input', 300)
     run('do stagetab input menu x', 'wait 200')
     menu = dump()['menu'].split('|')
     items = [i for i in menu if (i.startswith('Input ') and '+' not in i) or i == 'No input']   # (a copy on a Mac with one input: No input is the other choice)
@@ -165,59 +196,67 @@ try:
         check('Comes in on -> %s: the electric\'s input changed (%d -> %d), the acoustic\'s did not' % (wanted, before[MIKE]['input'], r[MIKE]['input']),
               r[MIKE]['input'] != before[MIKE]['input'] and r[ACOUSTIC]['input'] == before[ACOUSTIC]['input'], (r[MIKE]['input'], r[ACOUSTIC]['input']))
         d = dump()
-        check('...the Input page and the line under INPUT say it', d['input']['field'] == wanted and d['sections'][0]['sub'] == wanted, (d['input']['field'], d['sections'][0]['sub']))
+        check('...the INPUT panel says it, and the block its number', d['input']['field'].endswith(wanted.split(' ')[-1]) and d['chain']['inputNumber'] == wanted.split(' ')[-1] if wanted != 'No input' else d['chain']['inputNumber'] == '', (d['input']['field'], d['chain']['inputNumber']))
         do('input choose Input %d' % (before[MIKE]['input'] + 1), 400)
 
-    do('section mix', 400)
+    do('chain output', 400)
     sam_before = send(SAM, YASH)['db']
     out = do('mixer fader %d -7' % YASH, 500)
-    check('a fader on Mike\'s Mix page: Yash in Mike\'s mix is -7 dB', abs(send(MIKE, YASH)['db'] + 7) < 0.06, send(MIKE, YASH))
+    check('a fader in Mike\'s OUTPUT panel: Yash in Mike\'s mix is -7 dB', abs(send(MIKE, YASH)['db'] + 7) < 0.06, send(MIKE, YASH))
     check('...Sam\'s mix did not change', abs(send(SAM, YASH)['db'] - sam_before) < 0.06, send(SAM, YASH))
     check('...and the Main mix did not either', abs(rigs()[YASH]['db']) < 0.06, rigs()[YASH]['db'])
 
-    do('knob page -4.5', 400)
-    check('In the Main mix (page row) on Mike\'s tab: the electric\'s Main mix level is -4.5', abs(rigs()[MIKE]['db'] + 4.5) < 0.06 and abs(rigs()[ACOUSTIC]['db']) < 0.06, (rigs()[MIKE]['db'], rigs()[ACOUSTIC]['db']))
-    do('knob page 0', 300)
-
-    do('switch mute', 400)
+    do('chain mute', 400)
     r = rigs()
-    check('Mute for everyone: the electric is muted, nothing else', r[MIKE]['muted'] and not r[ACOUSTIC]['muted'], (r[MIKE]['muted'], r[ACOUSTIC]['muted']))
+    check('the mute node: the electric is muted for everyone, nothing else', r[MIKE]['muted'] and not r[ACOUSTIC]['muted'], (r[MIKE]['muted'], r[ACOUSTIC]['muted']))
     check('...and it is the instrument\'s, not a mix\'s', not send(MIKE, MIKE)['mutedHere'])
     do('key m', 400)
     check('key M takes it back (one meaning on every page: mute for everyone)', not rigs()[MIKE]['muted'])
-    do('section output', 300); do('key m', 400)
-    check('...the same on Output', rigs()[MIKE]['muted'])
+    do('chain output', 300); do('key m', 400)
+    check('...the same with the OUTPUT panel open', rigs()[MIKE]['muted'])
     do('key m', 300)
 
     print('== output')
-    do('section output', 400)
-    d = dump(); rows = d['output']['rows']
-    check('Output lists Off first, then the outputs, the chosen one marked', rows and rows[0]['code'] == -1 and sum(1 for r in rows if r['chosen']) == 1, rows)
-    other = next((r for r in rows if r['code'] >= 1000 and not r['chosen'] and r['available']), None)
-    if other is None:
-        check('another pair to choose (the copy\'s audio device has one)', False, rows)
-    else:
-        do('output choose %d' % other['code'], 500)
-        check('a row chosen: Mike\'s mix plays from %s' % other['text'], person(MIKE)['mix']['output'] == other['code'], person(MIKE)['mix'])
-        do('output choose 1001', 400)
-    do('knob output -6', 400)
-    check('Mix level on Mike\'s Output: his mix is -6 dB, Sam\'s is not', abs(person(MIKE)['mix']['db'] + 6) < 0.06 and abs(person(SAM)['mix']['db']) < 0.06, (person(MIKE)['mix']['db'], person(SAM)['mix']['db']))
-    do('knob output 0', 300)
-    do('tab %d' % ANA, 300); do('section output', 400)
+    do('chain output', 400)
+    d = dump(); plates = d['headphones']['plates']
+    print('        the sockets: %s' % plates)
+    check('the OUTPUT panel lists the outputs as sockets and pairs', len(plates) >= 1 and d['headphones']['sockets'] >= 2, d['headphones'])
+    do('socket -1', 500)
+    check('Off: Mike\'s mix plays nowhere, the block says Off', person(MIKE)['mix']['output'] == -1 and dump()['chain']['outputProblem'] == 'Off', (person(MIKE)['mix'], dump()['chain']))
+    other = next((p for p in plates if p['code'] >= 0 and p['code'] != 1001), None)
+    do('socket %d' % other['code'], 500)
+    check('a socket chosen: Mike\'s mix plays from it (%d)' % other['code'], person(MIKE)['mix']['output'] == other['code'], person(MIKE)['mix'])
+    check('...and the OUTPUT block says it', dump()['chain']['outputPair'] != '3-4', dump()['chain'])
+    do('output choose 1001', 400)
+    check('...back to 3-4', person(MIKE)['mix']['output'] == 1001, person(MIKE)['mix'])
+    do('tab %d' % ANA, 300)
     d = dump()
-    check('Ana\'s Output says no headphones are chosen (a warning on its page)', d['sections'][3]['warning'] and d['sections'][3]['sub'] == 'No headphones', d['sections'][3])
+    check('Ana\'s OUTPUT block says Off', d['chain']['outputProblem'] == 'Off', d['chain'])
+
+    print('== AMP | DI')
+    do('tab %d' % SAM, 300); do('chain amp', 400)
+    d = dump()
+    check('Sam\'s bass: AMP | DI shows, AMP lit', d['amp']['switch'] and not d['amp']['di'], d['amp'])
+    do('di %d on' % SAM, 800)
+    d = dump(); r = rigs()
+    check('DI: no plugin, the chain says DI', not r[SAM].get('plugin') and d['chain']['amp'] == 'DI' and d['amp']['di'], (r[SAM].get('plugin'), d['chain']['amp']))
+    do('di %d off' % SAM, 1500)
+    d = dump(); r = rigs()
+    check('AMP again: Neural Amp Modeler is back', 'Neural Amp Modeler' in str(r[SAM].get('plugin')) and 'Neural Amp Modeler' in d['chain']['amp'], (r[SAM].get('plugin'), d['chain']['amp']))
+    do('tab %d' % YASH, 300); do('chain amp', 400)
+    check('Yash\'s drums (MIDI): no AMP | DI, the chain says ?', not dump()['amp']['switch'] and dump()['chain']['amp'] == '?', dump()['amp'])
 
     print('== the Main mix')
     do('tab main', 300); do('section output', 400)
     d = dump()
-    check('Main mix Output: the speakers\' list and the Output master', d['output']['visible'] and d['output']['rows'][0]['code'] == -1, d['output'])
+    check('Main mix Speakers output: the speakers\' list and the Output master', d['output']['visible'] and d['output']['rows'][0]['code'] == -1, d['output'])
     do('knob output -3', 400)
     check('Output master -3: the knob, the page row and the Main mix agree', abs(dump()['output']['knob'] + 3) < 0.06 and abs(dump()['pageRowLevel'] + 3) < 0.06, (dump()['output']['knob'], dump()['pageRowLevel']))
     do('knob output 0', 300)
     do('section mix', 300)
     run('do mixertab mix %d' % SAM, 'wait 400')
     d = dump()
-    check('a mix asked for by the window (Cmd 2, a phone, "No headphones"): that player\'s tab, Mix', d['tab'] == SAM and d['section'] == 'mix', (d['tab'], d['section']))
+    check('a mix asked for by the window (Cmd 2, a phone, "No headphones"): that player\'s tab, OUTPUT', d['tab'] == SAM and d['panel'] == 'output', (d['tab'], d['panel']))
 
     print('== adding')
     do('attachmenu %d' % MIKE, 200)
@@ -225,7 +264,7 @@ try:
     do('addinstrument %d keys' % MIKE, 600)
     d = dump()
     keys = [c for c in d['instruments'] if c['name'].startswith('Keys')]
-    check('an instrument added on Mike\'s tab: its chip is there and chosen, on Input', d['tab'] == MIKE and keys and keys[0]['selected'] and d['section'] == 'input', ([(c['name'], c['selected']) for c in d['instruments']], d['section']))
+    check('an instrument added on Mike\'s tab: its chip is there and chosen, on INPUT', d['tab'] == MIKE and keys and keys[0]['selected'] and d['section'] == 'input', ([(c['name'], c['selected']) for c in d['instruments']], d['section']))
     check('...it came in on standby (adding never changes what is heard)', keys and keys[0]['standby'], keys)
     do('remove %d now' % keys[0]['id'], 500)
     check('...removed again', all(not c['name'].startswith('Keys') for c in dump()['instruments']))
@@ -237,14 +276,16 @@ try:
     check('a tile chosen: a new player with a bass, their tab open on Input', len(band) == 5 and d['tab'] == band[-1]['id'] and d['section'] == 'input', (len(band), d['tab'], d['section']))
     do('remove %d now' % band[-1]['id'], 600)
     check('...removed again: the Main mix shows', len(state()['members']) == 4 and dump()['tab'] == 'main', (len(state()['members']), dump()['tab']))
+    do('tab band', 400)
+    check('the Band: four cards again', len(dump()['band']['cards']) == 4, dump()['band']['cards'])
 
     print('== mute and live from the phone (one meaning everywhere)')
     do('tab %d' % SAM, 400)
     lr.cmd(a='mute', id=SAM, on=True, wait=0.5)
     d = dump()
-    check('the phone mutes Sam\'s bass: his tab\'s Mute for everyone is on', rigs()[SAM]['muted'] and d['pageRowMute'], (rigs()[SAM]['muted'], d['pageRowMute']))
+    check('the phone mutes Sam\'s bass: his chain\'s mute node says so', rigs()[SAM]['muted'] and d['chain']['muted'], (rigs()[SAM]['muted'], d['chain']['muted']))
     do('mute %d' % SAM, 400)
-    check('...and the Stage takes it back', not rigs()[SAM]['muted'] and not dump()['pageRowMute'])
+    check('...and the Stage takes it back', not rigs()[SAM]['muted'] and not dump()['chain']['muted'])
     do('tab %d' % MIKE, 400)
     lr.cmd(a='live', owner=MIKE, id=ACOUSTIC, wait=0.6)
     chips = {c['id']: c for c in dump()['instruments']}
@@ -272,14 +313,14 @@ try:
     check('Yash\'s tab and Ana\'s say what to fix, hearing nothing first (Ana: No headphones chosen)', warned.get(YASH) in ('Hears nothing', 'No plugin chosen') and warned.get(ANA) == 'No headphones chosen', warned)
     do('tab %d' % YASH, 400)
     d = dump()
-    check('...on Yash\'s tab the page with the problem is marked', any(s['warning'] for s in d['sections']), d['sections'])
+    check('...on Yash\'s tab the chain says it: no plugin', d['chain']['amp'] == '?', d['chain'])
     w = window()
     n = w.get('needs', {})
     print('        the sign: %r; the list: %s' % (n.get('sign'), n.get('list')))
     check('the sign over Record take says how many are left out, and the list says who and why', n.get('sign', '').endswith('not recorded') and any("Yash's drums will not be recorded" in t for t in n.get('list', [])), (n.get('sign'), n.get('list')))
 
     print('== the plugin place')
-    do('tab %d' % MIKE, 300); do('section plugins', 500)
+    do('tab %d' % MIKE, 300); do('chain amp', 500)
     s0 = dump()['screen']
     check('the electric\'s plugin is shown in its place', s0['state'] == 'plugin', s0['state'])
     do('screen press window', 1500)
@@ -317,12 +358,13 @@ try:
     after = {m['id']: (m['name'], [(r['id'], r['label'], r.get('input'), r.get('plugin'), r['live']) for r in m['rig']]) for m in state()['members']}
     check('the band after a restart is the band before it', after == before, (before, after))
     d = dump()
-    check('...the Stage opens on the Main mix with a tab per player', d['tab'] == 'main' and [t['id'] for t in d['tabs']] == ['main', MIKE, SAM, YASH, ANA, 'addButton'], [t['id'] for t in d['tabs']])
+    check('...the Stage opens on the Band with a tab per player', d['tab'] == 'band' and [t['id'] for t in d['tabs']] == ['band', 'main', MIKE, SAM, YASH, ANA, 'addButton'], [t['id'] for t in d['tabs']])
 
     print('== 1240 wide')
     run('size 1240 760', 'wait 600')
     d = dump()
-    check('at 1240 the tab row still holds every tab', len(d['tabs']) == 6 and d['tabs'][-1]['rect']['x'] + d['tabs'][-1]['rect']['w'] <= 1240, [t['rect'] for t in d['tabs']])
+    check('at 1240 the tab row still holds every tab', len(d['tabs']) == 7 and d['tabs'][-1]['rect']['x'] + d['tabs'][-1]['rect']['w'] <= 1240, [t['rect'] for t in d['tabs']])
+    check('...and the Band\'s four cards fit', d['band']['cards'][-1]['rect']['x'] + d['band']['cards'][-1]['rect']['w'] <= 1240 and all(c['rect']['y'] + c['rect']['h'] <= 760 - 28 for c in d['band']['cards']), [c['rect'] for c in d['band']['cards']])
 finally:
     lr.stop()
 
@@ -340,12 +382,12 @@ shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 pid = lr.start(wait_for_kit=False); time.sleep(4)
 try:
     run('do tab stage', 'size 1440 900', 'wait 600')
-    do('tab %d' % MIKE, 400); do('section plugins', 800)
+    do('tab %d' % MIKE, 400); do('chain amp', 800)
     s0 = dump()['screen']; print('        %s: %s' % (s0['state'], s0.get('message')))
     check('missing: the place says whose sound is silent, and offers another', s0['state'] == 'missing' and s0.get('message', {}).get('title') == "Mike's electric is silent." and s0['message'].get('first') == 'Choose another...', s0.get('message'))
     d = dump()
     check('...and Mike\'s tab carries a warning', next(t for t in d['tabs'] if t['id'] == MIKE)['warning'] != '', d['tabs'])
-    do('tab %d' % SAM, 400); do('section plugins', 800)
+    do('tab %d' % SAM, 400); do('chain amp', 800)
     s0 = dump()['screen']; print('        %s: %s' % (s0['state'], s0.get('message')))
     check('will not load: Load it again, or another', s0['state'] in ('failed', 'missing') and s0.get('message', {}).get('title') == "Sam's bass is silent.", s0.get('message'))
     if s0['state'] == 'failed':

@@ -1,7 +1,7 @@
-# Pictures of the Stage as player tabs (Design/10-player-tabs.md), to compare with Design/mockups/img/player-tabs-*.png.
+# Pictures of the Stage as player tabs (Design/10-player-tabs.md, Revision E2), to compare with Design/mockups/img/simple-*.png.
 # A silent test copy (Tests/lr.py) of the made-up band of Tests/fixtures/stage_tabs_band.xml; never
 # the real app. Mike's electric plays through the built-in Neural Amp Modeler (the fixture's), so no third-party plugin
-# is needed. Pictures at 1440 x 900, and one at 1240 x 760.
+# is needed. Pictures at 1440 x 900, and the Band and Mike's tab at 1240 x 760; six players at both sizes.
 #   python3 Tests/stage_tabs_shots.py [picture folder]      (default Design/build/stage-tabs)
 import json, os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -42,19 +42,31 @@ pid = lr.start(wait_for_kit=False); time.sleep(4)
 MIKE, ACOUSTIC, SAM, YASH, ANA, MIC = 1, 2, 3, 4, 5, 6
 try:
     run('do tab stage', 'size 1440 900', 'wait 1200')
-    do('tab main'); do('section mix', 800); shot('01-main-mix')
-    do('section output', 800); shot('02-main-output')
-    do('tab %d' % MIKE); do('section input', 1500); shot('03-input')
-    do('section plugins', 3000); window_shot('04-plugins')
-    do('section mix', 800); shot('05-mix')
-    do('section output', 800); shot('06-output')
-    do('section input'); do('instrument %d' % ACOUSTIC, 1000); shot('07-second-instrument')
+    do('tab band', 800); shot('01-band')
+    do('tab main'); do('section mix', 800); shot('02-main-mix')
+    do('section output', 800); shot('03-main-speakers-output')
+    do('tab %d' % MIKE); do('block amp', 3000); window_shot('04-mike-amp')
+    do('block input', 1200); shot('05-mike-input')
+    do('block output', 1000); shot('06-mike-output')
+    do('instrument %d' % ACOUSTIC, 1000); do('block amp', 1000); shot('07-mike-acoustic-standby')
     do('instrument %d' % MIKE)
-    do('tab %d' % YASH); do('section input', 1000); shot('08-drums-input')
-    do('tab %d' % ANA); do('section output', 800); shot('09-no-headphones')
-    do('tab add', 800); shot('10-add-player')
-    do('tab %d' % MIKE); do('section input')
-    run('size 1240 760', 'wait 1200'); shot('11-size-1240x760')
+    do('di %d on' % SAM, 800); do('tab %d' % SAM); do('block amp', 1200); shot('08-sam-di')
+    do('block input', 1000); shot('09-sam-input')
+    do('tab %d' % YASH); do('block amp', 1500); shot('10-yash-no-plugin')
+    do('tab %d' % ANA); do('block output', 1000); shot('11-ana-no-headphones')
+    do('tab band', 800); shot('12-band-sam-di')
+    do('di %d off' % SAM, 800)
+    do('tab add', 800); shot('13-add-player')
+    run('size 1240 760', 'wait 1200')
+    do('tab band', 800); shot('14-band-1240x760')
+    do('tab %d' % MIKE); do('block amp', 2500); window_shot('15-mike-amp-1240x760')
+    do('block output', 1000); shot('16-mike-output-1240x760')
+    do('block input', 1000); shot('17-mike-input-1240x760')
+    # six players: two more, made up (removed again after)
+    run('size 1440 900', 'wait 1000')
+    do('add bass', 1200); do('add keys', 1200)
+    do('tab band', 1000); shot('18-band-6')
+    run('size 1240 760', 'wait 1200'); do('tab band', 800); shot('19-band-6-1240x760')
 finally:
     lr.stop()
 print('no test copy is left running', lr.running_test_copies())
