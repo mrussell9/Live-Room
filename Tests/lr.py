@@ -247,24 +247,18 @@ def refuse_if_another_copy(mine=()):
         raise RuntimeError('another test copy is running (process %s): only one at a time. Wait for it to finish, '
                            'or stop it by its process id if it is left over' % ', '.join(map(str, others)))
 
-BIG_ROOM, SMALL_ROOM, SOLO_ROOM = 'woodroom-b', 'small-a', 'solo-a'   # the three rooms' ids (Source/StagePlaces.cpp; docs/rooms-plan.md 3.4)
+BIG_ROOM, SMALL_ROOM, SOLO_ROOM = 'woodroom-b', 'small-a', 'solo-a'   # (kept so older checks still read: the rooms went, docs/stage-tabs-plan.md c2)
 
-def start(wait_for_kit=True, args=(), room=BIG_ROOM):
+def start(wait_for_kit=True, args=(), room=None):
     """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer.
     wait_for_kit=False: returns as soon as the copy answers; a drummer is found if the band has one, never waited for
     (a band with no drummer starts once). A start that fails stops every copy it started, by process id, before raising.
-    room: the room a NEW band starts in. A copy started on a data folder with no band file (no session.xml: own_band
-    with session=None, or a folder a check made itself) is a new band, which the Stage meets with its room picker
-    (docs/rooms-plan.md 10.1). `room` answers it beforehand (LIVEROOM_TEST_ROOM, read by a test copy only): the band is
-    in that room as if it had been chosen, the Big room unless the check says another, so no check that starts with
-    nothing finds the picker over the Stage. room=None: nothing is answered, for the checks of the picker and of a new
-    band itself. A band that has a file is in the room its file says, whatever is given here."""
+    room: accepted and passed over (the rooms and their picker went on 2026-12-17, docs/stage-tabs-plan.md c2)."""
     global BASE, DRUMS
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
-    if room: env['LIVEROOM_TEST_ROOM'] = room
-    else: env.pop('LIVEROOM_TEST_ROOM', None)
+    env.pop('LIVEROOM_TEST_ROOM', None)
     started = []
     def drummer_of(state, loaded):
         for m in state['members']:

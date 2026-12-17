@@ -1,6 +1,6 @@
 # Desktop-phone control protocol
 
-Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07; pan, mute in my mix and the limiter (`sendPan`, `sendMute`, the new `mix` and `sends` fields) added 2026-12-08 (`docs/mixes-headroom-plan.md` 1.6, `Design/04-mixer-and-phone.md` 2.2 point 6). The page uses pan and mute in my mix since 2026-12-13 (a channel's name in My mix opens its pan and M); the rest of it is rebuilt in stage 5. `station` and `notInRoom` (read-only, section 5) added 2026-12-08 with places in the room (commit `e25343d`). How it looks on the phone (`ampLooks`, the `rig` fields `ampCan` to `ampColour`, `ampLook`, `amp` through the Mac's setter, `GET /art/look/`) built 2026-12-14 (`docs/amp-looks-plan.md` section 9, step 1e; section 5 below, "How it looks"). The built-in amp's `shape`, `board` and `states`, and `param`'s `shape`, built 2026-12-13 (`docs/nam-plan.md` 5d step P5); the page's pan and M in My mix, and its Doubler line, the same day (5e step D6); both read by the architect the same day (5d section 15d, 5e section 17). Since 2026-12-17 (`docs/stage-tabs-plan.md` c1) the rooms' pictures are gone, and How it looks with them: `ampLooks`, the `rig` fields `ampCan` to `ampColour`, the `ampLook` command and `GET /art/look/` were removed; `amp` stays for No amp and Tone King's colour. Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
+Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as they stood on 2026-12-07; pan, mute in my mix and the limiter (`sendPan`, `sendMute`, the new `mix` and `sends` fields) added 2026-12-08 (`docs/mixes-headroom-plan.md` 1.6, `Design/04-mixer-and-phone.md` 2.2 point 6). The page uses pan and mute in my mix since 2026-12-13 (a channel's name in My mix opens its pan and M); the rest of it is rebuilt in stage 5. `station` and `notInRoom` (read-only, section 5) added 2026-12-08 with places in the room (commit `e25343d`). How it looks on the phone (`ampLooks`, the `rig` fields `ampCan` to `ampColour`, `ampLook`, `amp` through the Mac's setter, `GET /art/look/`) built 2026-12-14 (`docs/amp-looks-plan.md` section 9, step 1e; section 5 below, "How it looks"). The built-in amp's `shape`, `board` and `states`, and `param`'s `shape`, built 2026-12-13 (`docs/nam-plan.md` 5d step P5); the page's pan and M in My mix, and its Doubler line, the same day (5e step D6); both read by the architect the same day (5d section 15d, 5e section 17). Since 2026-12-17 (`docs/stage-tabs-plan.md` c1) the rooms' pictures are gone, and How it looks with them: `ampLooks`, the `rig` fields `ampCan` to `ampColour`, the `ampLook` command and `GET /art/look/` were removed; `amp` stays for No amp and Tone King's colour. The band's room (`room` in `/state`, and the `tag` and refusals of `addMember` and `addSaved`) and where each player stood (`station`, `notInRoom`) went with the rooms the same day (c2). Phones send control only, never audio. Where something is not confirmed by the code it says "not verified".
 
 ## 1. Finding the room
 
@@ -53,28 +53,19 @@ Built by `Remote::describeBand` on the message thread 10 times a second (`Remote
 ```
 { saved:[{uid,name,summary}], inputs:[names], secondInput:{wanted,open,error,channels,rate,frames,resyncs,queueMs,peaks},
   outputs:[{code,name}], plugins:{Drums:[names], Guitar:[...], ...}   (a trailing "\t" marks "advanced" choices)
-  members:[{ id, name, what, canAddMic, saved, station, notInRoom,
+  members:[{ id, name, what, canAddMic, saved,
              rig:[{id,label,type,mic,source,live,db,muted,level,input,inputRight,moduleSound,midiInput,midiInputAway,
                    plugin,loading,outs,outBuses,outBusesOn,error,errorKind,ampKind,amp,kept,edited,editedName}],
              mix:{output,outputName,db,click,level,available,mono,hearsTwoSides,hears,freePair,limiterDb,limiting,sharers:[names],
                   sends:[{id,who,label,mine,db,pan,mutedHere,stereo,doubled,level}]} }],
   band:{ song, songs, recording, recordingBand, countingIn, exporting, takeName, elapsed, playing, position, length,
          countInBars, takes:[{id,name,seconds,when,chosen}], canUndo, message, result:{tag,ok,message} },
-  room:{ id, name, holds, players, full, chosen, bigger:{id,name,holds}, sceneRefused:{scene,name,players,holds,roomFor:{id,name,holds}},
-         lastAdd:{tag,ok,reason} },
   studio:{...}   (test copies only: Studio::Impl::describe) }
 ```
 
 `mix.sends` lists every member's instruments; it does not include the Studio channel (`studioChannelId = -2`), so a phone cannot set its Studio level.
 
-Where a player stands (2026-12-08; `docs/architecture.md` 4.1). Both are on the player, never on a `rig` row, and both are **read-only**: there is no phone command that sets them (Stands at is on the Mac only), and no command, mix, level or take depends on them. A page that does not know them ignores them.
-
-| Field | Meaning | From |
-|---|---|---|
-| `station` | The id of the place in the room the player stands at: `d1` (the drum riser) or `l1` `l2` `l3` `r1` `r2` `r3` `r4` (the floor); `""` when they are not in the room. An id, not words: the names ("Front left") are the Mac's, and a page that shows a place needs the room's table, which is not in `/state` yet. The ids belong to the room in use (`woodroom-b`; until 2026-12-10 `woodroom-a`, with other ids) and may differ in another room. | `Member::station` |
-| `notInRoom` | `true` when every place of the player's kind is taken, so they have no place in the picture. They play, hear and are recorded as normal, and every command works for them as for anyone. It is not an error and must not be shown as one. Always equal to `station == ""`. | `Engine::notInRoom` |
-
-They change when the band changes (a player is added or removed, or takes or gives up an instrument that changes the kind of place they need), when a place comes free for someone who was not in the room, and when someone is moved on the Mac. Moving a player changes nothing else in `/state` (checked by `Tests/stage_places.py`).
+Where a player stands (2026-12-08 to 2026-12-17): `station` and `notInRoom` on each player said where they stood in the rooms' picture. They went with the rooms (`docs/stage-tabs-plan.md` c2).
 
 **How it looks** (2026-12-14 to 2026-12-17): the fields `ampLooks`, `ampCan`, `ampHead`, `ampCab`, `ampBoard`, `ampItem`, `ampBoardItem`, `ampBoardKind`, `ampFollows`, `ampIfShown` and `ampColour` said which amp the rooms drew. They went with the rooms (`docs/stage-tabs-plan.md` c1). `ampKind` is now `toneking` or `""` (`nolly` went with the Nolly and Darkglass look-alikes), and `amp` is -1 for No amp, else Tone King's colour 0-3 (0 for any other amp).
 
@@ -94,19 +85,7 @@ The player's mix (2026-12-08):
 | `sends[].doubled` | The channel is the built-in amp with its Doubler on: it plays on both sides and its `pan` is kept but not used, in every mix. Read only. The page shows that pan as off, reading "doubled", with "Doubled: plays on both sides. Turn off Yash's Doubler to pan it." under it ("your Doubler" on the player's own channel); `mono` wins over it. `sendPan` still stores a pan; it is used again when the Doubler is off | `Engine::isDoubled` (the amp's own switch, `amp::Processor::doubled()`) |
 | `sends[].level` | That instrument's meter as the mixes are given it: before the Main mix volume and pan, after the mute for everyone, not affected by mute in this mix (the page dims it then). The same value in every mix. Before 2026-12-08 it was the Main mix meter (`rig[].level`, which is unchanged). | `Member::sendLevel` |
 
-**The band's room** (2026-12-16, rooms step P1: `docs/rooms-plan.md` section 9, `Design/09-rooms.md` R9). `room` is at the top level of `/state`, **read only**: the room is the band's, chosen at the computer, and no phone command sets it (section 9). It is built in `describeBand` on the message thread with the rest, so the engine's counts are never asked from a server thread. Not to be confused with the band's Live Room on the Wi-Fi (`GET /room`, section 1): this `room` is the picture the band plays in. Nothing else in `/state` changes when the room changes, apart from every `station` and `notInRoom`. A page that does not know `room` ignores it.
-
-| Field | Meaning | From |
-|---|---|---|
-| `room.id` | The band's room: `solo-a`, `small-a` or `woodroom-b`. The ids in each player's `station` belong to it | `Engine::room().roomId` |
-| `room.name` | The Mac's words for it: "Solo room", "Small room", "Big room". The page names the room in full with it ("the Small room"), never "this room" | `stage::Plan::name` |
-| `room.holds` | How many players it holds; 0: no limit (the Big room) | `stage::Plan::most` |
-| `room.players` | How many players the band has (instruments, microphones and audio sources are never counted) | `Engine::playerCount` |
-| `room.full` | Adding a player (`addMember`, `addSaved`) would be refused now. Never true in the Big room | `! Engine::canAddPlayer()` |
-| `room.chosen` | false for a new band whose room has not been picked on the Mac yet; it is then under the Big room's rules (`id` is the Big room's and nothing is refused), and the page works as normal | `Engine::roomChosen` |
-| `room.bigger` | `{id, name, holds}` of the room the Mac offers when this one is full: the smallest bigger room that would hold one player more (the Small room for the Solo room, the Big room for the Small room). Sent whether or not the room is full; absent in the Big room | `Engine::biggerRoom` |
-| `room.sceneRefused` | Present while the Mac's last scene recall was refused because the scene has more players than the room holds: `scene` (its number in the setlist), `name`, `players` (the scene's), `holds` (the room's), `roomFor` `{id, name, holds}` (the smallest room that holds the scene: the one to name in a sentence about the scene, which `bigger` is not when the scene has two or more players too many). Gone after the next recall, a room move or its undo, and a scene deleted or moved. Scenes are the Mac's (section 9); nothing on the page has to show this | `Engine::roomRefusal`, `Engine::sceneFit` |
-| `room.lastAdd` | How the last `addMember` or `addSaved` went, from any phone: `tag` (the command's `tag`, 0 if it had none), `ok`, `reason`: `""`, `"full"` (the room holds no more players: nothing was made) or `"unknown"` (no such kind, or no such saved player). `{tag:0, ok:true, reason:""}` until the first. Only the last is kept: a phone that sees another tag than its own reads `full` instead | `lastRoomAdd` in `Remote.cpp` |
+**The band's room** (2026-12-16 to 2026-12-17): `room` in `/state` (`id`, `name`, `holds`, `players`, `full`, `chosen`, `bigger`, `sceneRefused`, `lastAdd`) went with the rooms (`docs/stage-tabs-plan.md` c2). Nothing refuses a player now.
 
 ## 6. Commands (`POST /cmd`, field `a`)
 
@@ -143,10 +122,10 @@ Dispatched by `Remote::apply`. `owner` = a person's id, `id` = an instrument's i
 | `analyse` | `id` | opens Mantra and presses its "Start analysis" button by pixel check |
 
 **Band members**:
-| `addMember` | `type` (Drums/Guitar/Bass/Keys/Vocals), `acoustic`, `tag` (optional) | new person. Does nothing while `room.full` (section 5, the band's room: the Solo room holds 1 player, the Small room 4, the Big room any number); the answer is in `room.lastAdd`, matched by `tag`. In a room that is not full it is never refused because the room's places are taken: the player is then `notInRoom` (in the Big room from the ninth player on) |
-| `attach` | `owner`, `type` or `"source"`, `acoustic` | extra instrument, microphone or audio source. Never refused by the room: only players are counted |
+| `addMember` | `type` (Drums/Guitar/Bass/Keys/Vocals), `acoustic` | new person. Never refused (since 2026-12-17: the rooms' limit went; a `tag` is passed over). A ninth player has no mix of their own |
+| `attach` | `owner`, `type` or `"source"`, `acoustic` | extra instrument, microphone or audio source |
 | `detach` | `id` | removes an attachment |
-| `addSaved` | `uid`, `tag` (optional) | brings a saved member back. Does nothing while `room.full`, before anything of theirs is made; the answer is in `room.lastAdd` (`full`, or `unknown` for a `uid` that is not a saved player) |
+| `addSaved` | `uid` | brings a saved member back; nothing for a `uid` that is not a saved player |
 | `renameMember` | `owner`, `name` (max 40) | |
 | `saveMember` | `owner` | |
 | `removeMember` | `owner`, `save` | |
@@ -224,9 +203,7 @@ The page polls; there is no push. `poll()` in remote.html: every 200 ms (250 ms 
 - **Who may change it:** any phone through `param`, by convention the player's own (section 3). It is the player's setting: a preset neither brings nor moves it, a scene puts it back. It may be changed during a take.
 - **A phone lists it, and so does the Mac.** The Mac's amp page has the control since D7 (`f28f9f7`) and the engine has its rules for a mix on one output since D4, so the block on a deploy is lifted (`docs/nam-plan.md` 5e section 17, which lists what still stands before one).
 
-Results: `/cmd` returns before the command runs. Commands that need an answer carry a `tag`; the phone watches `band.result.tag` (`/state`), `room.lastAdd.tag` (`/state`, for `addMember` and `addSaved`) or `result.tag` (`/drummap`).
-
-**Two phones adding a player with one place left** (the band's room, section 5). Commands run in order on the message thread: the first adds, the second does nothing, and `room.lastAdd` holds the second's answer (`full`). Both read `room.full` at their next `/state`. The first phone's new player is in `members`; a phone whose tag is not in `lastAdd` cannot tell from it how its own command went and goes by `members` and `room.full`. Checked by `Tests/phone_room.py`.
+Results: `/cmd` returns before the command runs. Commands that need an answer carry a `tag`; the phone watches `band.result.tag` (`/state`) or `result.tag` (`/drummap`).
 
 **Planned (2026-12-14, `docs/phone-plugin-controls-plan.md`; not built): controls for any plugin.** Additive only: `/params` gains `pid` (the parameter's own ID), `label` and `layout` (a profile from `Assets/phone-controls/` or the data folder, or a main page the Mac works out, resolved to indices); `/values` gains `layoutStamp`; `param` takes an optional `pid` and does nothing when it no longer matches; `preset` also loads `.vstpreset` files for any VST3 plugin; empty program names come as `""`. Ownership and the last-write rule above are unchanged. This section is to be rewritten when it is built (companion-sync).
 
@@ -243,6 +220,6 @@ Results: `/cmd` returns before the command runs. Commands that need an answer ca
 
 A phone can change: which instrument is live, each instrument's volume, mute, input, how its amp looks in the rooms (picture only), plugin, plugin parameters, presets and programs, the player's monitor mix (sends: level, pan and mute in that mix; mix level, click, output), adding/removing/saving/renaming members and attachments, Superior Drummer kit and pads, recording the whole band and managing band takes and songs (tabs), the count-in.
 
-Desktop only (no phone command): the band's room (the Solo, Small or Big room, and moving the band to another; a phone reads `room`, section 5), master volume, the Main mix pan, where a player stands in the room (Stands at and its undo; a phone only reads `station` and `notInRoom`), main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix. A phone can set No amp and Tone King's colour (`amp`); the Amp page's own looks of an amp sound are the desktop's. What is on Neural Amp Modeler's pedal board, and making, saving and deleting pedals, are the desktop's (section 7); a pedal's switch and knobs are ordinary plugin parameters.
+Desktop only (no phone command): master volume, the Main mix pan, main output, audio device settings, tempo and click on/off for the band (`setBpm`, `setClick` are test-only via `studio`), scenes and the setlist (test-only via `scene`), the Studio's per-track recording, editing, effects, buses and export, the old direct-to-WAV recorder, plugin scanning and the advanced plugin option, the room's name, listing and password, the Studio channel's level in a monitor mix. A phone can set No amp and Tone King's colour (`amp`); the Amp page's own looks of an amp sound are the desktop's. What is on Neural Amp Modeler's pedal board, and making, saving and deleting pedals, are the desktop's (section 7); a pedal's switch and knobs are ordinary plugin parameters.
 
 Not enforced: any phone can send commands for any player (section 3), and in a room without a password anyone on the network can.

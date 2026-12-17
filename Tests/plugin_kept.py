@@ -1,5 +1,5 @@
-# One set of settings per plugin, kept with the instrument (Member::kept, Engine::choosePlugin), and an instrument's
-# picture with its undo (Engine::setPicture, in the same list as Stands at's moves). docs/architecture.md section 6.
+# One set of settings per plugin, kept with the instrument (Member::kept, Engine::choosePlugin). docs/architecture.md
+# section 6. (An instrument's picture and its undo, Engine::setPicture, went with the rooms on 2026-12-17.)
 # The copy is silent and has no inputs; nothing of the owner's is touched. Every choice of plugin here is a phone's
 # `plugin`, which is Engine::choosePlugin: the Mac's own lists are the Stage's (their tests).
 #   0. Put it back: the choice taken from the list of kept settings itself (and in part 6 with the list full)
@@ -9,9 +9,8 @@
 #   4. kept through quit and launch
 #   5. a missing plugin's settings kept and given back
 #   6. the ninth set drops the oldest
-#   7. during a take: the plugin and the picture refused; a scene the take cannot survive refused whole, with its
+#   7. during a take: the plugin refused; a scene the take cannot survive refused whole, with its
 #      reason (another plugin, a player fewer or more, another instrument live); one that only changes settings applied
-#   8. the picture: set, refused where the type has none, undone in the order done, together with a move
 #   9. a save with Superior Drummer's set kept: how long, and how big the file
 # Needs Tone King Imperial MKII X, Archetype Nolly X and Superior Drummer 3 (VST3).   Run: python3 Tests/plugin_kept.py
 import lr, json, os, shutil, subprocess, sys, time
@@ -247,26 +246,6 @@ try:
     check('during a take, a scene whose saved number for who is live is 0, and one that names an instrument since gone: neither changes who is live, so both are recalled (Reverb %.2f again), not refused' % SET_TO,
           all(not notice.startswith('This scene') and abs(rv - SET_TO) < 0.01 for notice, rv in got), got)
 
-    say('\n== 8. the picture (before the take, which needs nothing else changed)')
-    p = places(); was = p['pictures'][str(G)]; other = (was + 1) % 3; third = (was + 2) % 3
-    check('nothing to undo at first', not p['canUndo'], p['undoName'])
-    p = places('picture %d %d' % (G, other))
-    check('the guitar given another picture: changed, and Undo names it', p['lastMove'] == 'changed' and p['pictures'][str(G)] == other and p['canUndo'] and p['undoName'].startswith('Undo picture of'), (p['lastMove'], p['pictures'], p['undoName']))
-    for wrong, why in ((3, 'the acoustic guitar\'s'), (7, 'one no guitar has'), (-1, 'none'), (other, 'the one it has')):
-        p = places('picture %d %d' % (G, wrong))
-        check('refused: %s' % why, p['lastMove'] == 'refused' and p['pictures'][str(G)] == other, (p['lastMove'], p['pictures'][str(G)]))
-    p = places('picture %d 2' % D); check('a kit has two pictures: a third is refused', p['lastMove'] == 'refused')
-    p = places('picture %d %d' % (D, 1 - p['pictures'][str(D)])); check('...the other one is taken', p['lastMove'] == 'changed')
-    p = places('picture %d %d' % (G, third)); check('the guitar\'s picture changed again', p['pictures'][str(G)] == third)
-    me = [x for x in p['players'] if x['kind'] != 'kit'][0]; free = 'l2' if me['station'] != 'l2' else 'r2'
-    p = places('station %d %s' % (me['id'], free)); moved = [x for x in p['players'] if x['id'] == me['id']][0]['station']
-    check('then the guitarist moved to another place (%s): Undo names the move' % p['lastMove'], moved == free and p['undoName'].startswith('Undo move'), (moved, p['undoName']))
-    p = places('undomove'); check('Undo: the move is taken back first, and Undo names the picture', [x for x in p['players'] if x['id'] == me['id']][0]['station'] == me['station'] and p['undoName'].startswith('Undo picture of'), p['undoName'])
-    p = places('undomove'); check('Undo: the guitar\'s second picture back', p['pictures'][str(G)] == other, p['pictures'])
-    p = places('undomove'); check('Undo: the kit\'s picture back', p['lastMove'] == 'undone' and p['undoName'].startswith('Undo picture of'), (p['lastMove'], p['undoName']))
-    p = places('undomove'); check('Undo: the guitar\'s first picture back, and nothing more to undo', p['pictures'][str(G)] == was and not p['canUndo'], (p['pictures'], p['canUndo']))
-    p = places('picture %d %d' % (G, other)); check('the picture is in the band\'s file after a save', member(saved(), G).get('model') == str(other), member(saved(), G).get('model'))
-
     say('\n== 7. during a take')
     # Scenes for it, made first. 1 (kept in part 3): Tone King and Superior Drummer. 2 and 3: made by hand in part 6.
     # 4: Nolly for the guitarist. 5: the band with a singer more. 6: the guitarist with a bass too, and the bass live.
@@ -296,7 +275,6 @@ try:
     lr.cmd(a='pretendTake', on=True, wait=0.3)
     r = choose(G, NO, wait=False); check('another plugin from a phone: refused, Tone King stays and the list is as it was', r.get('plugin') == TK and r.get('kept') == listNow and not r.get('loading'), (r.get('plugin'), r.get('kept')))
     r = choose(G, '', wait=False); check('No plugin: refused', r.get('plugin') == TK)
-    p = places('picture %d %d' % (G, was)); check('a picture: refused, and the last picture step cannot be undone now either', p['lastMove'] == 'refused' and p['pictures'][str(G)] == other and not p['canUndo'], (p['lastMove'], p['canUndo']))
     before = band_now()
     for n, words, what in ((3, 'This scene changes %s\'s plugin. Press Stop first.' % guitarist, 'a scene with another plugin'),
                            (0, 'This scene removes %s. Press Stop first.' % singerName, 'a scene without the singer'),
@@ -333,9 +311,9 @@ try:
         say('        NOT CHECKED: no take could start (%s)' % (lr.get('/state')['band'].get('result') or {}).get('message'))
     else:
         lr.cmd(a='scene', n=3, wait=0.5); notice = places()['notice']; same = band_now() == before
-        r = choose(G, NO, wait=False); p = places('picture %d %d' % (G, was)); still = recording()
+        r = choose(G, NO, wait=False); still = recording()
         if still:
-            check('a scene with another plugin, another plugin from a phone and a picture: all refused, the take running', notice.startswith('This scene changes') and same and r.get('plugin') == TK and p['lastMove'] == 'refused', (notice, same, r.get('plugin'), p['lastMove']))
+            check('a scene with another plugin and another plugin from a phone: both refused, the take running', notice.startswith('This scene changes') and same and r.get('plugin') == TK, (notice, same, r.get('plugin')))
             lr.cmd(a='param', id=G, i=REVERB, v=0.2, wait=0.3); lr.cmd(a='scene', n=6, wait=0.8)
             if recording(): check('the scene of the band as it is: applied, the take running on', abs(reverb(G) - SET_TO) < 0.01, reverb(G))
             else:           say('        NOT CHECKED: the take ended by itself before the scene was recalled (the Mac\'s audio stopped)')

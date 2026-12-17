@@ -1305,48 +1305,20 @@ function openChoices(title, groups, blocked) {
   choices = box;
 }
 
-// What a new member plays, or what can be added to one. A guitar is asked for as electric or acoustic;
-// which guitar is pictured in the room is chosen by Live Room.
+// What a new member plays, or what can be added to one. A guitar is asked for as electric or acoustic.
 const KINDS = [['Electric guitar', 'guitar', false], ['Acoustic guitar', 'guitar', true], ['Bass', 'bass', false],
                ['Drums', 'drums', false], ['Keys', 'keys', false], ['Vocals', 'vocals', false]];
 
-// The band's room (docs/protocol.md 5, Design/09-rooms.md R9): the room is chosen on the computer, never here. While it
-// holds no more players, adding a player (new or saved) is grey and says so, always naming the room in full ("this room"
-// would be read as the band's Live Room on the Wi-Fi). Adding an instrument, a microphone or a source is never stopped by it.
-// No `room` (an older Live Room) or no room chosen yet: nothing is grey.
-function roomWords(r) {
-  if (!r || !r.name) return '';
-  const words = 'The ' + r.name + ' holds ' + (r.holds === 1 ? 'one player' : r.holds + ' players') + '.';
-  return r.bigger && r.bigger.name ? words + ' To add another, move the band to the ' + r.bigger.name + ' on the computer (the room\'s name, top left of the live room).' : words;
-}
-function roomFull() {
-  const r = band && band.room;
-  return r && r.chosen && r.full ? roomWords(r) : '';
-}
-
-// A player added from here carries a tag; if Live Room says it was refused because another phone took the last place
-// first, the reason is shown at the foot of the screen.
-let addAsked = [];
+// (The band's room and its limit went with the rooms, 2026-12-17: adding a player is never refused.)
 function addPlayer(cmd) {
-  const tag = 1 + Math.floor(Math.random() * 1e9);
-  addAsked.push({ tag, at: Date.now() });
-  post(Object.assign({ tag }, cmd));
-}
-function addRefresh() {
-  const r = band && band.room, last = r && r.lastAdd;
-  if (last && addAsked.some(q => q.tag === last.tag)) {
-    addAsked = addAsked.filter(q => q.tag !== last.tag);
-    if (!last.ok && last.reason === 'full') toast(roomWords(r), true);
-  }
-  addAsked = addAsked.filter(q => Date.now() - q.at < 6000);
+  post(cmd);
 }
 
 function chooseNewMember() {
-  if (roomFull()) return;
   openChoices('Add a player', [
     { heading: 'Saved players', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => addPlayer({ a: 'addSaved', uid: m.uid }) })) },
     { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => addPlayer({ a: 'addMember', type, acoustic }) })) }
-  ], roomFull);
+  ]);
 }
 
 function chooseForMember(id) {
@@ -1395,16 +1367,9 @@ function showPicker() {
     app.append(line);
   }
 
-  const add = el('button', 'wide', '+ Add a player'), full = el('p', 'hint roomfull');
-  add.addEventListener('click', chooseNewMember);   // does nothing while the band's room is full
-  updaters.push(() => {
-    const words = roomFull();
-    add.classList.toggle('dis', !!words);
-    add.setAttribute('aria-disabled', words ? 'true' : 'false');
-    if (full.textContent !== words) full.textContent = words;
-    full.hidden = !words;
-  });
-  app.append(add, full);
+  const add = el('button', 'wide', '+ Add a player');
+  add.addEventListener('click', chooseNewMember);
+  app.append(add);
   app.append(el('h2', '', 'The band'), recordEntry());
   app.append(otherRooms('Other rooms on this network'));
 
@@ -5854,7 +5819,6 @@ function render() {
 
   for (const u of updaters) u();
   if (choices && choices.refresh) choices.refresh();
-  addRefresh();
   hudRefresh();
   recRefresh();
 }

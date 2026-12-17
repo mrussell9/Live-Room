@@ -68,7 +68,6 @@ target_sources(LiveRoom PRIVATE
     Source/GearSidebar.cpp
     Source/PluginPlace.cpp
     ${LIVEROOM_PLUGIN_SCREEN}
-    Source/StagePlaces.cpp
     Source/Credits.cpp
     Source/Remote.cpp
     Source/DrumNotes.cpp

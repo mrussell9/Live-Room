@@ -5,7 +5,6 @@
 #include "SuperiorState.h"
 #include "DrumNotes.h"
 #include "Amp.h"
-#include "StagePlaces.h"
 #include "Studio/Studio.h"
 #include <csignal>
 #if JUCE_WINDOWS
@@ -643,60 +642,7 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
 }
 
 //==============================================================================
-// ---- the band's room (docs/rooms-plan.md section 9, Design/09-rooms.md R9) ----
-
-/*  How the last addMember or addSaved from a phone went, for the phone that sent it (it may send a tag to know its own).
-    The room is never changed from a phone; a full room refuses a new player, and the page says why from `room`. */
-struct RoomAdd { int tag = 0; bool ok = true; String reason; };   // reason: "", "full" (the room holds no more players), "unknown" (no such saved player or kind)
-RoomAdd lastRoomAdd;              // message thread only
-
-static var roomWords (const stage::Plan* plan)
-{
-    if (plan == nullptr)
-        return {};
-
-    auto o = object();
-    set (o, "id", plan->roomId);
-    set (o, "name", plan->name);
-    set (o, "holds", plan->most);
-    return o;
-}
-
-/*  `room` in /state: built by describeBand on the message thread, so playerCount, canAddPlayer and biggerRoom are
-    never asked from a server thread. Read only: no phone command sets the room. */
-static var describeBandRoom (const Engine& engine)
-{
-    const auto& plan = engine.room();
-    auto o = object();
-    set (o, "id", plan.roomId);
-    set (o, "name", plan.name);
-    set (o, "holds", plan.most);                       // 0: no limit (the Big room)
-    set (o, "players", engine.playerCount());
-    set (o, "full", ! engine.canAddPlayer());
-    set (o, "chosen", engine.roomChosen());            // false: a new band whose room is not picked yet (the Big room's rules meanwhile)
-
-    if (auto* bigger = engine.biggerRoom())
-        set (o, "bigger", roomWords (bigger));         // the room the Mac offers when this one is full; absent in the Big room
-
-    if (engine.roomRefusal.scene >= 0)                 // a scene refused because it has more players than the room holds
-    {
-        auto r = object();
-        set (r, "scene", engine.roomRefusal.scene);
-        set (r, "name", isPositiveAndBelow (engine.roomRefusal.scene, engine.scenes.size())
-                            ? engine.scenes[engine.roomRefusal.scene]->name : String());
-        set (r, "players", engine.roomRefusal.players);
-        set (r, "holds", engine.roomRefusal.most);
-        set (r, "roomFor", roomWords (stage::room (engine.roomRefusal.roomId)));   // the smallest room that holds the scene (not `bigger`)
-        set (o, "sceneRefused", r);
-    }
-
-    auto added = object();
-    set (added, "tag", lastRoomAdd.tag);
-    set (added, "ok", lastRoomAdd.ok);
-    set (added, "reason", lastRoomAdd.reason);
-    set (o, "lastAdd", added);
-    return o;
-}
+// (`room` in /state, the band's room and its limit, went with the rooms: docs/stage-tabs-plan.md c2)
 
 //==============================================================================
 // ---- recording the band from a phone: the Record screen ----
@@ -1667,8 +1613,6 @@ String Remote::describeBand() const
         set (person, "what", instrumentLabel (owner->type));
         set (person, "canAddMic", owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr);
         set (person, "saved", engine.isSaved (*owner));
-        set (person, "station", owner->station);           // where they stand in the room (a place id, "l2"), or "" (read-only: only a picture)
-        set (person, "notInRoom", Engine::notInRoom (*owner));
 
         Array<Member*> things;
         things.add (owner);
@@ -1819,7 +1763,6 @@ String Remote::describeBand() const
     set (root, "members", people);
 
     set (root, "band", describeRecording (engine));   // the Record screen: the song, its band takes, whether the band is being recorded
-    set (root, "room", describeBandRoom (engine));        // the band's room and its limit (read only; docs/rooms-plan.md section 9)
 
     // The Studio's project, transport and tracks (with where the project is kept on this computer): a developer
     // aid for driving a test copy, and nothing a phone in the room uses or should be told.
@@ -2194,13 +2137,7 @@ void Remote::apply (Engine& engine, const var& command)
             engine.attach (*owner, InstrumentType::vocals, false, true);   // an audio source: a tablet, a phone, a player
         else if (known && action == "addMember")
         {
-            // nothing is made in a full room (Engine::canAddPlayer); the phone that sent it reads why in /state's room.lastAdd
-            const auto added = engine.addPlayer (type, acoustic) != nullptr;
-            lastRoomAdd = { (int) command["tag"], added, added ? String() : String ("full") };
-        }
-        else if (action == "addMember")
-        {
-            lastRoomAdd = { (int) command["tag"], false, "unknown" };
+            engine.addPlayer (type, acoustic);   // (never refused: the rooms' limit went, docs/stage-tabs-plan.md c2)
         }
         else if (known && owner != nullptr
                  && (type != InstrumentType::vocals || (owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr)))
@@ -2208,9 +2145,7 @@ void Remote::apply (Engine& engine, const var& command)
     }
     else if (action == "addSaved")
     {
-        const auto full = ! engine.canAddPlayer();   // asked first: addSavedMember's nullptr is both "full" and "no such player"
-        const auto added = engine.addSavedMember (command["uid"].toString()) != nullptr;
-        lastRoomAdd = { (int) command["tag"], added, added ? String() : String (full ? "full" : "unknown") };
+        engine.addSavedMember (command["uid"].toString());
     }
     else if (action == "renameMember" && owner != nullptr)
     {

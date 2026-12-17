@@ -1,16 +1,17 @@
-# "No amp" on a player's second guitar or bass stays (the owner, 2026-12-16). Only a picture: nothing here makes sound.
+# "No amp" on a player's second guitar or bass stays (the owner, 2026-12-16). Only whether the amp sounds: nothing here
+# makes sound.
 #
-# Engine::applyBandXml has an old rule for bands saved before amps had a place of their own in the room: a player's second
-# guitar or bass that is set to "No amp" and has no ampX in the file is given its amp back. Since ampX is no longer written
-# (docs/cleanup-old-stage.md step 7) that rule fired for every file, so "No amp" on a second guitar or bass came undone at
-# every load and at every scene recall. It now holds only for a band, or a scene, saved before places (no stageRoom).
+# Engine::applyBandXml had an old rule for bands saved before amps had a place of their own in the room: a player's
+# second guitar or bass set to "No amp" with no ampX in the file was given its amp back. It held only for a band with no
+# stageRoom; since stageRoom is no longer written (docs/stage-tabs-plan.md c2) it would have fired for every file, so it
+# is gone. No amp is set here as a phone sets it (`amp`, choice -1).
 #
-#  1. A band with stageRoom: No amp on a second guitar and a second bass, saved, a scene recalled, the copy started again, the
-#     scene recalled again: still No amp. A scene saved with No amp gives No amp when recalled over an amp that is shown.
-#  2. An old band (the same file with every stageRoom taken out): unchanged. The second guitar and bass have their amps back
-#     at load and when its scene is recalled; a player's first guitar set to No amp stays so, as it always did.
-#  3. A band with stageRoom whose scene is an old one (no stageRoom on the scene): No amp stays at load; recalling the old
-#     scene gives the amps back, as it always did.
+#  1. No amp on a second guitar, a second bass and a first guitar; a scene saved; the band saved (no stageRoom, no
+#     station, no ampX in it); the scene recalled; the copy started again; the scene recalled again: still No amp. A
+#     scene saved with No amp gives No amp when recalled over an amp that is shown.
+#  2. The same file as an older Live Room wrote it (stageRoom on the band and its scene, no ampX): No amp stays at load
+#     and when its scene is recalled (an old file no longer gets amps back), and the file is kept once as
+#     session.xml.before-stage-tabs when it is first written.
 #
 # Silent test copy, its own data folder and a made-up band (Tests/lr.py own_band); never the real app, never port 8750.
 #   python3 Tests/no_amp_stays.py
@@ -79,8 +80,10 @@ def add(kind, name):
 
 def backups(): return sorted(f for f in os.listdir(lr.DATA) if f.startswith('session.xml.'))
 
+def amp(id, on): lr.cmd(a='amp', id=id, choice=0 if on else -1, wait=0.3)
+
 if __name__ == '__main__':
-    print('-- a band with stageRoom: No amp on a second guitar or bass stays')
+    print('-- No amp on a second guitar or bass stays')
     lr.own_band()
     start_copy()
     try:
@@ -89,63 +92,49 @@ if __name__ == '__main__':
         lr.cmd(a='attach', owner=john, type='Bass', wait=0.4)
         i = ids()
         check('Yash has a second guitar and John a second bass, each with an amp', shown() == {'Yash': True, 'Yash guitar': True, 'John': True, 'John bass': True}, shown())
-        places('ampshown %d off' % i['Yash guitar'], 'ampshown %d off' % i['John bass'], 'ampshown %d off' % i['Yash'])
+        amp(i['Yash guitar'], False); amp(i['John bass'], False); amp(i['Yash'], False)
         no_amp = {'Yash': False, 'Yash guitar': False, 'John': True, 'John bass': False}
-        check('No amp on Yash\'s second guitar, on John\'s second bass and on Yash\'s first guitar', shown() == no_amp, shown())
+        check('No amp on Yash\'s second guitar, on John\'s second bass and on Yash\'s first guitar (from a phone)', shown() == no_amp, shown())
         lr.cmd(a='scene', n=-1, wait=0.5)   # Scene 1, with No amp on the three
         run('do engine save')
         root = ET.parse(SESSION).getroot()
         members = {m.get('name'): m for m in root.findall('Member')}
-        check('the band is saved with stageRoom, the three with amp="3" (No amp), and no ampX on anyone',
-              root.get('stageRoom') == lr.BIG_ROOM and [members[n].get('amp') for n in ('Yash', 'Yash guitar', 'John', 'John bass')] == ['3', '3', '0', '3']
-              and not any(m.get('ampX') is not None for m in root.iter('Member')), {n: m.get('amp') for n, m in members.items()})
-        check('...and its scene with stageRoom too', [sc.find('Band').get('stageRoom') for sc in root.findall('Scene')] == [lr.BIG_ROOM])
-        with_room = open(SESSION, encoding='utf-8').read()
+        check('the band is saved with the three at amp="3" (No amp), and no stageRoom, station or ampX anywhere',
+              [members[n].get('amp') for n in ('Yash', 'Yash guitar', 'John', 'John bass')] == ['3', '3', '0', '3']
+              and not any(e.get(a) is not None for e in root.iter() for a in ('stageRoom', 'station', 'ampX')), {n: m.get('amp') for n, m in members.items()})
+        saved = open(SESSION, encoding='utf-8').read()
         lr.cmd(a='scene', n=0, wait=0.8)
         check('the scene recalled: still No amp', shown() == no_amp, shown())
     finally: stop_copy()
     start_copy()
     try:
         i = ids()
-        check('the copy started again: still No amp on the second guitar and the second bass (it came undone at every load before)', shown() == no_amp, shown())
+        check('the copy started again: still No amp on the second guitar and the second bass', shown() == no_amp, shown())
         lr.cmd(a='scene', n=0, wait=0.8)
         check('...and after the scene is recalled', shown() == no_amp, shown())
-        places('ampshown %d on' % i['Yash guitar'])
+        amp(i['Yash guitar'], True)
         check('Yash\'s second guitar is given its amp again', shown()['Yash guitar'] is True)
         lr.cmd(a='scene', n=0, wait=0.8)
         check('...and the scene, saved with No amp, takes it away again when recalled', shown() == no_amp, shown())
-        check('no backup was made for any of this but the one own_band\'s empty file gets (it has no stageRoom)', backups() == ['session.xml.before-stations'], backups())
+        check('no copy of the band file was kept for any of this (it never had the rooms\' attributes)', backups() == [], backups())
     finally: stop_copy()
 
-    print('-- an old band, saved before places (no stageRoom): unchanged')
-    old = re.sub(r'\s+stageRoom="[^"]*"', '', with_room)
-    check('(the same file with every stageRoom taken out: the band\'s and the scene\'s)', 'stageRoom' not in old and with_room.count('stageRoom') == 2, with_room.count('stageRoom'))
+    print('-- the same band as an older Live Room wrote it (stageRoom, no ampX)')
+    old = re.sub(r'(<LiveRoom )', r'\1stageRoom="woodroom-b" ', saved, count=1)
+    old = re.sub(r'(<Band )', r'\1stageRoom="woodroom-b" ', old)
+    check('(the file with stageRoom on the band and on its scene)', old.count('stageRoom') == 2, old.count('stageRoom'))
     for f in backups(): os.remove(lr.DATA + '/' + f)
     open(SESSION, 'w', encoding='utf-8').write(old)
     start_copy()
     try:
-        back = {'Yash': False, 'Yash guitar': True, 'John': True, 'John bass': True}
-        check('at load the second guitar and the second bass have their amps back; Yash\'s first guitar keeps No amp, as it always did', shown() == back, shown())
-        i = ids()
-        places('ampshown %d off' % i['Yash guitar'])
-        check('(No amp set on the second guitar again)', shown()['Yash guitar'] is False)
+        check('at load No amp stays on the second guitar and the second bass (the old rule is gone)', shown() == no_amp, shown())
         lr.cmd(a='scene', n=0, wait=0.8)
-        check('recalling its old scene gives the amps back too, as before', shown() == back, shown())
+        check('...and when its scene is recalled', shown() == no_amp, shown())
+        i = ids(); amp(i['John'], False); amp(i['John'], True)   # (a change, so the band is written)
         run('do engine save')
-        check('it is kept aside once as a band from before places (session.xml.before-stations)', backups() == ['session.xml.before-stations'], backups())
-    finally: stop_copy()
-
-    print('-- a band with stageRoom whose scene is an old one')
-    mixed = re.sub(r'(<Band [^>]*?)\s+stageRoom="[^"]*"', r'\1', with_room)
-    check('(the same file with stageRoom taken out of the scene only)', mixed.count('stageRoom') == 1, mixed.count('stageRoom'))
-    for f in backups(): os.remove(lr.DATA + '/' + f)
-    open(SESSION, 'w', encoding='utf-8').write(mixed)
-    start_copy()
-    try:
-        check('at load No amp stays on the second guitar and the second bass', shown() == no_amp, shown())
-        lr.cmd(a='scene', n=0, wait=0.8)
-        check('recalling the old scene (saved before places) gives their amps back, as it always did',
-              shown() == {'Yash': False, 'Yash guitar': True, 'John': True, 'John bass': True}, shown())
+        check('the file is kept once as session.xml.before-stage-tabs, as it was, before it is first written',
+              backups() == ['session.xml.before-stage-tabs'] and open(lr.DATA + '/session.xml.before-stage-tabs', encoding='utf-8').read() == old, backups())
+        check('...and the band file is written without stageRoom', 'stageRoom' not in open(SESSION, encoding='utf-8').read())
     finally: stop_copy()
 
     print('\n%d checks, %d failed' % (count[0], len(failures)))

@@ -55,6 +55,8 @@ In anything listed in section 1:
 
 ### 3.2 Places in the room (review of `e25343d`, 2026-12-08)
 
+**The code this section reviewed is gone** (2026-12-17, `docs/stage-tabs-plan.md` step c2): `Member::station`, `StagePlaces`, `Engine::seatEveryone` and the band's room were removed, and none of them was ever on the audio thread. Kept as a record.
+
 No code in section 1 changed and nothing new crosses to the audio thread. `Member::station`, `Source/StagePlaces.*` and `Engine::seatEveryone` are message-thread only and must stay so: where a player stands is a picture and no `processBlock` may ever read it. `Engine::touch()` now seats the band first (a few short lists on the message thread, before the `updateMixer` it always did); `Engine::setStation` deliberately skips `touch()`, so a move stores nothing the audio thread reads. Details: `docs/architecture.md` 4.1.
 
 Commands to the timeline: `Timeline::go` puts a `Start` on `waitingStarts` (under `startLock`, never touched by the audio thread); the loader thread loads the audio at the new position (`ensureLoaded`) and then `send`s it into `commandFifo` (`commandLock` is only between sending threads). `Timeline::stop` sends a `halt` directly. The audio thread drains the FIFO in `takeCommands` at the start of each device block.

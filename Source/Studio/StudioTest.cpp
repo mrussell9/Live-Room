@@ -1,5 +1,4 @@
 #include "StudioView.h"
-#include "../StagePlaces.h"
 #include "../Presets.h"
 
 /*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
@@ -50,16 +49,12 @@
                                     each mix's limiter and each channel's meter before and after the Main mix volume);
                                     a stand-in for a doubled amp (docs/nam-plan.md 5e section 5): doubled <id> <on|off|amp>,
                                     leftonly <id> (the channel's right side silent until it is next wired);
-                                    places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
-                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice;
-                                    whether each instrument has an amp or No amp);
-                                    the band's room (docs/rooms-plan.md; Engine.h): room <room id> (Engine::setRoom: a move, or a
-                                    new band's choice), roomfit <room id> <file.json> (Engine::canSetRoom), addplayer <type>
-                                    (Engine::addPlayer), addsaved <uid>, scenefit <scene> <file.json> (Engine::sceneFit), save
-                                    (the band's file written now, Engine::save, not a few seconds after the change); the
-                                    places dump has the room under "band", a scene refused for it under "roomRefusal", and the
-                                    counts of Members, graph nodes and slots under "made";
-                                    (look, ampshown, pieces and rooms went with the rooms' pictures: docs/stage-tabs-plan.md c1)
+                                    places <file.json> (each player; each instrument's model and whether it has an amp or
+                                    No amp; the last notice; the band's player count and scene; the counts of Members, graph
+                                    nodes and slots under "made"), addplayer <type> (Engine::addPlayer), addsaved <uid>, save
+                                    (the band's file written now, Engine::save, not a few seconds after the change);
+                                    (station, picture, undomove, room, roomfit, scenefit, look, ampshown, pieces and rooms went
+                                    with the rooms: docs/stage-tabs-plan.md c1 and c2)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -671,26 +666,6 @@ private:
                         engine.audioGraph().removeConnection (c);
             }
         }
-        else if (verb == "station")
-        {
-            // station <player id> <place id>: Stands at (Engine::setStation); the answer goes in the places dump as lastMove
-            auto* owner = person (w[1]);
-
-            if (owner == nullptr)
-                return "no such player: " + w[1] + "\n";
-
-            lastMove = moveWord (engine.setStation (*owner, w[2]));
-        }
-        else if (verb == "picture")
-        {
-            // picture <instrument id> <model>: how it looks (Engine::setPicture); the answer goes in the places dump as lastMove
-            auto* m = engine.find (w[1].getIntValue());
-
-            if (m == nullptr)
-                return "no such instrument: " + w[1] + "\n";
-
-            lastMove = engine.setPicture (*m, w[2].getIntValue()) ? "changed" : "refused";
-        }
         else if (verb == "putback")
         {
             // putback <instrument id> [which]: Put it back, as the sidebar does it: Engine::choosePlugin with the
@@ -771,73 +746,27 @@ private:
             m->processor()->getStateInformation (now);
             File (w[2]).replaceWithText (m->arrivedState.toBase64Encoding() + "\n" + now.toBase64Encoding() + "\n");
         }
-        else if (verb == "undomove")
-        {
-            lastMove = engine.undoMove() ? "undone" : "nothing";
-        }
         else if (verb == "save")
         {
             // save: writes the band's file now (Engine::save), as the timed save does a few seconds after a change
             engine.save();
         }
-        else if (verb == "room")
-        {
-            // room <room id>: moves the band to that room, or chooses a new band's (Engine::setRoom); the answer
-            // ("ok", "same", "unknownRoom", "tooManyPlayers", "recording") goes in the places dump as lastMove
-            lastMove = roomWord (engine.setRoom (w[1]));
-        }
-        else if (verb == "roomfit")
-        {
-            // roomfit <room id> <file.json>: what a move there would answer, and who would have no place (Engine::canSetRoom). Changes nothing
-            const auto fit = engine.canSetRoom (w[1]);
-            auto* root = new DynamicObject();
-            Array<var> out;
-
-            for (int i = 0; i < fit.notSeated.size(); ++i)
-            {
-                auto* o = new DynamicObject();
-                o->setProperty ("name", fit.notSeated[i]);
-                o->setProperty ("kind", stage::kindName (fit.notSeatedKind[(size_t) i]));
-                out.add (var (o));
-            }
-
-            root->setProperty ("answer", roomWord (fit.answer));
-            root->setProperty ("players", fit.players);
-            root->setProperty ("most", fit.most);
-            root->setProperty ("notSeated", out);
-            File (w.joinIntoString (" ", 2).unquoted()).replaceWithText (JSON::toString (var (root)));
-            return {};
-        }
         else if (verb == "addplayer")
         {
             // addplayer <type number>: a new player through the engine's one door (Engine::addPlayer; drums 0, guitar 1,
-            // bass 2, keys 3, vocals 4). lastMove: "added <id>", or "refused" when the band's room is full
+            // bass 2, keys 3, vocals 4). lastMove: "added <id>"
             auto* m = engine.addPlayer ((InstrumentType) jlimit (0, 4, w[1].getIntValue()));
             lastMove = m != nullptr ? "added " + String (m->id) : String ("refused");
         }
         else if (verb == "addsaved")
         {
-            // addsaved <uid>: a saved player (Engine::addSavedMember). lastMove: "added <id>", or "refused" (no such
-            // player, or the band's room is full)
+            // addsaved <uid>: a saved player (Engine::addSavedMember). lastMove: "added <id>", or "refused" (no such player)
             auto* m = engine.addSavedMember (w[1]);
             lastMove = m != nullptr ? "added " + String (m->id) : String ("refused");
         }
-        else if (verb == "scenefit")
-        {
-            // scenefit <scene index> <file.json>: how that scene stands to the band's room (Engine::sceneFit). Changes nothing
-            const auto fit = engine.sceneFit (w[1].getIntValue());
-            auto* root = new DynamicObject();
-            root->setProperty ("players", fit.players);
-            root->setProperty ("most", fit.most);
-            root->setProperty ("fits", fit.fits());
-            root->setProperty ("room", fit.roomFor != nullptr ? fit.roomFor->roomId : String());
-            root->setProperty ("refused", engine.sceneRefusedNow (w[1].getIntValue()));
-            File (w.joinIntoString (" ", 2).unquoted()).replaceWithText (JSON::toString (var (root)));
-            return {};
-        }
         else if (verb == "places")
         {
-            // places <file.json>: every player's place (StagePlaces.h), the undo, and what the engine last said
+            // places <file.json>: every player, every instrument's model and amp, and what the engine last said
             auto* root = new DynamicObject();
             Array<var> players;
 
@@ -848,11 +777,6 @@ private:
                     o->setProperty ("id", m->id);
                     o->setProperty ("name", m->name);
                     o->setProperty ("uid", m->uid);
-                    o->setProperty ("station", m->station);
-                    o->setProperty ("place", Engine::placeName (m->station));
-                    o->setProperty ("notInRoom", Engine::notInRoom (*m));
-                    o->setProperty ("kind", stage::kindName (engine.stationKind (*m)));
-                    o->setProperty ("bassFirst", engine.bassFirst (*m));
                     players.add (var (o));
                 }
 
@@ -881,33 +805,14 @@ private:
                 root->setProperty ("amps", var (amps));
             }
 
-            root->setProperty ("canUndo", engine.canUndoMove());
-            root->setProperty ("roomUndoBlocked", engine.roomUndoBlocked());
-            root->setProperty ("undoName", engine.undoMoveName());
             root->setProperty ("lastMove", lastMove);
             root->setProperty ("notice", engine.notice);
-            root->setProperty ("room", engine.room().roomId);
 
             {
-                // the band's room (Engine.h, "the band's room"): what the Stage's picker, its plate and the phones' /state will read
                 auto* band = new DynamicObject();
-                band->setProperty ("id", engine.room().roomId);
-                band->setProperty ("name", engine.room().name);
-                band->setProperty ("holds", engine.room().most);
                 band->setProperty ("players", engine.playerCount());
-                band->setProperty ("chosen", engine.roomChosen());
-                band->setProperty ("full", ! engine.canAddPlayer());
-                band->setProperty ("bigger", engine.biggerRoom() != nullptr ? engine.biggerRoom()->roomId : String());
-                band->setProperty ("suggested", engine.suggestedRoom() != nullptr ? engine.suggestedRoom()->roomId : String());
                 band->setProperty ("currentScene", engine.currentScene);
                 root->setProperty ("band", var (band));
-
-                auto* refused = new DynamicObject();   // the last scene refused for the room (scene -1: none)
-                refused->setProperty ("scene", engine.roomRefusal.scene);
-                refused->setProperty ("players", engine.roomRefusal.players);
-                refused->setProperty ("most", engine.roomRefusal.most);
-                refused->setProperty ("room", engine.roomRefusal.roomId);
-                root->setProperty ("roomRefusal", var (refused));
 
                 // what a refusal must leave as it was: how many Members, graph nodes and mixer slots there are
                 auto* made = new DynamicObject();
@@ -1017,35 +922,8 @@ private:
         return {};
     }
 
-    String lastMove;   // (the last station or undomove's answer)
+    String lastMove;   // (the last answer of putback, keepedited, editedback, page, mark, addplayer, addsaved)
 
-    static String roomWord (Engine::RoomMove m)
-    {
-        switch (m)
-        {
-            case Engine::RoomMove::ok:              return "ok";
-            case Engine::RoomMove::same:            return "same";
-            case Engine::RoomMove::unknownRoom:     return "unknownRoom";
-            case Engine::RoomMove::tooManyPlayers:  return "tooManyPlayers";
-            case Engine::RoomMove::recording:       return "recording";
-        }
-
-        return {};
-    }
-
-    static String moveWord (stage::Move m)
-    {
-        switch (m)
-        {
-            case stage::Move::ok:               return "ok";
-            case stage::Move::same:             return "same";
-            case stage::Move::unknownPlace:     return "unknownPlace";
-            case stage::Move::wrongKind:        return "wrongKind";
-            case stage::Move::otherCannotSwap:  return "otherCannotSwap";
-        }
-
-        return {};
-    }
 
     var describe()
     {

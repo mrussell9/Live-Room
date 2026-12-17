@@ -2,7 +2,6 @@
 #include "StageControls.h"
 #include "MixerPanel.h"
 #include "PlayerScreen.h"
-#include "StagePlaces.h"
 #include "Presets.h"
 #include "PluginParameters.h"
 #include "Studio/Studio.h"

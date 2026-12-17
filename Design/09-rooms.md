@@ -1,5 +1,7 @@
 # Rooms: the room picker, Change room and a full room
 
+> **Superseded (2026-12-17).** The rooms, the picker, Change room and the full room were removed with the rooms' pictures (`docs/stage-tabs-plan.md` steps c1 and c2); the Stage is the player tabs, `Design/10-player-tabs.md`. Kept as a record.
+
 Design step D1 of `docs/rooms-plan.md` (ux-designer, 2026-12-16). The owner accepted every recommendation of that plan's section 23 on 2026-12-15, approved both new rooms' mock-ups on 2026-12-16 and said "build it". **Design only:** nothing in `Source/` changed.
 
 Mock-up: `Design/mockups/rooms.html` (open it through a local server so its pictures load; `?only=<frame>` shows one frame alone). Frames: **a**, the first start with an empty band at 1240 x 760; **b**, the first start with three players at 1440 x 900; **c**, the room's plate (Change room's home) in the live room at 1240; **d**, Change room at 1240; **e**, Change room at 1440 with a player who would have no place; **f**, during a take; **g**, **g2**, **g3**, **g4**, a full room at Add player, after the move, the Solo room and a saved player; **h**, no room pictures; **i**, a refused scene; **j**, storage in Gear's words. The room pictures on the cards are stand-ins (the two approved mock-ups and an older Big room render). The app shows each catalogue's `preview.jpg`, and no picture where there is none.
