@@ -1629,7 +1629,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdSnap,          "Snap",                     "Edit", KeyPress ('n'),                   true,  true,  "Moves and cuts snap to the grid" },
 
         { cmdStage,         "Stage",                    "View", KeyPress ('1', cmd, 0),           false, false, "The room: who is playing what" },
-        { cmdMixer,         "Mixes",                    "View", KeyPress ('2', cmd, 0),           false, false, "The Main mix, and each player's own mix" },
+        { cmdMixer,         "Main mix",                 "View", KeyPress ('2', cmd, 0),           false, false, "The Stage's Main mix tab: what the room hears, and where it plays" },
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
         { cmdInspector,     "Inspector",                "View", KeyPress ('i'),                   true,  true,  "The panel at the left: everything about the track or clip you clicked last" },
         { cmdBrowser,       "Browser",                  "View", KeyPress ('b'),                   true,  true,  "The panel at the right: the song's recordings, to drag onto a track" },
@@ -1657,7 +1657,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdMaster,        "Add song master",          "Track", {},                              true,  false, "The last track of the song: everything passes through it" },
 
         { cmdPlay,          "Play / Stop",              "Transport", KeyPress (KeyPress::spaceKey), false, false, "Play or stop the song; stops a recording" },
-        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixes: record the whole band as one take. Studio: what its Record take says, the band or the armed tracks" },
+        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage: record the whole band as one take. Studio: what its Record take says, the band or the armed tracks" },
         { cmdToStart,       "Go to start",              "Transport", KeyPress (KeyPress::returnKey), true, true, "" },
         { cmdPrevMarker,    "Previous marker",          "Transport", KeyPress (','),              true,  true,  "" },
         { cmdNextMarker,    "Next marker",              "Transport", KeyPress ('.'),              true,  true,  "" },
@@ -1701,6 +1701,9 @@ const CommandRow* commandRow (CommandID id)
 MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
 {
     addAndMakeVisible (masterControls);
+
+    if (! tabsMode)   // (the player tabs have no Mixes tab: each mix is on a tab of the Stage, Design/10 D1; step b)
+    {
     mixer = std::make_unique<MixerPanel> (engine);
     addChildComponent (*mixer);
     mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
@@ -1709,6 +1712,7 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
     mixer->onGoToStage = [this] { showMixer (false); };
     mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
     mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
+    }
 
     // Neural Amp Modeler's page asks whether its player hears the Doubler as two sides (Design/07 A3b): the engine's
     // hearsTwoSides, and when not, whether that is one output (said under the Doubler) or none (said elsewhere)
@@ -1819,6 +1823,7 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
         tabs->phonesSeen = [this] { return remote.phonesSeen(); };
         stage = std::move (tabs);
         mixerTab.setVisible (false);   // (each player's mix is on their tab, the Main mix on its own: Design/10 D2)
+        stageTab.setTooltip ("The band: the Main mix, and a tab for each player with their input, plugin, mix and headphones (Cmd-1)");
         masterControls.setVisible (false);   // (the Output master is on the Main mix tab, D9)
 
         for (auto* tab : { &stageTab, &studioTab })
@@ -2018,7 +2023,9 @@ void MainComponent::resized()
         studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
 
     // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
-    mixer->setBounds (area);
+    if (mixer != nullptr)
+        mixer->setBounds (area);
+
     stage->setBounds (area);
     recordBandArea = area;
     placeRecordBand();
@@ -2365,11 +2372,18 @@ void MainComponent::updateNeeds()
         sign.setVisible (show);
         stage->toolbarRightReserve = RecordBandControl::width + 8 + room;
         stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8 + room;
-        mixer->toolbarRightReserve = RecordBandControl::width + 8 + room;
-        mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8 + room;
+        if (mixer != nullptr)
+        {
+            mixer->toolbarRightReserve = RecordBandControl::width + 8 + room;
+            mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8 + room;
+        }
+
         resized();
         stage->resized();
-        mixer->resized();
+
+        if (mixer != nullptr)
+            mixer->resized();
+
         placeRecordBand();
         repaint();
     }
@@ -2486,7 +2500,10 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
 
     studioChanged();
     stage->refresh();
-    mixer->refresh();
+
+    if (mixer != nullptr)
+        mixer->refresh();
+
     resized();
     // (a scene refused for the room is said once, by the Stage's notice over the room, while that shows: R5)
     const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil
@@ -2740,7 +2757,9 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
     if (studioView != nullptr)
         studioView->setVisible (false);
 
-    mixer->setVisible (show);
+    if (mixer != nullptr)
+        mixer->setVisible (show);
+
     stage->setVisible (! show);
 
     if (! show)
@@ -2812,6 +2831,9 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
 
         for (auto* tab : { &stageTab, &mixerTab, &studioTab })
         {
+            if (! tab->isVisible())   // (the player tabs have no Mixes tab)
+                continue;
+
             auto* t = new DynamicObject();
             t->setProperty ("text", tab->getButtonText());
             t->setProperty ("tooltip", tab->getTooltip());
@@ -3087,7 +3109,9 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
     if (words[0] == "windowkey")   // windowkey <key description>: a key as the window gets it (the tab first, then the keys every tab shares)
     {
         const auto key = KeyPress::createFromDescription (words.joinIntoString (" ", 1));
-        result = key.isValid() && keyPressed (key) ? String() : "key not taken: " + words.joinIntoString (" ") + "\n";
+        auto* focused = getCurrentlyFocusedComponent();
+        result = key.isValid() && keyPressed (key) ? String()
+               : "key not taken: " + words.joinIntoString (" ") + (focused != nullptr ? " (keyboard with " + String (typeid (*focused).name()) + " " + focused->getName() + ")" : String()) + "\n";
         return true;
     }
 
@@ -3148,7 +3172,8 @@ void MainComponent::showStudio()
     studioShown = true;
 
     for (auto* c : std::initializer_list<Component*> { mixer.get(), static_cast<Component*> (stage.get()) })
-        c->setVisible (false);
+        if (c != nullptr)
+            c->setVisible (false);
 
     auto& view = studioTab_();
     tabChanged();

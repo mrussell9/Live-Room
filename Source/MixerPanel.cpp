@@ -18,7 +18,7 @@ String mixOf (const String& player)            { return player + "'s mix"; }
 
 // the toolbar
 const String mainMixName = "Main mix";
-const String mainMixHelp = "What the room hears through the main outputs. Its overall level is Output in the top bar. Press 0 to come back here.";
+const String mainMixHelp = "What the room hears through the main outputs. Its overall level is the Output master, on the Output page. Press 0 to come back here.";
 String playerMixHelp (const String& player, int key)
 {
     return "What " + player + " hears in their headphones. Changes here affect nobody else. If " + player
@@ -70,12 +70,12 @@ String faderMixHelp (const String& channel, const String& player, const String& 
     return howLoud (channel, player, listener, own) + " To take it out of their headphones only, pull this fader down.";
 }
 String faderMutedName (const String& channel)  { return channel + " (muted for everyone)"; }
-String faderMutedHelp (const String& player)   { return "Nobody hears it. Unmute it with M on " + player + "'s marker on the Stage."; }
+String faderMutedHelp (const String& player)   { return "Nobody hears it. Unmute it with Mute for everyone on " + player + "'s tab."; }
 const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
 String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
 String plateHelpMe (const String& player)      { return player + "'s own channel, tagged \"own\" in " + mixOf (player) + "." + selectKeys; }
 const String standby = "standby";
-String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live on the Stage or from their phone. Its level can still be set here."; }
+String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live on their tab or from their phone. Its level can still be set here."; }
 const String standbyFaderHelp = " On standby: the level is kept and heard when it goes live.";
 
 // a folded group: one strip for all its channels
@@ -200,17 +200,17 @@ String mutedHereName (const String& listener)  { return "Muted in " + mixOf (lis
 String mutedHereHelp (const String& channel, const String& listener, bool everyone)
 {
     return listener + " does not hear " + channel + "; everyone else does."
-         + (everyone ? String (" It is also muted for everyone on the Stage, so releasing M here alone will not bring it back.") : String())
+         + (everyone ? String (" It is also muted for everyone, so releasing M here alone will not bring it back.") : String())
          + " · Click: hear it again · M";
 }
 const String mutedEveryoneName = "Muted for everyone";
 String mutedEveryoneMHelp (const String& channel, const String& listener)
 {
-    return "Nobody hears " + channel + ". · Click: unmute it on the Stage, or also mute it in " + mixOf (listener);
+    return "Nobody hears " + channel + ". · Click: unmute it on its player's tab, or also mute it in " + mixOf (listener);
 }
-const String unmuteOnStage = "Unmute for everyone (on the Stage)";
+const String unmuteOnStage = "Unmute for everyone (on its player's tab)";
 String alsoMuteHere (const String& listener)   { return "Also mute in " + mixOf (listener); }
-const String mInMainMix = "In the Main mix, M on the player's Stage marker mutes for everyone.";
+const String mInMainMix = "In the Main mix, Mute for everyone is on the player's tab.";
 String songHasNoM (const String& listener)     { return "The Song has no M: pull its fader down to take it out of " + listener + "'s headphones."; }
 
 // the state note above the pan: two lines; a link reads with "›" and is underlined
@@ -222,10 +222,10 @@ const StringArray noteBothShort { "Muted: all", "+ this mix" };
 String noteHereHelp (const String& channel, const String& listener)   { return "Only " + listener + " does not hear " + channel + ". · M on this strip: hear it again"; }
 String noteEveryoneHelp (const String& channel, const String& player)
 {
-    return "Nobody hears " + channel + ", in the room or in any headphones. Set on the Stage. · Click: go to the Stage, where M on " + player + "'s marker unmutes it";
+    return "Nobody hears " + channel + ", in the room or in any headphones. · Click: go to " + player + "'s tab, where Mute for everyone unmutes it";
 }
 String noteBothName (const String& listener)   { return "Muted for everyone, and in " + mixOf (listener); }
-String noteBothHelp (const String& listener)   { return "Unmute it on the Stage and release M here for " + listener + " to hear it. · Click: go to the Stage"; }
+String noteBothHelp (const String& listener)   { return "Unmute it on its player's tab and release M here for " + listener + " to hear it. · Click: go to that tab"; }
 
 // the pinned Mix strip's limiter (Design/04 1.6)
 const String limLight = "Lim";
@@ -244,7 +244,7 @@ String tooLoudDot (const String& listener)     { return " " + mixOf (listener) +
 
 // with no players
 const String emptyTitle = "No players yet";
-const String emptyText = "Each player you add on the Stage gets a channel here for every instrument and microphone, and a headphone mix of their own.";
+const String emptyText = "Each player you add gets a channel here for every instrument and microphone, and a headphone mix of their own.";
 const String goToStageHelp = "The room, where players are added.";
 }
 }
@@ -3135,6 +3135,19 @@ String MixerPanel::test (const StringArray& w)
             t->setProperty ("rect", rectIn (*clickTick, clickTick->getLocalBounds(), *window));
             root->setProperty ("clickTick", var (t));
         }
+
+        if (embedded && side != nullptr && side->isVisible())   // (the player tabs: More me, Hears the click and Copy mix from in the side panel, Design/10 4.5)
+        {
+            auto* t = new DynamicObject();
+            t->setProperty ("moreMe", side->moreMe.value);
+            t->setProperty ("moreMeLine", side->moreMeLine);
+            t->setProperty ("click", side->click.on);
+            t->setProperty ("clickLine", side->clickLine);
+            t->setProperty ("clickHelp", side->click.getProperties()[ui::helpTextId].toString());
+            t->setProperty ("copy", side->copy.text);
+            t->setProperty ("undoCopy", side->undo.isVisible());
+            root->setProperty ("side", var (t));
+        }
         Array<var> buttons;
 
         for (auto* b : mixButtons)
@@ -3252,10 +3265,12 @@ String MixerPanel::test (const StringArray& w)
     }
     else if (verb == "clicktick")
     {
-        if (mixOwner() == nullptr || ! clickTick->isVisible())
+        if (embedded && side != nullptr && side->isVisible() && mixOwner() != nullptr)
+            side->click.onClick();
+        else if (mixOwner() == nullptr || ! clickTick->isVisible())
             return "Hears the click is not in the Main mix\n";
-
-        clickTick->onClick();
+        else
+            clickTick->onClick();
     }
     else if (verb == "pandrag" || verb == "pandouble" || verb == "panalt" || verb == "panwheel" || verb == "panread" || verb == "panclick")
     {

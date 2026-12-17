@@ -3048,8 +3048,10 @@ bool StageTabs::keyPressed (const KeyPress& key)
 {
     const auto mods = key.getModifiers();
     const auto plain = ! (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown());
-    const auto c = key.getTextCharacter();
     const auto code = key.getKeyCode();
+    // (a key made from its description, as the menu bar's and the test driver's are, carries no text character: its code is the letter)
+    const auto c = key.getTextCharacter() != 0 ? key.getTextCharacter()
+                 : code > 0 && code < 128 && CharacterFunctions::isLetterOrDigit ((juce_wchar) code) ? CharacterFunctions::toLowerCase ((juce_wchar) code) : (juce_wchar) 0;
 
     if (key.isKeyCode (KeyPress::escapeKey))
     {
@@ -3361,6 +3363,9 @@ String StageTabs::test (const StringArray& w)
 
         output->setProperty ("rows", rows);
         output->setProperty ("knob", outputPage->knob.value);
+        output->setProperty ("knobEnabled", outputPage->knob.isEnabled());
+        output->setProperty ("limiter", outputPage->limOn);
+        output->setProperty ("tooLoud", outputPage->tooLoud);
         output->setProperty ("visible", outputPage->isVisible());
         o->setProperty ("output", var (output));
         o->setProperty ("mixer", var (mixer->isVisible()));

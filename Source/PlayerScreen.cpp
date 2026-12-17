@@ -308,8 +308,8 @@ public:
         mix.setVisible (p->mixIndex >= 0);
         const auto ears = needs::ears (engine, *p);
         deaf = ears != needs::Ears::fine;
-        mix.says (mixText, deaf ? p->name + " hears nothing: " + needs::earsReason (engine, *p) + (ears == needs::Ears::noOutputs ? " choose other headphones." : "") + dot + "Click: choose headphones, on the Mixes tab"
-                                : "What " + p->name + " hears in their headphones." + dot + "Click: open it on the Mixes tab");
+        mix.says (mixText, deaf ? p->name + " hears nothing: " + needs::earsReason (engine, *p) + (ears == needs::Ears::noOutputs ? " choose other headphones." : "") + dot + "Click: choose headphones, on their Output page"
+                                : "What " + p->name + " hears in their headphones." + dot + "Click: open their Mix page");
 
         level.setTitle (needs::possessive (engine, *m) + " in the Main mix");
         ui::setHelp (level, "In the Main mix.", "How loud " + needs::possessive (engine, *m) + " " + needs::isOrAre (engine, *m) + " in the Main mix. Headphones have their own mixes." + dot + "Drag" + dot + "Double-click: 0 dB");

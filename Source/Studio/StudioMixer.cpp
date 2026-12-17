@@ -48,7 +48,7 @@ MixerPane::MixerPane (Arrange& arrange)  : a (arrange)
 
     recordButton.onClick = [this] { if (onRecordTake != nullptr) onRecordTake(); };
     newTrackButton.onClick = [this] { if (onNewTrack != nullptr) onNewTrack(); };
-    ui::setHelp (*this, "Song mixer", "Levels of the recorded song. What the band hears live is on the Mixes tab.");
+    ui::setHelp (*this, "Song mixer", "Levels of the recorded song. What the band hears live is on the Stage.");
     rebuild();
 }
 

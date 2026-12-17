@@ -399,7 +399,7 @@ def main():
         r = D.get('noteRect', [0, 0, 0, 0]); ch = L.get('chooser', [0, 0, 0, 0])
         check('...ending 6 points short of the output meter, under the switch, inside the strip, at least 12 points clear of the chooser', r[0] >= ch[0] + ch[2] + 12 and r[0] >= L.get('rightGroupLeft', 0) - 90 and r[0] + r[2] <= L['outMeter'][0] + 3 and r[1] >= D['switch'][1] + D['switch'][3] and r[1] + r[3] <= L['strip'], (r, ch, L.get('rightGroupLeft'), L.get('outMeter'), D.get('switch')))
         check('...the short forms only where the long one does not fit: here it is "%s"' % longer, D.get('note') == longer, D.get('note'))
-        check('...its help gives the whole reason, what to plug in, and what a click does', D.get('noteHelp', '').startswith('%s can\'t hear the Doubler. %s\'s mix plays from one output, so %s hears the plain guitar, as with the Doubler off.' % (WHO, WHO, WHO)) and D.get('noteHelp', '').endswith('Click: %s\'s mix, with Hears through open.' % WHO), D.get('noteHelp'))
+        check('...its help gives the whole reason, what to plug in, and what a click does', D.get('noteHelp', '').startswith('%s can\'t hear the Doubler. %s\'s mix plays from one output, so %s hears the plain guitar, as with the Doubler off.' % (WHO, WHO, WHO)) and D.get('noteHelp', '').endswith('Click: %s\'s Output page.' % WHO), D.get('noteHelp'))
         shots(G, 'doubler-one-output')
         f = DRIVE + '/mixes.json'
         def mdump():

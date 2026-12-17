@@ -361,7 +361,7 @@ StringArray TrackHeader::readings() const
 
         const auto* holder = m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
         const auto who = holder != nullptr ? holder->name : m->name;
-        return { "Level: " + who + "'s Main mix (Mixes tab)", "Level: " + who + "'s Main mix", "Level: Mixes tab" };
+        return { "Level: " + who + "'s Main mix (Stage)", "Level: " + who + "'s Main mix", "Level: Main mix" };
     }
 
     if (m == nullptr || isFolder() || a.project.isBus (track))

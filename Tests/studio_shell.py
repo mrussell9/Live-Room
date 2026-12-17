@@ -7,7 +7,7 @@
 #   - the menu bar's rows and keys (section 13): M mutes the track, 0 the clips, 1 and 4 Pointer and Split, Cut, Copy,
 #     Paste, I, B, E, X and Shift X / E / D, Shift M, Shift P, Shift and Option Cmd T, Option Cmd = and -;
 #     Settings > Appearance;
-#   - Record take on the Stage (R) and on the Mixes tab (its button) records the band, with Yash armed in the Studio;
+#   - Record take on the Stage (R) and on its Main mix tab (its button) records the band, with Yash armed in the Studio;
 #     the shell says "Take n · Band", the song and the clock, with "1 left out" beside it;
 #   - the Studio's own Record take with Yash armed records his track: "<track>, take 1", and over it "take 2";
 #   - the keys, as the window gets them: M and S on the track clicked last, 0 on the selected clip, 4 and 1, T no
@@ -147,7 +147,7 @@ try:
     i = info()
     check('after Stop the shell says "Not recording"', i['recording'] == '|Not recording|' and i['stop'] is False, i['recording'])
 
-    # ---- 3. the Mixes tab's Record take (its button) records the band too
+    # ---- 3. the Main mix tab's Record take (its button) records the band too (the Mixes tab is gone: Cmd 2 / do tab mixer is the Main mix tab)
     time.sleep(1.2)   # (the one-second guard)
     takes = len(studio()['bandTakes'])
     run('do tab mixer', 'wait 600')
@@ -158,7 +158,7 @@ try:
     run('mouse recordband down %d %d' % (x, y), 'mouse recordband up %d %d' % (x, y))
     time.sleep(1.2)
     s = studio()
-    check('the Mixes tab\'s Record take records the band', s.get('recording') and s.get('recordingBand') is True, {k: s.get(k) for k in ('recording', 'recordingBand', 'message')})
+    check('the Main mix tab\'s Record take records the band', s.get('recording') and s.get('recordingBand') is True, {k: s.get(k) for k in ('recording', 'recordingBand', 'message')})
     window('windowshot', SHOTS + '/shell-band-take-mixes.png')
     time.sleep(0.6)
     lr.studio('stop', wait=1.5)

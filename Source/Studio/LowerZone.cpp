@@ -25,7 +25,7 @@ String helpOf (LowerZone::Tab t)
 {
     switch (t)
     {
-        case LowerZone::Tab::mixer:    return "Levels of the recorded song. What the band hears live is on the Mixes tab. X";
+        case LowerZone::Tab::mixer:    return "Levels of the recorded song. What the band hears live is on the Stage. X";
         case LowerZone::Tab::editor:   return "The notes of a MIDI clip: double-click one to open it here. E";
         case LowerZone::Tab::effects:  return "The effects of the track you clicked, each with its own controls. D";
         case LowerZone::Tab::none:     break;

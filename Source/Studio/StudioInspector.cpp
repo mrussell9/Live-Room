@@ -438,7 +438,7 @@ struct StudioInspector::Content final : public Component
                     rec.colour = ui::text2;
                     rec.helpName = "Recorded at " + who + " Main mix level";
                     rec.help = (m != nullptr ? player : String ("The player")) + "'s level and pan in the Main mix when this was recorded: this track's own level and pan started there. "
-                               + "Changing the Mixes tab no longer changes it."
+                               + "Changing the Main mix no longer changes it."
                                + (a.project.levelUntouched (track) ? " Until its level or pan is changed in the Studio, the next take sets them again." : String());
                 }
             }

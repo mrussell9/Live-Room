@@ -1797,10 +1797,10 @@ public:
         if (hearing (amp).ownMix)
             return who + " can't hear the Doubler. " + who + "'s mix plays from one output, so " + who + " hears the plain " + in + ", as with the Doubler off. "
                    "Bandmates whose mix plays from a pair of outputs (left and right) hear both " + in + "s. To hear it yourself, your headphones must be "
-                   "plugged into two outputs, left and right: then choose that pair in Hears through on the Mixes tab. Click: " + who + "'s mix, with Hears through open.";
+                   "plugged into two outputs, left and right: then choose that pair on " + who + "'s Output page. Click: " + who + "'s Output page.";
 
         return who + " can't hear the Doubler. The Main mix plays from one output, so it plays the plain " + in + ", as with the Doubler off. "
-               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output on the Mixes tab. Click: the Main mix, with Output open.";
+               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair on the Main mix tab's Output page. Click: the Main mix's Output page.";
     }
 
     /** The note's room: right-aligned, ending at the output meter. It may reach left of the right group, by up to 90
