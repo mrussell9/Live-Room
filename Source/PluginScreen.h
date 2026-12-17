@@ -59,7 +59,7 @@ public:
     //==============================================================================
     // PluginPlace
     void setMember (int instrumentId) override;
-    void setEffect (std::shared_ptr<AudioProcessor>, const String& key) override;   // key: "effect <number>", the Studio's own number for it
+    void setEffect (std::shared_ptr<AudioProcessor>, const String& key) override;   // key: "effect <number>", the Studio's own number for it; "chain effect <number>": an instrument's (Engine's number)
     bool canShowEffects() const override        { return true; }
     void setAtRest (bool) override;
     void cover (const String& reason) override;
@@ -190,6 +190,7 @@ private:
 
     int shownId = 0;
     bool effects = false;                       // the Studio's place: shownId is an effect's number and effectProcessor its plugin
+    bool chain = false;                         // ...an instrument's effect on the Stage (setEffect with a key "chain effect <number>"): PluginEditors' chain kind
     std::shared_ptr<AudioProcessor> effectProcessor;   // the Studio's own pointer to it, kept while this place shows the effect: it is asked about twenty times a second (subject)
     bool yielded = false;                       // the other place went live and made this one leave: it waits until that one has left
     Point<int> scrollAsked;

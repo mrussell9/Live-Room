@@ -84,6 +84,27 @@ public:
     std::function<void (int effectId)> onLeavingStudio;   // as onLeavingStage, for the Studio's place
 
     //==============================================================================
+    // an instrument's effects on the Stage (Member::effects; Design/10 Revision F: the chosen effect's window to the
+    // right of the chain). Their numbers are the Engine's (one count for the band), counted apart from the Studio's,
+    // so they are a third kind of key. The same rules as the Studio's: takeForChain gives the editor for the Stage's
+    // effect place (a plugin with no window of its own: JUCE's list of its parameters), nothing while it is in its
+    // own window; the plugin is Engine::effectPlugin's shared pointer, kept here until the editor is deleted.
+    AudioProcessorEditor* takeForChain (int effectId, const std::shared_ptr<AudioProcessor>&);
+    void leaveChain (int effectId);
+    bool inChain (int effectId) const;
+    std::function<void (int effectId)> onLeavingChain;   // as onLeavingStage, for the Stage's effect place
+
+    /*  Its own window ("Open full size"): the editor on the Stage goes first (onLeavingChain). One per effect;
+        closed by its close button, by closeChainWindow, or when the effect goes (releaseChainEffect). */
+    void openChainWindow (int effectId, const std::shared_ptr<AudioProcessor>&, const String& title);
+    bool closeChainWindow (int effectId);
+    bool chainWindowOpen (int effectId) const;
+    std::function<void()> onChainWindowClosed;            // (by its own close button: the Stage shows the effect again)
+
+    /*  The effect is about to go (Engine::onEffectGoing): its editor, wherever it is, is deleted now. */
+    void releaseChainEffect (int effectId);
+
+    //==============================================================================
     void release (Member&);    // the plugin is about to be taken away (Engine::clearPlugin): its window or its editor on the Stage goes
     void releaseAll();         // the engine is closing
 
@@ -98,12 +119,14 @@ public:
 private:
     /*  Whose editor: a member's (held by the Stage's place) or an effect's (held by the Studio's). The two kinds
         of number are counted apart, so the kind is part of the key. */
+    enum Kind { memberKind = 0, studioKind = 1, chainKind = 2 };
+
     struct Key
     {
-        bool effect = false;
+        int kind = memberKind;
         int id = 0;
-        bool operator< (const Key& o) const    { return effect != o.effect ? o.effect : id < o.id; }
-        bool operator== (const Key& o) const   { return effect == o.effect && id == o.id; }
+        bool operator< (const Key& o) const    { return kind != o.kind ? kind < o.kind : id < o.id; }
+        bool operator== (const Key& o) const   { return kind == o.kind && id == o.id; }
     };
 
     struct Held
@@ -117,17 +140,19 @@ private:
 
     AudioProcessorEditor* held (Key, const AudioProcessor&);   // the one already handed over, if it is this plugin's
     AudioProcessorEditor* keep (Key, AudioProcessor&, AudioProcessorEditor*, std::shared_ptr<AudioProcessor> alive = {});
+    AudioProcessorEditor* takeEffect (Key, const std::shared_ptr<AudioProcessor>&);   // the Studio's and the chain's, alike
     void letGo (Key, bool tellPlace, bool sync);
     Component* shownComponent (const Member&) const;
 
     Engine& engine;
     std::map<Key, Held> editors;
     Key going;                  // whose editor letGo is deleting now: nothing is given for it until it is gone
-    // One slot, not a list, and that rests on two things true today: there is one place for effects (the Studio's
-    // panel), and it leaves an effect before it asks for another (PluginScreen::update is not entered twice). A
-    // second place for effects must make this a list first (architect's review of 87010b5).
-    Key making;                 // whose editor takeForStudio is making now
-    bool releasedWhileMaking = false;   // ...and it was released meanwhile: the editor is deleted as soon as it is made
+    // A list, since there are two places for effects (the Studio's panel and the Stage's chain): each place leaves an
+    // effect before it asks for another, and the two never make the same key (architect's review of 87010b5).
+    std::map<Key, bool> making;  // whose editors takeEffect is making now, and whether each was released meanwhile (deleted as soon as it is made)
+
+    struct ChainWindow;
+    std::map<int, std::unique_ptr<ChainWindow>> chainWindows;   // an instrument's effects in windows of their own
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginEditors)
 };
