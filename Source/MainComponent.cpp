@@ -2062,12 +2062,16 @@ void MainComponent::updateHelpLine()
         // floating tips are only for when the help line is not there to say the same thing. Each is a window of its own
         // on the desktop (no parent): drawn inside this window it would fall under a plugin's view (Design/03-stage.md S5,
         // line 394: a tip that is needed is a desktop window)
-        if (wanted)   tooltips.reset();
-        else          tooltips = std::make_unique<TooltipWindow> (nullptr, 700);
-
         resized();
         repaint();
     }
+
+    // ...but the Stage's player tabs keep their help in hover tips (Design/10 Revision E: few words on the page), so there
+    // the tips float whether or not the help line shows
+    const auto tipsWanted = ! wanted || ! studioShown;
+
+    if (tipsWanted && tooltips == nullptr)        tooltips = std::make_unique<TooltipWindow> (nullptr, 700);
+    else if (! tipsWanted && tooltips != nullptr) tooltips.reset();
 }
 
 void MainComponent::updateNeeds()

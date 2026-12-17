@@ -248,7 +248,8 @@ inline void drawButton (Graphics& g, Rectangle<int> area, const String& text, bo
 
 //==============================================================================
 /** The line icons (drawn for Live Room on a 24 grid, scaled to the area; 1.75 px at 24). */
-enum class Icon { input, plugins, mix, output, speaker, guitar, acoustic, bass, drums, keys, voice, source, plus, more, headphones, phone, settings, metronome, scene, chevronLeft, chevronRight, chevronDown, window, check, play, stop };
+enum class Icon { input, plugins, mix, output, speaker, guitar, acoustic, bass, drums, keys, voice, source, plus, more, headphones, phone, settings, metronome, scene, chevronLeft, chevronRight, chevronDown, window, check, play, stop,
+                  socket, amp, diBox, module, speakerOn, speakerMuted, moreMe, midi, headphonesOff, band, power, expand, wave, person, turnBack };
 
 inline void drawIcon (Graphics& g, Icon icon, Rectangle<float> area, Colour colour, float stroke = 1.75f)
 {
@@ -320,6 +321,34 @@ inline void drawIcon (Graphics& g, Icon icon, Rectangle<float> area, Colour colo
         case Icon::check:      line (4, 12.5f, 9.5f, 18); line (9.5f, 18, 20, 6); break;
         case Icon::play:       p.addTriangle (P (7, 4), P (19, 12), P (7, 20)); fill = true; break;
         case Icon::stop:       rect (6, 6, 12, 12, 1); fill = true; break;
+        // (Revision E's chain: Design/mockups/simple.html)
+        case Icon::socket:     circle (12, 12, 8.5f); circle (12, 12, 3); break;   // an input or output socket, seen from the front
+        case Icon::amp:        // an amp head: three knobs, a grille
+            rect (2.5f, 4, 19, 16, 2); circle (6.5f, 7.5f, 0.9f); circle (9.5f, 7.5f, 0.9f); circle (12.5f, 7.5f, 0.9f);
+            line (2.5f, 10.5f, 21.5f, 10.5f); line (5.5f, 13.8f, 18.5f, 13.8f); line (5.5f, 16.8f, 18.5f, 16.8f);
+            break;
+        case Icon::diBox:      rect (2.5f, 7, 19, 10, 2); circle (7, 12, 1.8f); circle (17, 12, 1.8f); line (8.8f, 12, 15.2f, 12); break;
+        case Icon::module:     rect (2.5f, 6, 19, 12, 2); line (6, 9.5f, 6, 14.5f); line (9, 9.5f, 9, 14.5f); circle (14.5f, 12, 1.8f); circle (18.5f, 12, 1.2f); break;
+        case Icon::speakerOn:
+        case Icon::speakerMuted:
+            p.startNewSubPath (P (3.5f, 9)); p.lineTo (P (7.5f, 9)); p.lineTo (P (12.5f, 5)); p.lineTo (P (12.5f, 19)); p.lineTo (P (7.5f, 15)); p.lineTo (P (3.5f, 15)); p.closeSubPath();
+            if (icon == Icon::speakerMuted)   { line (15.5f, 9.5f, 20.5f, 14.5f); line (20.5f, 9.5f, 15.5f, 14.5f); }
+            else                              { arc (13, 12, 3.6f, pi * 0.25f, pi * 0.75f); arc (13, 12, 7.2f, pi * 0.25f, pi * 0.75f); }
+            break;
+        case Icon::moreMe:     circle (9, 7.5f, 3.4f); arc (9, 21, 7, -pi * 0.5f, pi * 0.5f); line (18.5f, 14, 18.5f, 3.5f); line (15.5f, 6.5f, 18.5f, 3.5f); line (18.5f, 3.5f, 21.5f, 6.5f); break;
+        case Icon::midi:       circle (12, 12, 9); circle (7.2f, 12.5f, 0.8f); circle (8.6f, 8.2f, 0.8f); circle (12, 6.6f, 0.8f); circle (15.4f, 8.2f, 0.8f); circle (16.8f, 12.5f, 0.8f); line (10.5f, 18, 13.5f, 18); break;
+        case Icon::headphonesOff:
+            arc (12, 13, 8, -pi * 0.5f, pi * 0.5f); rect (3, 13, 4, 7, 1.5f); rect (17, 13, 4, 7, 1.5f); line (3, 3, 21, 21);
+            break;
+        case Icon::band:       rect (3, 3, 7.5f, 7.5f, 1.5f); rect (13.5f, 3, 7.5f, 7.5f, 1.5f); rect (3, 13.5f, 7.5f, 7.5f, 1.5f); rect (13.5f, 13.5f, 7.5f, 7.5f, 1.5f); break;
+        case Icon::power:      arc (12, 13, 7.5f, pi * 0.22f, pi * 1.78f); line (12, 3, 12, 11); break;
+        case Icon::expand:     line (14, 4, 20, 4); line (20, 4, 20, 10); line (20, 4, 13.5f, 10.5f); line (4, 14, 4, 20); line (4, 20, 10, 20); line (4, 20, 10.5f, 13.5f); break;
+        case Icon::wave:
+            p.startNewSubPath (P (1.5f, 12));
+            for (int i = 1; i <= 42; ++i) { const auto x = 1.5f + (float) i * 0.5f; p.lineTo (P (x, 12.0f - 4.5f * std::sin ((x - 1.5f) / 21.0f * pi * 4.0f))); }
+            break;
+        case Icon::person:     circle (12, 8, 4); arc (12, 22, 8, -pi * 0.5f, pi * 0.5f); break;
+        case Icon::turnBack:   arc (12, 12, 7.5f, -pi * 0.9f, pi * 0.55f); line (5, 6, 4.4f, 10.6f); line (4.4f, 10.6f, 8.8f, 9.6f); break;
     }
 
     g.setColour (colour);

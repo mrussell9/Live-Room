@@ -455,9 +455,48 @@ public:
     pt::Button undo;
     String moreMeLine, clickLine;
     Rectangle<int> moreMeText, clickText, copyLabel, line1, line2;
+    bool compact = false;                       // the headphones panel: More me's panel over the click's button
+    Rectangle<int> morePanel, clickBox;
+    std::function<void()> onClickBox;
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (compact && clickBox.contains (e.getPosition()) && onClickBox != nullptr)
+            onClickBox();
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        if (compact)
+            getProperties().set (ui::helpTextId, clickBox.contains (e.getPosition()) ? String ("Hears the click: whether this player hears the click when the band's click is on (K).") : String());
+
+        repaint (clickBox);
+    }
+
+    void mouseExit (const MouseEvent&) override   { repaint (clickBox); }
 
     void paint (Graphics& g) override
     {
+        if (compact)
+        {
+            pt::drawPanel (g, morePanel, pt::bg4.darker (0.15f));
+            auto top = morePanel.reduced (8, 10);
+            pt::drawIcon (g, pt::Icon::moreMe, top.removeFromTop (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), pt::text1, 1.6f);
+            pt::drawLabel (g, "More me", top.removeFromTop (18), pt::text2, Justification::centred, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.12f));
+            pt::drawPanel (g, clickBox.expanded (0, 0), pt::bg4.darker (0.15f));
+            const auto over = isMouseOver() && clickBox.contains (getMouseXYRelative());
+            auto button = clickBox.reduced (12, 10).toFloat();
+            g.setColour (over ? pt::bg5 : pt::bg4);
+            g.fillRoundedRectangle (button, pt::cornerControl);
+            g.setColour (click.on ? pt::text2 : pt::line2);
+            g.drawRoundedRectangle (button.reduced (0.75f), pt::cornerControl, 1.5f);
+            auto inner = button.withSizeKeepingCentre (48.0f, button.getHeight());
+            pt::drawIcon (g, pt::Icon::metronome, inner.removeFromLeft (26.0f).withSizeKeepingCentre (22.0f, 22.0f), pt::text1, 1.6f);
+            g.setColour (click.on ? pt::ok : pt::textOff);
+            g.fillEllipse (Rectangle<float> (8.0f, 8.0f).withCentre (inner.withTrimmedLeft (10.0f).getCentre()));
+            return;
+        }
+
         pt::drawPanel (g, getLocalBounds());
         g.setColour (pt::line);
         g.fillRect (line1);
@@ -470,6 +509,23 @@ public:
 
     void resized() override
     {
+        click.setVisible (! compact);
+        copy.setVisible (! compact);
+        moreMe.labelText = compact ? String() : String ("More me");   // (the compact panel draws its own MORE ME over the knob)
+
+        if (compact)
+        {
+            undo.setVisible (false);
+            auto r = getLocalBounds();
+            const auto buttonHeight = jlimit (56, 96, r.getHeight() / 4);
+            clickBox = r.removeFromBottom (buttonHeight);
+            r.removeFromBottom (10);
+            morePanel = r;
+            auto k = morePanel.reduced (10, 8).withTrimmedTop (50);
+            moreMe.setBounds (k.withSizeKeepingCentre (jmin (k.getWidth(), 110), jmin (k.getHeight(), 130)));
+            return;
+        }
+
         auto r = getLocalBounds().reduced (16, 14);
         moreMe.setBounds (r.removeFromTop (130).withSizeKeepingCentre (110, 130));
         moreMeText = r.removeFromTop (40);
@@ -534,6 +590,7 @@ MixerPanel::MixerPanel (Engine& e)  : engine (e)
 
         later();
     };
+    side->onClickBox = side->click.onClick;
     side->copy.onClick = [this] { showCopyMenu(); };
     side->undo.onClick = [this] { undoCopy(); update(); };
     ui::setHelp (side->moreMe, words::moreMeName, "Turns this player's own channels up or down against the rest of their mix, at most 6 dB a move. Nobody else's mix changes.");
@@ -868,7 +925,10 @@ void MixerPanel::tick()
                 side->repaint();
             }
 
-            side->undo.setVisible (canUndoCopy());
+            side->undo.setVisible (canUndoCopy() && ! compact);
+
+            if (compact)
+                side->repaint (side->clickBox);
         }
 }
 
@@ -1130,7 +1190,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
     strip.name = channel.name;
     strip.identity = channel.colour;
     strip.selected = channel.id == selectedChannel;
-    strip.tag = mine ? words::ownTag : String();
+    strip.tag = mine && ! compact ? words::ownTag : String();
     strip.tagColour = owner != nullptr ? colourOf (*owner) : Colour();
     strip.wash = Colour();   // (no wash: the tab says whose mix)
     strip.meterHelp = owner != nullptr ? String() : words::mainMeterHelp;
@@ -1167,7 +1227,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         // the player line: their name (dropped first when short: the group head names them; on their own channels the
         // "own" tag stands for it), then "standby", never cut (ChannelStrip::plateLine). Muted for everyone is said once,
         // by the state note above the pan, which is the link to the Stage (Design/04 1.4.4; the plate no longer repeats it)
-        strip.subLead = mine ? String() : channel.player;
+        strip.subLead = mine || compact ? String() : channel.player;
         strip.subName = c->standby ? words::standby : String();
         strip.subLink = false;
         strip.plateHelp = c->standby ? words::standbyHelp (channel.player) : mine ? words::plateHelpMe (channel.player) : words::plateHelp (channel.player);
@@ -1191,7 +1251,8 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
             strip.faderHelp << words::standbyFaderHelp;
 
         // --- pan: the Main mix's own, or this mix's; off (shown, kept) while the mix plays from one output
-        strip.hasPan = true;
+        // (the headphones panel has none: pan is Advanced's, Design/10 E3)
+        strip.hasPan = ! compact;
         strip.setPan (owner != nullptr ? engine.sendPan (*owner, channel.id) : engine.pan (*c));
         strip.panOff = panIsOff();
         strip.panHelpName = owner != nullptr ? words::panMixName (channel.name, owner->name) : words::panMainName (channel.name);
@@ -1391,8 +1452,8 @@ void MixerPanel::fillMaster()
     if (owner == nullptr)
         return;
 
-    s.name = words::mixOf (owner->name);
-    s.subName = words::mixLevelSub;
+    s.name = compact ? String ("Headphones") : words::mixOf (owner->name);
+    s.subName = compact ? String() : words::mixLevelSub;
     s.identity = colourOf (*owner);
     s.wash = colourOf (*owner);
     s.selected = selectedChannel == -1;
@@ -1662,6 +1723,13 @@ StringArray MixerPanel::bandFacts() const
 void MixerPanel::paint (Graphics& g)
 {
     // Design/10 4.5 and 5: the strips on a panel, the mix named over them; a player's side panel paints itself
+    if (compact)   // (the headphones panel: the Stage's panel is the ground; the strips and the pinned strip on darker cards)
+    {
+        pt::drawPanel (g, card, pt::bg4.darker (0.15f));
+        pt::drawPanel (g, pinArea.expanded (0, 0), pt::bg4.darker (0.15f));
+        return;
+    }
+
     g.fillAll (pt::bg2);
     pt::drawPanel (g, card);
     auto* owner = mixOwner();
@@ -1712,10 +1780,52 @@ void MixerPanel::paint (Graphics& g)
     }
 }
 
+void MixerPanel::setHeadphonesPanel (bool yes)
+{
+    if (std::exchange (compact, yes) == yes)
+        return;
+
+    side->compact = yes;
+    masterStrip.ptLook = yes;
+    masterStrip.contentChanged();
+    shownStructure.clear();   // (strips lose or regain their pan and player line: made again)
+    later();
+    update();
+    resized();
+}
+
 void MixerPanel::resized()
 {
     auto area = getLocalBounds();
     const auto player = mixOwner() != nullptr;
+
+    if (compact && player)
+    {
+        // the strips, then the headphone level's strip, then More me over the click (Design/mockups/simple.html)
+        const auto columnWidth = jlimit (110, 150, area.getWidth() / 9);
+        side->compact = true;
+        sideArea = area.removeFromRight (columnWidth);
+        area.removeFromRight (10);
+        pinArea = area.removeFromRight (columnWidth);
+        area.removeFromRight (16);
+        card = area;
+        side->setVisible (true);
+        side->setBounds (sideArea);
+        side->resized();
+        bandArea = {};
+        masterStrip.setVisible (true);
+        masterStrip.setBounds (pinArea.reduced (4, 6));
+        pinnedHead = {};
+        viewport.setBounds (card.reduced (4, 6));
+        layoutStrips();
+        viewport.setVisible (! channels.empty());
+        stageButton.setVisible (false);
+        emptyArea = {};
+        repaint();
+        return;
+    }
+
+    side->compact = false;
     area.reduce (16, 0);
     area.removeFromBottom (14);
     sideArea = player ? area.removeFromRight (sideWidth) : Rectangle<int>();
@@ -1846,7 +1956,7 @@ void MixerPanel::layoutStrips()
     for (const auto& [id, head] : named)
         headLines = jmax (headLines, head.lines.size());
 
-    headHeight = headLines > 1 ? groupHeight2 : groupHeight;
+    headHeight = compact ? 0 : headLines > 1 ? groupHeight2 : groupHeight;
 
     const auto height = jmax (100, viewport.getHeight() - (stripsScroll ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
@@ -1886,7 +1996,12 @@ void MixerPanel::layoutStrips()
                 }
         }
 
-        if (x > left)
+        if (x > left && compact)
+        {
+            content->gaps.push_back ({ x, 0, groupGap, height });
+            x += groupGap;
+        }
+        else if (x > left)
         {
             auto& head = named[group.ownerId];
             head.area = { left, 0, x - left, headHeight };
@@ -1914,6 +2029,9 @@ void MixerPanel::layoutStrips()
 
     content->setSize (jmax (x, viewport.getWidth()), height);
     content->repaint();
+
+    if (compact)
+        return;
 
     // the pinned strip's head is as tall as the groups' heads, so its fader lines up with theirs
     auto pin = pinArea;

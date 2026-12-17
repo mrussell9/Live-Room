@@ -8,9 +8,24 @@
     Message thread only. */
 namespace pt
 {
+/** A component whose hover help (ui::setHelp's sentence, or what its owner sets as the pointer moves) is also its floating
+    tooltip (Design/10 Revision E: help in hover tips, never on the page). */
+class Tipped : public Component, public TooltipClient
+{
+public:
+    String getTooltip() override   { return getProperties()[ui::helpTextId].toString(); }
+
+    /** Sets the name and sentence the help line and the tooltip show (empty: the parent's, going up). */
+    void setTip (const String& name, const String& text)
+    {
+        if (getProperties()[ui::helpNameId].toString() != name)   getProperties().set (ui::helpNameId, name);
+        if (getProperties()[ui::helpTextId].toString() != text)   getProperties().set (ui::helpTextId, text);
+    }
+};
+
 /** A knob in dB: drag up and down (Shift: fine), double-click for its rest value, the wheel for half-dB steps, a click on
     the read-out to type one. The value arc runs from `zeroDb`. Its label is drawn above, the value below, when asked. */
-class Knob final : public Component
+class Knob final : public Tipped
 {
 public:
     Knob()   { setRepaintsOnMouseActivity (true); setWantsKeyboardFocus (false); }
@@ -160,7 +175,7 @@ private:
 };
 
 /** A switch: the white-outline pill, and words beside it (or a label above it). */
-class Switch final : public Component
+class Switch final : public Tipped
 {
 public:
     Switch()   { setRepaintsOnMouseActivity (true); setWantsKeyboardFocus (false); }
@@ -198,7 +213,7 @@ public:
 };
 
 /** A button: uppercase words, outlined or bare, or lit (filled white). */
-class Button final : public Component
+class Button final : public Tipped
 {
 public:
     Button (const String& t = {}, bool outline = true)  : text (t), outlined (outline)   { setRepaintsOnMouseActivity (true); setWantsKeyboardFocus (false); }
@@ -258,7 +273,7 @@ public:
 };
 
 /** A field-like menu button: a dark rounded field with the value and a chevron. */
-class MenuField final : public Component
+class MenuField final : public Tipped
 {
 public:
     MenuField()   { setRepaintsOnMouseActivity (true); setWantsKeyboardFocus (false); }

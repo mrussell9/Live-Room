@@ -43,6 +43,16 @@ public:
     void chooseOutputFor (int mixId, int outputCode)   { chooseOutput (mixId, outputCode); }
     String outputWarningOf (int mixId) const           { return outputWarning (mixId); }
     std::function<void()> onAddPlayer;   // the empty band's button
+
+    /*  THE HEADPHONES PANEL (Design/10 Revision E2): on a player's tab, under the socket strip of their Output block.
+        Compact: no header band and no group heads (strips are named by instrument), no pan; the player's headphone level
+        is the pinned strip at the right, with More me (its icon, MORE ME and the knob) and the click as a button beside
+        it. Copy mix from is not shown there. Set by the Stage before it shows the panel. */
+    void setHeadphonesPanel (bool);
+    bool isHeadphonesPanel() const     { return compact; }
+    /** More me of a player's mix (the Band cards): read, and moved as the knob moves it (at most 6 dB a move). */
+    float moreMeOf (int mixId)                         { update(); return moreMe (mixId); }
+    String setMoreMeOf (int mixId, float target)       { update(); auto text = setMoreMe (mixId, target); update(); return text; }
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
     std::function<void (int channelId)> onShowOnStage;   // "muted for everyone" was clicked: select that instrument on the Stage and show it
@@ -128,6 +138,7 @@ private:
     int selectedMix = 0;
     int selectedChannel = 0;
     bool stale = true;
+    bool compact = false;              // the headphones panel (setHeadphonesPanel)
     String said;                       // the message the help line shows, if any
     double saidAt = 0.0;
     Point<int> mouseWhenSaid;
