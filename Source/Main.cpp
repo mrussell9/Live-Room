@@ -45,6 +45,17 @@ struct BandLook final : public LookAndFeel_V4
             return;
         }
 
+        if (style == "pill")   // Stage, Studio on the player tabs' top bar (Design/10 D9): the current one a lighter lozenge
+        {
+            if (on || over)
+            {
+                g.setColour (Colour (on ? 0xff353535 : 0xff2b2b2b));
+                g.fillRoundedRectangle (area.reduced (2.0f), 5.0f);
+            }
+
+            return;
+        }
+
         if (style == "tab")   // Stage, Mixer, Studio: the current one is the content's colour with a lit line on top
         {
             const auto whole = b.getLocalBounds();
@@ -181,6 +192,11 @@ struct BandLook final : public LookAndFeel_V4
         {
             colour = on || over ? ui::text1 : ui::text3;
             font = ui::font (13.0f, ui::Weight::medium);
+        }
+        else if (style == "pill")
+        {
+            colour = on || over ? Colour (0xfff2f2f2) : Colour (0xff8a8a8a);
+            font = ui::font (12.5f, ui::Weight::bold).withExtraKerningFactor (0.06f);
         }
         else if (style == "nav")
         {

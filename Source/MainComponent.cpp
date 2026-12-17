@@ -6,6 +6,8 @@
 #include "Studio/StudioSheets.h"
 #include "MixerPanel.h"
 #include "StagePanel.h"
+#include "StageTabs.h"
+#include "StageControls.h"
 #include "StageArt.h"
 #include "AmpPage.h"
 
@@ -1119,8 +1121,8 @@ void HelpLine::timerCallback()
 
 void HelpLine::paint (Graphics& g)
 {
-    g.fillAll (ui::bg3);
-    g.setColour (ui::lineDark);
+    g.fillAll (footerLook ? pt::bg0 : ui::bg3);
+    g.setColour (footerLook ? pt::bg0 : ui::lineDark);
     g.fillRect (0, 0, getWidth(), 1);
     auto area = getLocalBounds().withTrimmedTop (1).reduced (8, 0);
 
@@ -1696,7 +1698,7 @@ const CommandRow* commandRow (CommandID id)
 }
 
 //==============================================================================
-MainComponent::MainComponent()
+MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
 {
     addAndMakeVisible (masterControls);
     mixer = std::make_unique<MixerPanel> (engine);
@@ -1734,6 +1736,14 @@ MainComponent::MainComponent()
             {
                 const auto* person = m->ownerId != 0 ? engine.find (m->ownerId) : m;
                 const auto ownMix = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;
+
+                if (tabsMode)   // (the player's own Output page: the list is there, no menu to open)
+                {
+                    showMixer (false);
+                    stage->showMix (ownMix ? person->id : 0, true);
+                    return;
+                }
+
                 showMixer (true, ownMix ? person->id : 0);
                 MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
                 return;
@@ -1769,7 +1779,20 @@ MainComponent::MainComponent()
     needsSign->onClick = [this] { showNeeds (needsSign->getScreenBounds()); };
     helpLine.onFix = [this] { if (deviceGone) showAudioSettings(); else if (! needList.isEmpty()) mend (needList.getFirst()); };
     helpLine.onMore = [this] (Rectangle<int> at) { showNeeds (at); };
-    helpLine.onNote = [this] { if (stage != nullptr) stage->makeLive (needNote.memberId); };
+    helpLine.onNote = [this]
+    {
+        if (playBackNote && needNote.text.isEmpty())   // "Take 4 kept. Play it back": the song from its start
+        {
+            playBackNote = false;
+            engine.studio().locate (0);
+            engine.setPlaying (true);
+            updateNeeds();
+            return;
+        }
+
+        if (stage != nullptr)
+            stage->makeLive (needNote.memberId);
+    };
 
     addChildComponent (stopButton);
     stopButton.setTooltip ("Stop the recording (space bar)");
@@ -1789,7 +1812,39 @@ MainComponent::MainComponent()
     settingsButton.onClick = [this] { showSettingsMenu(); };
 
     setWantsKeyboardFocus (true);
-    stage = std::make_unique<StagePanel> (engine);   // (the room: LIVEROOM_STAGE=room)
+    if (tabsMode)   // (the player tabs: LIVEROOM_STAGE=tabs, Design/10-player-tabs.md)
+    {
+        auto tabs = std::make_unique<StageTabs> (engine);
+        helpLine.footerLook = true;
+        tabs->phonesSeen = [this] { return remote.phonesSeen(); };
+        stage = std::move (tabs);
+        mixerTab.setVisible (false);   // (each player's mix is on their tab, the Main mix on its own: Design/10 D2)
+        masterControls.setVisible (false);   // (the Output master is on the Main mix tab, D9)
+
+        for (auto* tab : { &stageTab, &studioTab })
+            ui::setStyle (*tab, "pill");
+
+        auto play = std::make_unique<pt::Button>();
+        play->icon = pt::Icon::play;
+        play->text = "Play";
+        play->onClick = [this]
+        {
+            playBackNote = false;
+
+            if (engine.studio().isRecording())   engine.studio().stop();
+            else                                 engine.setPlaying (! (engine.studio().isPlaying() || engine.transport.playing.load()));
+
+            updateNeeds();
+        };
+        ui::setHelp (*play, "Play / Stop", "Play the song from the top of the bar the playhead is in; Stop goes back there. (Space)");
+        playButton = std::move (play);
+        addAndMakeVisible (*playButton);
+    }
+    else
+    {
+        stage = std::make_unique<StagePanel> (engine);   // (the room: LIVEROOM_STAGE=room)
+    }
+
     addAndMakeVisible (*stage);
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
     stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8;   // (a narrow Stage: no "Song" caption)
@@ -1804,6 +1859,9 @@ MainComponent::MainComponent()
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
     stage->onOpenMix = [this] (int playerId, bool withOutputMenu)
     {
+        if (tabsMode)
+            return stage->showMix (playerId, withOutputMenu);
+
         showMixer (true, playerId);
 
         if (withOutputMenu)   // ("No headphones chosen" on a marker: that player's mix, with Hears through's menu open)
@@ -1914,6 +1972,9 @@ void MainComponent::selectMember (int memberId)
 
 void MainComponent::resized()
 {
+    if (tabsMode && ! studioShown)
+        return layoutTabsMode();
+
     auto area = getLocalBounds();
 
     // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
@@ -1963,8 +2024,84 @@ void MainComponent::resized()
     placeRecordBand();
 }
 
+void MainComponent::layoutTabsMode()
+{
+    // The player tabs have the whole window (Design/10 D9): the window's own controls stand on their top bar and footer.
+    auto& tabs = static_cast<StageTabs&> (*stage);
+    stage->setBounds (getLocalBounds());
+    stage->toBack();
+
+    // the top bar: LIVE ROOM (drawn by the tabs), Stage / Studio, the scene bar; at the right Record take, Play, the clock, what a take would lose
+    auto top = getLocalBounds().removeFromTop (pt::topHeight).withTrimmedBottom (1);
+    auto pill = Rectangle<int> (146, 0, 148, 34).withCentre ({ 146 + 74, top.getCentreY() });
+    stageTab.setBounds (pill.removeFromLeft (72));
+    studioTab.setBounds (pill.removeFromLeft (76));
+    top.removeFromRight (16);
+
+    if (recordBand != nullptr)
+    {
+        recordBand->narrow = false;
+        recordBand->noCaption = getWidth() < 1300;
+        recordBand->setBounds (top.removeFromRight (recordBand->currentWidth()).withSizeKeepingCentre (recordBand->currentWidth(), 40));
+        recordBand->toFront (false);
+        top.removeFromRight (10);
+    }
+
+    const auto playing = engine.studio().isPlaying() || engine.transport.playing.load();
+    auto& play = static_cast<pt::Button&> (*playButton);
+    play.icon = playing || engine.studio().isRecording() ? pt::Icon::stop : pt::Icon::play;
+    play.text = playing || engine.studio().isRecording() ? "Stop" : "Play";
+    playButton->setBounds (top.removeFromRight (86).withSizeKeepingCentre (86, pt::controlHeight));
+    playButton->toFront (false);
+    top.removeFromRight (12);
+    stopButton.setVisible (false);
+
+    // the clock only while something records (idle, Record take says all there is; the scene bar has the room)
+    const auto recordingAny = engine.studio().isRecording() || engine.isRecording();
+    recordingState.setVisible (recordingAny);
+
+    if (recordingAny)
+    {
+        const auto stateWidth = recordingState.idealWidth();
+        recordingState.setBounds (top.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, pt::controlHeight));
+        recordingState.toFront (false);
+    }
+
+    if (needsSign != nullptr && needsSign->isVisible())   // (during a take too: "1 left out" stays beside the clock)
+    {
+        top.removeFromRight (10);
+        const auto width = static_cast<NeedsSign&> (*needsSign).idealWidth();
+        needsSign->setBounds (top.removeFromRight (width).withSizeKeepingCentre (width, pt::controlHeight));
+        needsSign->toFront (false);
+    }
+
+    tabs.topRightReserve = getWidth() - top.getRight() + 16;
+    stageTab.toFront (false);
+    studioTab.toFront (false);
+
+    // the footer: the tabs' Click, Tap, tempo and phones; the help line; the audio read-out and Settings at the right
+    auto foot = getLocalBounds().removeFromBottom (pt::footHeight);
+    foot.removeFromRight (10);
+    settingsButton.setBounds (foot.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, 24));
+    foot.removeFromRight (8);
+    const auto statusWidth = jmin (engineStatus.idealWidth(), 300);
+    engineStatus.setBounds (foot.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, 24));
+    foot.removeFromRight (8);
+    foot.removeFromLeft (stage->footerLeftWidth());
+    helpLine.setBounds (foot);
+
+    for (auto* c : std::initializer_list<Component*> { &settingsButton, &engineStatus, &helpLine })
+        c->toFront (false);
+
+    masterControls.setVisible (false);
+    tabs.resized();
+}
+
 void MainComponent::placeRecordBand()
 {
+    if (tabsMode && ! studioShown)
+        return layoutTabsMode();
+
     // Record take at the toolbar's right end; narrow only while the Mixes tab needs the room for its mix buttons
     if (recordBand == nullptr)
         return;
@@ -2206,6 +2343,12 @@ void MainComponent::updateNeeds()
 
     line.note = needNote.text;
     line.noteAction = needNote.action;
+
+    if (line.note.isEmpty() && playBackNote && ! take.recording)
+    {
+        line.note = lastTake.substring (0, 1).toUpperCase() + lastTake.substring (1) + " kept.";
+        line.noteAction = String::fromUTF8 ("\xe2\x96\xb6 Play it back");
+    }
     helpLine.setNeed (line);
 
     auto& sign = static_cast<NeedsSign&> (*needsSign);
@@ -2295,10 +2438,22 @@ void MainComponent::studioChanged()
     recordBand->refresh();
     updateShell();
 
+    if (state != 0)
+    {
+        if (recorder.isRecordingBand() && recorder.recordingTakeName().isNotEmpty())
+            lastTake = recorder.recordingTakeName();
+
+        playBackNote = false;
+    }
+
     if (message != studioMessage || state != studioState)
     {
         if (state == 0 && studioState != 0)
+        {
             engine.forgetRefusal();   // (Stop was pressed: "Press Stop first." is answered)
+            playBackNote = tabsMode && lastTake.isNotEmpty();   // ("Take 4 kept. Play it back": the beginner-advocate's MUST 2)
+            updateNeeds();
+        }
 
         studioMessage = message;
         studioState = state;
@@ -2502,6 +2657,25 @@ void MainComponent::timerCallback()
 
     masterControls.refresh();
 
+    if (tabsMode && ! studioShown && playButton != nullptr)   // Play turns to Stop while the song plays or a take records
+    {
+        auto& play = static_cast<pt::Button&> (*playButton);
+        const auto going = engine.studio().isPlaying() || engine.transport.playing.load() || engine.studio().isRecording();
+
+        if ((play.text == "Stop") != going)
+        {
+            play.text = going ? "Stop" : "Play";
+            play.icon = going ? pt::Icon::stop : pt::Icon::play;
+            play.repaint();
+
+            if (going && playBackNote)
+            {
+                playBackNote = false;
+                updateNeeds();
+            }
+        }
+    }
+
     if (mixerShown)
         mixer->tick();
 
@@ -2523,6 +2697,16 @@ void MainComponent::tabChanged()
 {
     recordBand->setVisible (! studioShown);   // (in the Stage's and the Mixer's own toolbars)
 
+    if (tabsMode)
+    {
+        for (auto* tab : { &stageTab, &studioTab })
+            ui::setStyle (*tab, studioShown ? "tab" : "pill");
+
+        masterControls.setVisible (studioShown);
+        playButton->setVisible (! studioShown);
+        recordingState.setVisible (true);   // (the Studio's shell strip always has it; the tabs' top bar only while recording)
+    }
+
     stageTab.setToggleState (! mixerShown && ! studioShown, dontSendNotification);
     mixerTab.setToggleState (mixerShown, dontSendNotification);
     studioTab.setToggleState (studioShown, dontSendNotification);
@@ -2535,6 +2719,13 @@ void MainComponent::tabChanged()
 
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
+    if (tabsMode && show)   // (no Mixes tab: the Main mix tab, or the player's own Mix page, on the Stage)
+    {
+        showMixer (false);
+        stage->showMix (mixOwnerId, false);
+        return;
+    }
+
     // the selection goes with the switch, both ways (one instrument selected on the Stage is that channel in the Mixer)
     // (nobody selected on the Stage, the whole room: nobody on the Mixes tab either, so coming back does not open a screen)
     const auto handOver = show && ! mixerShown;
@@ -2915,6 +3106,25 @@ String MainComponent::testMixer (const StringArray& words)
         StringArray rest (words);
         rest.remove (0);
         return testWindow (rest, result) ? result : "no such window word: " + rest[0] + "\n";
+    }
+
+    if (tabsMode)   // (no Mixes tab: the mixer embedded in the Stage, on the tab and page showing; "mix <id>" opens that one)
+    {
+        if (mixerShown || studioShown)
+            showMixer (false);
+
+        if (testWindow (words, result))
+            return result;
+
+        if (words[0] == "mix")
+        {
+            stage->showMix (words[1].getIntValue(), false);
+            return {};
+        }
+
+        StringArray rest (words);
+        rest.insert (0, "mixer");
+        return stage->test (rest);
     }
 
     if (! mixerShown)

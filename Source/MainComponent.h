@@ -609,6 +609,7 @@ public:
     void mouseExit (const MouseEvent&) override;
 
     Component::SafePointer<Component> pretendUnder;   // developer aid (StudioTest "hover"): what to treat as under the pointer
+    bool footerLook = false;           // in the player tabs' footer (Design/10 D9): its dark ground, no line on top
 
 private:
     void timerCallback() override;
@@ -718,6 +719,11 @@ private:
     String statusText;                 // a passing notice (a plugin scan, where a recording went), for the help line's right end
     String studioIdle, studioSaved;    // what the Studio's status line said, shown in the help line instead
     String stageIdle;                  // what the Stage tab last had to say
+    const bool tabsMode;               // the Stage is the player tabs (StageView::stageTabsOn): it has the whole window, its own top bar and footer
+    std::unique_ptr<Component> playButton;   // (a pt::Button) the tabs' top bar: Play / Stop, left of Record take (Space)
+    String lastTake;                   // the take recording now or last kept, for "Take 4 kept. Play it back" after Stop
+    bool playBackNote = false;         // the help line's grey note is "Take 4 kept." with Play it back
+    void layoutTabsMode();             // the window's own controls on the tabs' top bar and footer
     String mixerIdle;                  // what the Mixer tab last had to say (after a copy of a mix, say), shown in the help line
     String menuState;                  // what the menus last showed that can change (so they are rebuilt only then)
     String shellWidths;                // how wide the shell strip's read-outs last were

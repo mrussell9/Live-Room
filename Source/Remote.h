@@ -34,6 +34,9 @@ public:
     struct OtherRoom { String name, url; bool locked = false; };
     Array<OtherRoom> otherRooms() const;   // the listed rooms on this network, apart from this one
 
+    /** How many phones have been in touch in the last `seconds` (this computer's own requests are not counted). */
+    int phonesSeen (double seconds = 10.0) const;
+
 private:
     void run() override;
     void timerCallback() override;

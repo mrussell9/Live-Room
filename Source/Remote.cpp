@@ -1568,6 +1568,19 @@ void Remote::seen (const String& address)
     lastSeen[address] = Time::getCurrentTime();
 }
 
+int Remote::phonesSeen (double seconds) const
+{
+    const ScopedLock sl (logLock);
+    const auto now = Time::getCurrentTime();
+    auto n = 0;
+
+    for (const auto& [address, when] : lastSeen)
+        if ((now - when).inSeconds() <= seconds && ! address.startsWith ("127.") && address != "::1" && address.isNotEmpty())
+            ++n;
+
+    return n;
+}
+
 void Remote::timerCallback()
 {
     auto next = describeBand();

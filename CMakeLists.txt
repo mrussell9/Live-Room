@@ -65,6 +65,7 @@ target_sources(LiveRoom PRIVATE
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
     Source/StagePanel.cpp
+    Source/StageTabs.cpp
     Source/PlayerNeeds.cpp
     Source/PlayerScreen.cpp
     Source/GearRoom.cpp
