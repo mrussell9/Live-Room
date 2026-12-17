@@ -4300,6 +4300,18 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
         s.onClosePlugin = [] {};
         s.onSelect = [this] (int id) { chooseInstrument (id); };
         s.onOpenPlugin = [this] (int) { screen->showSound (true); refresh(); };
+        s.onPluginChosen = [this] (int)   // (the list closes on a choice: "Loading" in the plugin's own window. After the click: its row goes)
+        {
+            MessageManager::callAsync ([safe = SafePointer<StageTabs> (this)]
+            {
+                if (safe == nullptr || safe->screen == nullptr || safe->screen->sidebar->currentPage() != GearSidebar::Page::plugins)
+                    return;
+
+                safe->screen->sidebar->showPlayer();
+                safe->screen->showSound (true);
+                safe->refresh();
+            });
+        };
         s.onDrumNotes = [this] (int id) { if (onDrumNotes != nullptr) onDrumNotes (id); };
         s.onHatPedal = [this] { if (onHatPedal != nullptr) onHatPedal(); };
         s.onMidiMonitor = [this] (Component& from) { if (onMidiMonitor != nullptr) onMidiMonitor (&from); };

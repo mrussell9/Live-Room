@@ -456,6 +456,18 @@ try:
     d = dump()
     check('...the Stage opens on the Band with a tab per player', d['tab'] == 'band' and [t['id'] for t in d['tabs']] == ['band', 'main', MIKE, SAM, YASH, ANA, 'addButton'], [t['id'] for t in d['tabs']])
 
+    print('== a plugin chosen from the list (owner, 2026-12-17: the list closes, "Loading" shows in the plugin\'s window)')
+    do('tab %d' % SAM, 400); do('di %d on' % SAM, 600); do('chain amp', 500)
+    do('list', 500)
+    d = dump()
+    check('Change... shows the plugin list in the plugin\'s place', d['screen']['list'], d['screen'].get('view'))
+    r = do('screen gear press plugin Neural Amp Modeler', 600)   # (the list's row, clicked)
+    d = dump()
+    check('...choosing one closes the list at once', not d['screen']['list'] and d['screen']['view'] == 'sound', (r, d['screen'].get('view'), d['screen'].get('list')))
+    check('...and the plugin\'s window shows it (loading, then the plugin)', d['screen']['state'] in ('loading', 'plugin', 'elsewhere', 'noWindow'), d['screen'].get('state'))
+    check('...Sam\'s bass plays through it', (rigs()[SAM].get('plugin') or '').startswith('Neural Amp Modeler'), rigs()[SAM].get('plugin'))
+    do('di %d off' % SAM, 600)   # (as the band was: the checks after this one read Sam's amp)
+
     print('== 1240 wide')
     run('size 1240 760', 'wait 600')
     d = dump()

@@ -427,6 +427,9 @@ void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted)
     }
 
     lay();
+
+    if (wanted && onPluginChosen != nullptr)
+        onPluginChosen (c->id);
 }
 
 void GearSidebar::showHeadphonesMenu (Rectangle<int> screenArea)

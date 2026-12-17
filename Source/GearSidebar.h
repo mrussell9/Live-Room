@@ -44,6 +44,7 @@ public:
 
     // what the Stage does for it
     std::function<void (int instrumentId)> onSelect, onOpenPlugin, onDrumNotes, onAskToRemove;
+    std::function<void (int instrumentId)> onPluginChosen;                           // a plugin chosen from the list (the Stage: the list closes, its window shows it loading)
     std::function<void (int instrumentId)> onAdded;                                  // a new player, already in the band
     std::function<void (int playerId)> onOpenPlayer;                                  // a full room's "Yash's gear" link: their gear
     std::function<void()> onHatPedal, onFinished, onCancelled, onClosePlugin;         // onClosePlugin: as the back button, while the plugin shows
