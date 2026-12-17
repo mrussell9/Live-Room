@@ -37,21 +37,19 @@ juce_generate_juce_header(LiveRoom)
 
 # The sources only one platform builds, each named where it stands in the list below. Source/Platform.h declares
 # every function that has a body for each platform, and says which the shared code calls.
-# Mac: a player's plugin window standing in the Stage (PluginScreen), the room pictures composed with CoreGraphics
-# (StageArt.cpp), the Objective-C++ files and Source/mac/PlatformMac.cpp.
+# Mac: a player's plugin window standing in the Stage (PluginScreen), the Objective-C++ files and
+# Source/mac/PlatformMac.cpp.
 # Windows: Source/win/ (the plan's 2.1 and 2.3, step W1): PlatformWin.cpp answers what Platform.h asks of every
-# platform, StageArtWin.cpp is the room with no pictures, PluginScreenWin.cpp says "not here" so that the shared
-# lines which ask for a plugin's place link as they are.
+# platform, PluginScreenWin.cpp says "not here" so that the shared lines which ask for a plugin's place link as they
+# are. (The room pictures, StageArt.cpp and its Windows twin, went with the old Stage: docs/stage-tabs-plan.md c1.)
 if(APPLE)
     set(LIVEROOM_PLUGIN_SCREEN Source/PluginScreen.cpp)
-    set(LIVEROOM_STAGE_ART     Source/StageArt.cpp)
     set(LIVEROOM_NATIVE
         Source/PluginScreen.mm
         Source/Snapshot.mm
         Source/mac/PlatformMac.cpp)
 elseif(WIN32)
     set(LIVEROOM_PLUGIN_SCREEN Source/win/PluginScreenWin.cpp)       # (a place that answers no: a plugin opens in its own window)
-    set(LIVEROOM_STAGE_ART     Source/win/StageArtWin.cpp)
     set(LIVEROOM_NATIVE        Source/win/PlatformWin.cpp)
 else()
     message(FATAL_ERROR "Live Room is built for macOS and (docs/windows-port-plan.md) for Windows only")
@@ -64,18 +62,13 @@ target_sources(LiveRoom PRIVATE
     Source/MainComponent.cpp
     Source/ChannelStrip.cpp
     Source/MixerPanel.cpp
-    Source/StagePanel.cpp
     Source/StageTabs.cpp
     Source/PlayerNeeds.cpp
     Source/PlayerScreen.cpp
-    Source/GearRoom.cpp
     Source/GearSidebar.cpp
     Source/PluginPlace.cpp
     ${LIVEROOM_PLUGIN_SCREEN}
     Source/StagePlaces.cpp
-    ${LIVEROOM_STAGE_ART}
-    Source/StageTint.cpp          # (a pedal's paint, docs/room-pedals-plan.md section 6: shared, plain C++)
-    Source/StageRoom.cpp
     Source/Credits.cpp
     Source/Remote.cpp
     Source/DrumNotes.cpp
@@ -85,7 +78,6 @@ target_sources(LiveRoom PRIVATE
     Source/Amp.cpp
     Source/AmpPage.cpp
     Source/AmpTest.cpp
-    Source/Looks.cpp
     Source/Studio/Project.cpp
     Source/Studio/Studio.cpp
     Source/Studio/Timeline.cpp
@@ -109,39 +101,25 @@ target_sources(LiveRoom PRIVATE
     Source/PlatformTest.cpp
     ${LIVEROOM_NATIVE})
 
-# Artwork rendered by art/render.py
-# The Stage's picture sets (the stage-artist's) go into the bundle: Assets/stage/catalogue as Resources/stage (the Big
-# room), Assets/stage/small and Assets/stage/solo as Resources/stage-small and stage-solo (the Small and Solo rooms,
-# docs/rooms-plan.md 14) and Assets/stage/equipment as Resources/stage-equipment (the equipment room), where
-# stage::artFolder looks.
-# Each is MIRRORED (cmake/mirror_folder.cmake): the bundle's folder holds exactly what the source holds, so a set that
-# was replaced leaves nothing behind in the app, and a build that changed no picture copies none. Neural Amp Modeler's
-# page pictures (the stage-artist's, art/amp_page.py; Design/07 A16) go the same way: Assets/amp as Resources/amp, where
-# amp::pageArtFolder looks. The folders are looked
-# for when the app is linked, not when cmake is run; a set that is not there leaves its room plain.
-# On Windows there is no bundle: the same folders go into a Resources folder beside Live Room.exe (the plan's 7.3).
+# Neural Amp Modeler's page pictures (the stage-artist's, art/amp_page.py; Design/07 A16) go into the bundle:
+# Assets/amp as Resources/amp, where amp::pageArtFolder looks. MIRRORED (cmake/mirror_folder.cmake): the bundle's
+# folder holds exactly what the source holds, so a set that was replaced leaves nothing behind, and a build that
+# changed no picture copies none. Looked for when the app is linked, not when cmake is run.
+# The old Stage's rooms (Resources/stage, stage-small, stage-solo, stage-equipment) went with it (docs/stage-tabs-plan.md
+# c1): a bundle built before that loses them here, so an old build folder makes the same app as a new one.
+# On Windows there is no bundle: the same folder goes into a Resources folder beside Live Room.exe (the plan's 7.3).
 if(APPLE)
     set(LIVEROOM_RESOURCES "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>/Resources")
 else()
     set(LIVEROOM_RESOURCES "$<TARGET_FILE_DIR:LiveRoom>/Resources")
 endif()
 add_custom_command(TARGET LiveRoom POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/catalogue"
-            -D "TO=${LIVEROOM_RESOURCES}/stage"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
-    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/small"
-            -D "TO=${LIVEROOM_RESOURCES}/stage-small"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
-    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/solo"
-            -D "TO=${LIVEROOM_RESOURCES}/stage-solo"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
-    COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/stage/equipment"
-            -D "TO=${LIVEROOM_RESOURCES}/stage-equipment"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
     COMMAND ${CMAKE_COMMAND} -D "FROM=${CMAKE_CURRENT_SOURCE_DIR}/Assets/amp"
             -D "TO=${LIVEROOM_RESOURCES}/amp"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/mirror_folder.cmake"
-    COMMENT "The Stage's pictures in the bundle made the same as Assets/stage")
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${LIVEROOM_RESOURCES}/stage" "${LIVEROOM_RESOURCES}/stage-small"
+            "${LIVEROOM_RESOURCES}/stage-solo" "${LIVEROOM_RESOURCES}/stage-equipment"
+    COMMENT "Neural Amp Modeler's pictures in the bundle made the same as Assets/amp")
 
 juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/appicon.png

@@ -2788,13 +2788,6 @@ void StageTabs::stepTab (int direction)
     showTab (ids[(at + direction + ids.size()) % ids.size()]);
 }
 
-void StageTabs::moveToBigRoom()
-{
-    // Design/10 D10: a room was a picture and a limit; with no picture every band is in the Big room (the engine's move,
-    // which never changes the sound), so canAddPlayer never refuses for a reason nobody can see. Until step c2.
-    if (engine.room().roomId != stage::bigRoom().roomId && ! recording())
-        engine.setRoom (stage::bigRoom().roomId);
-}
 
 //==============================================================================
 String StageTabs::structure() const
@@ -2810,10 +2803,16 @@ String StageTabs::structure() const
 void StageTabs::update()
 {
     stale = false;
-    moveToBigRoom();
 
-    if (tab > 0 && engine.find (tab) == nullptr)   // (the player shown is gone)
+    if (tab > 0 && engine.find (tab) == nullptr)   // (the player shown is gone: a phone took them out, or a scene did)
+    {
+        if (tabName.isNotEmpty())
+            say (tabName + " is not in the band now.");
+
         tab = mainTab, page = Page::mix;
+    }
+
+    tabName = tab > 0 && engine.find (tab) != nullptr ? engine.find (tab)->name : String();
 
     const auto now = structure();
     const auto changed = now != shownStructure;
@@ -3211,6 +3210,15 @@ String StageTabs::test (const StringArray& w)
         if (w[2] == "now")   removeNow (w[1].getIntValue());
         else                 askToRemove (w[1].getIntValue());
     }
+    else if (verb == "answer")   // answer <n>: the question on screen (Remove ...?) answered, 1 its button, 0 Cancel
+    {
+        auto* question = dynamic_cast<AlertWindow*> (Component::getCurrentlyModalComponent());
+
+        if (question == nullptr)
+            return "no question on screen";
+
+        question->exitModalState (w[1].getIntValue());
+    }
     else if (verb == "input")   // input choose <item text>: the Comes in on menu, chosen as if clicked
     {
         auto* m = instrument();
@@ -3265,6 +3273,7 @@ String StageTabs::test (const StringArray& w)
         rest.remove (0);
         return mixer->test (rest);
     }
+    else if (verb == "list")        { showPage (Page::plugins); screen->showPluginList(); refresh(); }   // the plugin list, as Change... opens it
     else if (verb == "screen")
     {
         auto rest = w;
@@ -3375,6 +3384,15 @@ String StageTabs::test (const StringArray& w)
         o->setProperty ("plugins", pluginsPage->isVisible());
         o->setProperty ("pluginHead", pluginsPage->headName);
         o->setProperty ("scene", sceneBar->field.text);
+        o->setProperty ("sceneIndex", engine.currentScene);
+        {
+            Array<var> names;
+
+            for (auto* sc : engine.scenes)
+                names.add (sc->name);
+
+            o->setProperty ("scenes", names);
+        }
         o->setProperty ("footer", footer->idealWidth());
 
         if (auto* pl = screen->isVisible() ? pluginsPage.get() : nullptr)

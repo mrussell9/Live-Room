@@ -462,16 +462,7 @@ struct Member
     bool standby = false;                // an instrument its owner has switched away from (kept loaded, but silent)
     int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
 
-    /*  How its amp looks in the rooms, as its player chose (docs/amp-looks-plan.md section 4; looks::rigFor in Looks.h
-        is the one rule that reads them). On a guitar or bass; empty and unused on anything else. Words, the ids the
-        pictures are named by; empty: not chosen, and then the look follows what the instrument plays through. Each
-        part stands alone. They belong to the instrument, not to the plugin on it: changing the plugin keeps them.
-        Only a picture: no sound, mix, node or take reads them, and the audio thread never does. Written only by
-        Engine::setAmpLook (and readMember, undoMove). Saved with a whole band and a saved player, not with a scene. */
-    String ampHead;                      // one of amp::headLooks() ("plain", "bright", "dark", "bass")
-    String ampCab;                       // one of amp::cabLooks() ("1x12", "2x12", "4x12", "4x10")
-    String ampBoard;                     // the pedalboard's picture: "none", or "1" to "4" pedals (the number is used only
-                                         //   where the board is a picture only, and kept, unused, otherwise)
+    // (ampHead, ampCab and ampBoard, how its amp looked in the rooms, went with the rooms: docs/stage-tabs-plan.md c1.)
     // (Where it stood in the first room, and its amp in that room's row, are gone: pos, ampX, ampSide, and x, y, ampX,
     //  ampSide in the files, which are no longer written and are passed over when an older file has them.
     //  docs/cleanup-old-stage.md step 7. Where a player stands is `station`, below.)
@@ -566,40 +557,16 @@ struct Member
 
     bool isInstrumentPlugin() const      { return plugin && plugin->isInstrument; }
 
-    /** Archetype Nolly has four amps and four cabs of its own. When it is this instrument's plugin (and the
-        instrument is a guitar or bass, acoustic included), the amp in the room is whichever head and cab the plugin is set to.
-    */
-    bool followsNolly() const            { return plugin && plugin->name.containsIgnoreCase ("Nolly"); }
-
     /** The Tone King Imperial plugin is a combo that comes in four colours. Each member chooses their own
         colour for the amp in the room (the plugin itself shares one colour between all its copies).
     */
     bool followsToneKing() const         { return plugin && plugin->name.containsIgnoreCase ("Tone King"); }
-    /** Darkglass Ultimate is a bass rig: one of two cabinets, with one of two preamp pedals. The room shows
-        whichever the plugin is set to, the pedal standing on the cabinet.
-    */
-    bool followsDarkglass() const        { return plugin && plugin->name.containsIgnoreCase ("Darkglass"); }
-    bool followsPlugin() const           { return followsNolly() || followsToneKing() || followsDarkglass(); }
-    int darkglassPedal = 0, darkglassCab = 0;   // 0 B7K / 1 Vintage Ultra; 0 2x10 / 1 8x10: read from the plugin as it changes
-    AudioProcessorParameter* darkglassPedalParam = nullptr;
-    AudioProcessorParameter* darkglassCabParam = nullptr;
     int toneKingColour = 3;              // 0 turquoise, 1 red, 2 brown, 3 cream
 
-    int nollyHead = 2, nollyCab = 2;     // 0 clean, 1 crunch, 2 rhythm, 3 lead: read from the plugin as it changes
-    AudioProcessor* nollySource = nullptr;
-    AudioProcessorParameter* nollyAmpParam = nullptr;
-    AudioProcessorParameter* nollyCabParam = nullptr;
-    AudioProcessorParameter* nollyLinkParam = nullptr;
     bool isAcoustic() const              { return type == InstrumentType::guitar && ((model % guitarModels) + guitarModels) % guitarModels == acousticModel; }
 
-    /** An amp stands in the room only for a guitar or bass whose plugin has amps of its own (Archetype Nolly
-        or Tone King): the amp is the picture of that plugin. Anything else has no amp.
-    */
-    bool usesAmp() const                 { return (type == InstrumentType::guitar || type == InstrumentType::bass) && amp != noAmp && followsPlugin(); }
-
-    /** An amp stands in the rooms for a guitar or a bass (an acoustic too) that has a plugin, any plugin, loading or
-        failed included, and is not set to No amp (docs/amp-looks-plan.md section 3). Which amp: looks::rigFor.
-        usesAmp() above stays for the three plugins' own code until Phase 2. */
+    /** An amp stands for a guitar or a bass (an acoustic too) that has a plugin, any plugin, loading or failed
+        included, and is not set to No amp. */
     bool showsAmp() const                { return (type == InstrumentType::guitar || type == InstrumentType::bass) && plugin.has_value() && amp != noAmp; }
     AudioProcessor* processor() const    { return pluginNode != nullptr ? pluginNode->getProcessor() : nullptr; }
 
@@ -844,19 +811,6 @@ public:
         takes back whichever was done last. A picture step can be taken back while the instrument is still in the
         band and still has the picture the step gave it. */
     bool setPicture (Member& instrument, int model);
-    /** How an instrument's amp looks in the rooms (Member::ampHead, ampCab, ampBoard; docs/amp-looks-plan.md section 4):
-        the three words in one call, each empty for "not chosen", so a caller that changes one part hands the other two
-        back as they are. Only a picture. Refuses an instrument that is not a guitar or a bass, a word that is not one
-        of the choices (looks::known), no change, and any change while the band is recorded or counted in. Returns
-        whether it changed. Undoable in the same list as Stands at's moves and setPicture's steps ("Undo amp picture
-        of Electric"), while the instrument is still in the band and still has the amp picture the step gave it. No
-        touch(): no gain, send, slot or node depends on it. The Mac's picker and the phones both call this and nothing
-        else writes the three. Message thread. */
-    bool setAmpLook (Member& instrument, const String& head, const String& cab, const String& board);
-    /** No amp, or an amp again (Member::amp), for a guitar or a bass. Refuses anything else, no change, and any change
-        while the band is recorded or counted in. Returns whether it changed. A step in the same undo list as
-        setAmpLook's, under the same name. Does what a direct write of Member::amp did (touch()). Message thread. */
-    bool setAmpShown (Member& instrument, bool shown);
     /** Where a new player who plays that would stand, wanting that place if it is free (the Add player sheet's line).
         Empty: they would not be in the room. */
     String wouldStandAt (InstrumentType, const String& wish = {}) const;
@@ -1169,7 +1123,6 @@ public:
     String scanStatus;
 
     void updateMeters();
-    void followPluginAmps();             // keeps plugin-specific amps in the room matching what the plugin itself shows
 
     void playTestNote (int midiNote);    // developer aid: sends one note to every instrument plugin
     String describeLevels() const;       // developer aid: each member's output level and the master's
@@ -1243,19 +1196,10 @@ private:
     void applyBandXml (const XmlElement&, bool withVelocityCurves = true, bool keepPlaces = false);   // keepPlaces: a scene recall (players already here keep their places)
     void seatEveryone();                 // StagePlaces' seat over the band as it is now (from touch); says who was seated without being moved
     void rememberSeats();
-    struct AmpPicture   // an instrument's amp picture as setAmpLook and setAmpShown leave it
-    {
-        String head, cab, board;
-        int amp = 0;
-        static AmpPicture of (const Member& m)          { return { m.ampHead, m.ampCab, m.ampBoard, m.amp }; }
-        bool operator== (const AmpPicture& o) const     { return head == o.head && cab == o.cab && board == o.board && amp == o.amp; }
-    };
-    struct StationMove   // pictureTo >= 0: a picture step; ampStep: an amp picture step (uid: the instrument's, in both); roomTo: a move to another room
+    struct StationMove   // pictureTo >= 0: a picture step (uid: the instrument's); roomTo: a move to another room
     {
         String uid, otherUid, from, to;
         int pictureFrom = -1, pictureTo = -1;
-        bool ampStep = false;
-        AmpPicture ampFrom {}, ampTo {};
         String roomFrom {}, roomTo {};                          // a room step (setRoom): the room ids before and after...
         std::vector<std::pair<String, String>> seatsFrom {};    // ...and every player's (uid, place) before it, in the band's order
 
@@ -1264,8 +1208,7 @@ private:
     const stage::Plan* bandRoom = &stage::bigRoom();   // the band's room (one of stage::rooms()); never nullptr
     bool roomIsChosen = false;           // false for a new band until its room is chosen (load: true for every band that has a file)
     std::vector<stage::Player> seatedIn (const stage::Plan&) const;   // the band as it would be seated in that room from nothing (setRoom's seating, and what canSetRoom and suggestedRoom ask)
-    std::vector<StationMove> moveUndo;   // Stands at's moves, setPicture's steps and the amp picture's, the last at the back
-    void addAmpStep (const Member& instrument, const AmpPicture& from);
+    std::vector<StationMove> moveUndo;   // Stands at's moves and setPicture's steps, the last at the back
     std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)
     bool seatedOnce = false;
     int seatingHeld = 0;                 // while a band is being put together (applyBandXml, attach), seating waits for the whole of it

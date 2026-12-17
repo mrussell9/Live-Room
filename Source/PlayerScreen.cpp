@@ -48,17 +48,6 @@ void lamp (Graphics& g, Point<float> c, Colour colour, bool hollow = false, floa
     hollow ? g.drawEllipse (r.reduced (0.5f), 1.0f) : g.fillEllipse (r);
 }
 
-void muteLetter (Graphics& g, Rectangle<int> area, bool on, bool over, bool enabled)
-{
-    ChannelStrip::Letter m;
-    m.letter = "M";
-    m.lit = ui::mute;
-    m.dim = ui::muteDim;
-    m.state = on ? ChannelStrip::Letter::on : ChannelStrip::Letter::off;
-    m.enabled = enabled;
-    ChannelStrip::drawLetter (g, area, m, over);
-}
-
 /** Each plugin's presets, read from disk once; Neural Amp Modeler's each time, since the band saves new ones while the
     app runs (a few small files in one folder: docs/nam-plan.md 5a, owed to phase 5). */
 const Array<presets::Preset>& presetsOf (const String& plugin)
@@ -787,14 +776,12 @@ PlayerScreen::PlayerScreen (Engine& e)  : engine (e)
     header = std::make_unique<Header> (*this);
     message = std::make_unique<Message>();
     sidebar = std::make_unique<GearSidebar> (engine);
-    gearRoom = std::make_unique<GearRoom> (engine);
     ground = std::make_unique<Ground>();
     addAndMakeVisible (*ground);
     plugin = PluginPlace::make (engine);
     addChildComponent (*plugin);
     plugin->onChange = [this] { fill(); };
     addChildComponent (*message);
-    addChildComponent (*gearRoom);
     addChildComponent (*sidebar);
     fold = std::make_unique<Fold> (*this);
     shade = std::make_unique<Shade> (*this);
@@ -920,7 +907,6 @@ void PlayerScreen::startAdding (const String& place, bool animate)
     soundWanted = soundFromGear = false;
     plugin->setMember (0);
     sidebar->startAdding (place);
-    gearRoom->show (0);
     slideIn (animate);
     AccessibilityHandler::postAnnouncement ("Add player. What do they play?", AccessibilityHandler::AnnouncementPriority::medium);
 }
@@ -1000,10 +986,6 @@ void PlayerScreen::show (int instrumentId, bool animate)
 
         if (! m->plugin && ! needs::isDirect (*m))   // (nothing to show: the list, where one is chosen)
             sidebar->showPlugins();
-    }
-    else
-    {
-        gearRoom->show (shownId);
     }
 
     plugin->setMember (soundShows() ? shownId : 0);
@@ -1094,7 +1076,6 @@ void PlayerScreen::timerCallback()
         shownId = 0;
         soundWanted = soundFromGear = false;   // (the next click on a player is Gear again: T1)
         sidebar->show (0);
-        gearRoom->show (0);
         plugin->setMember (0);
         setVisible (false);
 
@@ -1183,9 +1164,6 @@ void PlayerScreen::refresh()
     plugin->setMember (soundShows() ? shownId : 0);
     sidebar->refresh();
 
-    if (! tabbed)
-        gearRoom->refresh();
-
     readPreset (false);
     fill();
 }
@@ -1201,9 +1179,6 @@ void PlayerScreen::tick()
         return;
 
     ++ticks;
-
-    if (! tabbed)
-        gearRoom->tick();
 
     if (tabbed)   // (the list closed by a choice, or a plugin taken away from a phone: the plugin, or the list, again)
     {
@@ -1238,7 +1213,6 @@ void PlayerScreen::fill()
         const auto list = sidebar->currentPage() == GearSidebar::Page::plugins;
         const auto was = sidebar->isVisible();
         sidebar->setVisible (list);
-        gearRoom->setVisible (false);
 
         if (was != list)
             resized();
@@ -1265,7 +1239,7 @@ void PlayerScreen::fill()
     }
     else
     {
-        gearRoom->setVisible (gear);
+        ignoreUnused (gear);
         sidebar->setVisible (! folded || gearIsOut);   // (beside the plugin too: the owner's word of 2026-12-11; folded only where it would not fit, U3)
     }
 
@@ -1432,9 +1406,6 @@ void PlayerScreen::resized()
         if (onFolded != nullptr)
             MessageManager::callAsync ([safe = SafePointer<PlayerScreen> (this)] { if (safe != nullptr && safe->folded && safe->onFolded != nullptr) safe->onFolded(); });
     }
-
-    if (! soundShows())
-        gearRoom->setBounds (area);
 
     body = area;
     tallArea = soundShows() && tallText.isNotEmpty() ? area.removeFromTop (26) : Rectangle<int>();
@@ -1794,7 +1765,7 @@ var PlayerScreen::describe() const
     static const char* const names[] { "none", "noPlugin", "loading", "failed", "missing", "ownWindow", "noWindow", "elsewhere", "plugin" };
     o->setProperty ("open", isOpen());
     o->setProperty ("arrived", hasArrived());
-    o->setProperty ("visible", isVisible());
+    o->setProperty ("visible", isShowing());
     o->setProperty ("shown", shownId);
     o->setProperty ("state", names[(int) state()]);
     o->setProperty ("bounds", boxOf (getBounds()));
@@ -1810,7 +1781,6 @@ var PlayerScreen::describe() const
     o->setProperty ("sidebarAt", boxOf (sidebar->getBounds()));
     o->setProperty ("fromGear", soundFromGear);
     o->setProperty ("gear", sidebar->describe());
-    o->setProperty ("room", tabbed ? var() : gearRoom->describe());
     o->setProperty ("list", listShown());
     o->setProperty ("sound", header->soundText);
     o->setProperty ("tall", tallText);
@@ -1872,11 +1842,11 @@ String PlayerScreen::test (const StringArray& w)
         return plugin->test (rest);
     }
 
-    if (w[0] == "gear" || w[0] == "room")   // gear <words>: for the sidebar; room <words>: for the equipment room
+    if (w[0] == "gear")   // gear <words>: for the sidebar (the plugin list)
     {
         auto rest = w;
         rest.remove (0);
-        return w[0] == "gear" ? sidebar->test (rest) : gearRoom->test (rest);
+        return sidebar->test (rest);
     }
 
     if (w[0] == "elsewhere")   // elsewhere on | off: as in a copy that cannot show a plugin here
@@ -1915,234 +1885,4 @@ String PlayerScreen::test (const StringArray& w)
     else if (w[0] == "presetquestion")   { File (w[1]).replaceWithText (presetQuestion); return {}; }
 
     return "unknown: screen " + w.joinIntoString (" ");
-}
-
-//==============================================================================
-class ThinStrip::Entry final : public Button
-{
-public:
-    Entry (ThinStrip& s, int id)  : Button ("player"), strip (s), playerId (id)
-    {
-        setWantsKeyboardFocus (false);
-        setMouseCursor (MouseCursor::PointingHandCursor);
-        addAndMakeVisible (mute);
-        mute.setWantsKeyboardFocus (false);
-        mute.onClick = [this]
-        {
-            if (auto* m = live())
-                strip.engine.setMuted (*m, ! m->muted);
-
-            strip.refresh();
-        };
-        onClick = [this] { if (strip.onPlayer != nullptr) strip.onPlayer (playerId); };
-    }
-
-    struct Mute final : public Button
-    {
-        Mute() : Button ("mute") {}
-        void paintButton (Graphics& g, bool over, bool) override   { muteLetter (g, getLocalBounds().withSizeKeepingCentre (18, 18), on, over, isEnabled()); }
-        bool on = false;
-    };
-
-    /** The player's instrument being played (a singer: their microphone). */
-    Member* live() const
-    {
-        Member* found = nullptr;
-
-        for (auto* m : strip.engine.members)
-            if ((m->id == playerId || m->ownerId == playerId) && ! m->standby && (found == nullptr || (found->type == InstrumentType::vocals && m->type != InstrumentType::vocals)))
-                found = m;
-
-        return found;
-    }
-
-    void fill()
-    {
-        auto* p = strip.engine.find (playerId);
-
-        if (p == nullptr)
-            return;
-
-        name = p->name;
-        identity = strip.colourOf != nullptr ? strip.colourOf (*p) : ui::text3;
-        const auto warning = strip.warningOf != nullptr ? strip.warningOf (playerId) : String();
-        warns = warning.isNotEmpty();
-        auto* m = live();
-        mute.on = m != nullptr && m->muted;
-        mute.setEnabled (m != nullptr);
-        const auto whose = m != nullptr ? needs::possessive (strip.engine, *m) : name;
-        mute.setTitle ("Mute " + whose + " for everyone");
-        ui::setHelp (mute, "Mute for everyone.", "Nobody hears " + whose + ", in the room or in any headphones. A take still records it." + dot + "Click");
-        setTitle (name + (warns ? ", " + warning : String()));
-        ui::setHelp (*this, name + ".", (warns ? warning + "." + dot : String()) + (playerId == strip.selected ? "Their screen is open." : "Click: go to " + name));
-        layout();
-        repaint();
-    }
-
-    void tick()
-    {
-        auto* m = live();
-        const auto now = m != nullptr && ! m->muted ? ui::meterPosition (m->sendLevel) : 0.0f;
-        const auto held = peak.update (now);
-
-        if (std::abs (now - level) > 0.004f || std::abs (held - shownPeak) > 0.002f)
-        {
-            level = now;
-            shownPeak = held;
-            repaint (meterArea);
-        }
-    }
-
-    void layout()
-    {
-        // the name is never cut: the meter gives way, down to 12 wide, then goes
-        auto r = getLocalBounds().withTrimmedLeft (3 + 7).withTrimmedRight (7);
-        const auto wants = widthOf (name, ui::strong());
-        nameArea = r.removeFromLeft (jmin (wants, r.getWidth() - 18 - 9 - (warns ? 10 : 0)));
-        dotArea = warns ? r.removeFromLeft (10) : Rectangle<int>();
-        const auto meterWidth = r.getWidth() - 9 - 18 - 6;
-        meterArea = meterWidth >= 12 ? r.removeFromRight (jmin (46, meterWidth)).withSizeKeepingCentre (jmin (46, meterWidth), 6) : Rectangle<int>();
-
-        if (! meterArea.isEmpty())
-            r.removeFromRight (6);
-
-        mute.setBounds (r.removeFromRight (18).withSizeKeepingCentre (18, 18));
-    }
-
-    void resized() override   { layout(); }
-
-    void paintButton (Graphics& g, bool over, bool) override
-    {
-        const auto chosen = strip.selected == playerId;
-        g.setColour (chosen ? ui::bg3 : over ? ui::bg3 : ui::bg2);
-        g.fillRect (getLocalBounds());
-        g.setColour (identity);
-        g.fillRect (getLocalBounds().withWidth (3));
-        g.setColour (chosen ? ui::sel : over ? ui::text3 : ui::lineDark);
-        g.drawRect (getLocalBounds(), 1);
-        g.setColour (ui::text1);
-        g.setFont (ui::strong());
-        g.drawText (name, nameArea.expanded (1, 0), Justification::centredLeft, false);
-
-        if (warns)
-            lamp (g, dotArea.toFloat().getCentre().translated (1.0f, 0.0f), ui::warn);
-
-        if (! meterArea.isEmpty())
-            ui::drawMeter (g, meterArea.toFloat(), level, false, shownPeak);
-    }
-
-    void mouseDown (const MouseEvent& e) override
-    {
-        if (! e.mods.isPopupMenu())
-            return Button::mouseDown (e);
-
-        if (strip.onContext != nullptr)
-            strip.onContext (playerId);
-    }
-
-    ThinStrip& strip;
-    const int playerId;
-    Mute mute;
-    String name;
-    Colour identity;
-    bool warns = false;
-    float level = 0.0f, shownPeak = 0.0f;
-    ui::PeakHold peak;
-    Rectangle<int> nameArea, dotArea, meterArea;
-};
-
-ThinStrip::ThinStrip (Engine& e)  : engine (e)   { setTitle ("The band"); setFocusContainerType (FocusContainerType::focusContainer); }
-ThinStrip::~ThinStrip() = default;
-
-void ThinStrip::setPlayers (const Array<int>& ids, int firstOutside)
-{
-    Array<int> now;
-
-    for (auto* e : entries)
-        now.add (e->playerId);
-
-    if (now != ids || outsideFrom != firstOutside)
-    {
-        outsideFrom = firstOutside;
-        entries.clear();
-
-        for (const auto id : ids)
-            addAndMakeVisible (entries.add (new Entry (*this, id)));
-
-        resized();
-    }
-
-    refresh();
-}
-
-void ThinStrip::setSelected (int id)
-{
-    if (std::exchange (selected, id) != id)
-        refresh();
-}
-
-void ThinStrip::refresh()   { for (auto* e : entries) e->fill(); }
-void ThinStrip::tick()      { for (auto* e : entries) e->tick(); }
-
-void ThinStrip::resized()
-{
-    constexpr int gap = 6;
-    auto r = getLocalBounds().withTrimmedTop (1).reduced (8, 5);
-    const auto n = entries.size();
-
-    if (n == 0)
-        return;
-
-    // equal widths, as wide as the window allows (at most 240); the divider before those not in the room takes a gap more
-    const auto width = jmin (240, (r.getWidth() - gap * (n - 1) - (outsideFrom > 0 ? gap : 0)) / n);
-
-    for (int i = 0; i < n; ++i)
-    {
-        if (i == outsideFrom && i > 0)
-            r.removeFromLeft (gap);
-
-        entries[i]->setBounds (r.removeFromLeft (width));
-        r.removeFromLeft (gap);
-    }
-}
-
-void ThinStrip::paint (Graphics& g)
-{
-    g.fillAll (ui::bg1);
-    g.setColour (ui::lineSoft);
-    g.fillRect (0, 0, getWidth(), 1);
-
-    if (isPositiveAndBelow (outsideFrom, entries.size()) && outsideFrom > 0)
-        g.fillRect (entries[outsideFrom]->getX() - 7, 7, 1, getHeight() - 14);
-}
-
-var ThinStrip::describe() const
-{
-    Array<var> list;
-
-    for (auto* e : entries)
-    {
-        auto* o = new DynamicObject();
-        o->setProperty ("player", e->playerId);
-        o->setProperty ("name", e->name);
-        o->setProperty ("warns", e->warns);
-        o->setProperty ("selected", e->playerId == selected);
-        o->setProperty ("muted", e->mute.on);
-        o->setProperty ("nameCut", widthOf (e->name, ui::strong()) > e->nameArea.getWidth() + 1);
-        o->setProperty ("muteGap", e->mute.getX() - (e->warns ? e->dotArea : e->nameArea).getRight());
-        o->setProperty ("meter", e->meterArea.getWidth());
-        o->setProperty ("area", boxOf (e->getBounds()));
-        list.add (var (o));
-    }
-
-    return list;
-}
-
-bool ThinStrip::press (int playerId, bool onMute)
-{
-    for (auto* e : entries)
-        if (e->playerId == playerId)
-            return (onMute ? static_cast<Button&> (e->mute) : static_cast<Button&> (*e)).onClick(), true;
-
-    return false;
 }

@@ -5,10 +5,8 @@
 #include "Studio/StudioView.h"
 #include "Studio/StudioSheets.h"
 #include "MixerPanel.h"
-#include "StagePanel.h"
 #include "StageTabs.h"
 #include "StageControls.h"
-#include "StageArt.h"
 #include "AmpPage.h"
 
 namespace
@@ -25,237 +23,6 @@ void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justific
     g.setFont (ui::caption());
     g.drawText (text, area, justification);
 }
-}
-
-//==============================================================================
-RoomComponent::RoomComponent (Engine& e)  : engine (e)
-{
-    setOpaque (true);
-    setTitle ("Room");
-    loadArt();
-}
-
-void RoomComponent::loadArt()
-{
-    /*  The band's room's pictures (docs/rooms-plan.md 14; step U1). One live room's catalogue is read and one Art is
-        held at a time: at a change of room the old Art is let go first (its thread ended, its pictures unmapped), and
-        nothing of the room it drew is kept, not even the last picture, so the old room is never shown again while
-        the new one's first picture is made. A room with no catalogue in the app, or one Catalogue::read refuses, is
-        the plain room (paint). */
-    cancelDrag();
-    art.reset();
-    artRoom = engine.room().roomId;
-    pieces.clear();
-    shownFrame.reset();
-    fadingFrame.reset();
-    askedSize = {};
-    askedScale = 0.0f;
-    resizedAt = 0.0;
-    tags.clear();
-    placeElements.clear();
-
-    if (hoverOwner != 0 && onPoint != nullptr)   // (the strip's lit entry, the cursor and the help line of the old room's gear go too)
-        onPoint (0);
-
-    hoverId = 0;
-    setMouseCursor (MouseCursor::NormalCursor);
-    ui::setHelp (*this, {}, {});
-    downOwner = downMember = 0;
-    downFree = {};
-    away = false;                                // (nothing is outlined as new on the way back: everyone was placed again on purpose)
-    hoverOwner = hoverMember = 0;
-    hoverPiece = -1;
-    hoverFree = {};
-    menuOwner = 0;
-    menuPlace = {};
-    flashes.clear();
-    leftWith.clear();
-    news.clear();
-    focusedPlace = {};
-    stopTimer();
-
-    if (const auto dir = stage::artFolder (stage::Room::live, artRoom); dir != File())   // (the bundle's, or in a test copy LIVEROOM_STAGE_ART, _SMALL_ART, _SOLO_ART)
-    {
-        String error;
-
-        if (auto catalogue = stage::Catalogue::read (dir, error, stage::Room::live, &engine.room()))
-        {
-            art = std::make_unique<stage::Art> (std::move (catalogue));
-            art->background = ui::bg0;
-            art->onReady = [this]
-            {
-                auto latest = art->latest();
-
-                if (latest == nullptr || latest.get() == shownFrame.get())
-                    return;
-
-                // a new band in the same picture fades in over about 150 ms (P6; none with Reduce motion); a new size does not
-                auto* old = static_cast<const stage::Art::Frame*> (shownFrame.get());
-
-                if (old != nullptr && old->crop == latest->crop && old->picture.getBounds() == latest->picture.getBounds() && ! systemReducesMotion())
-                {
-                    fadingFrame = shownFrame;
-                    fadeStarted = Time::getMillisecondCounterHiRes();
-                    startTimerHz (60);
-                }
-
-                shownFrame = latest;
-                hoverPiece = -1;   // (an index into the old picture's pieces: the stored-piece outline must not light another, U2)
-                repaint();
-            };
-        }
-        else
-        {
-            Logger::writeToLog ("stage art (" + artRoom + "): " + error);   // (the room is the plain one: paint)
-        }
-    }
-
-    setWantsKeyboardFocus (art != nullptr);   // (Tab through the places, P11)
-    invalidateAccessibilityHandler();         // (a group of places with pictures; none in the plain room)
-    repaint();
-}
-
-RoomComponent::~RoomComponent() = default;
-
-void RoomComponent::mouseMove (const MouseEvent& e)
-{
-    // (JUCE sends a move after the room changes even if the pointer has not: that one must not undo a place Tab is on)
-    const auto moved = e.position != lastPointer;
-    lastPointer = e.position;
-
-    if (art != nullptr && ! dragging() && (moved || focusedPlace.isEmpty()))
-    {
-        if (moved)
-            focusedPlace = {};
-
-        pointAt (e.position);
-    }
-}
-
-void RoomComponent::mouseExit (const MouseEvent&)
-{
-    if (art == nullptr || dragging() || focusedPlace.isNotEmpty())
-        return;
-
-    if (hoverOwner != 0 && onPoint != nullptr)
-        onPoint (0);
-
-    hoverOwner = hoverMember = hoverId = 0;
-    hoverPiece = -1;
-    hoverFree = {};
-    repaint();
-}
-
-String RoomComponent::plainTitle()
-{
-   #if JUCE_WINDOWS
-    return "The room's picture is not in the Windows version yet";   // (until the port's step W6 builds the pictures there)
-   #else
-    return "The room's picture can't be shown";
-   #endif
-}
-
-String RoomComponent::plainText()
-{
-   #if JUCE_WINDOWS
-    return "The band still plays, hears and records as normal.";
-   #else
-    return "The band still plays, hears and records as normal. Install Live Room again to get the picture back.";
-   #endif
-}
-
-void RoomComponent::paint (Graphics& g)
-{
-    if (art != nullptr)
-        return artPaint (g);
-
-    // the plain room: a title and one line in the middle of a dark room, nothing else (docs/cleanup-old-stage.md 2)
-    g.fillAll (ui::bg0);
-    const auto area = getLocalBounds().reduced (24, 0);
-    const auto middle = getHeight() / 2;
-    g.setColour (ui::text1);
-    g.setFont (ui::title());
-    g.drawFittedText (plainTitle(), area.withY (middle - 26).withHeight (22), Justification::centred, 1);
-    g.setColour (ui::text3);
-    g.setFont (ui::body());
-    g.drawFittedText (plainText(), area.withY (middle + 2).withHeight (40), Justification::centredTop, 2);
-}
-
-void RoomComponent::mouseDown (const MouseEvent& e)
-{
-    if (art != nullptr)
-        return artMouseDown (e);
-
-    pick (0);   // (the plain room: a click selects nobody, as one on empty floor does)
-}
-
-std::vector<stage::Stored> RoomComponent::stored() const
-{
-    return art != nullptr ? stage::storedIn (art->catalogue(), engine) : std::vector<stage::Stored>();
-}
-
-void RoomComponent::pick (int memberId)
-{
-    if (onPick != nullptr)
-        return onPick (memberId);
-
-    auto* m = engine.find (memberId);
-    select (m != nullptr && m->ownerId != 0 ? m->ownerId : memberId);
-}
-
-void RoomComponent::mouseDrag (const MouseEvent& e)
-{
-    if (art != nullptr)
-        return artMouseDrag (e);
-}
-
-void RoomComponent::mouseUp (const MouseEvent& e)
-{
-    if (art != nullptr)
-        return artMouseUp (e);
-}
-
-void RoomComponent::select (int memberId)
-{
-    if (selectedId == memberId)
-        return;
-
-    selectedId = memberId;
-    repaint();
-
-    if (onSelectionChanged)
-        onSelectionChanged();
-}
-
-void RoomComponent::sync()
-{
-    if (engine.room().roomId != artRoom)   // the band moved to another room: its pictures, or the plain room (U1)
-        loadArt();
-
-    if (art != nullptr)   // (the photoreal room draws the band from the catalogue: no member components)
-    {
-        if (selectedId != 0 && engine.find (selectedId) == nullptr)
-            select (0);
-
-        artLayout();
-        return;
-    }
-
-    if (selectedId != 0 && engine.find (selectedId) == nullptr)
-        select (0);
-
-    layoutMembers();
-}
-
-void RoomComponent::layoutMembers()
-{
-    if (art != nullptr)
-        return artLayout();
-
-    repaint();   // (the plain room: nothing to lay out; the Stage places its band strip)
-
-    if (onLayout != nullptr)
-        onLayout();
 }
 
 //==============================================================================
@@ -1582,7 +1349,7 @@ enum Commands : CommandID
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
-    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdChangeRoom,
+    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1612,7 +1379,6 @@ const std::vector<CommandRow>& commandRows()
         { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
         { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
         { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
-        { cmdChangeRoom,    "Change room...",           "File", {},                               false, false, "Move the band to another room: the picture, and how many players it holds. Nobody sounds any different" },
 
         { cmdUndo,          "Undo",                     "Edit", KeyPress ('z', cmd, 0),           true,  true,  "Take back the last change to the song" },
         { cmdRedo,          "Redo",                     "Edit", KeyPress ('z', cmd | shift, 0),   true,  true,  "Put back what Undo took away" },
@@ -1698,21 +1464,9 @@ const CommandRow* commandRow (CommandID id)
 }
 
 //==============================================================================
-MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
+MainComponent::MainComponent()
 {
     addAndMakeVisible (masterControls);
-
-    if (! tabsMode)   // (the player tabs have no Mixes tab: each mix is on a tab of the Stage, Design/10 D1; step b)
-    {
-    mixer = std::make_unique<MixerPanel> (engine);
-    addChildComponent (*mixer);
-    mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
-    mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8;   // (with many players: no "Song" caption, an 80 px song menu)
-    mixer->onRightNarrow = [this] { placeRecordBand(); };
-    mixer->onGoToStage = [this] { showMixer (false); };
-    mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
-    mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
-    }
 
     // Neural Amp Modeler's page asks whether its player hears the Doubler as two sides (Design/07 A3b): the engine's
     // hearsTwoSides, and when not, whether that is one output (said under the Doubler) or none (said elsewhere)
@@ -1741,15 +1495,8 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
                 const auto* person = m->ownerId != 0 ? engine.find (m->ownerId) : m;
                 const auto ownMix = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;
 
-                if (tabsMode)   // (the player's own Output page: the list is there, no menu to open)
-                {
-                    showMixer (false);
-                    stage->showMix (ownMix ? person->id : 0, true);
-                    return;
-                }
-
-                showMixer (true, ownMix ? person->id : 0);
-                MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
+                showStage();   // (the player's own Output page: the list is there, no menu to open)
+                stage->showMix (ownMix ? person->id : 0, true);
                 return;
             }
     };
@@ -1759,18 +1506,16 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
     recordBand->onStart = [this] { stage->refresh(); };   // (the Stage names, until Stop, any live instrument left out of the take)
     addAndMakeVisible (*recordBand);
 
-    for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+    for (auto* tab : { &stageTab, &studioTab })
     {
         addAndMakeVisible (tab);
         ui::setStyle (*tab, "tab");
         tab->setWantsKeyboardFocus (false);
     }
 
-    stageTab.setTooltip ("The room: who is playing what, and through which plugin (Cmd-1)");
-    mixerTab.setTooltip ("The Main mix, and each player's own mix (Cmd-2)");
+    stageTab.setTooltip ("The band: the Main mix, and a tab for each player with their input, plugin, mix and headphones (Cmd-1)");
     studioTab.setTooltip ("The song: its tracks, takes and timeline (Cmd-3)");
-    stageTab.onClick = [this] { showMixer (false); };
-    mixerTab.onClick = [this] { showMixer (true); };
+    stageTab.onClick = [this] { showStage(); };
     studioTab.onClick = [this] { showStudio(); };
 
     // THE SHELL STRIP holds only what is global: the tabs, the recording state with Stop, the audio engine's
@@ -1816,15 +1561,12 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
     settingsButton.onClick = [this] { showSettingsMenu(); };
 
     setWantsKeyboardFocus (true);
-    if (tabsMode)   // (the player tabs: LIVEROOM_STAGE=tabs, Design/10-player-tabs.md)
-    {
+    {   // the Stage: the player tabs (Design/10-player-tabs.md). Each mix is on a tab of it (D2); the Output master is on the Main mix tab (D9)
         auto tabs = std::make_unique<StageTabs> (engine);
         helpLine.footerLook = true;
         tabs->phonesSeen = [this] { return remote.phonesSeen(); };
         stage = std::move (tabs);
-        mixerTab.setVisible (false);   // (each player's mix is on their tab, the Main mix on its own: Design/10 D2)
-        stageTab.setTooltip ("The band: the Main mix, and a tab for each player with their input, plugin, mix and headphones (Cmd-1)");
-        masterControls.setVisible (false);   // (the Output master is on the Main mix tab, D9)
+        masterControls.setVisible (false);
 
         for (auto* tab : { &stageTab, &studioTab })
             ui::setStyle (*tab, "pill");
@@ -1845,10 +1587,6 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
         playButton = std::move (play);
         addAndMakeVisible (*playButton);
     }
-    else
-    {
-        stage = std::make_unique<StagePanel> (engine);   // (the room: LIVEROOM_STAGE=room)
-    }
 
     addAndMakeVisible (*stage);
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
@@ -1862,17 +1600,8 @@ MainComponent::MainComponent()  : tabsMode (StageView::stageTabsOn())
     stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
-    stage->onOpenMix = [this] (int playerId, bool withOutputMenu)
-    {
-        if (tabsMode)
-            return stage->showMix (playerId, withOutputMenu);
-
-        showMixer (true, playerId);
-
-        if (withOutputMenu)   // ("No headphones chosen" on a marker: that player's mix, with Hears through's menu open)
-            MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
-    };
-    showMixer (false);
+    stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { stage->showMix (playerId, withOutputMenu); };
+    showStage();
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
     helpShown = ! engine.dataFolder().getChildFile ("hide-help").existsAsFile();
@@ -1977,16 +1706,16 @@ void MainComponent::selectMember (int memberId)
 
 void MainComponent::resized()
 {
-    if (tabsMode && ! studioShown)
+    if (! studioShown)
         return layoutTabsMode();
 
+    // the Studio: the shell strip over it
     auto area = getLocalBounds();
 
     // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
     auto shell = area.removeFromTop (ui::shellHeight).withTrimmedBottom (1);
     shell.removeFromLeft (38);
     stageTab.setBounds (shell.removeFromLeft (62));
-    mixerTab.setBounds (shell.removeFromLeft (62));
     studioTab.setBounds (shell.removeFromLeft (64));
     shell.removeFromLeft (14);
     shell.removeFromRight (8);
@@ -2023,8 +1752,6 @@ void MainComponent::resized()
         studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
 
     // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
-    if (mixer != nullptr)
-        mixer->setBounds (area);
 
     stage->setBounds (area);
     recordBandArea = area;
@@ -2106,15 +1833,15 @@ void MainComponent::layoutTabsMode()
 
 void MainComponent::placeRecordBand()
 {
-    if (tabsMode && ! studioShown)
+    if (! studioShown)
         return layoutTabsMode();
 
     // Record take at the toolbar's right end; narrow only while the Mixes tab needs the room for its mix buttons
     if (recordBand == nullptr)
         return;
 
-    const auto narrow = mixerShown && ! studioShown && mixer->wantsNarrowRight();
-    const auto noCaption = ! mixerShown && ! studioShown && stage->wantsNoCaption();
+    const auto narrow = false;
+    const auto noCaption = ! studioShown && stage->wantsNoCaption();
 
     if (recordBand->narrow != narrow || recordBand->noCaption != noCaption)
     {
@@ -2155,7 +1882,7 @@ studio::StudioView& MainComponent::studioTab_()
             studioSaved = right;
             updateHelpLine();
         };
-        studioView->onOpenOnStage = [this] (int memberId) { showMixer (false); stage->openFromStudio (memberId); };
+        studioView->onOpenOnStage = [this] (int memberId) { showStage(); stage->openFromStudio (memberId); };
         studioView->drawOwnStatus = ! helpLine.isVisible();
         resized();
     }
@@ -2293,7 +2020,7 @@ void MainComponent::updateHelpLine()
         helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
     }
 
-    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
+    helpLine.setIdleText (studioShown ? studioIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
     const auto wanted = helpShown || studioMessage.isNotEmpty() || ! needList.isEmpty() || deviceGone;
@@ -2324,7 +2051,7 @@ void MainComponent::updateNeeds()
         return;
 
     const auto take = stage->take();
-    const auto onStage = ! mixerShown && ! studioShown;
+    const auto onStage = ! studioShown;
     const auto quiet = studioShown && ! take.recording;
     const auto had = ! needList.isEmpty();
     needList = quiet ? Array<needs::Need>() : needs::all (engine, onStage ? stage->openPlayer() : 0, stage->playersInOrder(), take);
@@ -2372,17 +2099,8 @@ void MainComponent::updateNeeds()
         sign.setVisible (show);
         stage->toolbarRightReserve = RecordBandControl::width + 8 + room;
         stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8 + room;
-        if (mixer != nullptr)
-        {
-            mixer->toolbarRightReserve = RecordBandControl::width + 8 + room;
-            mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8 + room;
-        }
-
         resized();
         stage->resized();
-
-        if (mixer != nullptr)
-            mixer->resized();
 
         placeRecordBand();
         repaint();
@@ -2398,7 +2116,7 @@ void MainComponent::mend (const needs::Need& n)
         return;
 
     if (n.fix != needs::Fix::headphones)
-        showMixer (false);
+        showStage();
 
     stage->goToFix (n);
 }
@@ -2465,7 +2183,7 @@ void MainComponent::studioChanged()
         if (state == 0 && studioState != 0)
         {
             engine.forgetRefusal();   // (Stop was pressed: "Press Stop first." is answered)
-            playBackNote = tabsMode && lastTake.isNotEmpty();   // ("Take 4 kept. Play it back": the beginner-advocate's MUST 2)
+            playBackNote = lastTake.isNotEmpty();   // ("Take 4 kept. Play it back": the beginner-advocate's MUST 2)
             updateNeeds();
         }
 
@@ -2478,7 +2196,7 @@ void MainComponent::studioChanged()
 
     // The menus are rebuilt only when something they show has changed: what Undo would take back, what can be done now.
     String now;
-    now << state << "|" << (int) studioShown << (int) mixerShown << "|" << recorder.currentSong() << "|" << recorder.songTabs().size()
+    now << state << "|" << (int) studioShown << "|" << recorder.currentSong() << "|" << recorder.songTabs().size()
         << "|" << (recorder.canUndo() ? recorder.project().undo.getUndoDescription() : String()) << "|" << (int) recorder.canRedo()
         << "|" << recorder.countInBars() << (int) engine.transport.clickOn.load() << engine.currentScene << engine.scenes.size();
 
@@ -2501,13 +2219,8 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
     studioChanged();
     stage->refresh();
 
-    if (mixer != nullptr)
-        mixer->refresh();
-
     resized();
-    // (a scene refused for the room is said once, by the Stage's notice over the room, while that shows: R5)
-    const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil
-                         && ! (engine.notice == engine.refusal && engine.roomRefusal.scene >= 0 && stage->refusedSceneShown());
+    const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil;
     statusText = engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : String();
     updateHelpLine();
 }
@@ -2631,17 +2344,14 @@ bool MainComponent::keyPressed (const KeyPress& key)
 
     if (key.getTextCharacter() == '?')   { setHelpShown (! helpShown); return true; }
 
-    if (mixerShown && mixer->keyPressed (key))
-        return true;
-
-    if (! studioShown && ! mixerShown && stage->keyPressed (key))
+    if (! studioShown && stage->keyPressed (key))
         return true;
 
     // Everything else is a command of the menu bar, found by its key: space plays and stops the song on every
     // tab, K is the click, Cmd-1, 2 and 3 are the tabs.
     if (const auto id = commands.getKeyMappings()->findCommandForKeyPress (key); id != 0)
         if (auto* row = commandRow (id); row != nullptr && (! (row->studioOnly && row->sentAsKey)          // (the Studio has already had its own keys)
-                                                            || (id == cmdUndo && ! studioShown && ! mixerShown)))   // (on the Stage, Cmd Z undoes a move: P6)
+                                                            ))
         {
             if (commands.invokeDirectly (id, false))
                 return true;
@@ -2662,10 +2372,6 @@ void MainComponent::timerCallback()
 
     engine.updateMeters();
 
-    if (ticks % 6 == 0)   // a few times a second is plenty for following a plugin's amp choice
-    {
-        engine.followPluginAmps();
-    }
     if (stage->isVisible())
         stage->tick();
 
@@ -2674,7 +2380,7 @@ void MainComponent::timerCallback()
 
     masterControls.refresh();
 
-    if (tabsMode && ! studioShown && playButton != nullptr)   // Play turns to Stop while the song plays or a take records
+    if (! studioShown && playButton != nullptr)   // Play turns to Stop while the song plays or a take records
     {
         auto& play = static_cast<pt::Button&> (*playButton);
         const auto going = engine.studio().isPlaying() || engine.transport.playing.load() || engine.studio().isRecording();
@@ -2692,9 +2398,6 @@ void MainComponent::timerCallback()
             }
         }
     }
-
-    if (mixerShown)
-        mixer->tick();
 
     if (engine.studio().isCountingIn() && ticks % 4 == 0)   // (the count-in's light blinks)
         recordBand->repaint();
@@ -2714,18 +2417,13 @@ void MainComponent::tabChanged()
 {
     recordBand->setVisible (! studioShown);   // (in the Stage's and the Mixer's own toolbars)
 
-    if (tabsMode)
-    {
-        for (auto* tab : { &stageTab, &studioTab })
-            ui::setStyle (*tab, studioShown ? "tab" : "pill");
+    for (auto* tab : { &stageTab, &studioTab })
+        ui::setStyle (*tab, studioShown ? "tab" : "pill");
 
-        masterControls.setVisible (studioShown);
-        playButton->setVisible (! studioShown);
-        recordingState.setVisible (true);   // (the Studio's shell strip always has it; the tabs' top bar only while recording)
-    }
-
-    stageTab.setToggleState (! mixerShown && ! studioShown, dontSendNotification);
-    mixerTab.setToggleState (mixerShown, dontSendNotification);
+    masterControls.setVisible (studioShown);   // (on the Stage the Output master is on the Main mix tab, Design/10 D9)
+    playButton->setVisible (! studioShown);
+    recordingState.setVisible (true);   // (the Studio's shell strip always has it; the tabs' top bar only while recording)
+    stageTab.setToggleState (! studioShown, dontSendNotification);
     studioTab.setToggleState (studioShown, dontSendNotification);
     resized();
     studioChanged();
@@ -2736,44 +2434,23 @@ void MainComponent::tabChanged()
 
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
-    if (tabsMode && show)   // (no Mixes tab: the Main mix tab, or the player's own Mix page, on the Stage)
-    {
-        showMixer (false);
+    // (no Mixes tab: the Main mix tab, or the player's own Mix page, on the Stage: Design/10 D1)
+    showStage();
+
+    if (show)
         stage->showMix (mixOwnerId, false);
-        return;
-    }
+}
 
-    // the selection goes with the switch, both ways (one instrument selected on the Stage is that channel in the Mixer)
-    // (nobody selected on the Stage, the whole room: nobody on the Mixes tab either, so coming back does not open a screen)
-    const auto handOver = show && ! mixerShown;
-
-    // (only while a player's screen is open. The whole room stays the whole room: revision S)
-    if (! show && mixerShown && mixer->selected() != 0 && stage->selected() != 0)
-        stage->select (mixer->selected());
-
-    mixerShown = show;
+void MainComponent::showStage()
+{
     studioShown = false;
 
     if (studioView != nullptr)
         studioView->setVisible (false);
 
-    if (mixer != nullptr)
-        mixer->setVisible (show);
-
-    stage->setVisible (! show);
-
-    if (! show)
-        stage->tick();
-
-    placeRecordBand();   // (narrow on the Mixes tab when its mix buttons need the room)
-
-    if (show)
-    {
-        mixer->selectMix (mixOwnerId);
-
-        if (handOver)
-            mixer->selectChannel (stage->selected());
-    }
+    stage->setVisible (true);
+    stage->tick();
+    placeRecordBand();
 
     if (recordBand != nullptr)
         tabChanged();
@@ -2829,11 +2506,8 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         auto* root = new DynamicObject();
         Array<var> tabs;
 
-        for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+        for (auto* tab : { &stageTab, &studioTab })
         {
-            if (! tab->isVisible())   // (the player tabs have no Mixes tab)
-                continue;
-
             auto* t = new DynamicObject();
             t->setProperty ("text", tab->getButtonText());
             t->setProperty ("tooltip", tab->getTooltip());
@@ -3015,7 +2689,7 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         root->setProperty ("clockRight", recordingState.getRight());
         root->setProperty ("shellY", needsSign->getY());
         root->setProperty ("studio", studioShown);
-        root->setProperty ("mixer", mixerShown);
+        root->setProperty ("mixer", false);   // (no Mixes tab: kept so older checks read "not shown")
         root->setProperty ("appearance", appearanceWindow != nullptr);
         File (words[1]).replaceWithText (JSON::toString (var (root)));
         return true;
@@ -3132,35 +2806,28 @@ String MainComponent::testMixer (const StringArray& words)
         return testWindow (rest, result) ? result : "no such window word: " + rest[0] + "\n";
     }
 
-    if (tabsMode)   // (no Mixes tab: the mixer embedded in the Stage, on the tab and page showing; "mix <id>" opens that one)
+    // (no Mixes tab: the mixer embedded in the Stage, on the tab and page showing; "mix <id>" opens that one)
+    if (studioShown)
+        showStage();
+
+    if (testWindow (words, result))
+        return result;
+
+    if (words[0] == "mix")
     {
-        if (mixerShown || studioShown)
-            showMixer (false);
-
-        if (testWindow (words, result))
-            return result;
-
-        if (words[0] == "mix")
-        {
-            stage->showMix (words[1].getIntValue(), false);
-            return {};
-        }
-
-        StringArray rest (words);
-        rest.insert (0, "mixer");
-        return stage->test (rest);
+        stage->showMix (words[1].getIntValue(), false);
+        return {};
     }
 
-    if (! mixerShown)
-        showMixer (true, 0);
-
-    return testWindow (words, result) ? result : mixer->test (words);
+    StringArray rest (words);
+    rest.insert (0, "mixer");
+    return stage->test (rest);
 }
 
 String MainComponent::testStage (const StringArray& words)
 {
-    if (mixerShown || studioShown)
-        showMixer (false);
+    if (studioShown)
+        showStage();
 
     String result;
     return testWindow (words, result) ? result : stage->test (words);
@@ -3168,12 +2835,8 @@ String MainComponent::testStage (const StringArray& words)
 
 void MainComponent::showStudio()
 {
-    mixerShown = false;
     studioShown = true;
-
-    for (auto* c : std::initializer_list<Component*> { mixer.get(), static_cast<Component*> (stage.get()) })
-        if (c != nullptr)
-            c->setVisible (false);
+    stage->setVisible (false);
 
     auto& view = studioTab_();
     tabChanged();
@@ -3211,36 +2874,21 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
     switch (id)
     {
         case cmdUndo:
-            if (! studioShown && ! mixerShown)   // on the Stage, Undo is the Stage's own (Design/03-stage.md P6, R7), never the song's
-                about = "Take back the last thing done on the Stage: a move to another place, or a change of an instrument's picture or amp picture";
+            // (the Stage has nothing of its own to undo since its moves and pictures went: docs/stage-tabs-plan.md 7, keys)
+            if (! studioShown)
+                about = "Undo works in the Studio. What is set on the Stage is changed back where it was set";
 
-            if (! studioShown && ! mixerShown && engine.canUndoMove())   // (a move, a picture or an amp picture: whichever was last)
-            {
-                active = true;
-                name = engine.undoMoveName();
-            }
-            else if (! studioShown && ! mixerShown && engine.roomUndoBlocked())   // a room move that can't be taken back now (Design/09-rooms.md R2.8)
-            {
-                active = false;
-                name = "Can't undo the move";
-                about = "The band has changed since the move, or a take is running";
-            }
-            else
-            {
-                active = active && song.canUndo();
+            active = studioShown && song.canUndo();
 
-                if (song.canUndo())
-                    name = "Undo " + song.project().undo.getUndoDescription();
-            }
+            if (song.canUndo())
+                name = "Undo " + song.project().undo.getUndoDescription();
             break;
         case cmdRedo:           active = active && song.canRedo(); break;
-        case cmdChangeRoom:     active = ! recording && ! song.isCountingIn(); break;
         case cmdNewSong:
         case cmdRenameSong:     active = ! recording; break;
         case cmdCloseSong:      active = ! recording && song.songTabs().size() > 1; break;
         case cmdShowSongFiles:  active = song.project().folder() != File(); break;
-        case cmdStage:          ticked = ! mixerShown && ! studioShown; break;
-        case cmdMixer:          ticked = mixerShown; break;
+        case cmdStage:          ticked = ! studioShown; break;
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
         case cmdTrackEffects:   ticked = studioShown && studioView != nullptr && studioView->effects.isVisible(); active = studioShown && studioView != nullptr && studioView->effects.available(); break;
@@ -3352,7 +3000,6 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
             menu.addSubMenu ("Saved players", players);
         }
 
-        add ({ cmdChangeRoom });
 
        #if JUCE_WINDOWS
         // Windows: the Mac's Live Room > Quit is File > Exit, at the foot of File as in every Windows program
@@ -3439,12 +3086,7 @@ void MainComponent::menuItemSelected (int itemId, int)
         {
             const auto uid = saved.getReference (itemId - firstSavedPlayer).uid;
 
-            if (! engine.canAddPlayer())   // a full room: Add player's page says so, with the move (Design/09-rooms.md R4)
-            {
-                showMixer (false);
-                stage->showAddSaved (uid);
-            }
-            else if (auto* m = engine.addSavedMember (uid))
+            if (auto* m = engine.addSavedMember (uid))
             {
                 stage->select (m->id);
             }
@@ -3480,14 +3122,6 @@ bool MainComponent::perform (const InvocationInfo& info)
     if (row == nullptr)
         return false;
 
-    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: the last move to another place, picture or amp picture
-    {
-        if (engine.undoMove())
-            stage->refresh();
-
-        return true;
-    }
-
     if (row->studioOnly && ! studioShown)
         return true;
 
@@ -3505,11 +3139,10 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdRenameSong:     showStudio(); studioTab_().songs.startRename(); break;
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
-        case cmdAddPlayer:      showMixer (false); stage->showAddSheet(); break;
-        case cmdChangeRoom:     showMixer (false); stage->showRoomPicker(); break;
+        case cmdAddPlayer:      showStage(); stage->showAddSheet(); break;
 
-        case cmdStage:          showMixer (false); break;
-        case cmdMixer:          showMixer (true); break;
+        case cmdStage:          showStage(); break;
+        case cmdMixer:          showMixer (true); break;   // View > Main mix: the Stage on its Main mix tab
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
         case cmdAppearance:     showAppearance(); break;
@@ -3569,7 +3202,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdPrevScene:      engine.stepScene (-1); break;
         case cmdNextScene:      engine.stepScene (1); break;
         case cmdUpdateScene:    stage->updateScene(); break;
-        case cmdSaveScene:      showMixer (false); stage->saveNewScene(); break;
+        case cmdSaveScene:      showStage(); stage->saveNewScene(); break;
 
         case cmdSettings:       showSettingsMenu(); break;
         case cmdCredits:        showCredits(); break;
@@ -3770,15 +3403,3 @@ void MainComponent::showAudioSettings()
     options.launchAsync();
 }
 
-//==============================================================================
-bool StageView::stageTabsOn()
-{
-    // docs/stage-tabs-plan.md 3.3: asked once, at start. The player tabs unless LIVEROOM_STAGE=room (the old Stage, the
-    // fallback until step c removes it); the tests that were written for the old Stage ask for it (Tests/lr.py STAGE)
-    static const bool on = []
-    {
-        const auto wanted = SystemStats::getEnvironmentVariable ("LIVEROOM_STAGE", {});
-        return wanted != "room";
-    }();
-    return on;
-}

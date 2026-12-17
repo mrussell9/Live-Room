@@ -2,7 +2,7 @@
 # one silent test copy with its own data folder and an empty band. The amp sounds and cabs are made by
 # Tests/amp_models.py (random numbers; nothing downloaded). Nothing is heard: the copy is muted.
 #
-#   1. the page opens beside the sidebar: the strip, the chain of pages, the Amp page; no sounds yet (A6): the card,
+#   1. the page opens on the player's Plugins page: the strip, the chain of pages, the Amp page; no sounds yet (A6): the card,
 #      the chooser, the knobs in view and working, the sidebar's "No amp sound yet" and the plugin list's grey line
 #   2. dropping: what is said while files are dragged over (amp sounds, cabs, a .zip, anything else)
 #   3. the adding panel (A7): checked one by one, refusals in sentences, the name and the look, Add; the first sound
@@ -71,14 +71,6 @@ def run(*lines, timeout=60):
     raise Exception('the driver did not finish: %r' % (lines,))
 def do(line, wait=150): return run('do stagetab ' + line, 'wait %d' % wait)
 def page(i, line, wait=150): return do('amppage %d %s' % (i, line), wait)
-def room_amp(i):
-    """the built-in amp as the equipment room stands it for instrument i (the shipped catalogue): "nam_<head>_<cab>" """
-    f = DRIVE + '/pieces.json'
-    if os.path.exists(f): os.remove(f)
-    who = next(m['id'] for m in lr.get('/state')['members'] if any(r['id'] == i for r in m['rig']))
-    run('do engine pieces %s %s equipment %d %d' % (os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'Assets', 'stage', 'equipment')), f, who, i))
-    d = json.load(open(f))
-    return next((p['item'] for p in d.get('pieces', []) if p['spot'].endswith('.amp')), d.get('error', 'none'))
 
 def dump(i):
     f = DRIVE + '/page.json'
@@ -145,9 +137,6 @@ def until(fn, n=100):
         if v: return v
         time.sleep(0.1)
     return fn()
-def sidebar_text():
-    s = json.dumps(stage()['screen'])
-    return s
 
 def centre_checks(G, size):
     # the owner, 2026-12-12: the three and the chooser on the page's middle (the gear's) at every window size
@@ -177,7 +166,6 @@ def main():
     check('the page stands in the Stage beside the sidebar, live', p.get('live') is True, p)
     d = dump(G)
     check('it opens on the Amp page', d.get('page') == 'amp', d.get('page'))
-    check('with no sounds, the equipment room stands the plain head on the 2 x 12', room_amp(G) == 'nam_plain_2x12', room_amp(G))
     check('the pictures are there (page.json and the plates)', d.get('art') is True)
     check('no amp sound yet: the card says so (A6)', d.get('card') == 'No amp sound yet' and 'small file (.nam)' in d.get('cardText', '') and '.zip' in d.get('cardText', ''), (d.get('card'), d.get('cardText')))
     check('the card adds, and says what plays meanwhile', d.get('cardButtons') == 'Add amp sounds...' and 'you hear the guitar as it comes in' in d.get('cardFoot', ''), (d.get('cardButtons'), d.get('cardFoot')))
@@ -187,8 +175,6 @@ def main():
     card_bottom = None
     check('the strip has Gate and Output level, and Input level if the engine has it', knob(d, 'GATE') is not None and knob(d, 'OUTPUT LEVEL') is not None, [k['name'] for k in d['knobs']])
     say('        Input level knob: %s' % ('drawn (the engine has "input")' if d.get('inputKnob') else 'not drawn: the engine has no "input" parameter'))
-    s = sidebar_text()
-    check('the sidebar\'s Sound card says "No amp sound yet", not in orange', 'No amp sound yet' in s, '')
     shots(G, 'amp-empty')
     page(G, 'page cab'); d = dump(G)
     check('the Cab page, empty: No impulse response yet', d.get('card') == 'No impulse response yet' and d.get('cardButtons') == 'Add impulse responses...' and 'thin and fizzy' in d.get('cardText', ''), (d.get('card'), d.get('cardText')))
@@ -251,7 +237,6 @@ def main():
     page(G, 'page cab'); page(G, 'drop ' + made['cab']); settled_adding(G); page(G, 'adding look 0 4x12'); page(G, 'adding add', 400)
     a = until(lambda: ready(G)['cab']['id'] != '' and ready(G))
     check('the dropped cab is added and chosen', a and a['cab']['name'] == 'cab', a and a['cab'])
-    check('the equipment room stands the built-in amp in the looks chosen: the dark head on the 4 x 12', room_amp(G) == 'nam_dark_4x12', room_amp(G))
     d = dump(G)
     check('the Cab page: the 4 x 12, the microphone in its one position', d.get('plate') == 'cab_4x12' and d.get('dim') == 1.0 and d.get('chooser') == 'cab', (d.get('plate'), d.get('dim'), d.get('chooser')))
     shots(G, 'cab')
@@ -405,11 +390,9 @@ def main():
         def mdump():
             if os.path.exists(f): os.remove(f)
             run('do mixertab dump ' + f); return json.load(open(f))
-        opens = mdump().get('outputMenuOpens', 0)
-        page(G, 'press doublernote', 600); M = mdump()
-        # (counted, as Tests/one_home.py does for "No headphones chosen": a test copy's menu may close at once)
-        check('a click on the line: the Mixes tab on %s\'s mix, Hears through\'s menu opened (as "No headphones chosen" on a marker)' % WHO, M.get('mix') == P and M.get('outputMenuOpens', 0) == opens + 1, (M.get('mix'), P, opens, M.get('outputMenuOpens')))
-        run('do mixertab closemenu', 'wait 200'); back()
+        page(G, 'press doublernote', 600); T = stage()
+        check('a click on the line: %s\'s tab, its Output page (where Hears through is)' % WHO, T.get('tab') == P and T.get('section') == 'output', (T.get('tab'), T.get('section'), P))
+        back()
         page(G, 'press doubler'); D = dd()
         check('the Doubler off: no line (the player hears the plain guitar either way)', D.get('on') is False and D.get('note') == '', (D.get('on'), D.get('note')))
         page(G, 'press doubler')
@@ -496,8 +479,6 @@ def main():
     check('Save as a new preset writes the band\'s file', os.path.exists(folder + '/Crunch rhythm.xml'), os.listdir(folder) if os.path.isdir(folder) else folder)
     check('the amp is on it, unedited', ready(G)['preset'] == 'Crunch rhythm')
     page(G, 'knob Bass drag -40', 300); time.sleep(2.5)
-    s = sidebar_text()
-    check('a knob turned: the sidebar reads edited, and offers Save as a new preset...', 'Crunch rhythm, edited' in s and 'Save as a new preset...' in s, '')
     do('screen savepreset Lead', 400)
     check('a second preset, saved while the app runs, is listed at once (the list is read again)', os.path.exists(folder + '/Lead.xml') and ready(G)['preset'] == 'Lead')
     do('screen presetstep -1', 400); a = ready(G)
@@ -532,8 +513,6 @@ def main():
     d = dump(G)
     check('the page: the missing card, in orange, with Find the file... and Choose another sound', d.get('card', '').endswith(' is silent') and d.get('cardText') == 'The amp sound Crunch is not on this computer.' and d.get('cardButtons') == 'Find the file... | Choose another sound', (d.get('card'), d.get('cardText'), d.get('cardButtons')))
     check('the head at full (the card is warning enough), its knobs in view', d.get('dim') == 1.0 and knob(d, 'Gain') is not None)
-    s = sidebar_text()
-    check('the sidebar says it in the same words, with Find the file...', 'is silent: the amp sound Crunch is not on this computer.' in s and 'Find the file...' in s)
     shots(G, 'missing')
     page(G, 'find ' + made['a2b'], 800); d = dump(G)
     check('another file: "That is not Crunch..."', d.get('found') == "That is not Crunch. Choose Crunch's file, or another amp sound." and ready(G)['amp']['missing'], d.get('found'))

@@ -33,7 +33,6 @@ for _name in ('copy', 'copy2', 'copyfile', 'copytree', 'move'):
         return g
     setattr(shutil, _name, _wrap(getattr(shutil, _name)))
 SR = 48000
-STAGE = 'room'   # which Stage a copy shows (LIVEROOM_STAGE): 'room', the old one, or 'tabs', the player tabs (Design/10-player-tabs.md). A check sets lr.STAGE = 'tabs'
 BASE = None
 DRUMS = None
 
@@ -264,7 +263,6 @@ def start(wait_for_kit=True, args=(), room=BIG_ROOM):
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
-    env['LIVEROOM_STAGE'] = STAGE   # (docs/stage-tabs-plan.md 3.3: every check meets the Stage it was written for until it is rewritten)
     if room: env['LIVEROOM_TEST_ROOM'] = room
     else: env.pop('LIVEROOM_TEST_ROOM', None)
     started = []

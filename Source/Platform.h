@@ -51,10 +51,9 @@ bool pluginScreenAnyHasKeyboard();
 
 namespace platform
 {
-/** Where the app's pictures are: the folder that holds "stage", "stage-equipment" and "amp" as the build put them
-    there (CMakeLists.txt, cmake/mirror_folder.cmake). Mac: Contents/Resources in the app's bundle. Windows: a
-    Resources folder beside Live Room.exe. Whether a set is in it is for the caller to see (stage::artFolder,
-    amp::pageArtFolder: a set that is not there leaves its room plain). */
+/** Where the app's pictures are: the folder that holds "amp" as the build put it there (CMakeLists.txt,
+    cmake/mirror_folder.cmake). Mac: Contents/Resources in the app's bundle. Windows: a Resources folder beside
+    Live Room.exe. Whether a set is in it is for the caller to see (amp::pageArtFolder). */
 juce::File resourcesFolder();
 
 /** SHA-256 of those bytes, as 64 small hex letters. The room's password is kept as this (Remote.cpp), and every amp

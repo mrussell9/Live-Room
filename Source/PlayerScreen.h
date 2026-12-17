@@ -3,7 +3,6 @@
 #include "PlayerNeeds.h"
 #include "ChannelStrip.h"
 
-#include "GearRoom.h"
 #include "GearSidebar.h"
 #include "PluginPlace.h"
 
@@ -92,7 +91,6 @@ public:
     String presetQuestion;                        // (a test copy: the question asked last)
 
     std::unique_ptr<GearSidebar> sidebar;        // (the Stage sets its callbacks)
-    std::unique_ptr<GearRoom> gearRoom;
 
     void paint (Graphics&) override;
     void resized() override;
@@ -150,36 +148,4 @@ private:
     void layFold();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PlayerScreen)
-};
-
-//==============================================================================
-/** The band in one row under a player's screen: stripe, name, warning dot, M, meter. A click goes to that player. */
-class ThinStrip final : public Component
-{
-public:
-    explicit ThinStrip (Engine&);
-    ~ThinStrip() override;
-    static constexpr int height = 40;
-
-    void setPlayers (const Array<int>& playerIds, int firstOutside);   // in strip order; from firstOutside on they are not in the room (-1: all are)
-    void setSelected (int playerId);
-    void refresh();
-    void tick();
-    void paint (Graphics&) override;
-    void resized() override;
-    var describe() const;
-    bool press (int playerId, bool onMute);   // (a test copy)
-
-    std::function<void (int playerId)> onPlayer;
-    std::function<void (int playerId)> onContext;
-    std::function<Colour (const Member&)> colourOf;
-    std::function<String (int playerId)> warningOf;   // their first warning in words, or nothing
-
-private:
-    class Entry;
-    Engine& engine;
-    OwnedArray<Entry> entries;
-    int selected = 0, outsideFrom = -1;
-
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ThinStrip)
 };

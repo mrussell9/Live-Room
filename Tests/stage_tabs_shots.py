@@ -1,5 +1,5 @@
 # Pictures of the Stage as player tabs (Design/10-player-tabs.md), to compare with Design/mockups/img/player-tabs-*.png.
-# A silent test copy (Tests/lr.py, LIVEROOM_STAGE=tabs) of the made-up band of Tests/fixtures/stage_tabs_band.xml; never
+# A silent test copy (Tests/lr.py) of the made-up band of Tests/fixtures/stage_tabs_band.xml; never
 # the real app. Mike's electric plays through the built-in Neural Amp Modeler (the fixture's), so no third-party plugin
 # is needed. Pictures at 1440 x 900, and one at 1240 x 760.
 #   python3 Tests/stage_tabs_shots.py [picture folder]      (default Design/build/stage-tabs)
@@ -7,7 +7,6 @@ import json, os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-lr.STAGE = 'tabs'
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/Design/build/stage-tabs'
 DRIVE = lr.WORK + '/drive-stagetabs-shots'
 def run(*lines, timeout=60):

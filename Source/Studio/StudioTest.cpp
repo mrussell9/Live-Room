@@ -1,7 +1,6 @@
 #include "StudioView.h"
-#include "../StageArt.h"
+#include "../StagePlaces.h"
 #include "../Presets.h"
-#include "../Looks.h"
 
 /*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
 
@@ -40,7 +39,7 @@
                                     mix: mute <id> (a click on M), mutemenu <id> <0|1|2> (answers the M menu: 0 Escape), note <id>
                                     (a click on the state note), forgethint (the one-time Main mix pan line); and
                                     (MainComponent::testMixer) hover <x> <y>, unhover, windowkey <key> (a key as the whole window gets it)
-      do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey; warning <id> clicks
+      do stagetab <words>           the Stage tab (StageTabs::test), with the same hover, unhover and windowkey; warning <id> clicks
                                     a row's line ("Muted in your mix" opens that player's mix); standsat <player> [show | <place>]
                                     (Stands at's rows read, its menu shown, or a row chosen); sheet wish <place|none>
       do effects <words>            a track's effects panel: open <track> <effect>, show [off], dump <file.json>, turn <effect> <control> <0..1>, and (EffectsPanel::test)
@@ -53,21 +52,14 @@
                                     leftonly <id> (the channel's right side silent until it is next wired);
                                     places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
                                     places <file.json> (each player's station, notInRoom, kind; the undo; the last notice;
-                                    every instrument's amp picture as chosen and as the rooms draw it, looks::rigOf);
+                                    whether each instrument has an amp or No amp);
                                     the band's room (docs/rooms-plan.md; Engine.h): room <room id> (Engine::setRoom: a move, or a
                                     new band's choice), roomfit <room id> <file.json> (Engine::canSetRoom), addplayer <type>
                                     (Engine::addPlayer), addsaved <uid>, scenefit <scene> <file.json> (Engine::sceneFit), save
                                     (the band's file written now, Engine::save, not a few seconds after the change); the
                                     places dump has the room under "band", a scene refused for it under "roomRefusal", and the
                                     counts of Members, graph nodes and slots under "made";
-                                    amp pictures (Looks.h): look <instrument> <head|-> <cab|-> <board|-> (Engine::setAmpLook,
-                                    - for not chosen), ampshown <instrument> <on|off> (Engine::setAmpShown);
-                                    pieces <catalogue folder> <file.json> (the band laid out on that catalogue's spots by
-                                    stage::layout, StageArt.h: no picture is read or made, and no path may hold a space);
-                                    pieces <catalogue folder> <file.json> equipment <player> <instrument> (that player's gear
-                                    in an equipment room's catalogue, stage::layoutEquipment; instrument 0: the live one);
-                                    rooms <live catalogue> <equipment catalogue> <w> <h> <player> <file.json> (what the two
-                                    rooms' pictures cost together at w x h pixels, stage::measureRooms: no window)
+                                    (look, ampshown, pieces and rooms went with the rooms' pictures: docs/stage-tabs-plan.md c1)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -563,7 +555,7 @@ private:
             }
             else if (verb == "stagetab")
             {
-                // the Stage tab (StagePanel::test): select, live, mute, state, menu, warning, drag, scene, ..., dump <file.json>
+                // the Stage tab (StageTabs::test): tab, section, instrument, live, mute, knob, ..., dump <file.json>
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
                     StringArray rest (words);
@@ -698,19 +690,6 @@ private:
                 return "no such instrument: " + w[1] + "\n";
 
             lastMove = engine.setPicture (*m, w[2].getIntValue()) ? "changed" : "refused";
-        }
-        else if (verb == "look" || verb == "ampshown")
-        {
-            // look <instrument id> <head|-> <cab|-> <board|->: how its amp looks (Engine::setAmpLook; "-": not chosen);
-            // ampshown <instrument id> <on|off>: No amp, or an amp again (Engine::setAmpShown). The answer goes in the
-            // places dump as lastMove
-            auto* m = engine.find (w[1].getIntValue());
-
-            if (m == nullptr)
-                return "no such instrument: " + w[1] + "\n";
-
-            const auto word = [&w] (int i)   { return w[i] == "-" ? String() : w[i]; };
-            lastMove = (verb == "look" ? engine.setAmpLook (*m, word (2), word (3), word (4)) : engine.setAmpShown (*m, w[2] == "on")) ? "changed" : "refused";
         }
         else if (verb == "putback")
         {
@@ -889,18 +868,13 @@ private:
             }
 
             {
-                auto* amps = new DynamicObject();   // every instrument's amp picture, by id: as chosen, and as the rooms draw it
+                auto* amps = new DynamicObject();   // every instrument's amp, by id: an amp, or No amp
 
                 for (auto* m : engine.members)
                 {
                     auto* o = new DynamicObject();
-                    o->setProperty ("head", m->ampHead);
-                    o->setProperty ("cab", m->ampCab);
-                    o->setProperty ("board", m->ampBoard);
                     o->setProperty ("shown", m->amp != noAmp);
                     o->setProperty ("showsAmp", m->showsAmp());
-                    o->setProperty ("rig", looks::describe (looks::rigOf (*m)));
-                    o->setProperty ("rigIfShown", looks::describe (looks::rigIfShown (*m)));
                     amps->setProperty (String (m->id), var (o));
                 }
 
@@ -950,55 +924,6 @@ private:
             }
 
             File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
-            return {};
-        }
-        else if (verb == "rooms")
-        {
-            if (const auto wrong = stage::measureRooms (File (w[1]), File (w[2]), w[3].getIntValue(), w[4].getIntValue(), engine, w[5].getIntValue(), File (w[6])); wrong.isNotEmpty())
-                return wrong + "\n";
-
-            return {};
-        }
-        else if (verb == "pieces")
-        {
-            // pieces <catalogue folder> <file.json>: what stands on each spot for the band as it is (stage::layout);
-            // with "equipment <player> <instrument>" after it, that player's gear in the equipment room (layoutEquipment)
-            String error;
-            const auto equipment = w[3] == "equipment";
-            const auto catalogue = stage::Catalogue::read (File (w[1]), error, equipment ? stage::Room::equipment : stage::Room::live, &engine.room());
-            auto* root = new DynamicObject();
-            Array<var> pieces;
-
-            if (catalogue != nullptr)
-                for (auto& p : equipment ? stage::layoutEquipment (*catalogue, engine, w[4].getIntValue(), w[5].getIntValue())
-                                         : stage::layout (*catalogue, engine))
-                {
-                    auto* o = new DynamicObject();
-                    o->setProperty ("spot", p.spot);
-                    o->setProperty ("item", p.item);
-                    o->setProperty ("place", p.station);
-                    o->setProperty ("order", p.order);
-                    o->setProperty ("owner", p.ownerId);
-                    o->setProperty ("member", p.memberId);
-                    o->setProperty ("house", p.house);
-                    o->setProperty ("faded", p.faded);
-                    o->setProperty ("group", p.group);   // (a board and its loose pedals; a pedal's paint: docs/room-pedals-plan.md section 8)
-
-                    if (! p.paint.isTransparent())
-                    {
-                        o->setProperty ("paint", "#" + p.paint.toDisplayString (false));
-                        o->setProperty ("sheen", p.sheen);
-                    }
-
-                    if (auto* spot = catalogue->spot (p.spot))
-                        o->setProperty ("kind", spot->kind);
-
-                    pieces.add (var (o));
-                }
-
-            root->setProperty ("error", error);
-            root->setProperty ("pieces", pieces);
-            File (w[2]).replaceWithText (JSON::toString (var (root)));
             return {};
         }
         else if (verb == "dump")

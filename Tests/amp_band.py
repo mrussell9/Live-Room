@@ -37,7 +37,7 @@
 #      all six with Transpose on, and switched all the while: the graph's latency as it was, no more late blocks;
 #      the same with the Doubler on all six, switched and turned all the while
 #      and each with three pedals on its board, the band's room at its limit
-#  13. pictures of the guitarist's gear and of the plugin list with the amp chosen (looked at by hand: their paths are printed)
+#  13. pictures of the guitarist's Plugins page and of the plugin list with the amp chosen (looked at by hand: their paths are printed)
 #  14. the Credits window's text: the notices of NeuralAmpModelerCore, nlohmann/json and Eigen
 #
 #   python3 Tests/amp_band.py
@@ -931,11 +931,11 @@ def main():
     # (the whole window as the system draws it: the amp's own page is a native view, which a picture the app draws of itself leaves empty)
     if os.path.exists(SHOT): os.remove(SHOT)
     run('do tab stage', 'wait 800', 'do stagetab activate %d' % G, 'wait 2000', 'do stagetab screen plugin windowshot ' + SHOT, 'wait 600')
-    check('a picture of the guitarist\'s gear with the amp chosen was written (to be looked at)', os.path.exists(SHOT) and os.path.getsize(SHOT) > 10000, SHOT)
+    check('a picture of the guitarist\'s Plugins page with the amp chosen was written (to be looked at)', os.path.exists(SHOT) and os.path.getsize(SHOT) > 10000, SHOT)
     say('        ' + SHOT)
-    run('do stagetab screen gear press Change...', 'wait 1200', 'shot ' + SHOT.replace('.png', '-list.png'))
+    run('do stagetab list', 'wait 1200', 'shot ' + SHOT.replace('.png', '-list.png'))
     say('        ' + SHOT.replace('.png', '-list.png'))
-    run('do stagetab screen gear back', 'wait 300', 'do stagetab screen press back', 'wait 500', 'do tab studio', 'wait 300')
+    run('do stagetab screen gear back', 'wait 300', 'do tab studio', 'wait 300')
 
     say('\n== 14. Credits: the notices the built-in software\'s licences ask for')
     f = DRIVE + '/credits.txt'

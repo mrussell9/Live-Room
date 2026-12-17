@@ -21,8 +21,9 @@
 #     and draws the new card; a pedal at its limit (dimmed, working), one whose file could not be read, and one not
 #     on this computer (name and reason only);
 #  8. a narrow phone (320 x 568): My mix opened and Levels, nothing wider than the screen;
-#  9. the Tone King and Nolly Amp pages' pictures: the rooms' own, from /art/look/ (a stand-in description of each plugin,
-#     which a test copy does not have), arrived and on show.
+#  9. the Tone King and Nolly Amp pages with no picture: the rooms' pictures they showed went with the rooms
+#     (docs/stage-tabs-plan.md c1); the page still opens and fits (a stand-in description of each plugin, which a test
+#     copy does not have).
 #
 # A band of the check's own (lr.own_band): three players made here; the pedals are made-up files (Tests/amp_models.py).
 # Silent test copy, its own data folder; never the real app.   python3 Tests/phone_page.py
@@ -368,7 +369,7 @@ r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'tou
     check('nothing wider than a 320 px screen on My mix or Levels (%s, %s)' % (m.get('over'), a.get('over')), m.get('over') == 0 and a.get('over') == 0, (m.get('over'), a.get('over')))
     check('   and the one-output lines are still there', m.get('one', '').startswith('One output: pan is off.') and any(n.startswith('Not heard in your headphones') for n in a.get('notes', [])), (m.get('one'), a.get('notes')))
 
-    # ---- 9: the Tone King and Nolly Amp pages' pictures (docs/cleanup-old-stage.md 5.1 A: the rooms' own, from /art/look/)
+    # ---- 9: the Tone King and Nolly Amp pages: no picture since the rooms went (docs/stage-tabs-plan.md c1; they were the rooms' own, /art/look/)
     # Those plugins are not in a test copy (made-up bands, no real plugins), so the page is handed a stand-in description
     # of each, holding only the controls the picture follows, in place of /params and /values. The picture is Live Room's.
     # (A picture just arrived is not painted in an off-screen WebKit until something asks for a paint: the first snapshot
@@ -393,8 +394,8 @@ r.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'tou
              + probe('pic', PICTURE % json.dumps('.namp-stage img')) + shot('28-nolly-crunch-linked') + wait(0.5) + shot('28-nolly-crunch-linked'), 'nolly', '/art/look/nolly_crunch_crunch.png')):
         got = page(label, steps)
         pic = got.get('pic') or {}
-        check('   the picture is %s, it arrived and is on show, nothing wider than the screen (%s)' % (want, pic),
-              pic.get('src', '').split('?')[0] == want and pic.get('loaded') and pic.get('shown') and pic.get('over') == 0, pic)
+        check('   no picture is asked for or shown (it was %s), and nothing is wider than the screen' % want,
+              pic.get('src', '') == '' and not pic.get('shown') and pic.get('over') == 0, pic)
 
     say('pictures: ' + pg.SHOTS)
 finally:

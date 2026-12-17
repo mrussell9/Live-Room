@@ -1,13 +1,16 @@
 # The Stage as player tabs (Design/10-player-tabs.md; docs/stage-tabs-plan.md step a): the tab row, a player's chips
-# and four pages, the Main mix tab, and that each control lands where it says. A silent test copy (Tests/lr.py,
-# LIVEROOM_STAGE=tabs) of a made-up band shaped like the mock-up (Tests/fixtures/stage_tabs_band.xml); never the real
+# and four pages, the Main mix tab, and that each control lands where it says. Since step c1 also what the old Stage's
+# tests checked that still means something (Tests/stage_tab.py, stage_edges.py, stage_gear.py, stage_screen.py, folded
+# in): mute for everyone from the phone, live and standby, names, the tab's right-click menu, warnings and the "left out"
+# sign, the plugin place's states (its own window, missing, will not load), the phone adding and removing players while
+# a tab is open, and what survives a restart. A silent test copy (Tests/lr.py,
+# the only Stage since step c1) of a made-up band shaped like the mock-up (Tests/fixtures/stage_tabs_band.xml); never the real
 # app. Drives the Stage through `do stagetab ...` (StageTabs::test) and reads the band back from the copy's /state.
 #   python3 Tests/stage_tabs.py
 import json, os, shutil, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-lr.STAGE = 'tabs'
 DRIVE = lr.WORK + '/drive-stagetabs'
 fails = []
 def check(what, ok, detail=''):
@@ -194,10 +197,117 @@ try:
     do('remove %d now' % band[-1]['id'], 600)
     check('...removed again: the Main mix shows', len(state()['members']) == 4 and dump()['tab'] == 'main', (len(state()['members']), dump()['tab']))
 
+    print('== mute and live from the phone (one meaning everywhere)')
+    do('tab %d' % SAM, 400)
+    lr.cmd(a='mute', id=SAM, on=True, wait=0.5)
+    d = dump()
+    check('the phone mutes Sam\'s bass: his tab\'s Mute for everyone is on', rigs()[SAM]['muted'] and d['pageRowMute'], (rigs()[SAM]['muted'], d['pageRowMute']))
+    do('mute %d' % SAM, 400)
+    check('...and the Stage takes it back', not rigs()[SAM]['muted'] and not dump()['pageRowMute'])
+    do('tab %d' % MIKE, 400)
+    lr.cmd(a='live', owner=MIKE, id=ACOUSTIC, wait=0.6)
+    chips = {c['id']: c for c in dump()['instruments']}
+    check('the phone makes the acoustic live: its chip is live, the electric\'s on standby', chips[ACOUSTIC]['live'] and chips[MIKE]['standby'], chips)
+    do('standby %d' % ACOUSTIC, 500)
+    r = rigs()
+    check('Standby on the live acoustic: nothing of Mike\'s is live now', not r[ACOUSTIC]['live'] and not r[MIKE]['live'], (r[ACOUSTIC]['live'], r[MIKE]['live']))
+    do('live %d' % MIKE, 500); do('instrument %d' % MIKE, 300)
+    check('...and the electric is live again', rigs()[MIKE]['live'])
+
+    print('== names, and the right-click menus')
+    lr.cmd(a='renameMember', owner=SAM, name='Samuel', wait=0.6)
+    d = dump()
+    tab = next(t for t in d['tabs'] if t['id'] == SAM)
+    check('the phone renames Sam: his tab says SAMUEL', tab.get('name', '').lower() == 'samuel', tab)
+    lr.cmd(a='renameMember', owner=SAM, name='Sam', wait=0.6)
+    do('chipmenu %d' % MIKE, 200)
+    check('the live chip\'s menu: rename, put on standby, remove', dump()['menu'].split('|') == ['Rename...', 'Put on standby', 'Remove Mike...'], dump()['menu'])
+
+    print('== warnings and the sign')
+    d = dump()
+    warned = {t['id']: t['warning'] for t in d['tabs'] if isinstance(t['id'], int)}
+    check('Yash\'s tab and Ana\'s (keys with no plugin chosen) say what to fix', warned.get(YASH) == 'No plugin chosen' and warned.get(ANA) == 'No plugin chosen', warned)
+    do('tab %d' % YASH, 400)
+    d = dump()
+    check('...on Yash\'s tab the page with the problem is marked', any(s['warning'] for s in d['sections']), d['sections'])
+    w = window()
+    n = w.get('needs', {})
+    print('        the sign: %r; the list: %s' % (n.get('sign'), n.get('list')))
+    check('the sign over Record take says how many are left out, and the list says who and why', n.get('sign', '').endswith('left out') and any("Yash's drums will not be recorded" in t for t in n.get('list', [])), (n.get('sign'), n.get('list')))
+
+    print('== the plugin place')
+    do('tab %d' % MIKE, 300); do('section plugins', 500)
+    s0 = dump()['screen']
+    check('the electric\'s plugin is shown in its place', s0['state'] == 'plugin', s0['state'])
+    do('screen press window', 1500)
+    s0 = dump()['screen']
+    check('Own window: the place says where it is, with Bring it to the front and Show it here', s0['state'] == 'ownWindow' and [s0.get('message', {}).get('first'), s0.get('message', {}).get('second')] == ['Bring it to the front', 'Show it here'], s0.get('message'))
+    do('tab %d' % SAM, 400); do('tab %d' % MIKE, 400)
+    check('...going to another tab and back leaves it there', dump()['screen']['state'] == 'ownWindow')
+    do('screen press second', 900)
+    check('...Show it here brings it back', dump()['screen']['state'] == 'plugin', dump()['screen']['state'])
+
+    print('== the phone adds and removes players while a tab is open')
+    do('tab %d' % MIKE, 400)
+    n0 = len(state()['members'])
+    lr.cmd(a='addMember', type='bass', acoustic=False, wait=1.0)
+    d = dump(); band = state()['members']
+    check('the phone adds a player: a tab for them, Mike\'s tab stays open (%d -> %d)' % (n0, len(band)), len(band) == n0 + 1 and d['tab'] == MIKE and band[-1]['id'] in [t['id'] for t in d['tabs']], (len(band), d['tab']))
+    new = band[-1]['id']
+    lr.cmd(a='removeMember', owner=new, wait=1.0)
+    d = dump()
+    check('...and removes them: their tab goes, Mike\'s stays open', d['tab'] == MIKE and new not in [t['id'] for t in d['tabs']], (d['tab'], [t['id'] for t in d['tabs']]))
+    lr.cmd(a='addMember', type='keys', acoustic=False, wait=1.0)
+    new = state()['members'][-1]['id']
+    do('tab %d' % new, 400)
+    lr.cmd(a='removeMember', owner=new, wait=1.0)
+    d = dump()
+    check('the phone removes the player shown: the Main mix, and the line says who went (%r)' % d['said'], d['tab'] == 'main' and d['said'].endswith('is not in the band now.'), (d['tab'], d['said']))
+
+    print('== a restart keeps names, instruments, inputs and plugins')
+    before = {m['id']: (m['name'], [(r['id'], r['label'], r.get('input'), r.get('plugin'), r['live']) for r in m['rig']]) for m in state()['members']}
+    run('do engine save', 'wait 600')   # (written now: a copy stopped a moment after a change may not have saved it yet)
+    lr.stop(); time.sleep(1)
+    shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+    pid = lr.start(wait_for_kit=False); time.sleep(3)
+    run('do tab stage', 'size 1440 900', 'wait 800')
+    after = {m['id']: (m['name'], [(r['id'], r['label'], r.get('input'), r.get('plugin'), r['live']) for r in m['rig']]) for m in state()['members']}
+    check('the band after a restart is the band before it', after == before, (before, after))
+    d = dump()
+    check('...the Stage opens on the Main mix with a tab per player', d['tab'] == 'main' and [t['id'] for t in d['tabs']] == ['main', MIKE, SAM, YASH, ANA, 'addButton'], [t['id'] for t in d['tabs']])
+
     print('== 1240 wide')
     run('size 1240 760', 'wait 600')
     d = dump()
     check('at 1240 the tab row still holds every tab', len(d['tabs']) == 6 and d['tabs'][-1]['rect']['x'] + d['tabs'][-1]['rect']['w'] <= 1240, [t['rect'] for t in d['tabs']])
+finally:
+    lr.stop()
+
+print('== a plugin that is missing, and one that will not load')
+import xml.etree.ElementTree as ET
+f = lr.DATA + '/session.xml'; tree = ET.parse(f)
+broken = lr.WORK + '/failed/Broken Amp.vst3'; shutil.rmtree(lr.WORK + '/failed', ignore_errors=True); os.makedirs(broken)
+for m in tree.getroot().findall('Member'):
+    p = m.find('PLUGIN')
+    if p is None: continue
+    if int(m.get('id')) == MIKE: p.set('file', lr.WORK + '/failed/Gone Amp.vst3'); p.set('format', 'VST3'); p.set('name', 'Gone Amp')
+    if int(m.get('id')) == SAM:  p.set('file', broken); p.set('format', 'VST3'); p.set('name', 'Broken Amp')
+tree.write(f, encoding='UTF-8', xml_declaration=True)
+shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
+pid = lr.start(wait_for_kit=False); time.sleep(4)
+try:
+    run('do tab stage', 'size 1440 900', 'wait 600')
+    do('tab %d' % MIKE, 400); do('section plugins', 800)
+    s0 = dump()['screen']; print('        %s: %s' % (s0['state'], s0.get('message')))
+    check('missing: the place says whose sound is silent, and offers another', s0['state'] == 'missing' and s0.get('message', {}).get('title') == "Mike's electric is silent." and s0['message'].get('first') == 'Choose another...', s0.get('message'))
+    d = dump()
+    check('...and Mike\'s tab carries a warning', next(t for t in d['tabs'] if t['id'] == MIKE)['warning'] != '', d['tabs'])
+    do('tab %d' % SAM, 400); do('section plugins', 800)
+    s0 = dump()['screen']; print('        %s: %s' % (s0['state'], s0.get('message')))
+    check('will not load: Load it again, or another', s0['state'] in ('failed', 'missing') and s0.get('message', {}).get('title') == "Sam's bass is silent.", s0.get('message'))
+    if s0['state'] == 'failed':
+        do('screen press first', 2500)
+        check('...Load it again tries, and says the same when it fails again', dump()['screen']['state'] == 'failed')
 finally:
     lr.stop()
 

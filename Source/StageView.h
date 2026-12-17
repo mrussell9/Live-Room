@@ -4,18 +4,14 @@
 #include "PlayerNeeds.h"
 
 //==============================================================================
-/** WHAT THE WINDOW ASKS OF "THE STAGE TAB" (docs/stage-tabs-plan.md 3.2). Two Stages answer it until step c1: the room
-    (StagePanel.h) and the player tabs (StageTabs.h, Design/10-player-tabs.md). Which one is made is asked once, at start
-    (stageTabsOn); only one is ever constructed, so there is never a second plugin place.
+/** WHAT THE WINDOW ASKS OF "THE STAGE TAB" (docs/stage-tabs-plan.md 3.2), answered by the player tabs (StageTabs.h,
+    Design/10-player-tabs.md). The old room Stage that also answered it went with step c1.
 
     Everything here is message-thread only, as each Stage is. */
 class StageView : public Component
 {
 public:
     ~StageView() override = default;
-
-    /** Which Stage this copy shows: LIVEROOM_STAGE=tabs or room; with neither, the constant in StageTabs.cpp. */
-    static bool stageTabsOn();
 
     virtual void refresh() = 0;
     virtual void tick() = 0;
@@ -36,12 +32,6 @@ public:
     virtual void added (int memberId) = 0;
     virtual bool recordingNow() const = 0;
 
-    // only the old Stage has these: the room (gone with c1)
-    virtual void showRoomPicker()                          {}
-    virtual bool refusedSceneShown() const                 { return false; }
-    virtual void showAddSaved (const String&)              {}
-
-    // the new Stage's own (the window asks; the old one answers as it always did)
     virtual void showMix (int /*playerId*/, bool /*output*/) {}   // that player's tab (0: the Main mix) on Mix, or Output
     virtual int footerLeftWidth() const                    { return 0; }   // the footer's left part the Stage draws (0: no footer)
     virtual Rectangle<int> sceneBarArea() const            { return {}; }  // where the Stage's scene bar stands in the top bar

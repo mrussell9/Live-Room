@@ -1,7 +1,8 @@
-# The whole way, with the real plugins: the room, a player's gear, their plugin in Live Room's window, another player's, and
-# back (Design/03-stage.md revisions S and T). A silent test copy of the band with its own data folder (Tests/lr.py), never
-# the real app; nothing is recorded and no sound is played. The pieces have tests of their own: Tests/stage_gear.py (Gear),
-# Tests/stage_screen.py (the screen, with a placeholder), Tests/plugin_screen.py (the plugin's view). This one holds them together.
+# The whole way, with the real plugins, on the player tabs (Design/10-player-tabs.md; rewritten in docs/stage-tabs-plan.md
+# c1): the Main mix, a player's tab, their Plugins page with the plugin in Live Room's window, another player's, and back.
+# A silent test copy of a made-up band with its own data folder (Tests/lr.py), never the real app; nothing is recorded and
+# no sound is played. The pieces have tests of their own: Tests/stage_tabs.py (the tabs, with a placeholder),
+# Tests/plugin_screen.py (the plugin's view). This one holds them together. Skipped without the tests' plugin scan.
 # The files the plugins share with every other program on this Mac are compared before and after, and only read.
 #   python3 Tests/stage_journey.py [picture folder]      the pictures show makers' names: keep them out of git
 import glob, json, os, shutil, subprocess, sys, time
@@ -10,7 +11,6 @@ import lr
 
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else lr.REPO + '/build-art/handoff/journey'
 DRIVE = lr.WORK + '/drive-stagejourney'
-NEW_ROOM = lr.REPO + '/build-art/still-catalogue'
 fails = []
 def check(what, ok, detail=''):
     print(('ok    ' if ok else 'FAIL  ') + what + ((' | %s' % (detail,)) if detail != '' and not ok else '')); sys.stdout.flush()
@@ -49,11 +49,10 @@ def shared():
 if '<true/>' in subprocess.run('ioreg -n Root -d1 -a | grep -A1 CGSSessionScreenIsLocked', shell=True, capture_output=True, text=True).stdout:
     print('      (the screen is locked: the pictures may not show what the plugins draw)')
 os.makedirs(SHOTS, exist_ok=True)
-lr.made_up_band()
+lr.made_up_band(drums=True, real_plugins=True, guitar='Tone King Imperial MKII X', bass='Darkglass Ultimate')
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)
-if os.path.exists(NEW_ROOM + '/stage.json'): os.environ.setdefault('LIVEROOM_STAGE_ART', NEW_ROOM)   # (never a picture of the older room)
 before = shared()
 lr.start(wait_for_kit=False); time.sleep(3)
 try:
@@ -64,26 +63,31 @@ try:
     players = [(m['name'], next((r for r in m['rig'] if r['live'] and r.get('plugin')), None)) for m in lr.get('/state')['members']]
     players = [(name, r) for name, r in players if r]
     print('      the band: %s' % [(n, r['plugin']) for n, r in players])
-    check('it begins in the live room', not screen()['open']); shot('00-room')
+    def tabs():
+        f = DRIVE + '/tabs.json'
+        if os.path.exists(f): os.remove(f)
+        run('do stagetab dump ' + f); return json.load(open(f))
+    d = tabs()
+    check('it begins on the Main mix, no plugin in the window', d['tab'] == 'main' and not d['screen']['plugin'].get('live'), (d['tab'], d['screen']['plugin'])); shot('00-main-mix')
     for i, (name, r) in enumerate(players):
         print('== %s, %s' % (name, r['plugin']))
-        do('select %d' % r['id']); s = screen()
-        check('a click on %s: their gear, no plugin in the window' % name, s['view'] == 'gear' and s['arrived'] and not s['plugin'].get('live'), (s['view'], s['plugin'])); shot('%d1-gear' % (i + 1))
-        do('screen gear press open', 300); s = live(True)
-        check('Open plugin: the real %s is in the window' % r['plugin'], s['view'] == 'sound' and s['plugin'].get('live') and not s['plugin'].get('placeholder'), s['plugin'])
-        print('      tall: %r' % s.get('tall')); time.sleep(1.5); shot('%d2-sound' % (i + 1), True)
-        do('screen press back', 300); s = live(False)
-        check('Gear: the plugin is out of the window, the gear is back', s['view'] == 'gear' and not s['plugin'].get('live'), (s['view'], s['plugin'])); shot('%d3-gear-again' % (i + 1))
-        do('screen press back', 1200); check('Live room: back', not screen()['open'])
-    print('== straight to the plugin, and from player to player')
-    do('activate %d' % players[0][1]['id'], 300); s = live(True)
-    check('a double-click: straight to the plugin', s['view'] == 'sound' and s['plugin'].get('live'), s['plugin'])
+        owner = next(m['id'] for m in lr.get('/state')['members'] if m['name'] == name)
+        do('tab %d' % owner); do('section input', 300); d = tabs()   # (a tab opens on the page last shown: Input asked for here)
+        check('%s\'s tab: on Input, no plugin in the window' % name, d['tab'] == owner and d['section'] == 'input' and not d['screen']['plugin'].get('live'), (d['tab'], d['section'], d['screen']['plugin'])); shot('%d1-input' % (i + 1))
+        do('section plugins', 300); s = live(True)
+        check('Plugins: the real %s is in the window' % r['plugin'], s['plugin'].get('live') and not s['plugin'].get('placeholder'), s['plugin'])
+        print('      tall: %r' % s.get('tall')); time.sleep(1.5); shot('%d2-plugin' % (i + 1), True)
+        do('section mix', 300); s = live(False)
+        check('Mix: the plugin is out of the window', not s['plugin'].get('live'), s['plugin']); shot('%d3-mix' % (i + 1))
+    print('== from player to player on Plugins')
+    first = next(m['id'] for m in lr.get('/state')['members'] if m['name'] == players[0][0])
+    do('tab %d' % first, 300); do('section plugins', 300); s = live(True)
+    check('back on the first player\'s Plugins: the plugin in the window', s['plugin'].get('live'), s['plugin'])
     for name, r in players[1:]:
-        do('screen thin %d' % next(m['id'] for m in lr.get('/state')['members'] if m['name'] == name), 1200); s = live(True)
-        check('the strip: %s, still Sound' % name, s['view'] == 'sound' and s['shown'] == r['id'] and s['plugin'].get('live'), (s['view'], s['shown'], s['plugin']))
-    do('key escape', 900); check('Escape from the plugin: the gear (one level up, U2)', screen()['view'] == 'gear' and screen()['open'], screen()['view'])
-    do('key escape', 1200); s = screen()
-    check('Escape again: the live room, no plugin left in the window', not s['open'] and not s['plugin'].get('live'), s['plugin']); shot('90-room-again')
+        do('tab %d' % next(m['id'] for m in lr.get('/state')['members'] if m['name'] == name), 1200); s = live(True)
+        check('%s\'s tab: still Plugins, their plugin live' % name, tabs()['section'] == 'plugins' and s['shown'] == r['id'] and s['plugin'].get('live'), (s['shown'], s['plugin']))
+    do('tab main', 1200); s = screen()
+    check('the Main mix: no plugin left in the window', not s['plugin'].get('live'), s['plugin']); shot('90-main-mix-again')
 finally:
     lr.stop()
 time.sleep(1); after = shared()

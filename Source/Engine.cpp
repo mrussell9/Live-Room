@@ -6,7 +6,6 @@
 #include "Amp.h"
 #include "AmpPage.h"
 #include "PlayerNeeds.h"
-#include "Looks.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -835,13 +834,6 @@ Engine::Engine()
         host.inputName = [this, memberOf] (amp::Processor& p) { auto* m = memberOf (p); return m != nullptr && m->inputChannel >= 0 ? inputName (m->inputChannel) : String ("your input"); };
         host.recording = [this] { return ! pluginChangesAllowed(); };
         host.changed = [this] (amp::Processor&) { touch(); };
-        host.gearLook = [this, memberOf] (amp::Processor& p)
-        {
-            auto* m = memberOf (p);
-            auto* owner = m != nullptr ? (m->ownerId != 0 ? find (m->ownerId) : m) : nullptr;
-            return m != nullptr && owner != nullptr && (m->ampHead.isNotEmpty() || m->ampCab.isNotEmpty())
-                 ? owner->name + "'s amp picture is chosen in Gear, so the room shows that." : String();
-        };
     }
 
     auto format = std::make_unique<VST3PluginFormat>();
@@ -1518,14 +1510,14 @@ bool Engine::canUndoMove() const
         return true;
     }
 
-    if (last.pictureTo >= 0 || last.ampStep)   // a picture, or an amp picture: while the instrument is here and still looks as that step left it
+    if (last.pictureTo >= 0)   // a picture: while the instrument is here and still looks as that step left it
     {
         if (! pluginChangesAllowed())
-            return false;   // (not during a take, as setPicture and setAmpLook themselves: the sidebar's one rule has no back door)
+            return false;   // (not during a take, as setPicture itself)
 
         for (auto* m : members)
             if (m->uid == last.uid)
-                return last.ampStep ? AmpPicture::of (*m) == last.ampTo : m->model == last.pictureTo;
+                return m->model == last.pictureTo;
 
         return false;
     }
@@ -1567,9 +1559,8 @@ String Engine::undoMoveName() const
             return "Undo move to the " + to->name;
 
     for (auto* m : members)
-        if ((last.pictureTo >= 0 || last.ampStep) ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
-            return last.ampStep ? "Undo amp picture of " + instrumentName (*m)   // (Design/03-stage.md V2: the row's own words)
-                 : last.pictureTo >= 0 ? "Undo picture of " + (m->label.isNotEmpty() ? m->label : m->name) : "Undo move " + m->name;
+        if (last.pictureTo >= 0 ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
+            return last.pictureTo >= 0 ? "Undo picture of " + (m->label.isNotEmpty() ? m->label : m->name) : "Undo move " + m->name;
 
     return {};
 }
@@ -1607,29 +1598,6 @@ bool Engine::undoMove()
 
         seatedOnce = false;   // (put back on purpose: nothing to say)
         seatEveryone();       // (a place a player can no longer stand at, after a change of kind, gives the order)
-        dirty = true;
-        sendChangeMessage();
-        return true;
-    }
-
-    if (last.ampStep)
-    {
-        for (auto* m : members)
-            if (m->uid == last.uid)
-            {
-                const auto shownChanges = m->amp != last.ampFrom.amp;
-                m->ampHead = last.ampFrom.head;
-                m->ampCab = last.ampFrom.cab;
-                m->ampBoard = last.ampFrom.board;
-                m->amp = last.ampFrom.amp;
-
-                if (shownChanges)
-                {
-                    touch();   // (as setAmpShown)
-                    return true;
-                }
-            }
-
         dirty = true;
         sendChangeMessage();
         return true;
@@ -1689,52 +1657,6 @@ bool Engine::setPicture (Member& instrument, int model)
     return true;
 }
 
-void Engine::addAmpStep (const Member& instrument, const AmpPicture& from)
-{
-    StationMove step;
-    step.uid = instrument.uid;
-    step.ampStep = true;
-    step.ampFrom = from;
-    step.ampTo = AmpPicture::of (instrument);
-    moveUndo.push_back (step);
-
-    if (moveUndo.size() > 50)
-        moveUndo.erase (moveUndo.begin());
-}
-
-bool Engine::setAmpLook (Member& instrument, const String& head, const String& cab, const String& board)
-{
-    if ((instrument.type != InstrumentType::guitar && instrument.type != InstrumentType::bass) || ! looks::known (head, cab, board))
-        return false;
-
-    if ((head == instrument.ampHead && cab == instrument.ampCab && board == instrument.ampBoard) || ! pluginChangesAllowed())
-        return false;
-
-    const auto from = AmpPicture::of (instrument);
-    instrument.ampHead = head;
-    instrument.ampCab = cab;
-    instrument.ampBoard = board;
-    addAmpStep (instrument, from);
-    dirty = true;      // (no touch: only a picture, as setStation and setPicture. No gain, send, slot or node depends on it)
-    sendChangeMessage();
-    return true;
-}
-
-bool Engine::setAmpShown (Member& instrument, bool shown)
-{
-    if (instrument.type != InstrumentType::guitar && instrument.type != InstrumentType::bass)
-        return false;
-
-    if (shown == (instrument.amp != noAmp) || ! pluginChangesAllowed())
-        return false;
-
-    const auto from = AmpPicture::of (instrument);
-    instrument.amp = shown ? 0 : noAmp;
-    addAmpStep (instrument, from);
-    touch();           // (what a direct write of Member::amp was always followed by; the band is marked changed and the Stage told)
-    return true;
-}
-
 String Engine::wouldStandAt (InstrumentType type, const String& wish) const
 {
     Array<Member*> players;
@@ -1779,7 +1701,9 @@ int Engine::playerCount() const
 
 bool Engine::canAddPlayer() const
 {
-    return room().most <= 0 || playerCount() < room().most;
+    // (the rooms' limit on players is switched off: the rooms went from the Stage, docs/stage-tabs-plan.md c1. The
+    //  engine part of the rooms goes in step c2. The 8-mix limit is the mixes' own and stays.)
+    return true;
 }
 
 const stage::Plan* Engine::biggerRoom() const
@@ -2610,9 +2534,6 @@ void Engine::clearPlugin (Member& m)
     m.arrivedState.reset();
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
-    m.nollySource = nullptr;   // its parameters are about to go away
-    m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
-    m.darkglassPedalParam = m.darkglassCabParam = nullptr;
 
     if (m.pluginNode != nullptr)
     {
@@ -3698,76 +3619,6 @@ String Engine::describeLevels() const
                 << String (limiterDb, 1) << " dB,  connections: " << (int) graph.getConnections().size();
 }
 
-void Engine::followPluginAmps()
-{
-    auto changed = false;
-
-    for (auto* m : members)
-    {
-        auto* p = (m->followsNolly() || m->followsDarkglass()) ? m->processor() : nullptr;
-
-        if (p != m->nollySource)   // a different plugin instance (or none): look its parameters up afresh
-        {
-            m->nollySource = p;
-            m->nollyAmpParam = m->nollyCabParam = m->nollyLinkParam = nullptr;
-            m->darkglassPedalParam = m->darkglassCabParam = nullptr;
-
-            if (p != nullptr && m->followsDarkglass())
-                for (auto* parameter : p->getParameters())
-                {
-                    const auto name = parameter->getName (64);
-
-                    if (name == "Preamp Model")    m->darkglassPedalParam = parameter;
-                    else if (name == "Cab Type")   m->darkglassCabParam = parameter;
-                }
-
-            if (p != nullptr && m->followsNolly())
-            {
-                for (auto* parameter : p->getParameters())
-                {
-                    const auto name = parameter->getName (64);
-
-                    if (name == "Amp Type")                    m->nollyAmpParam = parameter;
-                    else if (name == "Cab Type (Unlinked)")    m->nollyCabParam = parameter;
-                    else if (name == "Amp/Cab Linked")         m->nollyLinkParam = parameter;
-                }
-            }
-        }
-
-        if (m->darkglassPedalParam != nullptr || m->darkglassCabParam != nullptr)
-        {
-            const auto pedal = m->darkglassPedalParam != nullptr && m->darkglassPedalParam->getValue() > 0.5f ? 1 : 0;
-            const auto cab = m->darkglassCabParam != nullptr && m->darkglassCabParam->getValue() > 0.5f ? 1 : 0;
-
-            if (pedal != m->darkglassPedal || cab != m->darkglassCab)
-            {
-                m->darkglassPedal = pedal;
-                m->darkglassCab = cab;
-                changed = true;
-            }
-        }
-
-        if (m->nollyAmpParam == nullptr)
-            continue;
-
-        const auto head = jlimit (0, 3, roundToInt (m->nollyAmpParam->getValue() * 3.0f));
-        // Despite its name, the plugin's "Amp/Cab Linked" parameter is at its low setting when the cab follows
-        // the amp, and at its high setting when the cab is chosen separately.
-        const auto linked = m->nollyLinkParam == nullptr || m->nollyLinkParam->getValue() < 0.5f;
-        const auto cab = linked || m->nollyCabParam == nullptr ? head : jlimit (0, 3, roundToInt (m->nollyCabParam->getValue() * 3.0f));
-
-        if (head != m->nollyHead || cab != m->nollyCab)
-        {
-            m->nollyHead = head;
-            m->nollyCab = cab;
-            changed = true;
-        }
-    }
-
-    if (changed)
-        sendChangeMessage();
-}
-
 void Engine::updateMeters()
 {
     auto* out = static_cast<MasterProcessor*> (master->getProcessor());
@@ -3979,15 +3830,8 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         }
     }
 
-    // How its amp looks in the rooms (Member::ampHead; docs/amp-looks-plan.md section 4): the player's, so with a whole
-    // band and a saved player and not with a scene. Each written only when chosen: a band from before loads unchanged,
-    // and one in which nobody has chosen is written as it always was.
-    if (withVelocityCurves)
-    {
-        if (m.ampHead.isNotEmpty())    e->setAttribute ("ampHead", m.ampHead);
-        if (m.ampCab.isNotEmpty())     e->setAttribute ("ampCab", m.ampCab);
-        if (m.ampBoard.isNotEmpty())   e->setAttribute ("ampBoard", m.ampBoard);
-    }
+    // (ampHead, ampCab and ampBoard, how an amp looked in the rooms, are no longer written: they went with the rooms,
+    //  docs/stage-tabs-plan.md c1. A band file that has them still opens: they are passed over.)
 
     // Their velocity curves: one element for each different curve, with the notes that have it.
     //   <Velocity notes="38 40 37" points="0,0 0.5,0.25 1,1"/>
@@ -4177,21 +4021,7 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
                         send->getBoolAttribute ("muted") };
     }
 
-    // How its amp looks: not from a scene (recalling one leaves every instrument's amp picture as it is). Absent, or a
-    // word this build does not know (each part by itself), or on anything but a guitar or bass: not chosen.
-    if (withVelocityCurves)
-    {
-        const auto stringed = m.type == InstrumentType::guitar || m.type == InstrumentType::bass;
-        const auto word = [&e, stringed] (const char* name, const StringArray& choices)
-        {
-            const auto saved = e.getStringAttribute (name);
-            return stringed && choices.contains (saved) ? saved : String();
-        };
-
-        m.ampHead = word ("ampHead", amp::headLooks());
-        m.ampCab = word ("ampCab", amp::cabLooks());
-        m.ampBoard = word ("ampBoard", looks::boardChoices());
-    }
+    // (ampHead, ampCab and ampBoard in an older band file: how its amp looked in the rooms, which are gone. Passed over.)
 
     if (withVelocityCurves)   // (not from a scene: recalling one leaves the member's curves as they are)
     {
@@ -4529,15 +4359,7 @@ String Engine::sceneRefusal (int index, bool& forRoom) const
     if (const auto why = pluginChangesAllowed() ? String() : sceneRefusedByTake (*scene); why.isNotEmpty())
         return why;
 
-    // At any time: a scene with more players than the band's room holds is refused whole, before anything is touched
-    // (docs/rooms-plan.md 7.4; the words are Design/09-rooms.md R5's). The Big room refuses none.
-    if (const auto fit = sceneFit (index); ! fit.fits())
-    {
-        forRoom = true;
-        return "Can't switch to " + scene->name + ": it was saved with " + String (fit.players) + " players, and the " + room().name
-             + " holds " + (fit.most == 1 ? String ("one player") : String (fit.most)) + ".";
-    }
-
+    // (a scene is no longer refused for the room: the rooms went from the Stage, docs/stage-tabs-plan.md c1)
     return {};
 }
 

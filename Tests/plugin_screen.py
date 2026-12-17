@@ -1,5 +1,6 @@
-# A player's real plugin inside Live Room's window (Source/PluginScreen.h; the screen around it is PlayerScreen,
-# Tests/stage_screen.py). A silent test copy with its own data folder and a band made here: two guitars (Tone King,
+# A player's real plugin inside Live Room's window (Source/PluginScreen.h; the screen around it is PlayerScreen, on
+# a player's Plugins page of the Stage's tabs, Source/StageTabs.cpp; since 2026-12-17 the Main mix tab is where
+# "no player shown" is, as the live room was). A silent test copy with its own data folder and a band made here: two guitars (Tone King,
 # Nolly), a bass (Darkglass), drums (Superior Drummer 3) and a third guitar (Tone King), so that five plugins want
 # the two kept views. Never the real app, no input, nothing heard.
 #   python3 Tests/plugin_screen.py [--out folder] [--only a,b,...]
@@ -116,7 +117,8 @@ try:
     check('the band: five players, each with a plugin running', all(r.get('plugin') and not r.get('error') for r in rigs().values()) and len(rigs()) == 5, {i: r.get('plugin') for i, r in rigs().items()})
     run('do tab stage', 'size 1440 900', 'wait 600')
     say('the Mac is at its lock screen: %s. The copy is silent and has no inputs.' % locked())
-    check('the live room: no plugin anywhere in the window', not screen()['visible'] and phone_shot(G1) == 404)
+    s0 = screen(); shot0 = phone_shot(G1)
+    check('the Main mix tab: no plugin anywhere in the window', not s0['visible'] and shot0 == 404, (s0['visible'], shot0 if not isinstance(shot0, bytes) else len(shot0)))
 
     if 'show' in PARTS:
         say('\n== a player opened: the real plugin under the header')
@@ -173,7 +175,11 @@ try:
         check('...Superior Drummer: cut off at %s of 1190x805' % R(p['bounds']), p['live'] and not p['wholeFits'], p['bounds'])
         picture('04-sd3-1240x660')
         run('size 1920 1080', 'wait 200'); p = live(seconds=4)
-        check('1920 x 1080: Superior Drummer whole, at its own size, centred (%s in %dx%d)' % (R(p['bounds']), p['area']['w'], p['area']['h']), p['live'] and p['wholeFits'] and (p['bounds']['w'], p['bounds']['h']) == (1190, 805) and centred(p), (p['bounds'], p['area']))
+        # (on the tabs the Plugins page is the window less the tab row, the page row and the footer: at 1080 it is
+        #  shorter than Superior Drummer's 805, so it is whole across, centred, and cut off below)
+        whole = p['area']['h'] >= 805
+        check('1920 x 1080: Superior Drummer at its own size, centred across, %s (%s in %dx%d)' % ('whole' if whole else 'cut off below only', R(p['bounds']), p['area']['w'], p['area']['h']),
+              p['live'] and p['bounds']['w'] == 1190 and p['wholeFits'] == whole and centred(p), (p['bounds'], p['area']))
         picture('04-sd3-1920x1080')
         run('size 1440 900', 'wait 200'); live(seconds=4)
 
@@ -197,15 +203,15 @@ try:
         check('the net was never needed', p['netCovers'] == 0, p['netCovers'])
 
     if 'back' in PARTS:
-        say('\n== back to the live room, and in again')
+        say('\n== to the Main mix tab, and in again')
         do('activate %d' % G2, 200); live()
-        run('do stagetab key escape', 'wait 600', 'do stagetab key escape', 'wait 900'); d = dump(); p = d['screen']['plugin']   # (the plugin, then the gear: one level each, U2)
-        check('the live room: no plugin view in the window, nobody shown, the views kept hidden (%d)' % len(p['kept']), not d['screen']['visible'] and not p['live'] and not p['hostShowing'] and p['member'] == 0 and all(not k['visible'] for k in p['kept']), p)
+        do('tab main', 900); d = dump(); p = d['screen']['plugin']
+        check('the Main mix tab: no plugin view in the window, nobody shown, the views kept hidden (%d)' % len(p['kept']), not d['screen']['visible'] and not p['live'] and not p['hostShowing'] and p['hostViewsVisible'] == 0, p)   # (the tabs keep the last player in the screen, behind the hidden page: no plugin's view is on screen)
         check('...a phone finds no plugin showing', phone_shot(G2) == 404)
         do('activate %d' % G2, 60); p0 = plug(); p = live()
         check('in again: the picture slides in (%s, not live), then the kept view (%.0f ms, not made again)' % (p0['state'], p['showMs']), p0['state'] == 'ready' and p['live'] and p['makeMs'] == 0, (p0['live'], p['makeMs']))
-        run('do tab mixer', 'wait 500'); gone = phone_shot(G2)   # (asking the Stage for its state would bring the Stage back: a phone's picture says whether the view shows)
-        check('another tab: the plugin\'s view is out of the window', gone == 404, gone if not isinstance(gone, bytes) else len(gone))
+        run('do tab studio', 'wait 500'); gone = phone_shot(G2)   # (asking the Stage for its state would bring the Stage back: a phone's picture says whether the view shows)
+        check('the Studio: the plugin\'s view is out of the window', gone == 404, gone if not isinstance(gone, bytes) else len(gone))
         run('do tab stage', 'wait 300'); p = live()
         check('...and back on the Stage it returns', p['live'], p)
 
@@ -302,34 +308,14 @@ try:
         words('keyboard', 200); words('clearkeys', 100); words('key 2 cmd', 700); d = dump()
         say('        after Cmd 2: handed on %r, dropped %r, live %s, showing %s' % (d['screen']['plugin']['keysHandedOn'], d['screen']['plugin']['keysDropped'], d['screen']['plugin']['live'], d['screen']['plugin']['showing']))
         if cmdWorksHere:
-            check('Cmd 2 goes to the Mixes tab; the plugin\'s view leaves and the keyboard is Live Room\'s again (%s)' % d['screen']['plugin']['keyboard'], not d['screen']['plugin']['live'] and d['screen']['plugin']['keyboard'].endswith('live room'), d['screen']['plugin']['keyboard'])
+            check('Cmd 2 goes to the Main mix tab; the plugin\'s view leaves and the keyboard is Live Room\'s again (%s)' % d['screen']['plugin']['keyboard'], not d['screen']['plugin']['live'] and d['screen']['plugin']['keyboard'].endswith('live room'), d['screen']['plugin']['keyboard'])
             words('key 1 cmd', 700); p = live(); check('...Cmd 1: back on the Stage with the plugin', p['live'])
-            # Cmd Z, of which the Stage has one of its own (it takes back the last move or picture), with the keyboard
-            # in the plugin: the main window may not act on it before the plugin has had it (MainComponent::keyPressed
-            # answers no while a plugin has the keyboard), and the menu bar gets it once at most. Two picture steps
-            # are made first: if Live Room acted on the key twice, both would be gone.
-            def engine(*lines):
-                f = DRIVE + '/places.json'
-                if os.path.exists(f): os.remove(f)
-                run(*(['do engine ' + l for l in lines] + ['do engine places ' + f])); return json.load(open(f))
-            first = engine()['pictures'][str(G1)]; others = [m for m in (0, 1, 2, 3) if m != first]; steps = []
-            for m in others:
-                if len(steps) < 2 and engine('picture %d %d' % (G1, m))['lastMove'] == 'changed': steps.append(m)
-            if len(steps) == 2:
-                do('activate %d' % G1, 200); live(); words('keyboard', 300); k = keyboard(); words('clearkeys', 100)
-                words('key z cmd', 800); e = engine(); p = plug(); now = e['pictures'][str(G1)]
-                say('        Cmd Z with the keyboard in the plugin (%s): the guitar\'s picture %d, then %d, then %d, now %d; Undo is %r; the host component handed on %r and dropped %r'
-                    % (k, first, steps[0], steps[1], now, e['undoName'], p['keysHandedOn'], p['keysDropped']))
-                check('Cmd Z with the keyboard in a plugin is acted on by Live Room once at most (the picture is the last one, or the one before if the plugin left the key to the menu bar; never the first), and the host component neither hands it on nor swallows it',
-                      k.endswith('plugin') and now in (steps[1], steps[0]) and p['keysHandedOn'] == '' and p['keysDropped'] == '', (k, now, steps, p['keysHandedOn'], p['keysDropped']))
-                say('        %s' % ('Tone King took Cmd Z itself, or nobody did: Live Room\'s picture step is still there' if now == steps[1] else 'Tone King left Cmd Z alone and the menu bar\'s Undo took back one picture step'))
-                do('select none', 400); do('activate %d' % G1, 200); live()
-            else:
-                say('        NOT CHECKED: Cmd Z with the keyboard in a plugin (two picture steps could not be made: %s)' % steps)
+            # (Cmd Z with the keyboard in a plugin was checked here against the Stage's own undo of moves and pictures;
+            #  the Stage has no undo since the rooms went, 2026-12-17, so there is nothing of Live Room's for it to act on)
         else:
             say('        NOT CHECKED: Command shortcuts with the keyboard in a plugin (Cmd 2 to another tab, Cmd Z once at most). A Command key sent this way reaches the app only while the copy is the app in front (not when the Mac is locked, and not behind another app: this test never brings its copy to the front by itself); run this part with the copy in front, and press Cmd 2 and Cmd Z by hand with a plugin clicked.')
-        words('keyboard', 200); words('key escape', 600); words('key escape', 900); d = dump(); k = d['screen']['plugin']['keyboard']
-        check('Escape, which Tone King leaves alone, goes back to the live room; the keyboard is Live Room\'s (%s)' % k, not d['screen']['visible'] and k.endswith('live room'), (d['screen']['visible'], k))
+        words('keyboard', 200); words('key escape', 600); d = dump(); k = d['screen']['plugin']['keyboard']
+        check('Escape, which Tone King leaves alone, is handed on and does nothing on the tabs; the plugin stays (%s)' % k, d['screen']['visible'] and d['tab'] == G1, (d['screen']['visible'], k))
         # (each of the two is a check only if the keyboard really was in the plugin just before)
         # (the view may leave for a moment after it first shows, while its place settles: asked again until it has the keyboard)
         do('activate %d' % G1, 200)
@@ -342,7 +328,7 @@ try:
         into = words('keyboard', 200); k1 = keyboard(); words('cover test', 200); k = keyboard(); words('uncover test', 200); live()
         check('...and before it is covered (%s, then %s)' % (k1, k), into and k1.endswith('plugin') and k.endswith('live room'), (into, k1, k))
 
-    run('do stagetab select none', 'wait 600')
+    run('do stagetab tab main', 'wait 600')
     check('the copy is alive at the end', alive(pid))
     watching[0] = False; st = lr.get('/state')['studio']
     say('        sound while this ran (muted, the Mac\'s own speakers): %s blocks, %s late, slowest %.1f ms, mean %.2f ms; device underruns %s. Meanwhile on the Mac: %s'

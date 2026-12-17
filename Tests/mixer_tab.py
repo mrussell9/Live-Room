@@ -15,7 +15,6 @@ import json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-lr.STAGE = 'tabs'
 
 DRIVE = lr.WORK + '/drive-tab'
 failures = []

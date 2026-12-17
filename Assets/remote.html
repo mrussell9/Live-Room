@@ -123,24 +123,6 @@
   .windot.go { animation:windot .5s ease-out; }
   @keyframes windot { from { opacity:.9; transform:scale(.4); } to { opacity:0; transform:scale(1.2); } }
   .m-analyse { background:var(--on, var(--accent)); color:#fff; font-weight:600; }
-  /* How it looks (picture only): the card's Amp picture row and its sheet (Design/04-mixer-and-phone.md 2.6) */
-  .field.looks { flex-wrap:wrap; gap:4px; }
-  .field.looks label { flex:0 0 100%; }
-  .lookwell { flex:1; min-width:0; display:flex; align-items:center; gap:8px; text-align:left; background:#262a33; border:1px solid var(--line); border-radius:10px; min-height:42px; padding:0 10px; font-size:15px; }
-  .lookwell img { width:40px; height:30px; object-fit:contain; flex:none; }
-  .lookwell span { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .lookwell u { flex:none; font-size:14px; text-underline-offset:3px; }
-  .looksheet .dis, .lookwell.dis { opacity:.4; }
-  .looksheet .looksub { color:var(--dim); font-size:14px; margin:10px 0 8px; }
-  .looksheet .looksub.warn { color:var(--text); }
-  .lookpic { background:var(--card); border-radius:14px; min-height:170px; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--dim); font-size:15px; padding:10px 18px; }
-  .lookpic img { height:150px; max-width:100%; object-fit:contain; }
-  .looksheet h2 { margin:18px 0 8px; }
-  .looksheet .seg { flex-wrap:nowrap; margin-top:0; }
-  .looksheet .seg button { min-width:0; padding:0 4px; }
-  .looksheet p.hint { margin:8px 0 0; font-size:13px; }
-  .looksheet button.wide { margin-top:14px; }
-  .looksheet button.wide.on { background:var(--accent); color:var(--ink); }
   .sheethead { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--line); }
   .sheethead .sheetback { flex:1 1 0; min-width:0; text-align:left; background:transparent; color:var(--accent); padding:0; font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .sheethead .sheettitle { max-width:44vw; font-weight:700; font-size:17px; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -1510,8 +1492,6 @@ function rigCard(p, r) {
     card.append(setup);
   }
 
-  card.append(lookRow(id));   // How it looks (picture only): one row, which opens its sheet (Design/04 2.6)
-
   if (r.type !== 'Drums' && r.type !== 'Keys')
     card.append(chooser('in' + id, 'Input', [[-1, 'None']].concat(band.inputs.map((n, i) => [i, n])),
                         () => (thing(id) || {}).input, v => ({ a: 'input', id, ch: +v }), v => 'Input ' + (+v + 1) + ' (not connected)'));
@@ -1534,234 +1514,6 @@ function rigCard(p, r) {
   });
   card.append(note);
   return card;
-}
-
-//---------------------------------------------------------------------------------------------
-// How it looks (picture only): which amp and pedals stand in the room for an instrument (docs/amp-looks-plan.md section 9;
-// Design/04-mixer-and-phone.md 2.6, docs/protocol.md). Only a picture: the sound is the same. Everything comes from the
-// instrument's `rig` row, worked out on the Mac by the rule the rooms draw with. Lit is what the room draws, chosen or
-// followed; Matches is the only sign of following. Every tap sends the whole value (`ampLook`, all three words).
-let lookSheet = null;
-const LOOK_RECORDING = 'Not while recording: press Stop first.';
-const lookLists = () => (band && band.ampLooks) || { heads: [], cabs: [], boards: [] };
-const lookName = (list, id) => { const x = (lookLists()[list] || []).find(o => o.id === id); return x ? x.name : id; };
-const lookParts = item => { const m = /^nam_([a-z0-9]+)_([a-z0-9]+)$/.exec(item || ''); return m && m[1] !== 'board' ? { head: m[1], cab: m[2] } : null; };
-const lookPedals = item => { const m = /^nam_board_(\d)$/.exec(item || ''); return m ? +m[1] : 0; };
-const lookPlugin = t => /tone\s*king/i.test(t.plugin || '') ? 'Tone King' : /nolly/i.test(t.plugin || '') ? 'Nolly' : /darkglass/i.test(t.plugin || '') ? 'Darkglass' : (t.plugin || '');
-const lookLocked = () => kitLocked();   // (recording or counting in: Live Room refuses every How it looks change then)
-
-// What the room draws, in words: the Mac's folded row (Design/03-stage.md V3)
-function lookSummary(t) {
-  if (t.amp < 0) return 'No amp';
-  const parts = lookParts(t.ampItem);
-  if (!parts) return 'Matches the plugin (' + lookPlugin(t) + ')';
-  const n = lookPedals(t.ampBoardItem);
-  return lookName('heads', parts.head) + ' · ' + lookName('cabs', parts.cab) + ' · ' + (n ? n + (n === 1 ? ' pedal' : ' pedals') : 'no pedals');
-}
-
-// A stack's cut-out (/art/look/<item>.png), asked for again only when it changes; none: hidden
-function lookPicture(img, item) {
-  const src = item ? '/art/look/' + item + '.png' : '';
-  if (img.dataset.src !== src) { img.dataset.src = src; if (src) img.src = src; else img.removeAttribute('src'); img.dataset.gone = ''; }
-  img.style.display = src && !img.dataset.gone ? '' : 'none';
-}
-function lookImage() {
-  const img = el('img');
-  img.alt = '';
-  img.addEventListener('error', () => { img.dataset.gone = '1'; img.style.display = 'none'; });   // (a build without the room's pictures: words only)
-  return img;
-}
-
-// In the card: one row, "Amp picture", for a guitar, bass or acoustic with a plugin (`ampCan`). A tap opens the sheet.
-function lookRow(id) {
-  const row = el('div', 'field looks'), b = el('button', 'lookwell'), img = lookImage(), words = el('span'), go = el('u', '', 'Change');
-  b.append(img, words, go);
-  row.append(el('label', '', 'Amp picture'), b);
-  b.addEventListener('click', () => openLook(id));
-  updaters.push(() => {
-    const t = thing(id) || {};
-    row.style.display = t.ampCan ? '' : 'none';
-    if (!t.ampCan) return;
-    lookPicture(img, t.amp < 0 ? '' : t.ampItem);
-    words.textContent = lookSummary(t);
-    b.classList.toggle('dis', lookLocked());
-    b.setAttribute('aria-label', 'Amp picture, ' + words.textContent.replace(/(\d) x (\d)/g, '$1 by $2') + '. Change');
-  });
-  return row;
-}
-
-function closeLook() {
-  if (!lookSheet) return;
-  lookSheet.box.remove();
-  lookSheet = null;
-  document.body.style.overflow = '';
-}
-
-function openLook(id) {
-  closeLook();
-  const first = thing(id);
-  if (!first || !first.ampCan) return;
-  const key = 'look' + id;
-  let want = null;   // what was just tapped, shown until Live Room's answer has had time to arrive (2.3)
-
-  const box = el('div', 'sheet looksheet'), head = el('div', 'sheethead'), list = el('div', 'sheetlist');
-  const back = el('button', 'sheetback'), done = el('button', 'on', 'Done');
-  head.append(back, el('div', 'sheettitle', 'How it looks'), done);
-  const sub = el('p', 'looksub'), parts = el('div');
-  const pic = el('div', 'lookpic'), img = lookImage(), picWords = el('span');
-  img.addEventListener('load', () => draw());
-  pic.append(img, picWords);
-  const follow = el('button', 'wide');
-  const segOf = (title, items, aria) => {
-    const wrap = el('div'), seg = el('div', 'seg'), buttons = items.map(([value, name]) => { const b = el('button', '', name); b.dataset.value = value; b.dataset.aria = aria + ', ' + name; seg.append(b); return b; });
-    wrap.append(el('h2', '', title), seg);
-    return { wrap, seg, buttons };
-  };
-  const lists = lookLists();
-  const colour = segOf('Amp colour', AMP_COLOURS.map((c, i) => [String(i), c]), 'Amp colour');
-  const heads = segOf('Head', lists.heads.map(o => [o.id, o.name]), 'Head');
-  const cabs = segOf('Cab', lists.cabs.map(o => [o.id, o.name]), 'Cab');
-  const pedals = segOf('Pedals', lists.boards.map(o => [o.id, o.name]), 'Pedals');
-  const shownOrNot = el('div', 'seg'), shownB = el('button', '', 'Shown'), noneB = el('button', '', 'None');
-  shownB.dataset.value = ''; shownB.dataset.aria = 'Pedals, Shown'; noneB.dataset.value = 'none'; noneB.dataset.aria = 'Pedals, None';
-  shownOrNot.append(shownB, noneB);
-  pedals.wrap.append(shownOrNot);
-  const pedalLine = el('p', 'hint');
-  pedals.wrap.append(pedalLine);
-  const hide = el('button', 'wide', 'Hide amp');
-  parts.append(pic, follow, colour.wrap, heads.wrap, cabs.wrap, pedals.wrap, hide);
-  list.append(sub, parts);
-  box.append(head, list);
-  box.setAttribute('role', 'dialog');
-  box.setAttribute('aria-label', 'How it looks, picture only. Amp picture.');
-
-  // the instrument as Live Room says it is, then what was just tapped over it
-  const now = t => {
-    const s = t.ampIfShown || {}, drawn = lookParts(s.item), stands = lookParts(s.stack) || {};
-    const v = { stored: { head: t.ampHead || '', cab: t.ampCab || '', board: t.ampBoard || '' },
-                litHead: drawn ? drawn.head : '', litCab: drawn ? drawn.cab : '', standsHead: stands.head || '', standsCab: stands.cab || '',
-                following: !t.ampHead && !t.ampCab, hidden: t.amp < 0, colour: t.ampColour | 0, kind: s.boardKind || '',
-                pedals: s.boardItem ? String(lookPedals(s.boardItem)) : 'none' };
-    v.shownOrNot = (t.ampBoard || '') === 'none' ? 'none' : '';
-    return Object.assign(v, !free(key) && want ? want : {});
-  };
-
-  const send = (cmd, w) => {
-    want = Object.assign({}, now(thing(id) || {}), w);
-    hold(key);
-    api('/cmd', { method: 'POST', body: JSON.stringify(Object.assign({ id }, cmd)) })
-      .then(r => { if (!r.ok) throw new Error('refused'); })
-      .catch(() => { held[key] = 0; want = null; toast('Live Room did not answer, so nothing was changed.', true); draw(); });
-    draw();
-  };
-  const look = (stored, w) => send({ a: 'ampLook', head: stored.head, cab: stored.cab, board: stored.board }, Object.assign({ stored }, w));
-  // a tap that may change something: not during a take (the sheet is grey and says why), not on a hidden amp's parts
-  const may = (part) => {
-    const t = thing(id);
-    if (!t || lookLocked()) return null;
-    const v = now(t);
-    if (part && v.hidden) { toast('The amp is hidden. Tap Hide amp to show it again.'); return null; }
-    return v;
-  };
-
-  heads.buttons.forEach(b => b.addEventListener('click', () => {
-    const v = may(true);
-    if (!v || b.classList.contains('on')) return;   // (a part already lit: nothing, so Matches never goes off for nothing)
-    const cab = v.litCab || v.standsCab;            // the other part as drawn now: nothing keeps following silently
-    look({ head: b.dataset.value, cab, board: v.stored.board }, { litHead: b.dataset.value, litCab: cab, following: false });
-  }));
-  cabs.buttons.forEach(b => b.addEventListener('click', () => {
-    const v = may(true);
-    if (!v || b.classList.contains('on')) return;
-    const h = v.litHead || v.standsHead;
-    look({ head: h, cab: b.dataset.value, board: v.stored.board }, { litHead: h, litCab: b.dataset.value, following: false });
-  }));
-  follow.addEventListener('click', () => {
-    const v = may(true);
-    if (!v || v.following) return;
-    look({ head: '', cab: '', board: v.stored.board }, { following: true });
-  });
-  pedals.buttons.forEach(b => b.addEventListener('click', () => {
-    const v = may(true);
-    if (!v || b.classList.contains('on')) return;
-    look({ head: v.stored.head, cab: v.stored.cab, board: b.dataset.value }, { pedals: b.dataset.value });
-  }));
-  [shownB, noneB].forEach(b => b.addEventListener('click', () => {
-    const v = may(true);
-    if (!v || b.classList.contains('on')) return;
-    look({ head: v.stored.head, cab: v.stored.cab, board: b.dataset.value }, { shownOrNot: b.dataset.value });
-  }));
-  colour.buttons.forEach(b => b.addEventListener('click', () => {
-    const v = may(true);
-    if (!v || b.classList.contains('on')) return;
-    send({ a: 'amp', choice: +b.dataset.value }, { colour: +b.dataset.value });
-  }));
-  hide.addEventListener('click', () => {
-    const v = may(false);
-    if (!v) return;
-    // showing it again sends the colour it had (Live Room keeps Tone King's colour while the amp is hidden: `ampColour`)
-    send({ a: 'amp', choice: v.hidden ? v.colour : -1 }, { hidden: !v.hidden });
-  });
-  const light = (buttons, value) => buttons.forEach(b => { const on = b.dataset.value === value; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', b.dataset.aria + (on ? ', shown' : '')); });
-
-  const draw = () => {
-    const t = thing(id);
-    if (!t || !t.ampCan) { closeLook(); return; }
-    const v = now(t), locked = lookLocked();
-    back.textContent = '‹ ' + t.label;
-    sub.textContent = locked ? LOOK_RECORDING : 'Picture only: the sound is the same.';
-    sub.classList.toggle('warn', locked);
-    parts.classList.toggle('dis', locked);
-
-    // the picture: the stack the room draws (a look-alike's own amp in words; none while hidden)
-    const item = v.hidden ? '' : v.litHead ? 'nam_' + v.litHead + '_' + v.litCab : '';
-    lookPicture(img, item);
-    picWords.textContent = v.hidden ? 'No amp in the room'
-                         : item ? ''
-                         : 'Now: ' + t.plugin + '’s own amp' + (t.ampKind === 'toneking' ? ', ' + AMP_COLOURS[v.colour] + ' combo' : '') + '. Choose a head or cab to use one of ours.';
-    if (item && img.style.display === 'none') picWords.textContent = lookName('heads', v.litHead) + ' · ' + lookName('cabs', v.litCab);
-    picWords.style.display = picWords.textContent ? '' : 'none';
-    img.setAttribute('aria-label', item ? lookName('heads', v.litHead) + ', ' + lookName('cabs', v.litCab) : '');
-
-    // following: only where there is something to follow
-    follow.style.display = t.ampFollows ? '' : 'none';
-    follow.textContent = t.ampFollows === 'sound' ? 'Matches the amp sound' : 'Matches the plugin';
-    follow.classList.toggle('on', v.following);
-    follow.setAttribute('aria-pressed', v.following);
-    follow.classList.toggle('dis', v.hidden);
-
-    // Tone King's colours, while its look-alike is followed
-    colour.wrap.style.display = t.ampKind === 'toneking' && v.following ? '' : 'none';
-    light(colour.buttons, String(v.colour));
-    colour.wrap.classList.toggle('dis', v.hidden);
-
-    light(heads.buttons, v.litHead);
-    light(cabs.buttons, v.litCab);
-    heads.wrap.classList.toggle('dis', v.hidden);
-    cabs.wrap.classList.toggle('dis', v.hidden);
-
-    // the pedals: a picture only (none, 1 to 4), or a real board (shown or not)
-    const picture = v.kind === 'picture';
-    pedals.seg.style.display = picture || !v.kind ? '' : 'none';
-    shownOrNot.style.display = picture || !v.kind ? 'none' : '';
-    light(pedals.buttons, v.kind ? v.pedals : '');
-    light([shownB, noneB], v.shownOrNot);
-    pedals.wrap.classList.toggle('dis', v.hidden || !v.kind);
-    pedalLine.textContent = picture ? 'Just a picture. Your pedals are inside ' + t.plugin + '.'
-                          : v.kind === 'real' ? 'The pedals on your board, as on the amp’s Pedals page.' : '';
-    pedalLine.style.display = pedalLine.textContent ? '' : 'none';
-
-    hide.classList.toggle('on', v.hidden);
-    hide.setAttribute('aria-pressed', v.hidden);
-    hide.setAttribute('aria-label', 'Hide amp, ' + (v.hidden ? 'on' : 'off'));
-  };
-
-  back.addEventListener('click', closeLook);
-  done.addEventListener('click', closeLook);
-  document.body.append(box);
-  document.body.style.overflow = 'hidden';
-  lookSheet = { box, draw };
-  draw();
 }
 
 // My mix, one channel opened: where it sits in my headphones and M, "mute in my mix" (Design/04 2.2 point 6;
@@ -2721,7 +2473,7 @@ function drawToneKing(tab) {
       shown = colour;
       const skin = TONEKING_SKIN[colour] || TONEKING_SKIN.Turquoise;
       for (const k in skin) amp.style.setProperty('--' + k, skin[k]);
-      show('/art/look/toneking_' + colour.toLowerCase() + '.png');   // (the room's own picture of that colour)
+      picture.style.display = 'none'; head.style.paddingLeft = '16px';   // (the rooms' pictures of the amp went with the rooms)
     });
     badge.append(el('i', '', 'MK II'));
     title.append(badge, state);
@@ -2965,7 +2717,7 @@ function drawNolly(tab) {
       shown = name + '/' + cab;
       called.textContent = name || 'Amp';
       amp.setAttribute('data-amp', name.toLowerCase());
-      if (name && cab) show('/art/look/nolly_' + name.toLowerCase() + '_' + cab.toLowerCase() + '.png'); else picture.style.display = 'none';
+      picture.style.display = 'none';   // (the rooms' pictures of the amp went with the rooms)
     });
     amp.append(stage, ...faces.filter(Boolean));
     add(amp, linkRow());
@@ -6082,7 +5834,7 @@ function showLock() {
 function render() {
   if (needKey) {
     const next = 'lock|' + JSON.stringify(room || {});
-    if (next !== shape && !(document.activeElement && document.activeElement.tagName === 'INPUT')) { shape = next; updaters = []; closeChoices(); closeLook(); showLock(); }
+    if (next !== shape && !(document.activeElement && document.activeElement.tagName === 'INPUT')) { shape = next; updaters = []; closeChoices(); showLock(); }
     recView = false;
     recRefresh();
     return;
@@ -6103,7 +5855,6 @@ function render() {
   for (const u of updaters) u();
   if (choices && choices.refresh) choices.refresh();
   addRefresh();
-  if (lookSheet) { if (view || recView || !person()) closeLook(); else lookSheet.draw(); }
   hudRefresh();
   recRefresh();
 }

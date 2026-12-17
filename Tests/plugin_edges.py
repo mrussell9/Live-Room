@@ -149,7 +149,7 @@ def part_scenes():
     lr.cmd(a='scene', n=-1, wait=0.5); lr.cmd(a='plugin', id=G, name=NO, wait=0.5); settle(); lr.cmd(a='scene', n=-1, wait=0.5)
     lr.cmd(a='scene', n=0, wait=0.8); settle()
     run('do tab stage', 'wait 500'); d = stagedump()
-    check('two scenes, the first recalled (Tone King, scene %s of %s)' % (d['scene'], d['scenes']), d['scene'] == 0 and len(d['scenes']) == 2 and rigs()[G]['plugin'] == TK, (d['scene'], d['scenes'], rigs()[G]['plugin']))
+    check('two scenes, the first recalled (Tone King, scene %s of %s)' % (d['sceneIndex'], d['scenes']), d['sceneIndex'] == 0 and len(d['scenes']) == 2 and rigs()[G]['plugin'] == TK, (d['sceneIndex'], d['scenes'], rigs()[G]['plugin']))
     run('do stagetab activate %d' % G, 'wait 400'); pl = live(stage)
     say('        the guitarist\'s own screen on the Stage, plugin live: %s, %s' % (pl['live'], pl['state']))
     lr.cmd(a='pretendTake', on=True, wait=0.3)
@@ -157,8 +157,8 @@ def part_scenes():
     for key in ('page down', 'page down', 'page up'):
         run('do stagetab windowkey ' + key, 'wait 300'); d = stagedump()
         check('%s while a take is on: %s, still scene 0' % (key, 'refused with the words' if key == 'page down' else 'nothing to go back to'),
-              (places()['notice'] == (refused if key == 'page down' else '')) and d['scene'] == 0, (places()['notice'], d['scene'], rigs()[G]['plugin']))
-        check('...nothing changed: Tone King runs and does not load', rigs()[G]['plugin'] == TK and not rigs()[G].get('loading') and d['scene'] == 0, (rigs()[G]['plugin'], d['scene']))
+              (places()['notice'] == (refused if key == 'page down' else '')) and d['sceneIndex'] == 0, (places()['notice'], d['sceneIndex'], rigs()[G]['plugin']))
+        check('...nothing changed: Tone King runs and does not load', rigs()[G]['plugin'] == TK and not rigs()[G].get('loading') and d['sceneIndex'] == 0, (rigs()[G]['plugin'], d['sceneIndex']))
     d = stagedump(); pl = d['screen']['plugin']
     say('        (the refusal is Engine::notice, drawn in the window\'s status line at the bottom, not by the Stage: its place is not in the Stage dump)')
     say('        with the refusal showing: Stage notice rect %s; the plugin view live %s, host views in sight %s, covers %s' % (d.get('noticeRect'), pl['live'], pl['hostViewsVisible'], pl.get('covers')))
@@ -169,24 +169,23 @@ def part_scenes():
         if over: shot('scene-refused-over-plugin')
     else:
         say('        (the notice and the plugin view do not overlap in what the dump says: notice %s, view %s)' % (nr, area))
-    # the setlist's list (a click on a row recalls: the same engine call as the buttons)
-    run('do stagetab popover on', 'wait 300', 'do stagetab popover row 1', 'wait 400'); d = stagedump()
-    check('a click on the second row of the setlist while a take is on: refused with the same words, scene 0', places()['notice'] == refused and d['scene'] == 0 and rigs()[G]['plugin'] == TK, (places()['notice'], d['scene']))
-    run('do stagetab popover off', 'wait 200')
+    # the scene bar's step (the player tabs' scene bar, docs/stage-tabs-plan.md c1: the same engine call as the keys)
+    run('do stagetab scene step 1', 'wait 400'); d = stagedump()
+    check('the scene bar\'s next while a take is on: refused with the same words, scene 0', places()['notice'] == refused and d['sceneIndex'] == 0 and rigs()[G]['plugin'] == TK, (places()['notice'], d['sceneIndex']))
     lr.cmd(a='pretendTake', on=False, wait=0.4)
     run('do stagetab windowkey page down', 'wait 1500'); settle(); d = stagedump()
-    check('after Stop, Page Down recalls the next scene: Nolly, scene 1', d['scene'] == 1 and rigs()[G]['plugin'] == NO, (d['scene'], rigs()[G]['plugin']))
+    check('after Stop, Page Down recalls the next scene: Nolly, scene 1', d['sceneIndex'] == 1 and rigs()[G]['plugin'] == NO, (d['sceneIndex'], rigs()[G]['plugin']))
     run('do stagetab windowkey page down', 'wait 400'); d = stagedump()
-    check('Page Down on the last scene: nothing happens, the copy is alive', d['scene'] == 1 and alive(), d['scene'])
+    check('Page Down on the last scene: nothing happens, the copy is alive', d['sceneIndex'] == 1 and alive(), d['sceneIndex'])
     run('do stagetab windowkey page up', 'wait 1500'); settle()
-    check('Page Up goes back to Tone King, scene 0', stagedump()['scene'] == 0 and rigs()[G]['plugin'] == TK, rigs()[G]['plugin'])
+    check('Page Up goes back to Tone King, scene 0', stagedump()['sceneIndex'] == 0 and rigs()[G]['plugin'] == TK, rigs()[G]['plugin'])
     # a real take
     lr.cmd(a='countIn', bars=0, wait=0.2); lr.cmd(a='bandRecord', tag=11, wait=1.2)
     if not recording():
         skip('the scenes part with a real take: none could start (%s)' % (lr.get('/state')['band'].get('result') or {}).get('message'))
     else:
         run('do stagetab windowkey page down', 'wait 600'); d = stagedump(); still = recording()
-        if still: check('a real take is running: Page Down is refused with the words, the plugin stays', places()['notice'] == refused and d['scene'] == 0 and rigs()[G]['plugin'] == TK, (places()['notice'], d['scene'], rigs()[G]['plugin']))
+        if still: check('a real take is running: Page Down is refused with the words, the plugin stays', places()['notice'] == refused and d['sceneIndex'] == 0 and rigs()[G]['plugin'] == TK, (places()['notice'], d['sceneIndex'], rigs()[G]['plugin']))
         else: skip('the take ended by itself within a second or two (the Mac\'s audio stopped)')
         lr.cmd(a='bandStop', tag=12, wait=1.5)
     check('the copy is alive at the end of the part', alive())

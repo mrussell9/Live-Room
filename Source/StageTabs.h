@@ -106,10 +106,10 @@ private:
     void toggleMute (int memberId);
     void stepInstrument (int direction);
     void stepTab (int direction);
-    void moveToBigRoom();                    // Design/10 D10: every band in the Big room until step c2
 
     Engine& engine;
     int tab = mainTab;
+    String tabName;                       // the name of the player whose tab is open, as last seen (they may go)
     Page page = Page::mix;
     Page playerPage = Page::input;            // the page a player tab shows (kept from tab to tab)
     std::map<int, int> chosen;                // per player: the chip chosen

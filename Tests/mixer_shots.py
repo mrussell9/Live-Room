@@ -10,7 +10,6 @@ import json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-lr.STAGE = 'tabs'
 OUT = lr.REPO + '/Design/build/stage-tabs'
 DRIVE = lr.WORK + '/drive-mixshots'
 os.makedirs(OUT, exist_ok=True)

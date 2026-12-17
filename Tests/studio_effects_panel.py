@@ -163,12 +163,10 @@ try:
         print('   (skipped: the made-up drummer plays no Superior Drummer in this copy; the panel says %r, buttons %s)' % (p['heading'], buttons(p)))
     else:
         check('Superior Drummer: it needs more room', 'Open it on the Stage' in buttons(p), buttons(p)); shot('08-drums')
-        fx('press Open it on the Stage', 1200); s = DRIVE + '/st.json'; run('do stagetab dump ' + s); d = json.load(open(s))['screen']
-        check('...it opens on the Stage, in Sound', d['open'] and d['view'] == 'sound', (d['open'], d['view'])); shot('09-on-the-stage')
-        # (since revision U the Sound view's back goes to the player's Gear, whose header says Studio: two presses)
-        run('do stagetab screen press back', 'wait 900'); s = DRIVE + '/st.json'; run('do stagetab dump ' + s); d = json.load(open(s))['screen']
-        check('...back from Sound goes to the player\'s gear, where the header says Studio', d['open'] and d['view'] == 'gear', (d['open'], d['view']))
-        run('do stagetab screen press back', 'wait 900'); p = panel(); check('...and Studio in its header comes back here', p['open'] and p['place']['atRest'], (p['open'], p['place'])); shot('10-back-in-the-studio')
+        fx('press Open it on the Stage', 1200); s = DRIVE + '/st.json'; run('do stagetab dump ' + s); d = json.load(open(s))
+        # (the player tabs, docs/stage-tabs-plan.md c1: the drummer's tab, its Plugins page, the plugin in its place)
+        check('...it opens on the Stage: the drummer\'s tab, Plugins', d['section'] == 'plugins' and d['tab'] == drummer['id'] and d['screen']['state'] == 'plugin', (d['tab'], d['section'], d['instrument'], d['screen']['state'])); shot('09-on-the-stage')
+        run('do tab studio', 'wait 900'); p = panel(); check('...and the Studio tab comes back to the panel', p['open'] and p['place']['atRest'], (p['open'], p['place'])); shot('10-back-in-the-studio')
 
     print('== small window')
     header('Lead vocals'); run('size 1100 700', 'wait 700'); p = panel()

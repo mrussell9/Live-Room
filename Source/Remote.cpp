@@ -5,8 +5,7 @@
 #include "SuperiorState.h"
 #include "DrumNotes.h"
 #include "Amp.h"
-#include "Looks.h"
-#include "StageArt.h"
+#include "StagePlaces.h"
 #include "Studio/Studio.h"
 #include <csignal>
 #if JUCE_WINDOWS
@@ -1314,39 +1313,6 @@ void Remote::answer (StreamingSocket& socket)
 
         replyText (socket, "200 OK", "application/json", copy);
     }
-    else if (method == "GET" && path.startsWith ("/art/look/") && path.endsWith (".png"))
-    {
-        // an amp as the rooms draw it, for the phone: one of Live Room's own stacks (nam_<head>_<cab>, How it looks) or
-        // any item the rooms can ask for (stage::everyItemAsked: toneking_<colour> for the Tone King page,
-        // nolly_<head>_<cab> for the Nolly page). Its cut-out, as the Gear sidebar shows it, else its picture on the
-        // equipment room's middle place (layers/eq2.amp: every head and cabinet has one, not every one a cut-out).
-        // Only those names, letters, digits and _, so no path can be made from it. Read here, on the server's own
-        // thread; nothing of the engine is asked.
-        static const auto asked = stage::everyItemAsked();
-        const auto name = path.substring (10).dropLastCharacters (4);
-        File file;
-
-        if (name.isNotEmpty() && name.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789_") && (name.startsWith ("nam_") || asked.contains (name)))
-            if (const auto folder = stage::artFolder (stage::Room::equipment); folder != File())
-                for (auto where : { "cutouts", "layers/eq2.amp" })
-                    if (const auto f = folder.getChildFile (where).getChildFile (name + ".png"); file == File() && f.existsAsFile())
-                        file = f;
-
-        MemoryBlock data;
-
-        if (file != File() && file.existsAsFile() && file.getSize() < 4 * 1024 * 1024 && file.loadFileAsData (data) && data.getSize() > 0)
-        {
-            String head;   // (an hour: the pictures are redrawn now and then, and come with a new build)
-            head << "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " << (int) data.getSize()
-                 << "\r\nCache-Control: max-age=3600\r\nConnection: close\r\n\r\n";
-            if (sendAll (socket, head.toRawUTF8(), head.getNumBytesAsUTF8()))
-                sendAll (socket, data.getData(), data.getSize());
-        }
-        else
-        {
-            replyText (socket, "404 Not Found", "text/plain", "Not found");
-        }
-    }
     else if (method == "GET" && path.startsWith ("/art/") && path.endsWith (".png"))
     {
         // the app's own pictures built into it: since the first room went (docs/cleanup-old-stage.md step 2), only the icon, /art/appicon.png
@@ -1648,81 +1614,6 @@ static String freePairFor (const Engine& engine, const Member& owner)
     return {};
 }
 
-/*  How an instrument's amp looks in the rooms, for the phone's How it looks (docs/amp-looks-plan.md section 9, step 1e;
-    Design/04-mixer-and-phone.md 2.6), on its `rig` row. All from looks::rigOf, the one rule the rooms and the Mac's
-    picker ask, so the phone shows what the rooms draw. Message thread (describeBand).
-      ampCan        a guitar or bass with a plugin (loading or failed included): the block is shown
-      ampHead, ampCab, ampBoard   the player's own choice, "" = not chosen (Member::ampHead...)
-      ampItem       the generic stack the rooms draw now ("nam_dark_4x12"); "" for a look-alike or no amp
-      ampBoardItem  the board the rooms draw now ("nam_board_3"); "" for none or a look-alike's own
-      ampBoardKind  "picture" (only a picture: 1-4 pedals offered), "real" (the built-in amp's own pedals), "own" (a
-                    look-alike's), "" (no amp, so no board)
-      ampFollows    what "not chosen" follows: "plugin", "sound" or ""; said while the amp is hidden too
-      ampIfShown    {item, stack, boardItem, boardKind}: the same as if the amp were shown (equal to the above while it
-                    is), so a hidden amp's picker can show, grey, what Hide amp would bring back; `stack` is the generic
-                    stack that stands, or that stands behind a look-alike ("the cab drawn now" over a look-alike)
-      ampColour     Tone King's colour 0-3, kept while the amp is hidden (`amp` says -1 then), so showing it again keeps it
-*/
-static void describeAmpLook (var& row, const Member& m)
-{
-    const auto stringed = m.type == InstrumentType::guitar || m.type == InstrumentType::bass;
-    const auto can = stringed && m.plugin.has_value();
-    set (row, "ampCan", can);
-    set (row, "ampHead", m.ampHead);
-    set (row, "ampCab", m.ampCab);
-    set (row, "ampBoard", m.ampBoard);
-
-    looks::Rig now, shown;
-
-    if (can)
-    {
-        now = looks::rigOf (m);
-        shown = m.amp == noAmp ? looks::rigIfShown (m) : now;
-    }
-
-    const auto item = [] (const looks::Rig& r)   { return r.generic && ! r.amp.isEmpty() ? r.amp[0] : String(); };
-    const auto board = [] (const looks::Rig& r)  { return r.boardKind == "own" ? String() : r.board; };
-
-    set (row, "ampItem", item (now));
-    set (row, "ampBoardItem", board (now));
-    set (row, "ampBoardKind", now.boardKind);
-    set (row, "ampFollows", now.follows);
-
-    auto ifShown = object();
-    set (ifShown, "item", item (shown));
-    set (ifShown, "stack", shown.amp.isEmpty() ? String() : shown.amp[shown.amp.size() - 1]);
-    set (ifShown, "boardItem", board (shown));
-    set (ifShown, "boardKind", shown.boardKind);
-    set (row, "ampIfShown", ifShown);
-    set (row, "ampColour", stringed ? jlimit (0, 3, m.toneKingColour) : 0);
-}
-
-/*  `ampLooks` at the top of /state: the heads, cabs and pedalboard choices, ids and the words the Mac shows, so the page
-    holds no list of its own and a head added later appears by itself (docs/amp-looks-plan.md section 9). */
-static var ampLookChoices()
-{
-    const auto list = [] (const StringArray& ids, std::function<String (const String&)> words)
-    {
-        Array<var> out;
-
-        for (const auto& id : ids)
-        {
-            auto o = object();
-            set (o, "id", id);
-            set (o, "name", words (id));
-            out.add (o);
-        }
-
-        return var (out);
-    };
-
-    auto o = object();
-    set (o, "heads", list (amp::headLooks(), [] (const String& id) { return amp::lookWords (id); }));
-    set (o, "cabs", list (amp::cabLooks(), [] (const String& id) { return amp::lookWords (id); }));
-    set (o, "boards", list (looks::boardChoices(), [] (const String& id) { return id == "none" ? String ("None") : id; }));
-    return o;
-}
-
 String Remote::describeBand() const
 {
     auto root = object();
@@ -1835,9 +1726,8 @@ String Remote::describeBand() const
             set (row, "errorKind", m->loadFailure == LoadFailure::missing ? "missing" : m->loadFailure == LoadFailure::failed ? "failed" : "");
 
             const auto stringed = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
-            set (row, "ampKind", ! stringed ? "" : m->followsToneKing() ? "toneking" : (m->followsNolly() || m->followsDarkglass()) ? "nolly" : "");
+            set (row, "ampKind", stringed && m->followsToneKing() ? "toneking" : "");
             set (row, "amp", m->amp == noAmp ? -1 : m->followsToneKing() ? jlimit (0, 3, m->toneKingColour) : 0);
-            describeAmpLook (row, *m);
             rig.add (row);
         }
 
@@ -1926,7 +1816,6 @@ String Remote::describeBand() const
     }
     set (root, "outputs", outputs);
     set (root, "plugins", plugins);
-    set (root, "ampLooks", ampLookChoices());
     set (root, "members", people);
 
     set (root, "band", describeRecording (engine));   // the Record screen: the song, its band takes, whether the band is being recorded
@@ -2256,29 +2145,24 @@ void Remote::apply (Engine& engine, const var& command)
     }
     else if (action == "amp" && thing != nullptr)
     {
-        // Hide amp, or show it again, and Tone King's colour (docs/amp-looks-plan.md section 9). Through the Mac's own
-        // setter, so not while a take is recorded or counted in, as every How it looks change (the colour included).
+        // No amp, or an amp again (Member::amp), and Tone King's colour. Not while a take is recorded or counted in.
         if (! engine.pluginChangesAllowed())
             return;
 
-        const auto choice = (int) command["choice"];   // -1 hides the amp; 0 or more shows it, 0-3 are the Tone King's colours
-        engine.setAmpShown (*thing, choice >= 0);      // (false when it already was: the colour below does not depend on it)
+        const auto choice = (int) command["choice"];   // -1: No amp; 0 or more: an amp, 0-3 are the Tone King's colours
+        const auto stringed = thing->type == InstrumentType::guitar || thing->type == InstrumentType::bass;
+
+        if (stringed && (choice >= 0) != (thing->amp != noAmp))
+        {
+            thing->amp = choice >= 0 ? 0 : noAmp;
+            engine.touch();
+        }
 
         if (choice >= 0 && thing->followsToneKing() && thing->toneKingColour != jlimit (0, 3, choice))
         {
             thing->toneKingColour = jlimit (0, 3, choice);
             engine.touch();
         }
-    }
-    else if (action == "ampLook" && thing != nullptr)
-    {
-        // How the amp looks in the rooms: all three words every time ("" = not chosen), as the Mac's picker sends them.
-        // Engine::setAmpLook refuses a word that is not a choice, an instrument that is not a guitar or a bass, no change,
-        // and any change during a take. A command missing one of the three does nothing (it would empty that part).
-        const auto* o = command.getDynamicObject();
-
-        if (o != nullptr && o->getProperty ("head").isString() && o->getProperty ("cab").isString() && o->getProperty ("board").isString())
-            engine.setAmpLook (*thing, command["head"].toString(), command["cab"].toString(), command["board"].toString());
     }
     else if (action == "loadAgain" && thing != nullptr)
     {

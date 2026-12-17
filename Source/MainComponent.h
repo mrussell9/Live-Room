@@ -269,158 +269,12 @@ struct PeakHold
 };
 }
 
-class RoomComponent;
 void showCredits();                  // Live Room > Credits... (Credits.cpp; Design/03-stage.md P10)
 String creditsText();                // its words, as plain text (a test copy)
-namespace stage::proof { class Art; }
-namespace stage { class Art; struct Piece; }
 class RecordBandControl;
 class MixerPanel;
-class StagePanel;
 class StageView;
 namespace studio { class StudioView; }
-
-//==============================================================================
-class RoomComponent final : public Component,
-                            private Timer
-{
-public:
-    explicit RoomComponent (Engine&);
-    ~RoomComponent() override;
-
-    void paint (Graphics&) override;
-    void mouseMove (const MouseEvent&) override;
-    void mouseExit (const MouseEvent&) override;
-    void paintOverChildren (Graphics& g) override   { if (paintAbove != nullptr) paintAbove (g); }
-    void resized() override           { layoutMembers(); }
-    void mouseDown (const MouseEvent&) override;
-    void mouseDrag (const MouseEvent&) override;
-    void mouseUp (const MouseEvent&) override;
-    void mouseDoubleClick (const MouseEvent&) override;
-
-    void sync();                      // match the room to the engine's band
-    void layoutMembers();
-    void select (int memberId);
-    void pick (int memberId);         // something of a member's was clicked: an instrument, its amp, its mat (0: bare floor)
-    void setHover (int ownerId)       { if (hoverId != ownerId || (art != nullptr && hoverOwner != ownerId)) { hoverId = ownerId; hoverOwner = art != nullptr ? ownerId : hoverOwner; repaint(); } }   // a player's entry is pointed at: their gear is outlined
-    Point<float> standPoint (int ownerId) const;    // where a player stands across the picture (their tag; the plain room: the order they were added), for the strip's order
-
-    Engine& engine;
-    int selectedId = 0, hoverId = 0;
-    std::function<void()> onSelectionChanged, onLayout;
-    std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
-    std::function<void (int memberId)> onPickStored;   // a click on a stored instrument: its player's Gear with it chosen (R7)
-    /** The band's instruments in this room's storage area, as drawn (stage::storedIn); none in the plain room. */
-    std::vector<stage::Stored> stored() const;
-    std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
-    std::function<void (Graphics&)> paintAbove;        // drawn over the gear, under whatever sits over the room (the Stage's leaders, under its markers)
-
-    /*  THE PHOTOREAL ROOM (Design/03-stage.md revision P; StageArt.h; drawn by StageRoom.cpp). In a test copy with
-        LIVEROOM_STAGE_ART set, the room is the rendered plate with the band's gear composited in place: no member
-        components, no mats, no backline. Players stand at places; their gear is outlined from its own shape; name tags
-        mark who stands where; a free place is offered under the pointer; a player is moved by dragging to a place. */
-    bool photoreal() const            { return art != nullptr; }
-    /** The room's picture is on screen (or it is the plain room, which has none to wait for): the picker's "Moving..."
-        lasts until this (Design/09-rooms.md R2.8). */
-    bool pictureShown() const         { return artRoom == engine.room().roomId && (art == nullptr || shownFrame != nullptr); }
-    String roomShown() const          { return artRoom; }   // the room whose pictures this is (the band's, after sync)
-
-    /*  THE PLAIN ROOM (docs/cleanup-old-stage.md section 2; the owner, 2026-12-15): when the live room's pictures cannot be
-        used (no catalogue, or one Catalogue::read refuses), the room is ui::bg0 with a title and one line in its middle.
-        Never an older picture, never drawn stand-ins for gear. A click on it selects nobody; the band strip, players'
-        screens and Add player work as ever. */
-    static String plainTitle();
-    static String plainText();
-    std::function<void (const String& place)> onOffer;                 // a free place clicked: Add player, for that place
-    std::function<void (int ownerId, const String& place)> onMoveTo;   // a drop on a place that takes them (a move or a swap)
-    std::function<void (int ownerId)> onPoint;                         // the pointer is over a player's gear or tag (0: nobody): the strip lights their entry
-    std::function<Colour (int ownerId)> identityOf, warningOf;         // a tag's stripe, and its dot (transparent: none)
-    std::function<bool()> canAdd;                                      // false while a take is recorded: free places offer nothing
-    std::function<String (int ownerId)> warningTextOf;                 // their warning lines, for VoiceOver ("No input chosen")
-    std::function<void (int ownerId, Rectangle<int> screenArea)> onMove;   // VoiceOver's Move on a place: Stands at, there
-    /** P11: Tab and Shift Tab step through the places in strip order (free ones too), Return or Space acts on the focused
-        one; VoiceOver sees a group "Room" with one element per place. */
-    bool keyPressed (const KeyPress&) override;
-    void focusLost (FocusChangeType) override;
-    void focusGained (FocusChangeType) override;
-    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
-    StringArray placesInOrder() const;                                 // every place, in strip order (across the picture, nearer first)
-    String placeDescription (const String& place) const;               // VoiceOver's words for a place
-    void activatePlace (const String& place);                          // Return, Space, or VoiceOver's press: select, or Add player
-    String focusedPlace;                                               // the place Tab is on (empty: none)
-    Point<float> lastPointer { -1.0f, -1.0f };
-    std::function<String (int ownerId, const String& place)> refusalOf;   // why a player cannot be dropped at a place ("Mason plays drums.")
-    int selectedMemberId = 0;                                          // the selected instrument (selectedId is its player)
-    /** Stands at's highlighted row: that place lit as a drop target, the player there outlined; and the player's own
-        place with its dashed edge while the menu is open (empty: nothing). */
-    void lightMenuPlace (int ownerId, const String& place);
-    void flashTag (int ownerId);                                       // a player who just took a place: their tag lit for about 1 s
-    /** A player's screen covers the room from lookAway to lookAgain: what of the players' gear is new or other since then
-        gets a 2 pt outline once, fading over 1.5 s, as soon as the room shows it (T4). */
-    void lookAway();
-    void lookAgain();
-    bool dragging() const             { return dragOwner != 0 && dragStarted; }
-    void cancelDrag();
-    Point<int> bareFloor() const;                                      // (a test copy) a point on bare floor: no gear, tag or free place
-    var describe() const;                                              // a test copy's dump: crop, pieces, tags, timing and memory
-    String artTest (const StringArray& words);                        // a test copy's verbs for the room (StagePanel::test, "room ...")
-    Rectangle<float> masterToView (Rectangle<float> master) const;
-    Point<float> masterToView (Point<float> master) const;
-    StringArray dragTakes() const;    // while dragging: every place that would take the dragged player (M2)
-    StringArray dragOffers() const;   // ...and of those, the free ones with no gear of their own (front mics): they show their offer
-    std::optional<Point<float>> placePoint (const String& place) const;   // where a place's tag stands, in the room (none: no art, or no such place)
-
-
-private:
-    // the photoreal room (StageRoom.cpp)
-    void loadArt();                                    // the band's room's catalogue, read again (U1): at the start, and when the room changes
-    String artRoom;                                    // the room loadArt last read for
-    std::unique_ptr<stage::Art> art;
-    std::vector<stage::Piece> pieces;                 // the band on the spots, as last asked for
-    std::shared_ptr<const void> shownFrame, fadingFrame;   // (stage::Art::Frame) the composite drawn, and the one it replaces while it fades in
-    double fadeStarted = 0.0;
-    Rectangle<int> askedSize;                          // the room area the last composite was asked for (points), and its scale
-    float askedScale = 0.0f;
-    double resizedAt = 0.0;
-
-    struct Tag { int ownerId; String place; Rectangle<float> box; bool floats; String text; };
-    OwnedArray<Component> placeElements;               // VoiceOver's elements, one per place (invisible to the mouse)
-    void layoutPlaceElements();
-    void focusPlace (const String& place);
-    std::vector<Tag> tags;                             // in-room players' name tags, as last drawn (nearest last)
-    int hoverOwner = 0, hoverMember = 0, hoverPiece = -1;
-    String hoverFree;                                  // a free place under the pointer (offered)
-    int menuOwner = 0;                                 // Stands at's menu is open for this player...
-    String menuPlace;                                  // ...with this place highlighted
-    std::map<int, double> flashes;                     // tags lit since (ms)
-    bool away = false;                                 // a player's screen covers the room...
-    std::vector<stage::Piece> leftWith, news;          // ...which looked like this before; and what is outlined because it changed
-    double newsStarted = 0.0, newsAsked = 0.0;         // (ms; started 0: waiting for the picture that has it)
-    int downOwner = 0, downMember = 0, dragOwner = 0;
-    bool downStored = false;                           // the press was on a stored instrument
-    String downFree;
-    bool dragStarted = false;
-    Point<float> dragAt;
-    String dragTarget;
-    int dragSwap = 0;
-
-    void artLayout();                                  // the band changed, or the size: ask for a composite if what is wanted differs
-    void artPaint (Graphics&);
-    void artTimer();
-    void timerCallback() override     { artTimer(); }
-    void layoutTags();
-    void pointAt (Point<float>);                       // what is under a point: sets hover*, the help line, the cursor
-    struct Hit { int ownerId = 0, memberId = 0, piece = -1; String freePlace; bool tag = false; };
-    Hit hitAt (Point<float>) const;
-    bool hitsStorage (const Hit&) const;               // the piece hit is in the storage area (no drag, no plugin, R7)
-    bool hoverOnStorage() const;
-    Rectangle<double> currentCrop() const;
-    void dragTo (Point<float>);
-    bool acceptsDrop (int ownerId, const String& place, int* swapWith = nullptr) const;
-    void artMouseDown (const MouseEvent&);
-    void artMouseDrag (const MouseEvent&);
-    void artMouseUp (const MouseEvent&);
-};
 
 //==============================================================================
 /** Plugin, input, volume and mute for one audio channel: a member's instrument, or their microphone. */
@@ -649,7 +503,8 @@ public:
     void showDrumNotes (int memberId); // opens the Drum Notes window for a Superior Drummer member (DrumNotesPanel.h)
     Component* drumNotes() const;      // that window's panel, if it is open
     void pinPanel (const String& name);   // developer aid: "phones" or "midi", kept open for a screenshot
-    void showMixer (bool show, int mixOwnerId = 0);   // switches between the Stage and Mixer tabs
+    void showMixer (bool show, int mixOwnerId = 0);   // the Stage; with show, on that mix (0: the Main mix tab, else that player's Mix page)
+    void showStage();                                 // the Stage tab, as it was left
     void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
     void startNewSongInTopBar();       // opens the field for a new song's name beside Record take (also what its menu's "New song..." does)
     void showAudioSettings();
@@ -689,12 +544,11 @@ private:
 
     Engine engine;
     ApplicationCommandManager commands;
-    std::unique_ptr<StageView> stage;             // the Stage tab: the room (StagePanel.h) or the player tabs (StageTabs.h), StageView::stageTabsOn
+    std::unique_ptr<StageView> stage;             // the Stage tab: the player tabs (StageTabs.h)
     MasterControls masterControls { engine };
-    std::unique_ptr<MixerPanel> mixer;            // the Mixer tab (MixerPanel.h)
     Remote remote { engine };
-    bool mixerShown = false, studioShown = false;
-    TextButton stageTab { "Stage" }, mixerTab { "Mixes" }, studioTab { "Studio" };
+    bool studioShown = false;
+    TextButton stageTab { "Stage" }, studioTab { "Studio" };
     std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: made when the tab is first opened, so that a band that
                                                       // never opens it pays nothing for it (it reads every recording's picture)
     String studioMessage;              // what the Studio has to tell the user (a recording that stopped, a save that failed): shown on every tab
@@ -719,12 +573,10 @@ private:
     String statusText;                 // a passing notice (a plugin scan, where a recording went), for the help line's right end
     String studioIdle, studioSaved;    // what the Studio's status line said, shown in the help line instead
     String stageIdle;                  // what the Stage tab last had to say
-    const bool tabsMode;               // the Stage is the player tabs (StageView::stageTabsOn): it has the whole window, its own top bar and footer
     std::unique_ptr<Component> playButton;   // (a pt::Button) the tabs' top bar: Play / Stop, left of Record take (Space)
     String lastTake;                   // the take recording now or last kept, for "Take 4 kept. Play it back" after Stop
     bool playBackNote = false;         // the help line's grey note is "Take 4 kept." with Play it back
     void layoutTabsMode();             // the window's own controls on the tabs' top bar and footer
-    String mixerIdle;                  // what the Mixer tab last had to say (after a copy of a mix, say), shown in the help line
     String menuState;                  // what the menus last showed that can change (so they are rebuilt only then)
     String shellWidths;                // how wide the shell strip's read-outs last were
     std::unique_ptr<TooltipWindow> tooltips;       // floating tips, only while the help line is hidden

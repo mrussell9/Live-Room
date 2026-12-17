@@ -28,8 +28,6 @@ public:
     void startAdding (const String& place);      // "What do they play?"; place: the free place it was asked from, or empty
     /** A saved player asked for in a full room (File > Saved players): the adding page says so, naming them, with the move
         to the bigger room, after which they are added as saved (Design/09-rooms.md R4). */
-    void wantSaved (const String& uid);
-    bool roomFull() const;                       // the adding page shows "The Small room is full" in place of the tiles (R4)
     void addKind (InstrumentType, bool acoustic);
     bool adding() const                          { return page == Page::add; }
     Page currentPage() const                     { return page; }
@@ -85,18 +83,11 @@ private:
     class Body;
 
     void lay();                                  // the page, from what the engine says now
-    void layPlayer();
     void layPlugins();
     void layChanged (const Member&);             // "The sound changed: ...", and the way back
-    int layAmpPicture (const Member&, int top, bool draw);   // Amp picture (Design/03-stage.md V2 to V13): its height; laid only when draw
     int wrapped (Rectangle<int> area, const String& before, const String& link, const String& after, Colour, bool draw,
                  std::function<void (Item&)> press = {}, const String& linkHelp = {}, bool linkEnabled = true);   // grey words that wrap, one phrase a link: the lines used
-    void ampPictureChanged (bool changed);       // after a click in Amp picture: the line that only the picture changed
     String soundNow() const;
-    void layAdd();
-    int layFull();                               // a full room, in place of the tiles (R4): the height used
-    void moveToBigger();                         // the full page's button: the band moved to the bigger room (then a saved player added)
-    void addSaved (const String& uid);
     void layBar();
     void changePlugin (int instrumentId, std::optional<PluginDescription>);   // none: No plugin
     void showHeadphonesMenu (Rectangle<int> screenArea);
@@ -113,7 +104,6 @@ private:
     Item& item (const String& key, Rectangle<int> area, const String& words, Look, std::function<void (Item&)> press, const String& help = {});
     void words (Rectangle<int> area, const String&, Font, Colour, Justification = Justification::centredLeft, int lines = 1);
     void ground (Rectangle<int> area, Colour fill, Colour edge = Colours::transparentBlack);
-    void picture (Rectangle<int> area, const String& gearItem);
     void heading (const String&, const String& action = {}, std::function<void (Item&)> press = {}, const String& help = {});
     void menuRow (const String& key, const String& caption, const String& text, Look, std::function<void (Item&)> press, const String& help);
     void rule();
@@ -149,13 +139,3 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GearSidebar)
 };
 
-/** The gear's pictures outside the room: a cut-out the art has made, else a plain drawing with no maker on it. */
-namespace gear
-{
-File folder();                                   // the equipment room's pictures; LIVEROOM_EQUIPMENT_ART in a test copy
-void drawCutout (Graphics&, Rectangle<int> area, const String& item);
-String itemForPlugin (const String& pluginName, InstrumentType);   // the picture that stands for a plugin; "unit" for one we do not know
-String itemForSound (const Member&);             // the same for what an instrument has: its amp as the room draws it
-String lookName (InstrumentType, int model);     // "Sunburst", "Black kit": what a picture shows, never a maker
-Array<int> looksFor (const Member&);             // the pictures it can have (an electric never the acoustic)
-}

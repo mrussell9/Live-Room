@@ -1,7 +1,6 @@
 #include "MainComponent.h"
 #include "DrumNotesPanel.h"
 #include "Amp.h"
-#include "Looks.h"
 
 /** The console look: flat controls with a 1 px outline that are either lit or unlit, in place of JUCE's stock
     look (Design/02-direction.md; the tokens are in MainComponent.h). A control picks a variant with
@@ -769,30 +768,6 @@ public:
             const auto words = getCommandLineParameterArray();
             const auto problem = platform::runTests (File (words[platformTest + 1]), File (words[platformTest + 2]));
             std::cout << (problem.isEmpty() ? String ("PLATFORM done") : "PLATFORM " + problem) << std::endl;
-            quit();
-            return;
-        }
-
-        // `--test-places <cases.json> <answers.json>`: the seating rules for places in the room, by table (StagePlaces.h), with no
-        // window and no band (Tests/stage_places.py). Only in a test copy.
-        if (const auto places = getCommandLineParameterArray().indexOf ("--test-places");
-            places >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-        {
-            const auto words = getCommandLineParameterArray();
-            const auto problem = stage::runTableTests (File (words[places + 1]), File (words[places + 2]));
-            std::cout << (problem.isEmpty() ? String ("PLACES done") : "PLACES " + problem) << std::endl;
-            quit();
-            return;
-        }
-
-        // `--test-looks <cases.json> <answers.json>`: which amp and pedalboard an instrument shows in the rooms, by table
-        // (looks::rigFor, Looks.h), with no window and no band (Tests/amp_looks.py). Only in a test copy.
-        if (const auto looksTest = getCommandLineParameterArray().indexOf ("--test-looks");
-            looksTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-        {
-            const auto words = getCommandLineParameterArray();
-            const auto problem = looks::runTableTests (File (words[looksTest + 1]), File (words[looksTest + 2]));
-            std::cout << (problem.isEmpty() ? String ("LOOKS done") : "LOOKS " + problem) << std::endl;
             quit();
             return;
         }

@@ -9,8 +9,7 @@
 #  2. The computer's model: on a Mac what `sysctl -n hw.model` says; anywhere, said and not "unknown".
 #  3. The memory figure: a plausible size, and it grows by about the 64 MB the check holds while it asks again.
 #  4. Where the app's pictures are: the folder the build put them in (on a Mac the bundle's Resources), holding
-#     every set the source has (Assets/stage/catalogue as stage, Assets/stage/equipment as stage-equipment,
-#     Assets/amp as amp).
+#     every set the source has (Assets/amp as amp; the rooms' sets went with the old Stage, docs/stage-tabs-plan.md c1).
 #  5. The measuring priority: made and ended, nested and again, without a fault. NOT checked: that the system then
 #     runs the thread on its fast cores (a program cannot ask; Tests/amp_cost.py's figures are what would show it).
 #
@@ -78,11 +77,11 @@ if __name__ == '__main__':
           os.path.isabs(resources) and os.path.realpath(resources).startswith(os.path.realpath(os.path.dirname(os.path.dirname(lr.APP)))), resources)
     if sys.platform == 'darwin':
         check('on a Mac: Contents/Resources of the bundle the program is in', os.path.realpath(resources) == os.path.realpath(os.path.dirname(os.path.dirname(program)) + '/Resources'), '%s, program %s' % (resources, program))
-    wanted = [(a, b, c) for a, b, c in (('stage', 'Assets/stage/catalogue', 'stage.json'), ('stage-equipment', 'Assets/stage/equipment', 'stage.json'), ('amp', 'Assets/amp', 'page.json'))
+    wanted = [(a, b, c) for a, b, c in (('amp', 'Assets/amp', 'page.json'),)
               if os.path.isfile(lr.REPO + '/' + b + '/' + c)]
     sets = r.get('sets', '').split()
     check('it holds every picture set the source has (%s)' % ', '.join(a for a, _, _ in wanted), all(a in sets for a, _, _ in wanted), sets)
-    check('and each set there has its list of pictures (stage.json, page.json)', all(os.path.isfile(resources + '/' + a + '/' + c) for a, _, c in wanted))
+    check('and each set there has its list of pictures (page.json)', all(os.path.isfile(resources + '/' + a + '/' + c) for a, _, c in wanted))
 
     check('the measuring priority was made and ended, nested and again', r.get('priority') == 'made and ended', r.get('priority'))
     if sys.platform == 'win32':
