@@ -1514,13 +1514,19 @@ void Remote::timerCallback()
 */
 static bool givesTwoSides (const Engine& engine, const Member& m)
 {
-    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
+    if (m.pairHeardStraight())
         return true;
+
+    // With effects after it, the last one that runs is what the mixes are given: two sides if it has two outputs
+    // (the same limit as below: the engine cannot tell whether they differ). An effect that is off is still the last
+    // in the chain, and is read the same. (Engine::lastInChain)
+    auto* p = m.processor();
+
+    if (auto* last = engine.lastInChain (m); last != p)
+        return last != nullptr && last->getTotalNumOutputChannels() >= 2;
 
     if (! m.plugin)
         return false;
-
-    auto* p = m.processor();
 
     if (dynamic_cast<amp::Processor*> (p) != nullptr)
         return engine.isDoubled (m);
@@ -1673,6 +1679,29 @@ String Remote::describeBand() const
             set (row, "error", m->loadError);
             set (row, "errorKind", m->loadFailure == LoadFailure::missing ? "missing" : m->loadFailure == LoadFailure::failed ? "failed" : "");
 
+            {
+                // The effects after its plugin, in the order the sound passes through them (Member::effects): names
+                // and switches, never the settings. `error` as the row's own, with `errorKind`; `loading` until it runs.
+                Array<var> effects;
+
+                for (const auto& fx : m->effects)
+                {
+                    auto one = object();
+                    set (one, "id", fx.id);
+                    set (one, "name", fx.description.name);
+                    set (one, "on", fx.on);
+                    set (one, "loading", fx.loading);
+                    set (one, "error", fx.error);
+                    set (one, "errorKind", fx.failure == LoadFailure::missing ? "missing" : fx.failure == LoadFailure::failed ? "failed" : "");
+                    effects.add (one);
+                }
+
+                set (row, "effects", effects);
+
+                if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())   // (for the checks: the delay a wet take is moved by, and the delay the graph gives everybody)
+                    set (row, "chainLatency", engine.chainLatency (*m));
+            }
+
             const auto stringed = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
             set (row, "ampKind", stringed && m->followsToneKing() ? "toneking" : "");
             set (row, "amp", m->amp == noAmp ? -1 : m->followsToneKing() ? jlimit (0, 3, m->toneKingColour) : 0);
@@ -1775,6 +1804,22 @@ String Remote::describeBand() const
 
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
         set (root, "saveMs", engine.lastSaveMs);   // (a test copy only: how long the band's last save took)
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // (a test copy only, for Tests/instrument_effects.py: what the last of the effects' test aids answered, how
+        //  long the engine's call held the message thread, and what an effect slot offers)
+        set (root, "lastEffect", engine.lastEffect);
+        set (root, "notice", engine.notice);   // (the status line's words: why a scene was refused)
+        set (root, "lastEffectMs", engine.lastEffectMs);
+        Array<var> offered;
+
+        if (! engine.members.isEmpty())
+            for (const auto& choice : engine.effectChoicesFor (*engine.members.getFirst()))
+                offered.add (choice.name);
+
+        set (root, "effectChoices", offered);
+    }
 
     return JSON::toString (root, true);
 }
@@ -2114,6 +2159,62 @@ void Remote::apply (Engine& engine, const var& command)
     else if (action == "loadAgain" && thing != nullptr)
     {
         engine.loadPluginAgain (*thing);   // a plugin that is missing or failed: the same one again, with the settings kept for it
+    }
+    else if (action == "effectOn" && thing != nullptr)
+    {
+        // One effect of an instrument's chain switched on or off: {id, effect, on}. During a take too
+        // (Engine::setEffectOn). Adding, removing and moving effects is the Mac's for now.
+        engine.setEffectOn (*thing, (int) command["effect"], (bool) command["on"]);
+    }
+    else if ((action == "effectAdd" || action == "effectRemove" || action == "effectMove" || action == "effectAgain" || action == "effectSet")
+             && thing != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy (Tests/instrument_effects.py): the Mac's own doors to an instrument's
+        // effects. effectAdd {id, name, at}: one of Engine::effectChoicesFor by name. effectRemove {id, effect}.
+        // effectMove {id, effect, to}. effectAgain {id, effect}. effectSet {id, effect, gain, ceiling}: a test
+        // effect's two settings (Source/TestEffect.h). What each answered is in /state (`lastEffect`).
+        const auto effectId = (int) command["effect"];
+        var answer;
+
+        if (action == "effectAdd")
+        {
+            answer = 0;
+
+            for (const auto& choice : engine.effectChoicesFor (*thing))
+                if (choice.name == command["name"].toString())
+                {
+                    const auto began = Time::getMillisecondCounterHiRes();
+                    answer = engine.addEffect (*thing, choice, command.hasProperty ("at") ? (int) command["at"] : -1);
+                    engine.lastEffectMs = Time::getMillisecondCounterHiRes() - began;
+                    break;
+                }
+        }
+        else if (action == "effectRemove" || action == "effectMove")
+        {
+            const auto began = Time::getMillisecondCounterHiRes();
+            answer = action == "effectRemove" ? engine.removeEffect (*thing, effectId) : engine.moveEffect (*thing, effectId, (int) command["to"]);
+            engine.lastEffectMs = Time::getMillisecondCounterHiRes() - began;
+        }
+        else if (action == "effectAgain")
+        {
+            answer = engine.loadEffectAgain (*thing, effectId);
+        }
+        else if (const auto plugin = engine.effectPlugin (*thing, effectId))
+        {
+            answer = false;
+
+            for (auto* parameter : plugin->getParameters())
+                if (auto* knob = dynamic_cast<AudioParameterFloat*> (parameter))
+                    if (command.hasProperty (knob->getParameterID()))
+                    {
+                        *knob = (float) (double) command[Identifier (knob->getParameterID())];
+                        answer = true;
+                    }
+
+            engine.touch();
+        }
+
+        engine.lastEffect = action + " " + JSON::toString (answer, true);
     }
     else if (action == "window" && thing != nullptr && thing->processor() != nullptr && ! engine.editors.showing (*thing))
     {

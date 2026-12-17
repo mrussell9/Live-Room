@@ -700,15 +700,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     static void makeReady (AudioPluginInstance& plugin, double rate, int block)
     {
-        // stereo in and out, where the plugin will have it
-        auto layout = plugin.getBusesLayout();
-
-        if (! layout.inputBuses.isEmpty())    layout.inputBuses.getReference (0) = AudioChannelSet::stereo();
-        if (! layout.outputBuses.isEmpty())   layout.outputBuses.getReference (0) = AudioChannelSet::stereo();
-
-        if (layout != plugin.getBusesLayout())
-            plugin.setBusesLayout (layout);
-
+        Engine::makeStereo (plugin);   // stereo in and out, where the plugin will have it (the instruments' effects too)
         plugin.setRateAndBufferSizeDetails (rate, block);
         plugin.prepareToPlay (rate, block);
     }
@@ -2562,7 +2554,8 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             // (see LATENCY. The sound of an instrument plugin is made from MIDI, which has no input latency: its
             //  audio is as late as its MIDI is, plus the plugin's own delay.)
-            const auto pluginDelay = m->processor() != nullptr ? m->processor()->getLatencySamples() : 0;
+            // (the plugin's delay and that of the effects after it: wet is recorded after them, Engine::chainLatency)
+            const auto pluginDelay = engine.chainLatency (*m);
             const auto throughInput = ! (take->kind == TrackPlan::Kind::wet && m->isInstrumentPlugin());
             take->shift = graphDelay + deviceOut + deviceBlock + (throughInput ? deviceIn : 0) + (take->kind == TrackPlan::Kind::wet ? pluginDelay : 0);
             const auto channels = take->kind == TrackPlan::Kind::wet ? 2 : 1;
@@ -3245,7 +3238,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 {
                     // A track that plays through a member's plugin: its stem is that member's output.
                     membersDone.add (m->id);
-                    const auto pluginDelay = m->processor() != nullptr ? m->processor()->getLatencySamples() : 0;
+                    const auto pluginDelay = engine.chainLatency (*m);   // (its plugin's delay and its effects')
                     static_cast<GainProcessor*> (m->gainNode->getProcessor())->stemSink.store (addOut (name, pluginDelay));
                 }
             }

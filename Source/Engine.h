@@ -76,6 +76,28 @@ public:
         is the feed's (studio::MemberFeed::readInputPeak) and this stays off: one relaxed load a block, nothing run.
         Set by Engine::rewire (message thread) and read by the audio thread; the peak is read by Engine::updateMeters.
     */
+    /*  The chain's hold: while the wiring before this stage is changed (an effect added, removed or moved:
+        Engine::holdChain), what arrives here is faded to nothing over holdSeconds, kept at nothing, and faded in
+        again when the hold is let go. It is the first thing the stage does, so the take's tap, the players' mixes and
+        the Main mix all hear the same fade and none hears the wiring change. A gain like the others: at rest at 1
+        (always, for a stage nobody holds) no sample is touched.
+
+        How the message thread knows the fade has ended. Each hold has a number: holdChainNow stores "closed" and then
+        counts `holdSerial` up. The audio thread reads the number first and "open or closed" second, at the top of
+        every block, so a block that read hold N's number also saw it closed (or saw a later letting go, which only
+        the holder of N can have made, and then nobody waits for N). When such a block leaves the gate at rest at
+        nothing, it stores that number in `silentSerial`. chainIsSilent() is "the number of the hold in force has been
+        stored": from the block after that one, nothing passes until the hold is let go. A plain flag would not do: read
+        just after a letting go and a new hold, it could still say "silent" from the hold before while a block is
+        fading in (plugin-host, found before the review).
+        Message thread: holdChainNow, letChainGoNow, chainIsHeld, chainIsSilent. Audio thread: the rest.
+    */
+    void holdChainNow()           { chainOpen.store (0.0f, std::memory_order_release); holdSerial.fetch_add (1); }
+    void letChainGoNow()          { chainOpen.store (1.0f, std::memory_order_release); }
+    bool chainIsHeld() const      { return chainOpen.load (std::memory_order_acquire) < 0.5f; }
+    bool chainIsSilent() const    { return silentSerial.load (std::memory_order_acquire) == holdSerial.load (std::memory_order_acquire); }
+    static constexpr double holdSeconds = 0.01;
+
     void setMetersInput (bool on) { metersInput.store (on, std::memory_order_relaxed); }
     bool isMeteringInput() const  { return metersInput.load (std::memory_order_relaxed); }   // (as last set: tests)
     float readInputPeak()         { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
@@ -119,6 +141,10 @@ private:
     std::atomic<bool> metersInput { false };       // setMetersInput
     std::atomic<float> inputPeak { 0.0f };         // audio thread: load, compare, store; message thread: exchange (readInputPeak)
     SmoothedValue<float> playedSide { 0.0f };      // the audio thread's own
+    std::atomic<float> chainOpen { 1.0f };         // 1 or 0: what `chainGate` is ramped to (holdChainNow, letChainGoNow)
+    std::atomic<uint32> holdSerial { 1 };          // message thread: the number of the latest hold
+    std::atomic<uint32> silentSerial { 0 };        // audio thread: the hold whose fade down has ended (never the number of a hold not yet taken)
+    SmoothedValue<float> chainGate { 1.0f };       // the audio thread's own
 };
 
 //==============================================================================
@@ -509,12 +535,46 @@ struct Member
         by keepEdited and clearPlugin. */
     MemoryBlock arrivedState;
 
+    /*  The effects after the instrument's plugin (a reverb, a delay, a compressor...), in the order the sound passes
+        through them: input -> the plugin, if it has one -> each effect -> its volume (Engine::rewire). At most
+        mostEffects. With no plugin (Direct, "DI") they work on the input itself. An effect that is off stays loaded
+        and in the chain (the graph passes the sound by it); one that is loading, missing or failed is passed over,
+        so it never silences the instrument, and keeps its settings in `state` for the next try and the next save.
+        An instrument whose input pair is heard straight (an audio source on a pair, a kit module's own sound:
+        Engine::effectsHeard) keeps its effects loaded and unheard. Written with a band, a scene and a saved player.
+        Changed only through the Engine (addEffect, removeEffect, moveEffect, setEffectOn, loadEffectAgain,
+        readMember); held by number (`id`, one count for the whole band), never by address: the list moves.
+        Message thread only. */
+    struct Effect
+    {
+        int id = 0;
+        PluginDescription description;
+        MemoryBlock state;                     // its settings while it is not running (loading, missing, failed)
+        AudioProcessorGraph::Node::Ptr node;   // in the graph once it has loaded
+        bool on = true;
+        bool loading = false;
+        String error;
+        LoadFailure failure = LoadFailure::none;   // set with `error`, and cleared with it
+        int loadSerial = 0;
+        std::unique_ptr<AudioPluginInstance> arrived;   // it finished loading while the band was recorded: wired in when the take is over
+        AudioProcessor* processor() const    { return node != nullptr ? node->getProcessor() : nullptr; }
+    };
+    std::vector<Effect> effects;
+    static constexpr int mostEffects = 4;
+    Effect* effect (int effectId)                { for (auto& fx : effects) if (fx.id == effectId) return &fx;  return nullptr; }
+    const Effect* effect (int effectId) const    { for (auto& fx : effects) if (fx.id == effectId) return &fx;  return nullptr; }
+    int effectIndex (int effectId) const         { for (size_t i = 0; i < effects.size(); ++i) if (effects[i].id == effectId) return (int) i;  return -1; }
+
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
     float pan = 0.0f;                    // where it sits in the Main mix: -1 left .. 0 centre .. +1 right (see panSides). Set with Engine::setPan
     bool muted = false;
     bool moduleSound = false;            // drums: the kit module's own sound (its stereo input pair) is heard, and the plugin stays loaded but silent
     bool hearsModule() const { return type == InstrumentType::drums && moduleSound && plugin && inputChannel >= 0 && inputRight >= 0; }
+    /*  Its input pair is heard straight: left and right into its volume stage, past its feed, its plugin and its effects
+        (an audio source on a pair of inputs with no plugin; drums told to play the kit module's own sound). The one
+        rule for it: Engine::rewire wires by it, and Engine::effectsHeard is its opposite. */
+    bool pairHeardStraight() const { return takesPair() && inputChannel >= 0 && inputRight >= 0 && (! plugin || hearsModule()); }
 
     Image picture;                       // optional snapshot of the plugin UI shown instead of the drawing
 
@@ -794,6 +854,61 @@ public:
     Array<PluginDescription> effectChoices() const;
     std::unique_ptr<PluginDescription> effectNamed (const String& identifier) const;
     void loadEffect (const PluginDescription&, std::function<void (std::unique_ptr<AudioPluginInstance>, const String& error)>);
+    //==============================================================================
+    /*  The effects after an instrument's plugin (Member::effects; docs/architecture.md section 6, "An instrument's
+        effects"). All message thread only. An effect is named by its number (Member::Effect::id).
+
+        effectChoicesFor: what an effect slot offers: the VST3 plugins that are not MIDI instruments and are not one
+        of the plugins made for an instrument (the amps, Mantra: pluginsFor), by name. Never the built-in amp. (In a
+        test copy, the test effects of Source/TestEffect.h too.)
+
+        addEffect: at the end of the chain, or before the effect now at `at`. Returns its number, or 0 and nothing
+        done: while the band is recorded or counted in, or a mix is exported (effectChangesAllowed); with mostEffects
+        there already; for an instrument whose input pair is heard straight (effectsHeard). The plugin loads as an
+        instrument's does (Effect::loading, then running, or `error` with `failure`); it is in the list at once and
+        heard when it has loaded.
+        removeEffect, moveEffect (`to`: its new place in the list, 0 first): false and nothing done under the same
+        rule, or for a number the instrument has not got.
+        loadEffectAgain: one that is missing or failed, tried again with the settings kept for it. Same rule.
+        setEffectOn: allowed during a take too. Off: the sound passes it by and it stays loaded with its settings.
+        False and nothing done only for an effect whose plugin has no bypass of its own and reports a delay, while
+        the band is recorded or counted in (the wet take would move in time: chainLatency).
+
+        What is heard at each: a removal, a move and an arrival fade that one instrument out, change the wiring and
+        fade it in again (one dip, in that instrument's sound, a 10 ms fade each way: holdChain; measured, 16 ms under
+        half level). While any chain in the band reports a delay, the rewire itself also drops that delay's worth of
+        sound from every delayed path, for everybody, as any rewire does. On/off is the plugin's own bypass where it has one; where it has none, the same dip round the graph's
+        switch.
+    */
+    Array<PluginDescription> effectChoicesFor (const Member&) const;
+    int addEffect (Member&, const PluginDescription&, int at = -1);
+    bool removeEffect (Member&, int effectId);
+    bool moveEffect (Member&, int effectId, int to);
+    bool setEffectOn (Member&, int effectId, bool on);
+    bool loadEffectAgain (Member&, int effectId);
+    bool effectChangesAllowed() const;            // pluginChangesAllowed, and no export running
+    bool effectsHeard (const Member&) const;      // false for an input pair heard straight: its effects are not in the sound
+    /** Called just before an effect's plugin leaves the graph (removed, its instrument removed, a scene that brings
+        another chain, the engine closing): whoever shows its editor lets it go first. An editor still there after
+        the call is deleted by the engine, before its plugin. */
+    std::function<void (int memberId, int effectId)> onEffectGoing;
+    /** An effect's plugin for whoever shows its editor: it keeps the plugin alive for as long as it is held (the
+        graph may have let go of it meanwhile). Null while the effect is not running. */
+    std::shared_ptr<AudioProcessor> effectPlugin (const Member&, int effectId) const;
+
+    /** How late, in samples, the instrument's sound is where a take records it wet (the input of its volume stage)
+        against its input: its plugin's own delay and that of every effect the sound really passes through. An
+        effect that is off counts where the plugin bypasses itself (it keeps its delay, as VST3 asks), and not where
+        the graph passes the sound round it (JUCE's default for a plugin with no bypass: straight through, undelayed).
+        The Studio's wet Take::shift and a member stem's skip use it (Studio.cpp). */
+    int chainLatency (const Member&) const;
+    /** The last plugin the instrument's sound passes through: its last running effect, else its own plugin, else
+        null. (How many sides it reaches the mixes with is read from this: Remote.cpp, givesTwoSides.) */
+    AudioProcessor* lastInChain (const Member&) const;
+    /** Stereo in and out on its first buses, where the plugin will have it. Before it is prepared. (The Studio's
+        track effects and the instruments' effects.) */
+    static void makeStereo (AudioPluginInstance&);
+
     /*  Gives an instrument a plugin. An amp or effect plugin chosen by a person for an instrument that has no
         input yet starts on the first input. `restoring` is for a saved band, scene or player being put back:
         the input stays exactly as it was saved, "No input" included.
@@ -868,6 +983,8 @@ public:
     bool showPluginPage (Member&, PluginPage);
     bool pretendTake = false;            // a test copy only (Remote's `pretendTake`): pluginChangesAllowed answers as during a take, with no take and no audio device needed
     double lastSaveMs = 0.0;             // how long the last save() took on the message thread (a test copy's /state says it)
+    String lastEffect;                   // a test copy only (Remote's effectAdd, effectRemove...): what the last of them answered
+    double lastEffectMs = 0.0;           // ...and how long the engine's call held the message thread
     void clearPlugin (Member&);
     /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
         pictures, presses or closes one goes through here (PluginEditors.h). */
@@ -1086,6 +1203,24 @@ private:
     int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one
     void rewire (Member&);
     void rewireAll();
+
+    // An instrument's effects (see addEffect)
+    int nextEffectId = 1;
+    int claimEffectId (int wanted);                  // `wanted` if no effect in the band has it, else a new one
+    int placeEffect (Member&, const PluginDescription&, MemoryBlock state, bool on, int at, int wantedId);
+    void startEffectLoad (Member&, int effectId);
+    void effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance>, const String& error);
+    void wireEffect (Member&, Member::Effect&, std::unique_ptr<AudioPluginInstance>);
+    void wireArrivedEffects();                       // those that loaded during a take, once it is over (updateMeters asks)
+    bool effectsWaiting = false;
+    void effectGoing (Member&, Member::Effect&);     // its editor goes (before any hold); the node stays until takeOut
+    AudioProcessorGraph::Node::Ptr takeOut (Member::Effect&);   // out of the graph; the caller keeps the node past its hold
+    void dropEffects (Member&);                      // all of them, with no fade: the instrument is going
+    bool holdChain (Member&);                        // fades the instrument out before its wiring changes; false: nothing to wait for
+    void letChainGo (Member&, bool held);
+    void writeEffects (const Member&, XmlElement&) const;
+    void readEffects (Member&, const XmlElement&);
+    static bool sameChain (const Member&, const XmlElement&);
     void updateMixer();
     void pushMainGain (Member&);         // hands the member's volume stage its Main mix gain for each side
     void rememberSend (const Member& owner, int channelId);

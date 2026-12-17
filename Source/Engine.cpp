@@ -6,6 +6,7 @@
 #include "Amp.h"
 #include "AmpPage.h"
 #include "PlayerNeeds.h"
+#include "TestEffect.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -342,6 +343,11 @@ void GainProcessor::prepareToPlay (double sampleRate, int)
     gate.setCurrentAndTargetValue (muted.load() ? 0.0f : 1.0f);
     playedSide.reset (sampleRate, 0.03);
     playedSide.setCurrentAndTargetValue (mainPlayedSide.load (std::memory_order_relaxed));
+    chainGate.reset (sampleRate, holdSeconds);
+    chainGate.setCurrentAndTargetValue (chainOpen.load (std::memory_order_acquire));
+
+    if (chainGate.getCurrentValue() == 0.0f)   // (prepared while held: it starts at nothing, and says so)
+        silentSerial.store (holdSerial.load (std::memory_order_acquire), std::memory_order_release);
 }
 
 void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -349,7 +355,31 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     const auto n = buffer.getNumSamples();
     const auto isMuted = muted.load();
 
-    // The Studio records this member's sound here: after their plugin, before any volume.
+    // The chain's hold (Engine::holdChain): while the wiring before this stage is changed, what arrives is faded to
+    // nothing, kept there, and faded in again. First of all, so that the take's tap, the players' mixes and the Main
+    // mix hear one and the same fade. At rest at 1 (every stage nobody holds, always) no sample is touched; at rest at
+    // 0 the two sides are cleared, whatever arrives (a bad number too). The hold's number is read before "open or
+    // closed", and stored once the fade down has ended: see holdChainNow in Engine.h for why in that order.
+    const auto hold = holdSerial.load (std::memory_order_acquire);
+    const auto open = chainOpen.load (std::memory_order_acquire);
+    chainGate.setTargetValue (open);
+
+    if (chainGate.isSmoothing() || chainGate.getCurrentValue() != 1.0f)
+    {
+        const auto from = chainGate.getCurrentValue();
+        const auto to = chainGate.skip (n);
+
+        for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
+        {
+            if (from == 0.0f && to == 0.0f)   buffer.clear (ch, 0, n);
+            else                              buffer.applyGainRamp (ch, 0, n, from, to);
+        }
+
+        if (open == 0.0f && to == 0.0f && ! chainGate.isSmoothing())
+            silentSerial.store (hold, std::memory_order_release);   // (every block after this one begins at nothing, until the hold is let go)
+    }
+
+    // The Studio records this member's sound here: after their plugin and their effects, before any volume.
     if (auto* sink = wetSink.load (std::memory_order_acquire))
         sink->push (buffer.getArrayOfReadPointers(), jmin (2, buffer.getNumChannels()), n);
 
@@ -799,6 +829,11 @@ Engine::Engine()
     amps = std::make_unique<amp::Library> (dataDir.getChildFile ("Amps"));
     formatManager.addFormat (std::make_unique<amp::Format> (*amps));
 
+    // (a test copy only: effects of our own with a known gain and delay, for the checks of an instrument's effects
+    //  chain. Source/TestEffect.h. The installed app has no such format and can load none of them.)
+    if (overrideDir.isNotEmpty())
+        formatManager.addFormat (std::make_unique<testfx::Format>());
+
     // Its saved pedals (docs/nam-plan.md 5d 7.5): the library deletes one only while no take is running, names the
     // scenes that hold it (scenes are the band's file, which it cannot see), and has the band saved when deleting
     // one took it off players' boards.
@@ -971,6 +1006,10 @@ Engine::~Engine()
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
     deviceManager.removeAudioCallback (probe != nullptr ? static_cast<AudioIODeviceCallback*> (probe.get()) : &timeline);
     player.setProcessor (nullptr);
+
+    for (auto* m : members)   // (the effects' editors go before their plugins do: onEffectGoing)
+        dropEffects (*m);
+
     graph.clear();
 }
 
@@ -1366,6 +1405,7 @@ void Engine::removeMember (int id)
     if (auto* m = find (id))
     {
         clearPlugin (*m);
+        dropEffects (*m);   // (each effect's editor, then its plugin: the instrument is going, so nothing is faded)
         pictureFile (*m).deleteFile();
         recordingTaps.removeAllInstancesOf (static_cast<GainProcessor*> (m->gainNode->getProcessor()));
         static_cast<GainProcessor*> (m->gainNode->getProcessor())->tap.stop();
@@ -1951,6 +1991,581 @@ void Engine::loadEffect (const PluginDescription& desc, std::function<void (std:
                                              device != nullptr ? device->getCurrentBufferSizeSamples() : 512, std::move (done));
 }
 
+//==============================================================================
+// An instrument's effects (Member::effects; Engine.h, addEffect)
+
+void Engine::makeStereo (AudioPluginInstance& plugin)
+{
+    auto layout = plugin.getBusesLayout();
+
+    if (! layout.inputBuses.isEmpty())    layout.inputBuses.getReference (0) = AudioChannelSet::stereo();
+    if (! layout.outputBuses.isEmpty())   layout.outputBuses.getReference (0) = AudioChannelSet::stereo();
+
+    if (layout != plugin.getBusesLayout())
+        plugin.setBusesLayout (layout);
+}
+
+Array<PluginDescription> Engine::effectChoicesFor (const Member&) const
+{
+    // (every instrument is offered the same today; the instrument is asked for so that a rule by kind has a place)
+    StringArray made;
+
+    for (const auto type : allInstrumentTypes())
+        made.addArray (pluginsFor (type));
+
+    Array<PluginDescription> found;
+
+    for (const auto& d : effectChoices())   // (by name; never a MIDI instrument, and never the built-in amp, which is not in that list)
+    {
+        auto isMade = d.pluginFormatName != "VST3";   // (Audio Units are for the Studio's track effects only)
+
+        for (const auto& name : made)
+            isMade = isMade || d.name.containsIgnoreCase (name);
+
+        if (! isMade)
+            found.add (d);
+    }
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())   // (a test copy only: Source/TestEffect.h)
+        found.addArray (testfx::descriptions());
+
+    return found;
+}
+
+bool Engine::effectChangesAllowed() const
+{
+    return pluginChangesAllowed() && (studioPtr == nullptr || ! studioPtr->isExporting());
+}
+
+bool Engine::effectsHeard (const Member& m) const
+{
+    return ! m.pairHeardStraight();
+}
+
+int Engine::claimEffectId (int wanted)
+{
+    const auto taken = [this] (int id)
+    {
+        for (auto* m : members)
+            if (m->effect (id) != nullptr)
+                return true;
+
+        return false;
+    };
+
+    if (wanted <= 0 || taken (wanted))
+    {
+        while (taken (nextEffectId))
+            ++nextEffectId;
+
+        wanted = nextEffectId;
+    }
+
+    nextEffectId = jmax (nextEffectId, wanted + 1);
+    return wanted;
+}
+
+int Engine::placeEffect (Member& m, const PluginDescription& desc, MemoryBlock state, bool on, int at, int wantedId)
+{
+    Member::Effect fx;
+    fx.id = claimEffectId (wantedId);
+    fx.description = desc;
+    fx.state = std::move (state);
+    fx.on = on;
+    const auto id = fx.id;
+    const auto where = at < 0 || at > (int) m.effects.size() ? (int) m.effects.size() : at;
+    m.effects.insert (m.effects.begin() + where, std::move (fx));
+    startEffectLoad (m, id);
+    return id;
+}
+
+int Engine::addEffect (Member& m, const PluginDescription& desc, int at)
+{
+    if (! effectChangesAllowed() || (int) m.effects.size() >= Member::mostEffects || ! effectsHeard (m)
+        || desc.isInstrument || amp::isAmp (desc))
+        return 0;
+
+    const auto id = placeEffect (m, desc, {}, true, at, 0);
+    touch();
+    return id;
+}
+
+void Engine::startEffectLoad (Member& m, int effectId)
+{
+    auto* fx = m.effect (effectId);
+
+    if (fx == nullptr)
+        return;
+
+    fx->loading = true;
+    fx->error.clear();
+    fx->failure = LoadFailure::none;
+    fx->arrived.reset();
+    const auto serial = ++fx->loadSerial;
+
+    // (the answer always comes in a later turn of the message thread, never inside this call: JUCE posts it. By
+    //  then the list may have moved, so the effect is found again by its number, and the serial says whether the
+    //  answer is still wanted, as Engine::assignPlugin does for an instrument's plugin.)
+    loadEffect (fx->description, [weak = WeakReference<Engine> (this), memberId = m.id, effectId, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+    {
+        if (weak != nullptr)
+            weak->effectLoaded (memberId, effectId, serial, std::move (instance), error);
+    });
+}
+
+void Engine::effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance> instance, const String& error)
+{
+    auto* m = find (memberId);
+    auto* fx = m != nullptr ? m->effect (effectId) : nullptr;
+
+    if (fx == nullptr || fx->loadSerial != serial)
+        return;   // removed, or asked for again, while it loaded (the plugin goes here, on the message thread)
+
+    if (instance == nullptr)
+    {
+        fx->loading = false;
+        fx->error = error.isNotEmpty() ? error : String ("Couldn't load plugin");
+
+        // Missing or failed, decided now, as for an instrument's plugin. (The settings stay in `state` either way.)
+        if (const auto& d = fx->description; File::isAbsolutePath (d.fileOrIdentifier))
+            fx->failure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+        else
+            fx->failure = knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
+
+        touch();
+        return;
+    }
+
+    if (! fx->state.isEmpty())
+        instance->setStateInformation (fx->state.getData(), (int) fx->state.getSize());
+
+    instance->setPlayHead (&transport);
+    makeStereo (*instance);
+
+    // A take began while it loaded: it is not wired in under the take (a plugin that arrives changes the wiring
+    // and may change every track's delay: pluginChangesAllowed). It waits, loaded, and goes in when the take is
+    // over (wireArrivedEffects, asked by updateMeters); until then the row still says loading.
+    if (! effectChangesAllowed())
+    {
+        fx->arrived = std::move (instance);
+        effectsWaiting = true;
+        return;
+    }
+
+    wireEffect (*m, *fx, std::move (instance));
+    touch();
+}
+
+void Engine::wireEffect (Member& m, Member::Effect& fx, std::unique_ptr<AudioPluginInstance> instance)
+{
+    // Into the graph first, unconnected, with the instrument still sounding: addNode has the plugin made ready on
+    // this thread (its prepareToPlay), which may take a real reverb a while, and nothing of a plugin's own may run
+    // inside the hold (architect's review, docs/realtime-rules.md 3.9). A node with no wires changes nobody's sound.
+    fx.node = graph.addNode (std::move (instance));
+    fx.loading = false;
+
+    if (fx.node == nullptr)
+    {
+        fx.error = "Couldn't load plugin";
+        fx.failure = LoadFailure::failed;
+        return;
+    }
+
+    fx.state.reset();   // (the plugin has them now)
+    fx.node->setBypassed (! fx.on);
+
+    const auto held = holdChain (m);
+    rewire (m);
+    letChainGo (m, held);
+}
+
+void Engine::wireArrivedEffects()
+{
+    if (! effectsWaiting || ! effectChangesAllowed())
+        return;
+
+    effectsWaiting = false;
+
+    for (auto* m : members)
+        for (auto& fx : m->effects)
+            if (fx.arrived != nullptr)
+                wireEffect (*m, fx, std::move (fx.arrived));
+
+    touch();
+}
+
+/*  An effect is about to leave: whoever shows its editor is told and an editor still there is deleted, a load on its
+    way is disowned, and a copy that loaded during a take and never got wired is let go. All of it is the plugin's own
+    code (an editor's destructor, a plugin's), so it is done before any hold is taken, never inside one (architect's
+    review, docs/realtime-rules.md 3.9). The node stays in the graph: takeOut removes it. */
+void Engine::effectGoing (Member& m, Member::Effect& fx)
+{
+    ++fx.loadSerial;   // (a load on its way is no longer this effect's)
+    fx.arrived.reset();
+
+    if (fx.node == nullptr)
+        return;
+
+    const auto node = fx.node;   // (the plugin outlives its editor, whatever the callback does)
+
+    if (onEffectGoing != nullptr)
+        onEffectGoing (m.id, fx.id);
+
+    if (auto* p = node->getProcessor())
+        if (auto* editor = p->getActiveEditor())
+        {
+            jassertfalse;    // whoever shows it did not let it go when told (onEffectGoing): it goes here, before its plugin
+            delete editor;
+        }
+}
+
+/*  Out of the graph. The node is handed back for the caller to keep until its hold is let go: with the last hold on
+    it let go inside the hold, the plugin's destructor could run there (in rewire, when JUCE drops an older render
+    sequence). */
+AudioProcessorGraph::Node::Ptr Engine::takeOut (Member::Effect& fx)
+{
+    const auto node = std::exchange (fx.node, nullptr);
+
+    if (node != nullptr)
+        graph.removeNode (node.get());
+
+    return node;
+}
+
+void Engine::dropEffects (Member& m)
+{
+    for (auto& fx : m.effects)
+    {
+        effectGoing (m, fx);
+        takeOut (fx);
+    }
+
+    m.effects.clear();
+}
+
+bool Engine::removeEffect (Member& m, int effectId)
+{
+    const auto index = m.effectIndex (effectId);
+
+    if (index < 0 || ! effectChangesAllowed())
+        return false;
+
+    effectGoing (m, m.effects[(size_t) index]);   // (its editor: before the hold)
+    const auto wired = m.effects[(size_t) index].node != nullptr;
+    const auto held = wired && holdChain (m);
+    const auto node = takeOut (m.effects[(size_t) index]);   // (kept to the end of this function, past the hold)
+    m.effects.erase (m.effects.begin() + index);
+
+    if (wired)
+        rewire (m);
+
+    letChainGo (m, held);
+    touch();
+    return true;
+}
+
+bool Engine::moveEffect (Member& m, int effectId, int to)
+{
+    const auto from = m.effectIndex (effectId);
+
+    if (from < 0 || ! effectChangesAllowed())
+        return false;
+
+    to = jlimit (0, (int) m.effects.size() - 1, to);
+
+    if (to == from)
+        return true;
+
+    const auto wired = m.effects[(size_t) from].node != nullptr;
+    const auto held = wired && holdChain (m);
+    auto moved = std::move (m.effects[(size_t) from]);
+    m.effects.erase (m.effects.begin() + from);
+    m.effects.insert (m.effects.begin() + to, std::move (moved));
+
+    if (wired)
+        rewire (m);
+
+    letChainGo (m, held);
+    touch();
+    return true;
+}
+
+bool Engine::setEffectOn (Member& m, int effectId, bool on)
+{
+    auto* fx = m.effect (effectId);
+
+    if (fx == nullptr)
+        return false;
+
+    if (fx->on == on)
+        return true;
+
+    // A plugin with a bypass of its own is switched by its own parameter (Node::setBypassed sets it), keeps its
+    // delay while off, as VST3 asks, and smooths the switch itself. One without: the graph passes the sound round
+    // it from one block to the next, undelayed. That is a step in the sound, so this instrument is faded out round
+    // it; and where the plugin reports a delay it is a step in time for the wet take, so it waits for Stop.
+    auto* p = fx->processor();
+    const auto graphPasses = p != nullptr && p->getBypassParameter() == nullptr;
+
+    if (graphPasses && p->getLatencySamples() > 0 && ! pluginChangesAllowed())
+        return false;
+
+    fx->on = on;
+
+    if (fx->node != nullptr)
+    {
+        const auto held = graphPasses && holdChain (m);
+        fx->node->setBypassed (! on);
+        letChainGo (m, held);
+    }
+
+    touch();
+    return true;
+}
+
+bool Engine::loadEffectAgain (Member& m, int effectId)
+{
+    auto* fx = m.effect (effectId);
+
+    if (fx == nullptr || fx->loading || fx->node != nullptr || ! effectChangesAllowed())
+        return false;
+
+    // Not where the band says it is, but the scan found the same plugin elsewhere: that one (as loadPluginAgain).
+    if (File::isAbsolutePath (fx->description.fileOrIdentifier) && ! File (fx->description.fileOrIdentifier).exists())
+        for (const auto& found : knownPlugins.getTypes())
+            if (isSamePlugin (found, fx->description) && ! found.isInstrument && File (found.fileOrIdentifier).exists())
+            {
+                fx->description = found;
+                break;
+            }
+
+    startEffectLoad (m, effectId);
+    touch();
+    return true;
+}
+
+std::shared_ptr<AudioProcessor> Engine::effectPlugin (const Member& m, int effectId) const
+{
+    if (const auto* fx = m.effect (effectId); fx != nullptr && fx->node != nullptr)
+        return { fx->node->getProcessor(), [node = fx->node] (AudioProcessor*) {} };   // (the node is held with it, and let go on the thread that lets go of it: the message thread's)
+
+    return {};
+}
+
+/*  The instrument's sound is faded to nothing at its volume stage, and this waits for the audio thread's word that
+    it is there (GainProcessor::chainIsSilent): about holdSeconds and a block. Then the wiring before the stage may
+    change with nothing of it heard, and letChainGo fades the instrument in again. The fade is this instrument's
+    alone. What a rewire does to everybody is not taken away by it, and is older than it: while any chain in the band
+    reports a delay, every render sequence JUCE builds starts its delay lines empty, so each delayed path drops its
+    delay's worth of sound at a rewire, this one included (docs/realtime-rules.md 3.9 and 5).
+    Nothing of a plugin's own may run between this and letChainGo (no prepareToPlay, no editor's or plugin's
+    destructor): the instrument is silent for as long as that takes.
+    With no device playing there is nothing to wait for and nothing heard: no hold is taken. With one that stops
+    making blocks, it gives up after 60 ms without a block, and after half a second whatever happens; the change is
+    then the hard cut it would have been without a hold. False: no hold was taken (no device; one is already held by
+    whoever called earlier; or the instrument's effects are not in its sound), and letChainGo then does nothing.
+    Message thread. */
+bool Engine::holdChain (Member& m)
+{
+    if (m.gainNode == nullptr || ! effectsHeard (m) || ! deviceRunning())
+        return false;
+
+    auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
+
+    if (stage->chainIsHeld())
+        return false;
+
+    stage->holdChainNow();
+    const auto began = Time::getMillisecondCounter();
+    auto lastBlockAt = began;
+    auto blocks = timeline.blocksMade.load (std::memory_order_relaxed);
+
+    while (! stage->chainIsSilent())
+    {
+        const auto now = Time::getMillisecondCounter();
+
+        if (const auto made = timeline.blocksMade.load (std::memory_order_relaxed); made != blocks)
+        {
+            blocks = made;
+            lastBlockAt = now;
+        }
+
+        if (now - lastBlockAt > 60 || now - began > 500)
+            break;
+
+        Thread::sleep (1);
+    }
+
+    return true;
+}
+
+void Engine::letChainGo (Member& m, bool held)
+{
+    if (! held || m.gainNode == nullptr)
+        return;
+
+    // The block being made now may still run the wiring from before (the audio thread takes the new wiring at the
+    // top of a block); it is silent at the stage. The fade in begins with the block after it, on the new wiring.
+    timeline.waitForAudioThread();
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->letChainGoNow();
+}
+
+int Engine::chainLatency (const Member& m) const
+{
+    auto total = m.processor() != nullptr ? m.processor()->getLatencySamples() : 0;
+
+    if (effectsHeard (m) && (m.processor() != nullptr || ! m.plugin))
+        for (const auto& fx : m.effects)
+            if (auto* p = fx.processor(); p != nullptr && p->getTotalNumInputChannels() >= 1 && p->getTotalNumOutputChannels() >= 1)
+                if (fx.on || p->getBypassParameter() != nullptr)   // (off with no bypass of its own: the graph passes the sound round it, undelayed)
+                    total += p->getLatencySamples();
+
+    return jmax (0, total);
+}
+
+AudioProcessor* Engine::lastInChain (const Member& m) const
+{
+    if (effectsHeard (m) && (m.processor() != nullptr || ! m.plugin))
+        for (auto fx = m.effects.rbegin(); fx != m.effects.rend(); ++fx)
+            if (auto* p = fx->processor(); p != nullptr && p->getTotalNumInputChannels() >= 1 && p->getTotalNumOutputChannels() >= 1)
+                return p;
+
+    return m.processor();
+}
+
+/*  An instrument's effects in its saved form: one element each, in order, under the instrument.
+      <Effect id="3" on="1" state="base64"><PLUGIN .../></Effect>
+    The description is a grandchild of the member, as a kept set's is, so a build from before effects, which reads the
+    member's own PLUGIN child, is not misled: it passes the effects over, and writes a file without them. */
+void Engine::writeEffects (const Member& m, XmlElement& e) const
+{
+    for (const auto& fx : m.effects)
+    {
+        auto* x = e.createNewChildElement ("Effect");
+        x->setAttribute ("id", fx.id);
+        x->setAttribute ("on", fx.on);
+        MemoryBlock state;
+
+        if (auto* p = fx.processor())        p->getStateInformation (state);
+        else if (fx.arrived != nullptr)      fx.arrived->getStateInformation (state);
+        else                                 state = fx.state;   // (loading, missing or failed: what it was given)
+
+        x->setAttribute ("state", state.toBase64Encoding());
+        x->addChildElement (fx.description.createXml().release());
+    }
+}
+
+namespace
+{
+struct SavedEffect { PluginDescription description; MemoryBlock state; bool on = true; int id = 0; };
+
+std::vector<SavedEffect> savedEffects (const XmlElement& e)
+{
+    std::vector<SavedEffect> saved;
+
+    for (auto* x : e.getChildWithTagNameIterator ("Effect"))
+    {
+        SavedEffect one;
+        auto* described = x->getChildByName ("PLUGIN");
+
+        if (described == nullptr || ! one.description.loadFromXml (*described) || one.description.isInstrument
+            || amp::isAmp (one.description) || (int) saved.size() >= Member::mostEffects)
+            continue;
+
+        one.state.fromBase64Encoding (x->getStringAttribute ("state"));
+        one.on = x->getBoolAttribute ("on", true);
+        one.id = x->getIntAttribute ("id");
+        saved.push_back (std::move (one));
+    }
+
+    return saved;
+}
+}
+
+/*  Whether the saved form names the chain the instrument has: the same plugins in the same order, none of them
+    missing or failed (one that is would be loaded again). Then a scene only hands settings over and switches
+    effects on and off; otherwise it brings another chain. */
+bool Engine::sameChain (const Member& m, const XmlElement& e)
+{
+    const auto saved = savedEffects (e);
+
+    if (saved.size() != m.effects.size())
+        return false;
+
+    for (size_t i = 0; i < saved.size(); ++i)
+        if (m.effects[i].error.isNotEmpty() || m.effects[i].description.createIdentifierString() != saved[i].description.createIdentifierString())
+            return false;
+
+    return true;
+}
+
+void Engine::readEffects (Member& m, const XmlElement& e)
+{
+    auto saved = savedEffects (e);
+
+    if (sameChain (m, e))
+    {
+        // The chain it has: each effect keeps running and is handed its settings, if they differ, and its switch.
+        for (size_t i = 0; i < saved.size(); ++i)
+        {
+            const auto id = m.effects[i].id;
+
+            if (auto* p = m.effects[i].processor())
+            {
+                MemoryBlock current;
+                p->getStateInformation (current);
+
+                if (! saved[i].state.isEmpty() && current != saved[i].state)
+                    p->setStateInformation (saved[i].state.getData(), (int) saved[i].state.getSize());
+            }
+            else if (auto* waiting = m.effects[i].arrived.get())
+            {
+                if (! saved[i].state.isEmpty())
+                    waiting->setStateInformation (saved[i].state.getData(), (int) saved[i].state.getSize());
+            }
+            else
+            {
+                m.effects[i].state = saved[i].state;   // (still loading: it picks this up when it arrives)
+            }
+
+            if (m.effects[i].on != saved[i].on)
+                setEffectOn (m, id, saved[i].on);
+            else if (auto* fx = m.effect (id); fx != nullptr && fx->node != nullptr && fx->processor()->getBypassParameter() != nullptr)
+                fx->node->setBypassed (! fx->on);   // (its own bypass is a parameter, and may have come with the settings: the switch is ours)
+        }
+
+        return;
+    }
+
+    // Another chain: the one it has goes, and the saved one is loaded. (The editors first, then the hold; the
+    // plugins themselves are kept until the hold is let go: see effectGoing and takeOut.)
+    std::vector<AudioProcessorGraph::Node::Ptr> going;
+
+    for (auto& fx : m.effects)
+        effectGoing (m, fx);
+
+    auto wired = false;
+
+    for (const auto& fx : m.effects)
+        wired = wired || fx.node != nullptr;
+
+    const auto held = wired && holdChain (m);
+
+    for (auto& fx : m.effects)
+        going.push_back (takeOut (fx));
+
+    m.effects.clear();
+
+    if (wired)
+        rewire (m);
+
+    letChainGo (m, held);
+    going.clear();
+
+    for (auto& one : saved)
+        placeEffect (m, one.description, std::move (one.state), one.on, -1, one.id);
+}
+
 void Engine::clearPlugin (Member& m)
 {
     editors.release (m);   // (its own window, or its editor on the Stage: the editor goes before its plugin does)
@@ -2313,11 +2928,21 @@ void Engine::rewire (Member& m)
     auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
     stage->setMetersInput (false);   // (before the wires change: its input meter is the feed's unless the pair below is wired)
 
+    const auto isEffect = [&m] (Graph::NodeID id)
+    {
+        for (const auto& fx : m.effects)
+            if (fx.node != nullptr && fx.node->nodeID == id)
+                return true;
+
+        return false;
+    };
+
     for (auto& c : graph.getConnections())
         if (c.source.nodeID == gainId || c.destination.nodeID == gainId
             || c.source.nodeID == feedId || c.destination.nodeID == feedId
             || (m.pluginNode != nullptr && (c.source.nodeID == m.pluginNode->nodeID || c.destination.nodeID == m.pluginNode->nodeID))
-            || (m.tapNode != nullptr && c.destination.nodeID == m.tapNode->nodeID))
+            || (m.tapNode != nullptr && c.destination.nodeID == m.tapNode->nodeID)
+            || isEffect (c.source.nodeID) || isEffect (c.destination.nodeID))
             graph.removeConnection (c);
 
     for (int ch = 0; ch < 2; ++ch)   // every member feeds the master stage, which feeds the speakers
@@ -2339,7 +2964,8 @@ void Engine::rewire (Member& m)
     // An audio source given a stereo pair (and no plugin) is heard left and right as it comes: straight into its
     // volume, past the feed, which carries one channel. (The Studio does not record it yet.)
     // (Drums told to play the module's own sound do the same with a plugin loaded: it gets no notes and is not heard.)
-    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
+    // (Its effects, if it has any, stay loaded and are not in the sound: Engine::effectsHeard.)
+    if (m.pairHeardStraight())
     {
         graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
         graph.addConnection ({ from (m.inputChannel), { gainId, 0 } });
@@ -2358,58 +2984,79 @@ void Engine::rewire (Member& m)
 
     graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
 
+    // What the volume stage is given: the pairs of outputs that are heard, summed. It passes through the instrument's
+    // effects first, in their order (below); with none it goes straight to the stage, as it always did.
+    struct Heard { Graph::NodeID node; int left, right; };
+    std::vector<Heard> heard;
     auto* p = m.processor();
 
     if (p == nullptr)
     {
-        // No plugin assigned: the instrument goes straight in. Its input feeds its volume control directly,
-        // so it is heard clean. (A plugin that is still loading, or failed to load, stays silent instead.)
+        // No plugin assigned: the instrument goes straight in. Its input feeds its effects, if it has any, and its
+        // volume control, so it is heard clean. (A plugin that is still loading, or failed to load, stays silent
+        // instead, and its effects with it.)
         if (! m.plugin)
-            for (int ch = 0; ch < 2; ++ch)
-                graph.addConnection ({ { feedId, ch }, { gainId, ch } });
-
-        return;
+            heard.push_back ({ feedId, 0, 1 });
     }
-
-    const auto pluginId = m.pluginNode->nodeID;
-    const auto numIns = p->getTotalNumInputChannels();
-    const auto numOuts = p->getTotalNumOutputChannels();
-
-    // Guitar/bass/mic style plugins get the member's input on both sides.
-    if (! m.isInstrumentPlugin())
-        for (int ch = 0; ch < jmin (2, numIns); ++ch)
-            graph.addConnection ({ { feedId, ch }, { pluginId, ch } });
-
-    if (p->acceptsMidi())
-        graph.addConnection ({ { feedId, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
-
-    if (numOuts == 1)
+    else
     {
-        graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
-        graph.addConnection ({ { pluginId, 0 }, { gainId, 1 } });
-    }
-    else if (numOuts >= 2)
-    {
-        graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
-        graph.addConnection ({ { pluginId, 1 }, { gainId, 1 } });
-    }
+        const auto pluginId = m.pluginNode->nodeID;
+        const auto numIns = p->getTotalNumInputChannels();
+        const auto numOuts = p->getTotalNumOutputChannels();
 
-    // A drum plugin with an output for each drum: all of them are heard (so the kit is whole however the plugin's
-    // own mixer sends its drums out), and each can be recorded on its own (see OutputTap).
-    if (const auto pairs = m.outputPairs(); pairs > 1)
-    {
-        for (int pair = 1; pair < pairs; ++pair)
+        // Guitar/bass/mic style plugins get the member's input on both sides.
+        if (! m.isInstrumentPlugin())
+            for (int ch = 0; ch < jmin (2, numIns); ++ch)
+                graph.addConnection ({ { feedId, ch }, { pluginId, ch } });
+
+        if (p->acceptsMidi())
+            graph.addConnection ({ { feedId, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
+
+        if (numOuts == 1)        heard.push_back ({ pluginId, 0, 0 });
+        else if (numOuts >= 2)   heard.push_back ({ pluginId, 0, 1 });
+
+        // A drum plugin with an output for each drum: all of them are heard (so the kit is whole however the plugin's
+        // own mixer sends its drums out), and each can be recorded on its own (see OutputTap).
+        if (const auto pairs = m.outputPairs(); pairs > 1)
         {
-            graph.addConnection ({ { pluginId, pair * 2 }, { gainId, 0 } });
-            graph.addConnection ({ { pluginId, pair * 2 + 1 }, { gainId, 1 } });
+            for (int pair = 1; pair < pairs; ++pair)
+                heard.push_back ({ pluginId, pair * 2, pair * 2 + 1 });
+
+            if (m.tapNode == nullptr)
+                m.tapNode = graph.addNode (std::make_unique<OutputTap>());
+
+            if (m.tapNode != nullptr)
+                for (int ch = 0; ch < pairs * 2; ++ch)
+                    graph.addConnection ({ { pluginId, ch }, { m.tapNode->nodeID, ch } });
         }
+    }
 
-        if (m.tapNode == nullptr)
-            m.tapNode = graph.addNode (std::make_unique<OutputTap>());
+    // The effects, in order: each is given what is heard so far on its first two inputs (one input: the left side),
+    // and its first two outputs are what is heard from then on (one output: on both sides). One that is not running
+    // (loading, missing, failed, or waiting for a take to end) is passed over; one that is off is in the chain all
+    // the same, and the graph or the plugin's own bypass passes the sound by it (setEffectOn).
+    if (! heard.empty())
+        for (const auto& fx : m.effects)
+            if (auto* e = fx.processor(); e != nullptr && e->getTotalNumInputChannels() >= 1 && e->getTotalNumOutputChannels() >= 1)
+            {
+                const auto effectId = fx.node->nodeID;
 
-        if (m.tapNode != nullptr)
-            for (int ch = 0; ch < pairs * 2; ++ch)
-                graph.addConnection ({ { pluginId, ch }, { m.tapNode->nodeID, ch } });
+                for (const auto& from : heard)
+                {
+                    graph.addConnection ({ { from.node, from.left }, { effectId, 0 } });
+
+                    if (e->getTotalNumInputChannels() >= 2)
+                        graph.addConnection ({ { from.node, from.right }, { effectId, 1 } });
+                }
+
+                heard.clear();
+                heard.push_back ({ effectId, 0, e->getTotalNumOutputChannels() >= 2 ? 1 : 0 });
+            }
+
+    for (const auto& from : heard)
+    {
+        graph.addConnection ({ { from.node, from.left }, { gainId, 0 } });
+        graph.addConnection ({ { from.node, from.right }, { gainId, 1 } });
     }
 }
 
@@ -3072,6 +3719,8 @@ String Engine::describeLevels() const
 
 void Engine::updateMeters()
 {
+    wireArrivedEffects();   // (an effect that finished loading during a take goes into the sound once the take is over)
+
     auto* out = static_cast<MasterProcessor*> (master->getProcessor());
     masterLevel = jmax (out->readPeak(), masterLevel * 0.85f);
 
@@ -3400,6 +4049,8 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
             kept->addChildElement (k.plugin.createXml().release());
         }
 
+    writeEffects (m, *e);   // (with a band, a scene and a saved player: a scene is the sound, and the effects are part of it)
+
     if (m.uid.isNotEmpty())
         e->setAttribute ("uid", m.uid);
 }
@@ -3618,6 +4269,8 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         assignPlugin (m, desc, state, true);   // (as saved: an instrument left on "No input" keeps it)
         m.toneKingColour = savedColour;   // a saved band keeps each member's own amp colour
     }
+
+    readEffects (m, e);   // (a file from before effects has none: the instrument then has none)
 }
 
 /** Makes the band match a snapshot. Members and plugins that are already in place are kept running
@@ -3786,6 +4439,22 @@ String Engine::sceneRefusedByTake (const Scene& scene) const
 
         if (hasPlugin ? ! keepsItsPlugin (*m, named) : m->plugin.has_value())
             return "This scene changes " + whose (*m) + "'s plugin. Press Stop first.";
+
+        // Its effects: another chain (a plugin added, removed, moved, or one that is missing and would be loaded) is
+        // a change of wiring, refused like a change of plugin. The same chain with other settings, or with effects
+        // switched on and off, is recalled, with one exception: the switch of an effect that has no bypass of its
+        // own and reports a delay (Engine::setEffectOn refuses that one during a take, and never half a scene).
+        if (! sameChain (*m, *e))
+            return "This scene changes " + whose (*m) + "'s effects. Press Stop first.";
+
+        {
+            const auto saved = savedEffects (*e);   // (as many as the instrument has, in its order: sameChain)
+
+            for (size_t i = 0; i < saved.size() && i < m->effects.size(); ++i)
+                if (auto* p = m->effects[i].processor(); p != nullptr && p->getBypassParameter() == nullptr && p->getLatencySamples() > 0
+                                                         && saved[i].on != m->effects[i].on)
+                    return "This scene changes " + whose (*m) + "'s effects. Press Stop first.";
+        }
 
         // Superior Drummer, kept and running: a scene that gives it another kit, or another drum in one place, would
         // have it read samples from disk while the take runs (the rule of Engine::presetLoadAllowed, here for a
