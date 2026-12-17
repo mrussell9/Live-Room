@@ -57,6 +57,13 @@ for o in bpy.data.objects if OWN else []:        # the overheads' leads ran to t
         o.hide_render = True
 bpy.context.view_layer.update()
 
+if os.environ.get("SOLO_LIST"):             # look-into aid: every object that renders, with its materials, and the lights
+    for o in sorted(bpy.data.objects, key=lambda o: o.name):
+        if not o.hide_render:
+            ms = ",".join(sorted({s.material.name for s in o.material_slots if s.material})) if o.type == "MESH" else ""
+            e = (" %.0fW" % o.data.energy) if o.type == "LIGHT" else ""
+            print("OBJ %s %s %s%s" % (o.type, o.name, ms, e), flush=True)
+    raise SystemExit(0)
 if os.environ.get("SOLO_SAVE_BLEND"):
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "solo_%s.blend" % BAND))
 

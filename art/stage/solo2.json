@@ -569,7 +569,23 @@
    ],
    "what": "check: the rack, close"
   },
-  "edge_crop": {"pos": [-0.55, 2.55, 1.45], "heading": 68, "pitch": -6, "lens": 32, "fstop": 22, "focus": [-1.9, 3.15, 1.2], "what": "check (A3): the side wall where the slats meet the fabric zone"},
+  "edge_crop": {
+   "pos": [
+    -0.55,
+    2.55,
+    1.45
+   ],
+   "heading": 68,
+   "pitch": -6,
+   "lens": 32,
+   "fstop": 22,
+   "focus": [
+    -1.9,
+    3.15,
+    1.2
+   ],
+   "what": "check (A3): the side wall where the slats meet the fabric zone"
+  },
   "top": {
    "pos": [
     0.0,
@@ -873,5 +889,520 @@
   ],
   "dof": false,
   "lift": 0.0
+ },
+ "styles": {
+  "note": "Style mock-ups (owner, 2026-12-16: 'all of these rooms have the same color scheme and style'), after real rooms in docs/competitive-research.md ('Room styles from real studios'). LIVEROOM_ROOM_STYLE=<name> picks one: its 'room' block is merged over this file before the build (art/build_room.py), the rest is art/room_styles.py's. Size, camera, places, storage and stools are this file's own.",
+  "tile": {
+   "what": "O1: glazed tile chamber, a hard little room (a 1950s London echo chamber in a former air-raid shelter: hard tiled and concrete walls, pillars)",
+   "room": {
+    "lights": {
+     "downlights": [],
+     "sconces": []
+    }
+   },
+   "surfaces": {
+    "tile": {
+     "kind": "glazed_tile",
+     "colour": [
+      0.5,
+      0.62,
+      0.52
+     ],
+     "upto": 1.5,
+     "band_col": [
+      0.02,
+      0.07,
+      0.04
+     ],
+     "above": [
+      0.56,
+      0.51,
+      0.4
+     ]
+    },
+    "ceiling": {
+     "kind": "paint",
+     "colour": [
+      0.56,
+      0.51,
+      0.4
+     ],
+     "rough": 0.5,
+     "gloss": 0.25,
+     "stain": 0.35
+    },
+    "floor": {
+     "kind": "terrazzo",
+     "colour": [
+      0.28,
+      0.28,
+      0.27
+     ]
+    },
+    "mat": {
+     "kind": "rubber_mat",
+     "colour": [
+      0.05,
+      0.05,
+      0.052
+     ]
+    }
+   },
+   "walls": {
+    "left": {
+     "surface": "tile"
+    },
+    "back": {
+     "surface": "tile"
+    },
+    "right": {
+     "surface": "tile"
+    }
+   },
+   "floor": "floor",
+   "ceiling": "ceiling",
+   "rug": "mat",
+   "hideCloud": true,
+   "doors": [
+    {
+     "wall": "back",
+     "a": [
+      -1.55,
+      -0.8
+     ],
+     "z": [
+      0.0,
+      2.05
+     ],
+     "colour": [
+      0.07,
+      0.1,
+      0.08
+     ],
+     "frame": [
+      0.03,
+      0.04,
+      0.035
+     ],
+     "vision": [
+      -0.14,
+      0.14,
+      1.3,
+      1.75
+     ],
+     "hinge": "left"
+    }
+   ],
+   "features": [
+    {
+     "kind": "pillar",
+     "x": [
+      -2.12,
+      -1.74
+     ],
+     "y": [
+      4.22,
+      4.62
+     ],
+     "surface": "tile"
+    },
+    {
+     "kind": "band",
+     "z": 1.5,
+     "colour": [
+      0.012,
+      0.05,
+      0.025
+     ],
+     "r": 0.02,
+     "skirting": [
+      0.012,
+      0.05,
+      0.025
+     ]
+    },
+    {
+     "kind": "conduit",
+     "colour": [
+      0.45,
+      0.45,
+      0.45
+     ],
+     "points": [
+      [
+       1.6,
+       4.585,
+       2.7
+      ],
+      [
+       1.6,
+       4.585,
+       0.9
+      ]
+     ]
+    }
+   ],
+   "lamps": [
+    {
+     "kind": "bulkhead",
+     "pos": [
+      -2.08,
+      3.3,
+      2.05
+     ],
+     "face": "left",
+     "watts": 45,
+     "kelvin": 3200
+    },
+    {
+     "kind": "bulkhead",
+     "pos": [
+      2.08,
+      3.3,
+      2.05
+     ],
+     "face": "right",
+     "watts": 45,
+     "kelvin": 3200
+    },
+    {
+     "kind": "bulkhead",
+     "pos": [
+      -1.2,
+      2.4,
+      2.68
+     ],
+     "watts": 60,
+     "kelvin": 3500
+    },
+    {
+     "kind": "bulkhead",
+     "pos": [
+      1.2,
+      2.4,
+      2.68
+     ],
+     "watts": 60,
+     "kelvin": 3500
+    },
+    {
+     "kind": "bulkhead",
+     "pos": [
+      -1.2,
+      3.8,
+      2.68
+     ],
+     "watts": 60,
+     "kelvin": 3500
+    },
+    {
+     "kind": "bulkhead",
+     "pos": [
+      1.2,
+      3.8,
+      2.68
+     ],
+     "watts": 60,
+     "kelvin": 3500
+    },
+    {
+     "kind": "bare",
+     "pos": [
+      0.0,
+      3.9,
+      2.22
+     ],
+     "watts": 35,
+     "kelvin": 2700
+    }
+   ],
+   "light": {
+    "exposure": -1.9,
+    "gains": {
+     "cove": 0.8,
+     "cloudfill": 0.6
+    },
+    "kelvin": {
+     "track": 3500,
+     "cove": 3500
+    }
+   }
+  },
+  "stone": {
+   "what": "O2: stone room, rough-coursed stone under a plaster ceiling (stone drum rooms: a Munich mill's stone studio, a Provence mill of old stone, the stone hall of an 18th-century house)",
+   "room": {
+    "rugs": [
+     {
+      "id": "rug.solo2",
+      "centre": [
+       0.0,
+       2.5
+      ],
+      "size": [
+       2.0,
+       2.6
+      ],
+      "z": 0.0,
+      "turn": 90,
+      "plain": false,
+      "what": "an oatmeal wool rug"
+     }
+    ],
+    "lights": {
+     "downlights": [],
+     "sconces": [
+      {
+       "pos": [
+        -1.955,
+        3.95,
+        1.85
+       ],
+       "watts": 24
+      },
+      {
+       "pos": [
+        1.955,
+        3.95,
+        1.85
+       ],
+       "watts": 24
+      }
+     ]
+    }
+   },
+   "surfaces": {
+    "stone": {
+     "kind": "stone"
+    },
+    "ceiling": {
+     "kind": "paint",
+     "colour": [
+      0.66,
+      0.64,
+      0.58
+     ],
+     "rough": 0.92,
+     "grain": 0.07,
+     "stain": 0.15
+    },
+    "floor": {
+     "kind": "flagstone"
+    },
+    "rug": {
+     "kind": "stripes",
+     "period": 2.6,
+     "along": "Y",
+     "stops": [
+      [
+       0.0,
+       [
+        0.19,
+        0.165,
+        0.13
+       ]
+      ],
+      [
+       0.43,
+       [
+        0.07,
+        0.062,
+        0.05
+       ]
+      ],
+      [
+       0.45,
+       [
+        0.19,
+        0.165,
+        0.13
+       ]
+      ],
+      [
+       0.55,
+       [
+        0.07,
+        0.062,
+        0.05
+       ]
+      ],
+      [
+       0.57,
+       [
+        0.19,
+        0.165,
+        0.13
+       ]
+      ]
+     ]
+    },
+    "linen": {
+     "kind": "fabric",
+     "colour": [
+      0.15,
+      0.135,
+      0.11
+     ],
+     "weave": "rough_linen",
+     "metres": 0.18,
+     "strength": 1.0
+    }
+   },
+   "walls": {
+    "left": {
+     "surface": "stone",
+     "res": 0.008
+    },
+    "back": {
+     "surface": "stone",
+     "res": 0.008
+    },
+    "right": {
+     "surface": "stone",
+     "res": 0.008
+    }
+   },
+   "floor": "floor",
+   "ceiling": "ceiling",
+   "rug": "rug",
+   "hideCloud": true,
+   "windows": [
+    {
+     "wall": "left",
+     "a": [
+      2.85,
+      3.55
+     ],
+     "z": [
+      1.3,
+      2.1
+     ],
+     "depth": 0.5,
+     "reveal": "ceiling",
+     "cols": 2,
+     "rows": 3,
+     "bar": 0.03,
+     "frame": [
+      0.02,
+      0.02,
+      0.022
+     ],
+     "kelvin": 6500,
+     "glow": 0.45,
+     "watts": 450,
+     "frosted": true
+    }
+   ],
+   "treatment": [
+    {
+     "kind": "panel",
+     "pos": [
+      -0.95,
+      4.2
+     ],
+     "yaw": 0,
+     "size": [
+      0.75,
+      1.6,
+      0.1
+     ],
+     "z0": 0.15,
+     "frame": [
+      0.05,
+      0.038,
+      0.026
+     ],
+     "frameName": "oak",
+     "fabric": "linen"
+    }
+   ],
+   "lamps": [
+    {
+     "kind": "sconce",
+     "pos": [
+      -2.1,
+      3.95,
+      1.85
+     ],
+     "watts": 12,
+     "kelvin": 2700
+    },
+    {
+     "kind": "sconce",
+     "pos": [
+      2.1,
+      3.95,
+      1.85
+     ],
+     "watts": 12,
+     "kelvin": 2700
+    },
+    {
+     "kind": "can",
+     "pos": [
+      -1.45,
+      1.0
+     ],
+     "watts": 70,
+     "kelvin": 3500
+    },
+    {
+     "kind": "can",
+     "pos": [
+      1.45,
+      1.0
+     ],
+     "watts": 70,
+     "kelvin": 3500
+    },
+    {
+     "kind": "can",
+     "pos": [
+      -1.45,
+      2.4
+     ],
+     "watts": 70,
+     "kelvin": 3500
+    },
+    {
+     "kind": "can",
+     "pos": [
+      1.45,
+      2.4
+     ],
+     "watts": 70,
+     "kelvin": 3500
+    },
+    {
+     "kind": "can",
+     "pos": [
+      -1.45,
+      3.7
+     ],
+     "watts": 70,
+     "kelvin": 3500
+    },
+    {
+     "kind": "can",
+     "pos": [
+      1.45,
+      3.7
+     ],
+     "watts": 70,
+     "kelvin": 3500
+    }
+   ],
+   "light": {
+    "washFromWall": 0.16,
+    "gains": {
+     "cove": 0.7,
+     "cloudfill": 0.6
+    },
+    "kelvin": {
+     "track": 3500,
+     "cove": 3500,
+     "sconce_wash": 2700
+    }
+   }
+  }
  }
 }

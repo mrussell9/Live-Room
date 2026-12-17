@@ -48,6 +48,11 @@ def merged(base, over):
 
 while "base" in R:     # e.g. art/stage/study.json: the cleaned room of the camera study, on room.json
     R = merged(json.load(open(os.path.join(os.path.dirname(ROOM_JSON), R["base"]))), {k: v for k, v in R.items() if k != "base"})
+if os.environ.get("LIVEROOM_ROOM_STYLE"):   # a style mock-up (art/room_styles.py): its "room" block over the room
+    _st = (R.get("styles") or {}).get(os.environ["LIVEROOM_ROOM_STYLE"])
+    if _st is None:
+        raise SystemExit("no style %r in %s" % (os.environ["LIVEROOM_ROOM_STYLE"], ROOM_JSON))
+    R = merged(R, _st.get("room", {}))
 MW, MH = R["master"]
 SAFE = R["safe"]
 W, H = round(MW * SCALE), round(MH * SCALE)

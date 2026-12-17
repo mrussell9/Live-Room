@@ -599,6 +599,9 @@ def furnish(B, G, scene, stored=None):
             if o.type == "MESH" and o.name.startswith("cloud") and "cable" not in o.name:
                 o.data.materials.clear()
                 o.data.materials.append(cl)
+    import room_styles                   # a style mock-up (owner, 2026-12-16): the shell re-dressed, the floor plan untouched
+    if room_styles.chosen(R):
+        room_styles.apply(room_styles.chosen(R), R, scene, RS, claim, MK)
     print("SOLO ROOM: %d pieces on the floor, none in another" % len(taken), flush=True)
     import lookdev
     lookdev.strip_logos()
