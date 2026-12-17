@@ -18,7 +18,7 @@ String mixOf (const String& player)            { return player + "'s mix"; }
 
 // the mixes
 const String mainMixName = "Main mix";
-const String mainMixHelp = "What the room hears through the main outputs. Its overall level is the Output master, on the Output page. Press 0 to come back here.";
+const String mainMixHelp = "What the room hears through the main outputs. How loud the speakers are is Speaker volume, on the Output page. Press 0 to come back here.";
 
 // the band over the strips
 String bandHelp (const String& player)         { return "You are changing what " + player + " hears. Press 0 to go back to the Main mix."; }
@@ -27,7 +27,7 @@ String groupHelp (const String& player)        { return player + "'s channels. C
 const String roomHelp = "The song's playback: how loud it is in these headphones. Click the arrow to fold it into one strip.";
 String foldedHeadHelp (const String& name)     { return name + ", folded. Click the arrow or double-click the strip to open it again."; }
 const String mainMixFacts = "What the room hears";
-const String songNotInMain = "Song playback: players' headphones only";
+const String songNotInMain = "The song plays only in headphones, not the speakers";
 String playerMixFacts (const String& player)   { return "What " + player + " hears in their headphones. Nobody else's mix changes"; }
 String channelCount (int n)                    { return n == 1 ? String ("1 channel") : String (n) + " channels"; }
 String mutedCount (int n)                      { return String (n) + " muted"; }
@@ -858,7 +858,7 @@ void MixerPanel::tick()
             if (std::exchange (side->click.on, owner->mixClick) != owner->mixClick)
                 side->click.repaint();
 
-            const auto clickLine = String ("When the band's click is on (K)") + (engine.transport.clickOn.load() ? String() : String (": it is off now"));
+            const auto clickLine = engine.transport.clickOn.load() ? String ("Click is on for everyone (K)") : String ("Click is off for everyone (K)");
             const auto moreLine = owner->name + "'s own channels, louder than the rest";
 
             if (side->clickLine != clickLine || side->moreMeLine != moreLine)

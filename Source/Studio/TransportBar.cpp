@@ -739,7 +739,7 @@ void TransportBar::showLeftOut()
     // who a band take leaves out and why, each with the way to the Stage
     const auto target = a.daw.recordTarget();
     PopupMenu menu;
-    menu.addSectionHeader (target.leftOut.size() == 1 ? String ("Left out of a band take") : String ((int) target.leftOut.size()) + " left out of a band take");
+    menu.addSectionHeader (target.leftOut.size() == 1 ? String ("Not recorded in a band take") : String ((int) target.leftOut.size()) + " not recorded in a band take");
     std::vector<int> memberIds;
 
     for (const auto& out : target.leftOut)
@@ -846,7 +846,9 @@ void TransportBar::refresh()
     recordButton->label = recordTakeWords (target, ! given.longRecord);   // (the empty song's words: StudioEmpty.h)
     ui::setHelp (*recordButton, recordTakeWords (target), recording ? String ("Recording. Space or R stops") : recordHelp (target));
 
-    leftOutButton->label = leftOutWords (target);   // (empty when no one is left out, or when armed tracks are the target)
+    const auto signWords = leftOutWords (target);   // (empty when no one is left out, or when armed tracks are the target)
+    // (short of room, with Record take's short words, the sign is its number alone: "2 not recorded" in its help)
+    leftOutButton->label = given.longRecord ? signWords : signWords.upToFirstOccurrenceOf (" ", false, false);
     const auto out = recording || leftOutButton->label.isEmpty() ? 0 : (int) target.leftOut.size();
     leftOutButton->setVisible (out > 0);
 
@@ -858,7 +860,7 @@ void TransportBar::refresh()
         if (out > 1)
             text = String (out) + " instruments will not be recorded: " + first.name + " and others.";
 
-        ui::setHelp (*leftOutButton, leftOutButton->label, text + " Click see who, and why");
+        ui::setHelp (*leftOutButton, signWords, text + " Click see who, and why");
     }
 
     if (std::exchange (recordWords, words) != words || std::exchange (leftOutCount, out) != out)
@@ -911,6 +913,8 @@ void TransportBar::setGiveWay (GiveWay g)
     if (changed)
     {
         recordButton->label = recordTakeWords (a.daw.recordTarget(), ! given.longRecord);
+        const auto signWords = leftOutWords (a.daw.recordTarget());
+        leftOutButton->label = given.longRecord ? signWords : signWords.upToFirstOccurrenceOf (" ", false, false);
         resized();
     }
 }
@@ -951,7 +955,8 @@ int TransportBar::layOut (GiveWay g, int width, bool apply)
     if (leftOutButton->isVisible())
     {
         x += 4;
-        place (*leftOutButton, leftOutButton->widthFor (leftOutButton->label), ui::controlHeight + 2);
+        const auto signWords = leftOutWords (a.daw.recordTarget());
+        place (*leftOutButton, leftOutButton->widthFor (g.longRecord ? signWords : signWords.upToFirstOccurrenceOf (" ", false, false)), ui::controlHeight + 2);
     }
 
     divide (true);

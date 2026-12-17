@@ -201,13 +201,13 @@ try:
     band_click = lr.get('/state').get('click')
     ct = dump()['side']
     print('      band click:', band_click, ' side:', ct)
-    check('with the band click off, the line under Hears the click says so (%r)' % ct['clickLine'], ct['clickLine'] == "When the band's click is on (K): it is off now")
+    check('with the band click off, the line under Hears the click says so (%r)' % ct['clickLine'], ct['clickLine'] == "Click is off for everyone (K)")
     check('...its help says K turns the band\'s click on and off (%r)' % ct['clickHelp'], "K turns the click on and off" in ct['clickHelp'])
     run('do mixertab windowkey K', 'wait 400')
     ct = dump()['side']
-    check('K turns the band click on: the line loses "it is off now" (%r)' % ct['clickLine'], ct['clickLine'] == "When the band's click is on (K)")
+    check('K turns the band click on: the line says so (%r)' % ct['clickLine'], ct['clickLine'] == "Click is on for everyone (K)")
     run('do mixertab windowkey K', 'wait 400')
-    check('...K again: off again', dump()['side']['clickLine'].endswith('it is off now'))
+    check('...K again: off again', dump()['side']['clickLine'] == 'Click is off for everyone (K)')
     # a phone mix change must not touch another player's mix or the channel's Main mix level
     check('phone changes to A\'s mix left B\'s send and the Main mix level alone', near(sends(B)[chan], 0.0, 30) and near(rig(chan)['db'], 0.0))
     lr.cmd(a='mixLevel', owner=A, db=0)

@@ -14,12 +14,14 @@ Built into step a of `docs/stage-tabs-plan.md`; where the sections below disagre
 | A2 | **▶ Play / ■ Stop** left of Record take (Space backs it). After Stop the help line says "Take 4 kept." and the link **▶ Play it back** (plays the song from its start) | Record, then hear it back, without finding the Studio |
 | A3 | The scene bar: a small **SCENE** caption over the field, as SONG over the song; ‹ › joined to the field; **Update scene** and **Save as new scene** (narrow windows: **Update**, **Save as new**; the setlist menu always has both) | "Update" and "Save as" alone did not say what they act on |
 | A4 | Selecting a chip never makes it live. A selected chip on standby shows one bar under the page row, on every page: "Acoustic is on standby: Mike is heard on Electric." with **Make live** | Looking at an instrument must not change what the band hears |
-| A5 | Footer: **2 phones connected** (short form **Phones: 2**); **No phones** when none | "Phones 2" read as a setting |
-| A6 | **1 left out** stays beside the clock during a take | It matters most then |
-| A7 | **Safety limiter**, not LIM | A beginner does not know LIM |
+| A5 | Footer: **2 phones connected** (short form **Phones: 2**); **No phones connected** when none (final pass: a bare "No phones" beside headphone warnings read as headphones) | "Phones 2" read as a setting |
+| A6 | **1 not recorded** (was "1 left out" until the final pass) stays beside the clock during a take | It matters most then |
+| A7 | **Ear protection: always on** (final pass; first "Safety limiter"), not LIM | A beginner does not know LIM |
 | A8 | Main mix tab: second line **Speakers**; page line "What the room hears. Takes start at these levels." | "What a band take is mixed from" was wrong: takes record each player's tracks |
 | A9 | Add player: "...with the + beside their name"; the dashed + chip's help "Add an instrument or microphone for *Name*" | Says where the + is |
 | A10 | A **Pan** caption at the left of the first strip | Names the row once |
+| A11 | Final pass (beginner-advocate, 2026-12-17): a tab's warning is never cut. Hearing nothing comes first; the tab reads **No headphones chosen** where it fits and that is the cause, else **Hears nothing**, with the whole sentence in its hover help. Other warnings fall back the same way ("No plugin", "Plugin failed") | "OUTPUTS 3-4 NOT C..."; Ana showed "No plugin chosen" with her headphones Off |
+| A12 | Final pass: the Main mix's level is **Speaker volume** on the Stage (the Studio's strip keeps Output master); the speakers' single outputs read "left and right together"; "Click is off for everyone (K)"; This instrument's live line "It stays ready but silent."; a first instrument's Remove reads **Remove Mike from the band...**; the Input page hides "Play something" while it says why nothing can come in; the help line ends on a whole sentence or word | Plain words; a contradiction on the drums page; "Gain is set on t..." |
 | A11 | **Copy mix from...** is a menu button with those words | A bare menu read as a setting |
 
 ## 1. What the owner asked, and what was decided
@@ -141,7 +143,7 @@ An amber dot on a page icon means something on that page needs fixing; an amber 
 An audio instrument:
 - **Comes in on**: the interface input (`setInput`), or a pair for a stereo source or a kit module (Left, Right: `setInputPair`). Inputs of a second device are listed after the interface's (`secondInputChannelNames`). "The socket on the audio interface the electric guitar is plugged into."
 - **Loudest**: the big read-out, and the **meter**: a long horizontal bar, −60 to 0 dB, a peak-hold line, an **Aim here** band from −18 to −6 dB, the latching **Clip** light.
-- **The gain is the knob on the interface**: a drawn hardware knob and "Turn **Gain 1** on the front of the interface while Mike plays as loud as they will. Stop when the loudest notes reach the band. If CLIP lights, turn it back a little. Live Room has no gain of its own for an input." There is no software input gain in the engine (the built-in amp's own Input knob is the plugin's, on its page).
+- **The gain is the knob on the interface**: a drawn hardware knob and "Turn **Gain 1** on the front of the interface while Mike plays as loud as they will. Stop when the loudest notes land in AIM HERE. If CLIP lights, turn it back a little. Live Room has no gain of its own for an input." There is no software input gain in the engine (the built-in amp's own Input knob is the plugin's, on its page).
 - **The last 30 seconds**: the loudest moment of each half second, drawn from the same meter readings by the screen (nothing new in the engine), with the Aim band, so a player can see their peaks after playing.
 - Status: "● Sound is coming in." (green) or "Play something: the bar should move." (amber); on standby "On standby: nothing comes in until it is made live."
 
@@ -180,7 +182,7 @@ Right: **Mix level**, "how loud Mike's headphones are": a 150 px knob and its dB
 
 Page row: **MAIN MIX**, "What the room hears. Takes start at these levels." (revision A8); pages **Mix › Output**; at the right **Output master** (knob and dB).
 
-**Mix:** "Main mix · What the room hears · 6 channels · 1 on standby · Song playback: players' headphones only". Every channel, grouped by player: state note ("Muted for everyone ›", the link to the player's tab and that instrument), pan (`setPan`), fader (`setGainDb`) and the meter after the Main mix level, dB value, plate (channel name, player's name or "standby"). No M on these strips (the mute for everyone is the instrument's, on its player's tab: one home) and **no solo** (the live mix has none: section 9).
+**Mix:** "Main mix · What the room hears · 6 channels · 1 on standby · The song plays only in headphones, not the speakers". Every channel, grouped by player: state note ("Muted for everyone ›", the link to the player's tab and that instrument), pan (`setPan`), fader (`setGainDb`) and the meter after the Main mix level, dB value, plate (channel name, player's name or "standby"). No M on these strips (the mute for everyone is the instrument's, on its player's tab: one home) and **no solo** (the live mix has none: section 9).
 
 **Output:** **Output**, "where the room's speakers are plugged in" (`setMainOutput`, same list rules as Hears through); **Output master**, "the last level before the speakers" (`setMasterDb`), its stereo meter and **LIM** ("A safety limiter after it. It is always on.": `readReduction`). The top bar no longer carries the Output master: this is its one home, and the right end of the page row shows it on the Main mix tab.
 

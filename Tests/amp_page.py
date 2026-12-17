@@ -435,9 +435,9 @@ def main():
         run('do engine page %d %s' % (G, w), 'wait 300')
         check('Engine::showPluginPage turns the page in view: %s' % w, dump(G).get('page') == w, dump(G).get('page'))
     check('turning pages changes no setting', ready(G)['settings'] == settings)
-    do('pick unrecorded on', 200); lr.cmd(a='pretendTake', on=True, wait=0.2)
+    do('pretend on', 200); lr.cmd(a='pretendTake', on=True, wait=0.2)
     page(G, 'press tab0'); check('a page turns during a take', dump(G).get('page') == 'pedals')
-    page(G, 'press tab1'); lr.cmd(a='pretendTake', on=False, wait=0.2); do('pick unrecorded off', 200)
+    page(G, 'press tab1'); lr.cmd(a='pretendTake', on=False, wait=0.2); do('pretend off', 200)
 
     say('\n== 7. Switches')
     page(G, 'page pedals'); b0 = value_of(G, 'Boost')

@@ -91,7 +91,8 @@ private:
     Array<Member*> groupOf (const Member& player) const;
     Array<Member*> players() const;
     Colour colourOf (const Member&) const;
-    String warningOf (const Member& player) const;   // the first thing to fix of the player, in few words
+    String warningOf (const Member& player, bool shortest = false) const;   // the first thing to fix of the player, in few words (shortest: the fewest, for a narrow tab)
+    String warningReason (const Member& player) const;                      // ...and as a whole sentence, for the tab's hover help
     void layoutPages();
     void say (const String&);
     bool recording() const;

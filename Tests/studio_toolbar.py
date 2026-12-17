@@ -96,7 +96,7 @@ try:
     check('nothing armed: "Record take · Band"', rec['label'] == 'Record take · Band', rec['label'])
     check('...its help: records everyone in the band', rec['helpName'] == 'Record take · Band' and rec['help'].startswith('Records everyone in the band'), (rec['helpName'], rec['help']))
     out = control(b, 'Left out')
-    check('no one has an input: the left-out sign shows how many', out['visible'] and out['label'].endswith(' left out') and 'will not be recorded' in out['help'], (out['label'], out['help']))
+    check('no one has an input: the left-out sign shows how many', out['visible'] and out['label'].endswith(' not recorded') and 'will not be recorded' in out['help'], (out['label'], out['help']))
     check('...it sits right after Record take', 0 <= out['rect']['x'] - right(rec['rect']) <= 8, (rec['rect'], out['rect']))
     zoom_shown = b['zoomShown']
     print('   (zoom shown at 1440 with the panels closed: %s)' % zoom_shown)

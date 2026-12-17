@@ -25,6 +25,15 @@ def shot(name):
     run('wait 400', 'shot %s/%s.png' % (SHOTS, name))
     print('picture', SHOTS + '/' + name + '.png'); sys.stdout.flush()
 
+def window_shot(name):
+    # the whole window as the system draws it, the plugin's own view included (the JUCE snapshot draws it black);
+    # the JUCE snapshot if the system's picture cannot be had
+    f = '%s/%s.png' % (SHOTS, name)
+    if os.path.exists(f): os.remove(f)
+    run('wait 400', 'do stagetab screen plugin windowshot ' + f, 'wait 300')
+    if not (os.path.exists(f) and os.path.getsize(f) > 0): print('   (no system picture: the JUCE snapshot)'); return shot(name)
+    print('picture', f, '(the system\'s)'); sys.stdout.flush()
+
 os.makedirs(SHOTS, exist_ok=True)
 lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_tabs_band.xml')
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
@@ -36,7 +45,7 @@ try:
     do('tab main'); do('section mix', 800); shot('01-main-mix')
     do('section output', 800); shot('02-main-output')
     do('tab %d' % MIKE); do('section input', 1500); shot('03-input')
-    do('section plugins', 3000); shot('04-plugins')
+    do('section plugins', 3000); window_shot('04-plugins')
     do('section mix', 800); shot('05-mix')
     do('section output', 800); shot('06-output')
     do('section input'); do('instrument %d' % ACOUSTIC, 1000); shot('07-second-instrument')

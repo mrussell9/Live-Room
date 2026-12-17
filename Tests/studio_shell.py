@@ -135,7 +135,7 @@ try:
     need = json.load(open(f)).get('needs') or {}
     say('   left out: %s' % need.get('list'))
     check('"n left out" sits beside the clock, n as many as the list of who (Lee among them)',
-          i['sign'] == '%d left out' % len(need.get('list') or []) and any(l.startswith("Lee's") for l in need.get('list') or []) and 0 < i['clockX'] - i['signRight'] <= 12,
+          i['sign'] == '%d not recorded' % len(need.get('list') or []) and any(l.startswith("Lee's") for l in need.get('list') or []) and 0 < i['clockX'] - i['signRight'] <= 12,
           (i['sign'], i['signRight'], i['clockX']))
     check('Stop is shown', i['stop'] is True)
     window('windowshot', SHOTS + '/shell-band-take-stage.png')

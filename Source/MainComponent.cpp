@@ -886,6 +886,33 @@ void HelpLine::timerCallback()
     }
 }
 
+/*  A help sentence in the width there is: whole if it fits, else as many whole sentences as fit, else whole words and an
+    ellipsis; never cut mid-word (beginner-advocate, 2026-12-17: "Gain is set on t..."). */
+static String fittedHelp (const Font& f, const String& text, int width)
+{
+    const auto fits = [&] (const String& t) { return GlyphArrangement::getStringWidthInt (f, t) + 1 <= width; };
+
+    if (fits (text))
+        return text;
+
+    for (auto end = text.lastIndexOf (". "); end > 0; end = text.substring (0, end).lastIndexOf (". "))
+        if (fits (text.substring (0, end + 1)))
+            return text.substring (0, end + 1);
+
+    auto words = StringArray::fromTokens (text, " ", "");
+
+    while (words.size() > 1)
+    {
+        words.remove (words.size() - 1);
+        const auto t = words.joinIntoString (" ").trimCharactersAtEnd (",;:") + String::fromUTF8 ("\xe2\x80\xa6");
+
+        if (fits (t))
+            return t;
+    }
+
+    return {};
+}
+
 void HelpLine::paint (Graphics& g)
 {
     g.fillAll (footerLook ? pt::bg0 : ui::bg3);
@@ -1016,7 +1043,7 @@ void HelpLine::paint (Graphics& g)
     {
         g.setColour (ui::text3);
         g.setFont (ui::small());
-        g.drawText (idle, area, Justification::centredLeft, true);
+        g.drawText (fittedHelp (ui::small(), idle, area.getWidth()), area, Justification::centredLeft, false);
         return;
     }
 
@@ -1031,7 +1058,7 @@ void HelpLine::paint (Graphics& g)
 
     g.setColour (ui::text2);
     g.setFont (ui::small());
-    g.drawText (text, area, Justification::centredLeft, true);
+    g.drawText (fittedHelp (ui::small(), text, area.getWidth()), area, Justification::centredLeft, false);
 }
 
 void HelpLine::mouseUp (const MouseEvent& e)

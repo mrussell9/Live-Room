@@ -63,7 +63,7 @@ String recordTakeWords (const Studio::RecordTarget& target, bool narrow)
 
 String leftOutWords (const Studio::RecordTarget& target)
 {
-    return target.band && ! target.leftOut.empty() ? String ((int) target.leftOut.size()) + " left out" : String();
+    return target.band && ! target.leftOut.empty() ? String ((int) target.leftOut.size()) + " not recorded" : String();
 }
 
 String leftOutReason (const Studio::RecordTarget::LeftOut& out)

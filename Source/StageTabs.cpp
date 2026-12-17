@@ -3,6 +3,7 @@
 #include "MixerPanel.h"
 #include "PlayerScreen.h"
 #include "Presets.h"
+#include "AmpPage.h"
 #include "PluginParameters.h"
 #include "Studio/Studio.h"
 
@@ -304,9 +305,19 @@ public:
 
         auto top = r.withHeight (r.getHeight() / 2).translated (0, 2);
         pt::drawLabel (g, name, top, selected ? pt::text1 : pt::text2, Justification::bottomLeft, pt::tabName());
+        const auto secondFont = pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.06f);
+        const auto secondArea = r.withTrimmedTop (r.getHeight() / 2 + 3);
+
+        if (warning.isNotEmpty() && p != nullptr && pt::width (secondFont, second.toUpperCase()) > secondArea.getWidth())
+            second = stage.warningOf (*p, true);   // (never cut: the shortest words, the rest in the hover help)
+
         g.setColour (secondColour);
-        g.setFont (pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.06f));
-        g.drawText (second.toUpperCase(), r.withTrimmedTop (r.getHeight() / 2 + 3), Justification::topLeft, true);
+        g.setFont (secondFont);
+
+        if (warning.isNotEmpty())
+            g.drawFittedText (second.toUpperCase(), secondArea.withHeight (16), Justification::topLeft, 1, 0.7f);
+        else
+            g.drawText (second.toUpperCase(), secondArea, Justification::topLeft, true);
     }
 
     const Entry* entryAt (Point<int> p) const
@@ -348,7 +359,7 @@ public:
         getProperties().set (ui::helpTextId, entry == nullptr ? String()
                              : entry->id == -2 ? String ("A new tab for a player: say what they play, then plug them in.")
                              : entry->id == mainTab ? String ("What the room hears: every channel's level and pan, and where the speakers are. (0)")
-                             : p != nullptr ? "Everything of " + p->name + "'s: their instruments' inputs and plugins, their headphone mix and where it plays." + (index > 0 && index <= 9 ? " (" + String (index) + ")" : String()) + " Right-click: rename, keep a copy, remove."
+                             : p != nullptr ? (stage.warningReason (*p).isNotEmpty() ? stage.warningReason (*p) + " " : String()) + "Everything of " + p->name + "'s: their instruments' inputs and plugins, their headphone mix and where it plays." + (index > 0 && index <= 9 ? " (" + String (index) + ")" : String()) + " Right-click: rename, keep a copy, remove."
                              : String());
     }
 
@@ -427,7 +438,7 @@ public:
         else if (main)
         {
             rightCaption = {};
-            level.labelText = "Output master";
+            level.labelText = "Speaker volume";
             level.lowest = -60.0f;
             level.highest = 6.0f;
             level.zeroDb = -60.0f;
@@ -739,7 +750,7 @@ public:
         }
 
         menu.addSeparator();
-        menu.addItem (remove, c->ownerId == 0 ? "Remove " + c->name + "..." : "Remove " + stage.engine.instrumentName (*c) + "...", ! stage.recording());
+        menu.addItem (remove, c->ownerId == 0 ? "Remove " + c->name + " from the band..." : "Remove " + stage.engine.instrumentName (*c) + "...", ! stage.recording());
         stage.lastMenu.clear();
 
         for (PopupMenu::MenuItemIterator it (menu); it.next();)
@@ -787,7 +798,7 @@ public:
             {
                 const auto key = item.page == Page::input ? " (I)" : item.page == Page::plugins ? " (P)" : item.page == Page::mix ? " (X)" : " (O)";
                 name = item.page == Page::input ? "Input" : item.page == Page::plugins ? "Plugins" : item.page == Page::mix ? "Mix" : "Output";
-                text = stage.tab == mainTab ? (item.page == Page::mix ? String ("Every channel's level and pan in the Main mix.") : String ("Where the room's speakers are plugged in, and the Output master."))
+                text = stage.tab == mainTab ? (item.page == Page::mix ? String ("Every channel's level and pan in the Main mix.") : String ("Where the room's speakers are plugged in, and how loud."))
                      : item.page == Page::input ? String ("Where this instrument comes in.")
                      : item.page == Page::plugins ? String ("This instrument's plugin: its amp, kit or sound.")
                      : item.page == Page::mix && p != nullptr ? "What " + p->name + " hears in their headphones."
@@ -970,7 +981,7 @@ public:
         if (m == nullptr || p == nullptr)
             return {};
 
-        return "Turn " + gainName() + " on the front of the interface while " + p->name + " plays as loud as they will. Stop when the loudest notes reach the band. "
+        return "Turn " + gainName() + " on the front of the interface while " + p->name + " plays as loud as they will. Stop when the loudest notes land in AIM HERE. "
                "If CLIP lights, turn it back a little and click the light to clear it. "
              + (m->hearsModule() ? String ("The bar shows the kit module's own sound as it comes in. Live Room has no gain of its own for an input.")
                 : m->plugin ? "The bar shows the " + longName (stage.engine, *m).toLowerCase() + " as " + (needs::isMany (stage.engine, *m) ? "they come" : "it comes") + " in, before " + needs::soundName (*m) + ": nothing in the plugin moves it."
@@ -1044,7 +1055,7 @@ public:
         standby.setVisible (! vocals && ! m->standby);
         live.setEnabled (! stage.recording());
         standby.setEnabled (! stage.recording());
-        remove.text = m->ownerId == 0 ? "Remove " + m->name + "..." : "Remove " + stage.engine.instrumentName (*m) + "...";
+        remove.text = m->ownerId == 0 ? "Remove " + m->name + " from the band..." : "Remove " + stage.engine.instrumentName (*m) + "...";
         remove.setVisible (true);
         remove.setEnabled (! stage.recording());
         ui::setHelp (clipLight, "Clip light", trueInput() ? "Lit after the sound coming in was too loud for the interface and distorted. Turn " + gainName() + " on the interface back a little, then click the light to clear it."
@@ -1329,14 +1340,20 @@ public:
 
         // the status line
         {
+            // (nothing to meter, the box above says why: no input chosen, or a MIDI instrument with no plugin; "Play
+            // something" beside "No sound yet" would contradict it, the beginner-advocate's pass, 2026-12-17)
+            const auto nothingToMeter = ! m->standby && ! hasInput() && (! isMidi || ! m->plugin);
             const auto recent = heard && Time::getMillisecondCounterHiRes() - heardAt < 4000.0;
             const auto colour = m->standby ? pt::text3 : recent ? pt::ok : pt::warn;
             const auto text = m->standby ? String ("On standby: nothing comes in until it is made live.")
                             : recent ? String ("Sound is coming in.") : String ("Play something: the bar should move.");
-            drawDot (g, { (float) statusArea.getX() + 4.0f, (float) statusArea.getCentreY() }, colour, 8.0f);
-            g.setColour (colour);
-            g.setFont (pt::body());
-            g.drawText (text, statusArea.withTrimmedLeft (14), Justification::centredLeft, true);
+            if (! nothingToMeter)
+            {
+                drawDot (g, { (float) statusArea.getX() + 4.0f, (float) statusArea.getCentreY() }, colour, 8.0f);
+                g.setColour (colour);
+                g.setFont (pt::body());
+                g.drawText (text, statusArea.withTrimmedLeft (14), Justification::centredLeft, true);
+            }
         }
 
         // this instrument
@@ -1372,7 +1389,7 @@ public:
             g.setColour (pt::text3);
             g.setFont (pt::caption());
             g.drawFittedText (m->standby ? (liveName.isNotEmpty() ? "Loaded and silent. Making it live puts the " + liveName.toLowerCase() + " on standby." : String ("Loaded and silent."))
-                                         : "Choosing another instrument puts this one on standby: loaded, silent, no level changed.",
+                                         : "Choosing another instrument puts this one on standby. It stays ready but silent.",
                               state.withTrimmedTop (18), Justification::topLeft, 2);
         }
 
@@ -1678,8 +1695,8 @@ public:
         knob.zeroDb = -60.0f;
         knob.setValue (stage.tab == mainTab ? stage.engine.masterDb : p != nullptr ? p->mixLevelDb : 0.0f);
         knob.setEnabled (stage.tab == mainTab || (p != nullptr && p->mixIndex >= 0));
-        ui::setHelp (knob, stage.tab == mainTab ? "Output master" : "Mix level",
-                     stage.tab == mainTab ? "The last level before the speakers, after every channel. A safety limiter after it is always on."
+        ui::setHelp (knob, stage.tab == mainTab ? "Speaker volume" : "Mix level",
+                     stage.tab == mainTab ? "How loud the speakers are, after every channel. Players' headphones do not change. Ear protection after it is always on."
                                           : "How loud " + (p != nullptr ? p->name : String()) + "'s headphones are, after all their channels.");
         resized();
         repaint();
@@ -1776,7 +1793,7 @@ public:
             if (row.chosen && row.available && row.code >= 0)   // (Off is not a good answer: no tick)
                 pt::drawIcon (g, pt::Icon::check, a.removeFromRight (16).toFloat().withSizeKeepingCentre (16.0f, 16.0f), pt::ok, 1.8f);
 
-            const auto second = row.code < 0 ? row.who : ! row.stereo ? String ("same sound in both ears") : String();
+            const auto second = row.code < 0 ? row.who : ! row.stereo ? String (main ? "left and right together" : "same sound in both ears") : String();
             auto title = second.isNotEmpty() ? a.withTrimmedBottom (a.getHeight() / 2) : a;
             g.setColour (row.available ? pt::text1 : pt::warn);
             g.setFont (pt::name().boldened());
@@ -1800,7 +1817,7 @@ public:
         // the level
         auto r = right.reduced (16, 14);
         auto rhead = r.removeFromTop (24);
-        pt::drawLabel (g, main ? "Output master" : "Mix level", rhead, pt::text1);
+        pt::drawLabel (g, main ? "Speaker volume" : "Mix level", rhead, pt::text1);
         g.setColour (pt::text3);
         g.setFont (pt::caption());
         g.drawText (main ? String ("the last level before the speakers") : "how loud " + p->name + "'s headphones are", rhead, Justification::centredRight, true);
@@ -1817,8 +1834,9 @@ public:
         pt::drawMeter (g, m.withWidth (m.getWidth() * 0.5f - 2.0f), shownLevel, true);
         pt::drawMeter (g, m.withLeft (m.getCentreX() + 2.0f), shownLevel * 0.97f, true);
 
-        // the safety limiter's light (the beginner-advocate's word: "Safety limiter", not LIM)
-        const auto label = String ("Safety limiter");
+        // the limiter's light: plain words for what it does (beginner-advocate, 2026-12-17: "Ear protection", not
+        // "Safety limiter", not LIM). It is always on in the engine (MasterProcessor: the Main mix and every mix).
+        const auto label = String ("Ear protection: always on");
         const auto w = 14 + pt::width (pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f), label.toUpperCase());
         auto lim = limArea.withSizeKeepingCentre (w, limArea.getHeight());
         const auto filled = tooLoud;
@@ -1834,13 +1852,7 @@ public:
         g.setColour (pt::warn);
 
         if (filled)
-            g.drawText (main ? String ("Too loud: lower the Output master") : String ("Too loud: lower Mix level"), wordsArea, Justification::centred, false);
-        else if (main)
-        {
-            g.setColour (pt::text3);
-            g.setFont (pt::caption());
-            g.drawText ("A safety limiter after it. It is always on.", wordsArea, Justification::centred, false);
-        }
+            g.drawText (main ? String ("Too loud: lower Speaker volume") : String ("Too loud: lower Mix level"), wordsArea, Justification::centred, false);
 
         g.setColour (pt::text3);
         g.setFont (pt::body());
@@ -2226,7 +2238,7 @@ public:
         phones = item (24 + pt::width (pt::label(), phoneWords (n).toUpperCase()));
     }
 
-    static String phoneWords (int n)   { return n == 0 ? String ("No phones") : n == 1 ? String ("1 phone connected") : String (n) + " phones connected"; }
+    static String phoneWords (int n)   { return n == 0 ? String ("No phones connected") : n == 1 ? String ("1 phone connected") : String (n) + " phones connected"; }
 
     void paint (Graphics& g) override
     {
@@ -2491,11 +2503,49 @@ int StageTabs::liveOf (int ownerId) const
 
 Colour StageTabs::colourOf (const Member& m) const   { return pt::identity (m.type, m.source); }
 
-String StageTabs::warningOf (const Member& p) const
+/*  The words under a player's name on their tab. Hearing nothing comes first (needs::of puts it first). A warning is never
+    cut: the tab draws the full words if they fit, else the shortest ones ("Hears nothing"), and its hover help has the
+    whole sentence (beginner-advocate, 2026-12-17: "OUTPUTS 3-4 NOT C..."). */
+String StageTabs::warningOf (const Member& p, bool shortest) const
 {
     for (auto& n : needs::of (const_cast<Engine&> (engine), p, take()))
         if (auto* m = engine.find (n.memberId))
-            return n.headphones ? needs::earsWords (engine, p) : needs::shortWords (engine, *m);
+        {
+            if (n.headphones)
+                return ! shortest && needs::ears (engine, p) == needs::Ears::notChosen ? needs::earsWords (engine, p) : String ("Hears nothing");
+
+            if (! shortest)
+                return needs::shortWords (engine, *m);
+
+            switch (n.why)
+            {
+                case needs::Why::plugin:      return "No plugin";
+                case needs::Why::input:       return "No input";
+                case needs::Why::midiDevice:  return "No MIDI device";
+                case needs::Why::loading:     return "Loading...";
+                case needs::Why::failed:      return "Plugin failed";
+                case needs::Why::missing:     return "Plugin missing";
+                case needs::Why::deviceAway:  return "Not connected";
+                case needs::Why::nothing:     break;
+            }
+
+            return needs::shortWords (engine, *m);
+        }
+
+    return {};
+}
+
+String StageTabs::warningReason (const Member& p) const
+{
+    for (auto& n : needs::of (const_cast<Engine&> (engine), p, take()))
+    {
+        auto text = n.text();
+
+        if (n.action.isNotEmpty())
+            text << (text.endsWith (", or") || text.endsWith (" or") ? " " + n.action + "." : " " + n.action + ".");
+
+        return text;
+    }
 
     return {};
 }
@@ -3225,6 +3275,26 @@ String StageTabs::test (const StringArray& w)
     else if (verb == "instrument")  chooseInstrument (w[1].getIntValue());
     else if (verb == "select")      select (w[1] == "none" ? 0 : w[1].getIntValue());
     else if (verb == "activate")    { select (w[1].getIntValue()); showPage (Page::plugins); }
+    else if (verb == "amppage")     // amppage <id> <words>: Neural Amp Modeler's page of that instrument (AmpPage.cpp, amp::pageTest),
+    {                               // on its player's Plugins page (opened first when another instrument or page is showing)
+        auto* m = engine.find (w[1].getIntValue());
+        auto* a = m != nullptr ? dynamic_cast<amp::Processor*> (m->processor()) : nullptr;
+
+        if (a == nullptr)
+            return "no built-in amp on that instrument: " + w[1] + "\n";
+
+        if (selected() != m->id || page != Page::plugins)
+        {
+            select (m->id);
+            showPage (Page::plugins);
+        }
+
+        auto rest = w;
+        rest.removeRange (0, 2);
+
+        if (const auto problem = amp::pageTest (*a, rest); problem.isNotEmpty())
+            return problem + "\n";
+    }
     else if (verb == "live")        setState (w[1].getIntValue(), true);
     else if (verb == "standby")     setState (w[1].getIntValue(), false);
     else if (verb == "mute")        toggleMute (w[1].getIntValue());
@@ -3245,6 +3315,7 @@ String StageTabs::test (const StringArray& w)
         pageRow->mute.onClick();
     }
     else if (verb == "pretend")     { pretendTake = w[1] != "off"; screen->pretendTake = pretendTake; }
+    else if (verb == "quiet")       { say ({}); PopupMenu::dismissAllActiveMenus(); }   // nothing said in the help line, no menu open (before a picture)
     else if (verb == "addinstrument")
     {
         auto* o = engine.find (w[1].getIntValue());

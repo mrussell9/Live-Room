@@ -83,7 +83,7 @@ try:
     check('Lee is not among them', not any(w.startswith('Lee' + DOT) for w in will), will)
     reasons = e.get('reasons') or []
     check('the sign says how many are left out, one reason each (%s)' % e.get('leftOut'),
-          e.get('leftOut') == '%d left out' % len(reasons) and len(reasons) >= 1, (e.get('leftOut'), reasons))
+          e.get('leftOut') == '%d not recorded' % len(reasons) and len(reasons) >= 1, (e.get('leftOut'), reasons))
     check('Lee\'s reason: "Lee\'s ...: no input chosen"', any(r.startswith("Lee's ") and r.endswith(': no input chosen') for r in reasons), reasons)
     check('Choose on the Stage is beside it', e.get('stageButton') is True and e.get('stageRect'))
     check('"Click on · 1 bar count-in · 120 bpm · Space stops"', e.get('plan') == DOT.join(['Click on', '1 bar count-in', '120 bpm', 'Space stops']), e.get('plan'))

@@ -262,19 +262,21 @@ try:
     check('the phone renames Sam: his tab says SAMUEL', tab.get('name', '').lower() == 'samuel', tab)
     lr.cmd(a='renameMember', owner=SAM, name='Sam', wait=0.6)
     do('chipmenu %d' % MIKE, 200)
-    check('the live chip\'s menu: rename, put on standby, remove', dump()['menu'].split('|') == ['Rename...', 'Put on standby', 'Remove Mike...'], dump()['menu'])
+    check('the live chip\'s menu: rename, put on standby, remove', dump()['menu'].split('|') == ['Rename...', 'Put on standby', 'Remove Mike from the band...'], dump()['menu'])
 
     print('== warnings and the sign')
     d = dump()
     warned = {t['id']: t['warning'] for t in d['tabs'] if isinstance(t['id'], int)}
-    check('Yash\'s tab and Ana\'s (keys with no plugin chosen) say what to fix', warned.get(YASH) == 'No plugin chosen' and warned.get(ANA) == 'No plugin chosen', warned)
+    # (hearing nothing comes first, beginner-advocate 2026-12-17: Ana's headphones are Off, Yash's outputs 7-8 are on an
+    # interface only; both also have no plugin)
+    check('Yash\'s tab and Ana\'s say what to fix, hearing nothing first (Ana: No headphones chosen)', warned.get(YASH) in ('Hears nothing', 'No plugin chosen') and warned.get(ANA) == 'No headphones chosen', warned)
     do('tab %d' % YASH, 400)
     d = dump()
     check('...on Yash\'s tab the page with the problem is marked', any(s['warning'] for s in d['sections']), d['sections'])
     w = window()
     n = w.get('needs', {})
     print('        the sign: %r; the list: %s' % (n.get('sign'), n.get('list')))
-    check('the sign over Record take says how many are left out, and the list says who and why', n.get('sign', '').endswith('left out') and any("Yash's drums will not be recorded" in t for t in n.get('list', [])), (n.get('sign'), n.get('list')))
+    check('the sign over Record take says how many are left out, and the list says who and why', n.get('sign', '').endswith('not recorded') and any("Yash's drums will not be recorded" in t for t in n.get('list', [])), (n.get('sign'), n.get('list')))
 
     print('== the plugin place')
     do('tab %d' % MIKE, 300); do('section plugins', 500)
