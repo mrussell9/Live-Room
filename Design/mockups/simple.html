@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Live Room: few words (Design/10-player-tabs.md, Revision E)</title>
+<link rel="stylesheet" href="tokens-tabs.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050505;font:400 var(--pt-fs-body)/1.3 var(--pt-font);color:var(--pt-text-2);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+svg{display:block}
+.ic{fill:none;stroke:currentColor;stroke-width:var(--pt-icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+/* review bar: not part of the design */
+#review{font:12px -apple-system,sans-serif;color:#aaa;padding:8px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#101010;border-bottom:1px solid #222}
+#review b{color:#ddd} #review label{display:flex;gap:4px;align-items:center} #review select{background:#222;color:#ddd;border:1px solid #333}
+.bare #review{display:none}
+.bare{background:var(--pt-bg-2)}
+
+/* the window */
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--pt-bg-2);color:var(--pt-text-2)}
+.lbl{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1)}
+.cap{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3)}
+.unit{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3);margin-left:1px}
+.val{font-weight:600;color:var(--pt-text-1)}
+.vsep{width:1px;align-self:stretch;background:var(--pt-line-2);margin:10px 0}
+.field{height:var(--pt-ctl-h);display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--pt-bg-4);border-radius:var(--pt-r-ctl);color:var(--pt-text-1);font-weight:500;white-space:nowrap}
+.field .chev{margin-left:auto;color:var(--pt-text-3)}
+.field.dark{background:var(--pt-bg-0)}
+.btn{height:var(--pt-ctl-h);display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border:1.5px solid var(--pt-line-2);border-radius:var(--pt-r-ctl);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.btn:hover{background:var(--pt-bg-4)}
+.btn.fill{background:var(--pt-bg-4);border-color:transparent}
+.btn.off{color:var(--pt-text-off);border-color:var(--pt-line)}
+.tbtn{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);padding:6px 4px}
+.tbtn:hover{color:#fff}
+.link{color:var(--pt-text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--pt-text-3)}
+.warnc{color:var(--pt-warn)} .okc{color:var(--pt-ok)} .recc{color:var(--pt-rec)} .mutec{color:var(--pt-mute)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dot.ok{background:var(--pt-ok);box-shadow:0 0 6px rgba(63,210,107,.6)}
+.dot.warn{background:var(--pt-warn)}
+.dot.rec{background:var(--pt-rec);box-shadow:0 0 8px rgba(255,59,48,.7)}
+.dot.hollow{border:1.5px solid var(--pt-text-3)}
+.toggle{width:34px;height:20px;border-radius:10px;border:1.5px solid var(--pt-text-1);position:relative;flex:none}
+.toggle:after{content:"";position:absolute;top:2.5px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--pt-text-1)}
+.toggle.on{background:var(--pt-text-1)} .toggle.on:after{left:16px;background:var(--pt-bg-2)}
+.toggle.mute.on{background:var(--pt-mute);border-color:var(--pt-mute)} .toggle.mute.on:after{background:#fff}
+
+/* top bar */
+.top{height:var(--pt-top-h);flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:18px;align-items:center;padding:0 16px;background:var(--pt-bg-2)}
+.top .l,.top .r{display:flex;align-items:center;gap:14px}
+.top .r{justify-content:flex-end}
+.top .r>*{white-space:nowrap;flex:none}
+.narrow .scene .field{width:170px}
+.narrow .sign .sw{display:none}
+.narrow .songsel .cap{display:none}
+.narrow .top{gap:10px}
+.mark{font-size:13px;font-weight:800;letter-spacing:.24em;color:var(--pt-text-1);margin-right:6px}
+.pill{display:flex;background:var(--pt-bg-4);border-radius:16px;padding:3px}
+.pill span{padding:5px 14px;border-radius:13px;font-size:var(--pt-fs-label);font-weight:600;letter-spacing:.08em;color:var(--pt-text-3)}
+.pill span.on{background:var(--pt-bg-5);color:var(--pt-text-1)}
+.scene{display:flex;align-items:center;gap:10px}
+.scene .arrows{display:flex;align-items:center;gap:6px;color:var(--pt-text-1)}
+.scene .arrows i{width:1px;height:14px;background:var(--pt-line-2)}
+.scene .field{width:250px;height:34px;font-size:14px}
+.scene .num{color:var(--pt-text-3);font-weight:500}
+.sign{display:flex;align-items:center;gap:6px;color:var(--pt-warn);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase}
+.songsel{display:flex;flex-direction:column;line-height:1.1}
+.songsel .cap{font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.songsel b{color:var(--pt-text-1);font-weight:600;display:flex;gap:6px;align-items:center}
+.clock{font:500 16px var(--pt-mono);color:var(--pt-text-1);background:var(--pt-bg-0);border-radius:var(--pt-r-ctl);padding:6px 10px;min-width:92px;text-align:center}
+.clock.rec{color:var(--pt-rec)}
+.recbtn{height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);font-size:var(--pt-fs-label);font-weight:700;letter-spacing:.08em;color:var(--pt-text-1)}
+.recbtn .dot{width:10px;height:10px;background:var(--pt-rec)}
+.recbtn.on{background:var(--pt-rec);color:#fff}.recbtn.on .dot{background:#fff;border-radius:2px}
+
+/* player-tab row */
+.tabs{height:var(--pt-tabs-h);flex:none;display:flex;align-items:flex-end;gap:6px;padding:0 12px;background:var(--pt-bg-1);position:relative}
+.tabs .scroll{display:flex;gap:6px;align-items:flex-end;overflow:hidden;flex:1;min-width:0}
+.tab{height:52px;flex:0 0 auto;min-width:200px;display:flex;align-items:center;gap:10px;padding:0 12px 0 10px;background:var(--pt-bg-4);border-radius:var(--pt-r-card) var(--pt-r-card) 0 0;position:relative;cursor:pointer;margin-bottom:0;opacity:.92}
+.tab:hover{background:var(--pt-bg-5)}
+.tab.on{background:var(--pt-bg-2);opacity:1;height:56px}
+.tab.on:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:2px 2px 0 0;background:var(--id)}
+.tab .ti{width:32px;height:32px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none;position:relative}
+.tab.main .ti{color:var(--pt-text-1)}
+.tab .tn{min-width:0;flex:1;padding-right:8px}
+.tab .tn b{display:block;font-size:var(--pt-fs-tab);font-weight:700;letter-spacing:var(--pt-ls-tab);text-transform:uppercase;color:var(--pt-text-2);white-space:nowrap;overflow:hidden;text-overflow:clip}
+.tab.on .tn b{color:var(--pt-text-1)}
+.tab .tn span{display:block;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap}
+.tab .tn span.warnc{color:var(--pt-warn)} .tab .tn span.mutec{color:var(--pt-mute)}
+.tab .tm{display:flex;gap:2px;height:28px;flex:none;align-items:flex-end}
+.tab .tm i{width:4px;height:28px;background:#080808;border-radius:1px;display:flex;align-items:flex-end}
+.tab .tm i b{display:block;width:4px;background:var(--pt-text-2);border-radius:1px}
+.tab .recmark{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:var(--pt-rec);border:2px solid var(--pt-bg-4)}
+.tab.on .recmark{border-color:var(--pt-bg-2)}
+.tab .warnmark{position:absolute;top:-1px;right:-1px;width:9px;height:9px;border-radius:50%;background:var(--pt-warn);border:2px solid var(--pt-bg-4)}
+.tab.compact{flex:0 0 auto;min-width:0;padding-right:10px}
+.tab.compact .tn span,.tab.compact .tm{display:none}
+.tab.add{flex:0 0 auto;min-width:0;background:none;border:1.5px dashed var(--pt-line-2);border-bottom:0;color:var(--pt-text-1);gap:8px;padding:0 14px;font-size:var(--pt-fs-label);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.tab.add.big{border-color:var(--pt-text-3)}
+.tabs .arrow{height:52px;width:26px;display:flex;align-items:center;justify-content:center;color:var(--pt-text-1);background:var(--pt-bg-4);border-radius:var(--pt-r-card) var(--pt-r-card) 0 0;flex:none}
+
+/* page row */
+.pages{height:var(--pt-pages-h);gap:16px;flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 24px}
+.who{display:flex;flex-direction:column;gap:3px;min-width:0}
+.who b{font-size:var(--pt-fs-title);font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.who span{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--pt-text-3);white-space:nowrap}
+.nav{display:flex;align-items:flex-start;gap:14px}
+.ngrp{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ncap{display:flex;align-items:center;gap:8px;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap;align-self:stretch}
+.ncap:before,.ncap:after{content:"";flex:1;height:1px;background:var(--pt-line-2);min-width:12px}
+.ncap .idc{width:8px;height:8px;border-radius:50%;background:var(--id);flex:none}
+.nrow{display:flex;align-items:flex-start;gap:2px}
+.ndiv{width:1px;align-self:stretch;background:var(--pt-line-2);margin:4px 0 6px}
+.chips{display:flex;gap:6px;margin-top:8px;flex-wrap:nowrap}
+.chip{height:30px;display:flex;align-items:center;gap:7px;padding:0 10px 0 8px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);border:1.5px solid transparent;color:var(--pt-text-2);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none}
+.chip:hover{background:var(--pt-bg-5)}
+.chip.on{border-color:var(--pt-text-1);color:var(--pt-text-1);background:var(--pt-bg-5)}
+.chip .ci{color:var(--id)}
+.chip.sb{color:var(--pt-text-3)} .chip.sb .ci{opacity:.5}
+.chip small{font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3)}
+.chip .cm{width:3px;height:16px;background:#080808;border-radius:1px;display:flex;align-items:flex-end}
+.chip .cm b{display:block;width:3px;background:var(--pt-text-2);border-radius:1px}
+.chip .mb{font-size:10px;font-weight:700;background:var(--pt-mute);color:#fff;border-radius:3px;padding:1px 4px}
+.chip .wd{width:7px;height:7px;border-radius:50%;background:var(--pt-warn)}
+.chip.add{padding:0 9px;background:none;border:1.5px dashed var(--pt-line-2);color:var(--pt-text-1)}
+.narrow .chip .cn{display:none}
+.iutils{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.nav .pg{width:112px;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--pt-text-3);position:relative;padding-top:2px}
+.nav .pg svg{width:28px;height:28px}
+.nav .pg b{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.nav .pg small{font-size:10.5px;color:var(--pt-text-3);white-space:nowrap;max-width:112px;overflow:hidden;text-overflow:ellipsis;margin-top:-2px}
+.nav .pg small.warnc{color:var(--pt-warn)}
+.nav .pg:hover{color:var(--pt-text-2)}
+.nav .pg.on{color:var(--pt-text-1)}
+.nav .pg.on:after{content:"";position:absolute;bottom:-8px;width:5px;height:5px;border-radius:50%;background:var(--pt-sel)}
+.nav .pg .pdot{position:absolute;top:0;left:62px;width:8px;height:8px;border-radius:50%;background:var(--pt-warn)}
+.nav .pg .pring{position:absolute;top:0;left:62px;width:9px;height:9px;border-radius:50%;border:2px solid var(--pt-warn)}
+.nav .chev{color:var(--pt-line-2);margin-top:6px}
+.utils{display:flex;justify-content:flex-end;align-items:center;gap:18px}
+.kgroup{display:flex;align-items:center;gap:10px}
+.kgroup .kl{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.mutebox{display:flex;flex-direction:column;align-items:center;gap:6px}
+.more{width:30px;height:30px;display:flex;align-items:center;justify-content:center;border-radius:var(--pt-r-ctl);color:var(--pt-text-1)}
+.more:hover{background:var(--pt-bg-4)}
+
+/* footer */
+.foot{height:var(--pt-foot-h);flex:none;display:flex;align-items:center;gap:0;padding:0 14px;background:var(--pt-bg-0);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-2)}
+.foot .fi{display:flex;align-items:center;gap:7px;padding:0 12px;height:14px;border-left:1px solid var(--pt-line-2)}
+.foot .fi:first-child{border-left:0;padding-left:0}
+.foot .help{flex:1;text-transform:none;letter-spacing:0;font-weight:400;color:var(--pt-text-3);padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.beats{display:flex;gap:4px}.beats i{width:6px;height:6px;border-radius:50%;background:#333}.beats i.on{background:var(--pt-text-1)}
+.play{width:0;height:0;border-left:7px solid var(--pt-text-1);border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+/* top bar as built: three groups, never overlapping */
+.top{display:flex;justify-content:space-between;gap:16px}
+.top .scene .field{width:210px}
+.narrow .tab{min-width:176px}
+.tab.compact .tn{padding-right:0}
+.narrow .tab.compact{min-width:0}
+
+/* ===== Revision E: few words. The page is the signal chain, drawn; the detail of the chosen block sits under it. ===== */
+.ph{height:64px;flex:none;display:flex;align-items:center;gap:22px;padding:0 24px}
+.ph .pn{font-size:var(--pt-fs-title);font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1)}
+.ph .chips{margin:0}
+.ph .adv{margin-left:auto}
+.livep{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px 0 7px;border-radius:10px;border:1.5px solid var(--pt-text-3);font-size:10px;font-weight:800;letter-spacing:.1em;color:var(--pt-text-1)}
+.livep:before{content:"";border-left:7px solid var(--pt-ok);border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.adv{display:flex;align-items:center;gap:6px;font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-3)}
+.adv svg{transform:rotate(0)}
+.adv:hover{color:var(--pt-text-1)}
+
+/* the chain */
+.chain{position:relative;height:212px;flex:none;margin:0 24px;padding:0 28px;display:flex;align-items:center;border-radius:12px;
+  background:linear-gradient(180deg,#1f1f1f,#191919);box-shadow:inset 0 0 0 1px var(--pt-line)}
+.blk{position:relative;flex:none;display:flex;border-radius:10px;background:var(--pt-bg-4);cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 3px 8px rgba(0,0,0,.45),inset 0 0 0 1.5px transparent}
+.blk:hover{background:var(--pt-bg-5)}
+.blk.sel{box-shadow:inset 0 0 0 2px var(--pt-text-1),0 0 0 4px rgba(255,255,255,.07),0 3px 8px rgba(0,0,0,.45)}
+.blk .bl{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap}
+.blk .bv{font-size:22px;font-weight:600;color:var(--pt-text-1);line-height:1;white-space:nowrap}
+.blk .bv small{font-size:11px;color:var(--pt-text-3);font-weight:500;margin-left:2px}
+.blk .bn{font-size:14px;font-weight:600;color:var(--pt-text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prob{position:absolute;left:0;right:0;top:calc(100% + 9px);display:flex;justify-content:center;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.prob.r{color:var(--pt-rec)} .prob.m{color:var(--pt-mute)} .prob.w{color:var(--pt-warn)}
+
+.b-in{width:150px;height:132px;padding:16px 14px 14px 18px;gap:14px}
+.b-in .l{flex:1;display:flex;flex-direction:column;justify-content:space-between;color:var(--pt-text-1)}
+.b-in .big{font-size:30px;font-weight:700;color:var(--pt-text-1);line-height:1;letter-spacing:.02em}
+.b-in .big small{font-size:13px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-3);margin-right:4px}
+.b-in .m{display:flex;flex-direction:column;align-items:center;gap:7px;width:12px}
+.b-amp{width:232px;height:132px;padding:16px 18px;flex-direction:column;justify-content:space-between}
+.b-amp .top2{display:flex;align-items:center;justify-content:space-between}
+.b-amp .bigl{font-size:30px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-1);line-height:1}
+.b-amp .ai{color:var(--pt-text-1)}
+.b-amp.di{background:var(--pt-bg-3);box-shadow:inset 0 0 0 1.5px var(--pt-line-2),0 3px 8px rgba(0,0,0,.45)}
+.b-amp.di.sel{box-shadow:inset 0 0 0 2px var(--pt-text-1),0 0 0 4px rgba(255,255,255,.07)}
+.b-fx{width:92px;height:96px;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--pt-text-1)}
+.b-fx.off{color:var(--pt-text-off)} .b-fx.off .bl{color:var(--pt-text-off)}
+.b-add{width:40px;height:40px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;border:1.5px dashed var(--pt-line-2);color:var(--pt-text-3);margin-left:10px}
+.fxg{display:flex;align-items:center;gap:10px;flex:none}
+.ln{flex:1;min-width:30px;height:2px;background:#6a6a6a;position:relative}
+.ln:after{content:"";position:absolute;right:-1px;top:-4px;border-left:7px solid #6a6a6a;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.ln.mu,.forkp.mu{background:none;border-top:2px dashed var(--pt-mute)}
+.node{width:54px;height:54px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:var(--pt-bg-4);color:var(--pt-text-2);
+  box-shadow:inset 0 0 0 1.5px var(--pt-line-2),0 3px 8px rgba(0,0,0,.45);position:relative;cursor:pointer}
+.node:hover{color:var(--pt-text-1);box-shadow:inset 0 0 0 1.5px var(--pt-text-3)}
+.node.on{background:var(--pt-mute);color:#fff;box-shadow:0 0 14px rgba(76,141,255,.5)}
+.fork{width:64px;height:176px;flex:none}
+.outs{height:176px;display:flex;flex-direction:column;justify-content:space-between;flex:none}
+.b-out{width:252px;height:78px;padding:0 14px 0 16px;align-items:center;gap:14px;color:var(--pt-text-1)}
+.b-out .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.b-out.off{color:var(--pt-warn)}
+
+/* the detail of the chosen block */
+.det{position:relative;flex:1;min-height:0;margin:18px 24px 18px;border-radius:12px;background:var(--pt-bg-3);box-shadow:inset 0 0 0 1px var(--pt-line);display:flex;flex-direction:column}
+.det:before{content:"";position:absolute;top:-9px;left:calc(var(--cx,200px) - 9px);width:16px;height:16px;background:var(--pt-bg-3);transform:rotate(45deg);box-shadow:-1px -1px 0 var(--pt-line)}
+.dbar{height:58px;flex:none;display:flex;align-items:center;gap:16px;padding:0 18px;border-bottom:1px solid var(--pt-line)}
+.seg{display:flex;background:var(--pt-bg-0);border-radius:8px;padding:3px}
+.seg span{min-width:64px;height:30px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:6px;border-radius:6px;font-size:12px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-3)}
+.seg span.on{background:var(--pt-bg-5);color:var(--pt-text-1);box-shadow:inset 0 0 0 1.5px var(--pt-text-1)}
+.ibtn{width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--pt-text-1)}
+.ibtn:hover{background:var(--pt-bg-4)}
+.ibtn.on{color:var(--pt-ok)}
+.pwin{flex:1;margin:18px;border-radius:8px;background:repeating-linear-gradient(135deg,#1c1c1c 0 14px,#1a1a1a 14px 28px);box-shadow:inset 0 0 0 1px var(--pt-line-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.pwin b{font-size:22px;font-weight:600;color:var(--pt-text-2)}
+.pwin span{font-size:12px;color:var(--pt-text-3)}
+.dfoot{position:absolute;right:18px;bottom:14px}
+
+/* input essentials */
+.ins{flex:1;display:flex;align-items:center;justify-content:center;gap:64px;padding:10px 40px}
+.hm{display:flex;flex-direction:column;gap:12px;width:660px}
+.hm .row{display:flex;align-items:center;gap:16px}
+.hbar{position:relative;flex:1;height:44px;border-radius:4px;background:var(--pt-meter-well);overflow:hidden}
+.hbar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--pt-meter) 0 82%,var(--pt-meter-hot) 82% 95%,var(--pt-meter-clip) 95%);background-size:var(--full) 100%}
+.hbar .aim{position:absolute;top:0;bottom:0;left:62%;width:17%;background:rgba(255,255,255,.10);box-shadow:inset 1px 0 0 rgba(255,255,255,.35),inset -1px 0 0 rgba(255,255,255,.35)}
+.hbar .pk{position:absolute;top:0;bottom:0;width:3px;background:var(--pt-meter-clip)}
+.hm .sc{position:relative;height:14px;margin-right:66px;font-size:11px;font-weight:600;color:var(--pt-text-3)}
+.hm .sc span{position:absolute;transform:translateX(-50%)}
+.hm .aiml{position:relative;margin-right:66px}
+.hm .aiml{height:30px}.hm .aiml span{position:absolute;left:62%;width:17%;bottom:0;height:30px;text-align:center;font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--pt-text-1);border-bottom:3px solid var(--pt-text-1);border-left:1.5px solid var(--pt-text-1);border-right:1.5px solid var(--pt-text-1)}
+.bigled{width:50px;height:50px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:800;letter-spacing:.08em;color:#4a1a16;background:#2a1311;box-shadow:inset 0 2px 4px rgba(0,0,0,.6)}
+.bigled.on{background:var(--pt-rec);color:#fff;box-shadow:0 0 18px var(--pt-rec),inset 0 0 6px rgba(255,255,255,.6)}
+.face{display:flex;flex-direction:column;align-items:center;gap:12px}
+.panel{display:flex;align-items:flex-end;gap:34px;padding:28px 34px 22px;border-radius:12px;background:linear-gradient(180deg,#2c2c2c,#242424);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 16px rgba(0,0,0,.5)}
+.sock{width:84px;height:84px;border-radius:50%;background:#111;box-shadow:inset 0 0 0 6px #3a3a3a,inset 0 0 0 8px #111;display:flex;align-items:center;justify-content:center;position:relative}
+.sock:after{content:"";width:16px;height:16px;border-radius:50%;background:#000;box-shadow:inset 0 0 0 2px #444}
+.pcol{display:flex;flex-direction:column;align-items:center;gap:8px}
+.pcol .lbl{font-size:12px;letter-spacing:.14em}
+.instb{width:56px;height:32px;margin-bottom:24px;border-radius:5px;background:var(--pt-text-1);box-shadow:0 0 12px rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center}
+.instb:after{content:"";width:6px;height:6px;border-radius:50%;background:var(--pt-ok);box-shadow:0 0 6px var(--pt-ok)}
+.turn{color:var(--pt-rec)}
+.chosen{display:flex;flex-direction:column;align-items:center;gap:10px}
+
+/* headphones: the player's mix, compact */
+.hps{flex:1;min-height:0;display:flex;padding:18px 18px 18px 18px;gap:18px}
+.strips{flex:1;display:flex;gap:8px;min-width:0}
+.st{flex:1;max-width:150px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:9px;padding:12px 8px 10px;border-radius:9px;background:var(--pt-bg-4);box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.st.own{background:color-mix(in srgb,var(--id) 10%,var(--pt-bg-4));box-shadow:inset 0 2px 0 var(--id)}
+.st.sb{background:transparent;box-shadow:inset 0 0 0 1.5px var(--pt-line-2)}
+.st.sb>*{opacity:.4}
+.st .si{color:var(--id)}
+.st .sn{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.st .sbody{flex:1;min-height:0;display:flex;gap:10px}
+.st .sv{font-size:15px;font-weight:600;color:var(--pt-text-1)}
+.st .sm{width:100%;height:28px;border-radius:6px;border:1.5px solid var(--pt-line-2);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:var(--pt-text-3)}
+.st .sm.on{background:var(--pt-mute);border-color:var(--pt-mute);color:#fff}
+.slot.sm8{width:8px}
+.slot .cap.s{width:30px;height:16px;margin-left:-15px}
+.mine{width:330px;flex:none;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;gap:12px;padding-left:18px;border-left:1px solid var(--pt-line)}
+.mine .vol{grid-row:1 / span 2;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 6px;border-radius:9px;background:var(--pt-bg-2);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+.mine .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:9px;background:var(--pt-bg-2);box-shadow:inset 0 1px 3px rgba(0,0,0,.5);padding:12px 6px;color:var(--pt-text-1)}
+.mine .tile .v{font-size:18px;font-weight:600;color:var(--pt-text-1)}
+.mine .clkb{height:56px;align-self:stretch;margin:0 10px}
+.outchip{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;color:var(--pt-text-1)}
+.outchip small{font-size:10.5px;font-weight:700;letter-spacing:.12em;color:var(--pt-text-3)}
+
+/* ===== Band cards, Revision E ===== */
+.bwrap{flex:1;min-height:0;display:flex;padding:4px 24px 20px}
+.bgrid{flex:1;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:18px}
+.six .bgrid{gap:12px}
+.bcard{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:12px;overflow:hidden;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--id) 13%,var(--pt-bg-3)) 0,var(--pt-bg-3) 120px);
+  border:1px solid var(--pt-line);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.05)}
+.bcard:before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--id)}
+.bh{display:flex;align-items:center;gap:14px;padding:20px 16px 14px;cursor:pointer;min-height:96px}
+.bh .av{width:54px;height:54px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:var(--id);
+  background:radial-gradient(circle at 50% 30%,#262626,#121212);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--id) 55%,transparent),0 3px 8px rgba(0,0,0,.5)}
+.bh .nm{min-width:0;display:flex;flex-direction:column;gap:7px}
+.bh .nm b{font-size:22px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap;line-height:1}
+.bst{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.bst .dot{width:9px;height:9px}
+.bst.w{color:var(--pt-warn)} .bst.r{color:var(--pt-rec)} .bst.m{color:var(--pt-mute)}
+.dot.mu{background:var(--pt-mute)}
+.bh .go{margin-left:auto;color:var(--pt-text-3);flex:none}
+
+.bins{flex:none;height:var(--ins-h,172px);display:flex;flex-direction:column;gap:8px;padding:0 12px}
+.mc{flex:1;justify-content:center;display:flex;flex-direction:column;gap:8px;padding:9px 12px 10px;border-radius:10px;background:var(--pt-bg-4);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 2px 6px rgba(0,0,0,.35);cursor:pointer}
+.mc .mh{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.mc .mh .ci{color:var(--id)}
+.mrow{display:flex;align-items:center;gap:0;height:34px}
+.msrc{display:flex;align-items:center;gap:7px;flex:none;color:var(--pt-text-2);font-size:13px;font-weight:700}
+.mvm{display:flex;flex-direction:column;align-items:center;gap:3px;height:34px}
+.mvm .led{width:7px;height:7px}
+.mvm .vm{width:6px}
+.mln{flex:1;min-width:10px;height:2px;background:#6a6a6a;margin:0 6px}
+.mln.mu{background:none;border-top:2px dashed var(--pt-mute)}
+.mp{flex:none;height:32px;min-width:38px;padding:0 6px;border-radius:7px;background:var(--pt-bg-2);box-shadow:inset 0 0 0 1px var(--pt-line-2);display:flex;align-items:center;justify-content:center;color:var(--pt-text-1);font-size:12px;font-weight:800;letter-spacing:.1em}
+.mp.none{border:1.5px dashed var(--pt-warn);background:none;box-shadow:none;color:var(--pt-warn)}
+.mouts{flex:none;display:flex;flex-direction:column;gap:3px;color:var(--pt-text-2)}
+.mouts .off{color:var(--pt-warn)}
+.mc.sb{flex:none;height:52px;background:transparent;box-shadow:inset 0 0 0 1.5px var(--pt-line-2);flex-direction:row;align-items:center;justify-content:space-between}
+.mc.sb .mh{color:var(--pt-text-3)} .mc.sb .mh .ci{opacity:.5}
+
+.mute{flex:none;margin:12px 12px 0;height:56px;border-radius:10px;border:1.5px solid var(--pt-line-2);background:var(--pt-bg-3);display:flex;align-items:center;justify-content:center;gap:10px;color:var(--pt-text-1);font-size:14px;font-weight:800;letter-spacing:.14em;cursor:pointer}
+.mute:hover{background:var(--pt-bg-4)}
+.mute.on{background:var(--pt-mute);border-color:var(--pt-mute);color:#fff;box-shadow:0 0 14px rgba(76,141,255,.45)}
+
+.bmix{flex:1;min-height:0;margin:12px;padding:14px 12px 14px 8px;border-radius:10px;background:var(--pt-bg-2);box-shadow:inset 0 1px 3px rgba(0,0,0,.5);display:flex;gap:10px}
+.bmix.off>.rcol,.bmix.off .fbody,.bmix.off .fval{opacity:.3}
+.fcol{flex:1.1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:10px}
+.fhead{display:flex;align-items:center;gap:8px;color:var(--pt-text-2);justify-content:center}
+.bmix.off .fhead{color:var(--pt-warn)}
+.fval{font-size:22px;font-weight:600;color:var(--pt-text-1);line-height:1;white-space:nowrap}
+.fval.w{color:var(--pt-warn)}
+.fbody{flex:1;min-height:0;display:flex;gap:14px;align-self:center}
+.scale{position:relative;width:22px;font-size:10px;font-weight:600;color:var(--pt-text-3);text-align:right}
+.scale span{position:absolute;right:0;transform:translateY(50%)}
+.slot{position:relative;width:8px;border-radius:4px;background:var(--pt-fader-slot);box-shadow:inset 0 0 0 1px #000}
+.slot .fill{position:absolute;left:2px;right:2px;bottom:0;border-radius:2px;background:#5a5a5a}
+.slot .cap{position:absolute;left:50%;width:34px;height:18px;margin-left:-17px;transform:translateY(50%);border-radius:4px;background:var(--pt-fader-cap);box-shadow:0 0 6px rgba(255,255,255,.25),0 2px 4px rgba(0,0,0,.6)}
+.slot .cap:after{content:"";position:absolute;left:6px;right:6px;top:calc(50% - 1px);height:2px;background:#9a9a9a}
+.slot.zero:before{content:"";position:absolute;left:-8px;right:-8px;bottom:var(--z);height:1px;background:var(--pt-tick)}
+.fbody .mtr,.sbody .mtr{display:flex;gap:3px;margin-left:8px}
+.fbody .mtr .vm,.sbody .mtr .vm{width:6px}
+.vm{position:relative;flex:1;width:8px;border-radius:2px;background:var(--pt-meter-well);overflow:hidden}
+.vm i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,var(--pt-meter) 0 82%,var(--pt-meter-hot) 82% 95%,var(--pt-meter-clip) 95%);background-size:100% var(--full);background-position:bottom}
+.vm .aim{position:absolute;left:0;right:0;bottom:62%;height:17%;background:rgba(255,255,255,.16)}
+.vm.dim i{background:var(--pt-text-off)}
+.vm.held:after{content:"";position:absolute;left:0;right:0;top:10%;height:2px;background:var(--pt-warn)}
+.led{width:12px;height:12px;border-radius:50%;background:#3a1512;box-shadow:inset 0 1px 2px rgba(0,0,0,.6);flex:none}
+.led.on{background:var(--pt-rec);box-shadow:0 0 10px var(--pt-rec),0 0 3px #fff inset}
+.rcol{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:12px;padding-left:10px;border-left:1px solid var(--pt-line)}
+.kn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;cursor:ns-resize;color:var(--pt-text-2)}
+.kn .v{font-size:18px;font-weight:600;color:var(--pt-text-1)}
+.clkb{align-self:stretch;height:58px;border-radius:9px;border:1.5px solid var(--pt-line-2);display:flex;align-items:center;justify-content:center;color:var(--pt-text-off);background:var(--pt-bg-3);flex:none}
+.clkb.on{color:var(--pt-text-1);border-color:var(--pt-text-3);background:var(--pt-bg-5);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.clkb .bl{width:7px;height:7px;border-radius:50%;background:var(--pt-text-off);margin-left:8px}
+.clkb.on .bl{background:var(--pt-ok);box-shadow:0 0 6px var(--pt-ok)}
+.sep{align-self:stretch;height:1px;background:var(--pt-line)}
+.bandsum{display:flex;align-items:center;gap:20px}
+.bandsum span{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--pt-text-2);white-space:nowrap}
+.bandsum .w{color:var(--pt-warn)} .bandsum .r{color:var(--pt-rec)} .bandsum .m{color:var(--pt-mute)}
+
+.six .bh{gap:10px;padding:18px 12px 12px;min-height:84px}
+.six .bh .av{width:42px;height:42px}
+.six .bh .av svg{width:22px;height:22px}
+.six .bh .nm b{font-size:17px}
+.six .bh .go{display:none}
+.six .bst{font-size:10px;letter-spacing:.06em}
+.six .bins{padding:0 8px}
+.six .mc{padding:7px 9px 7px;gap:5px}
+.six .mp{min-width:32px;padding:0 4px}
+.six .mln{margin:0 4px}
+.six .mute{margin:10px 8px 0}
+.six .bmix{margin:10px 8px;padding:12px 8px 12px 4px;gap:6px}
+.six .rcol{padding-left:6px}
+.six .fval{font-size:18px}
+.six .scale{width:16px;font-size:9px}
+.six .slot .cap{width:26px;margin-left:-13px}
+.six .fbody{gap:11px}
+.six .fbody .mtr{margin-left:4px}
+.six .clkb{height:48px}
+</style></head>
+<body>
+<div id="review">
+  <b>Review controls (not part of the design)</b>
+  <label>Screen <select id="rscreen"><option value="mike-amp">Mike: amp chosen</option><option value="sam-input">Sam: input chosen (DI)</option><option value="mike-hp">Mike: headphones chosen</option><option value="band">Band cards</option></select></label>
+  <label>Window <select id="rsize"><option value="1440x900">1440 x 900</option><option value="1240x760">1240 x 760</option><option value="1920x1080">1920 x 1080</option></select></label>
+  <label><input type="checkbox" id="rsix"> Six players (adds Lea and Tom)</label>
+</div>
+<div class="win" id="win"></div>
+<svg width="0" height="0" style="position:absolute"><defs>
+ <symbol id="i-guitar" viewBox="0 0 24 24"><path d="M14.5 9.5 20 4M18 2.5l3.5 3.5M15.2 8.8a3.3 3.3 0 0 0-4.4.2c-.7.7-.9 1.5-1 2.3-.1.8-.6 1.2-1.4 1.3-1.2.1-2.2.5-3 1.3-1.8 1.8-1.5 4.9.6 7 2.1 2.1 5.2 2.4 7 .6.8-.8 1.2-1.8 1.3-3 .1-.8.5-1.3 1.3-1.4.8-.1 1.6-.3 2.3-1a3.3 3.3 0 0 0 .2-4.4"/><circle cx="10" cy="15" r="1.6"/><path d="m6.5 16.5 2 2"/></symbol>
+ <symbol id="i-bass" viewBox="0 0 24 24"><path d="M13.5 10.5 21.5 2.5M19.5 1.5l3 3M14 10a3 3 0 0 0-4 .3c-.6.6-.8 1.3-.9 2.1-.1.7-.6 1.1-1.3 1.2-1.1.1-2 .5-2.8 1.2-1.7 1.7-1.4 4.6.6 6.6s4.9 2.3 6.6.6c.7-.8 1.1-1.7 1.2-2.8.1-.7.5-1.2 1.2-1.3.8-.1 1.5-.3 2.1-.9a3 3 0 0 0 .3-4"/><path d="m7.5 15.5 3 3M9.5 13.5l3 3"/></symbol>
+ <symbol id="i-drums" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8" ry="3"/><path d="M4 10v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 16l4-2.6M20 16l-4-2.6M12 19v-6"/><path d="M15 3.5 18.5 7M9 3.5 5.5 7"/></symbol>
+ <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="1.5"/><path d="M7 18v-6M12 18v-6M17 18v-6"/><path d="M5.5 6v6h3V6M10.5 6v6h3V6M15.5 6v6h3V6"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/></symbol>
+ <symbol id="i-source" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2"/><circle cx="12" cy="14" r="3"/><path d="M10.5 6.5h3"/></symbol>
+ <symbol id="i-main" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="18" rx="1.5"/><rect x="13" y="3" width="8" height="18" rx="1.5"/><circle cx="7" cy="15" r="2.5"/><circle cx="17" cy="15" r="2.5"/><circle cx="7" cy="7.5" r="1"/><circle cx="17" cy="7.5" r="1"/></symbol>
+ <symbol id="p-input" viewBox="0 0 32 32"><path d="M3 16h7"/><rect x="10" y="12" width="9" height="8" rx="1.5"/><path d="M19 14h3l2-1.5h5M19 18h3l2 1.5h5"/><path d="M13 12V9M16 12V9"/></symbol>
+ <symbol id="p-plugins" viewBox="0 0 32 32"><rect x="3" y="7" width="8" height="18" rx="1.5"/><rect x="13" y="7" width="8" height="18" rx="1.5"/><rect x="23" y="7" width="6" height="18" rx="1.5"/><circle cx="7" cy="12" r="1.6"/><circle cx="17" cy="12" r="1.6"/><path d="M5 21h4M15 21h4"/></symbol>
+ <symbol id="p-mix" viewBox="0 0 32 32"><path d="M8 4v24M16 4v24M24 4v24"/><rect x="5" y="17" width="6" height="4" rx="1"/><rect x="13" y="9" width="6" height="4" rx="1"/><rect x="21" y="20" width="6" height="4" rx="1"/></symbol>
+ <symbol id="p-output" viewBox="0 0 32 32"><path d="M5 20v-3a11 11 0 0 1 22 0v3"/><rect x="4" y="19" width="6" height="9" rx="2"/><rect x="22" y="19" width="6" height="9" rx="2"/></symbol>
+ <symbol id="p-speaker" viewBox="0 0 32 32"><rect x="7" y="3" width="18" height="26" rx="2"/><circle cx="16" cy="19" r="5.5"/><circle cx="16" cy="19" r="1.5"/><circle cx="16" cy="9" r="2.2"/></symbol>
+ <symbol id="i-band" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></symbol>
+ <symbol id="s-hp" viewBox="0 0 24 24"><path d="M4 16v-4a8 8 0 0 1 16 0v4"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></symbol>
+ <symbol id="s-hp-off" viewBox="0 0 24 24"><path d="M4 16v-4a8 8 0 0 1 16 0v4"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/><path d="M3 3l18 18"/></symbol>
+ <symbol id="s-hp-loud" viewBox="0 0 24 24"><path d="M6 16v-3a6 6 0 0 1 12 0v3"/><rect x="5" y="14" width="3.5" height="6" rx="1.2"/><rect x="15.5" y="14" width="3.5" height="6" rx="1.2"/><path d="M2.5 13.5a4 4 0 0 0 0 5M21.5 13.5a4 4 0 0 1 0 5"/></symbol>
+ <symbol id="s-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+ <symbol id="s-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="s-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="s-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+ <symbol id="s-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+ <symbol id="s-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+ <symbol id="s-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="12" cy="19" r=".8"/></symbol>
+ <symbol id="s-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M14 12h4v4"/></symbol>
+ <symbol id="s-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="s-grip" viewBox="0 0 24 24"><path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/></symbol>
+ <symbol id="s-power" viewBox="0 0 24 24"><path d="M12 3v8M6.5 6.5a7.5 7.5 0 1 0 11 0"/></symbol>
+ <symbol id="s-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+ <symbol id="s-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+ <symbol id="s-metro" viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="m12 15 5-8"/></symbol>
+ <symbol id="s-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+ <symbol id="s-cable" viewBox="0 0 24 24"><path d="M4 12h6M14 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+ <symbol id="e-amp" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M2.5 9h19"/><circle cx="6.5" cy="6.5" r=".6"/><circle cx="10" cy="6.5" r=".6"/><circle cx="13.5" cy="6.5" r=".6"/><path d="M6 12.5h12M6 15.5h12M6 18.5h12"/></symbol>
+ <symbol id="e-di" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="7.5" cy="12" r="1.8"/><circle cx="16.5" cy="12" r="1.8"/><path d="M10.5 12h3"/></symbol>
+ <symbol id="e-jack" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="e-midi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="7.5" cy="12" r=".7"/><circle cx="16.5" cy="12" r=".7"/><circle cx="8.8" cy="8.8" r=".7"/><circle cx="15.2" cy="8.8" r=".7"/><circle cx="12" cy="7.5" r=".7"/><path d="M10.5 19.5v-2h3v2"/></symbol>
+ <symbol id="e-delay" viewBox="0 0 24 24"><path d="M4 5v14M10 7.5v9M15.5 9.5v5M20 11v2"/></symbol>
+ <symbol id="e-reverb" viewBox="0 0 24 24"><path d="M4.5 12h.01"/><path d="M8 8.5a5 5 0 0 1 0 7M11.5 5.5a9 9 0 0 1 0 13M15 3a12.5 12.5 0 0 1 0 18"/></symbol>
+ <symbol id="e-comp" viewBox="0 0 24 24"><path d="M3 12h18M12 2.5v6M8.8 5.5 12 8.5l3.2-3M12 21.5v-6M8.8 18.5l3.2-3 3.2 3"/></symbol>
+ <symbol id="e-spk" viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><circle cx="12" cy="14.5" r="4"/><circle cx="12" cy="14.5" r="1"/><circle cx="12" cy="6.8" r="1.6"/></symbol>
+ <symbol id="e-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+ <symbol id="e-vol" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+ <symbol id="e-moreme" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M19 15V5M16 8l3-3 3 3"/></symbol>
+ <symbol id="e-song" viewBox="0 0 24 24"><path d="M9 18V5.5l11-2V16"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+ <symbol id="e-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+ <symbol id="e-ccw" viewBox="0 0 24 24"><path d="M5 9a8 8 0 1 1 1 7.5"/><path d="M5 3.5V9h5.5"/></symbol>
+ <symbol id="e-full" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
+ <symbol id="e-plug" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="8" cy="12" r="2.2"/><circle cx="16" cy="12" r="2.2"/></symbol>
+ <symbol id="e-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1.5 14h5M9.5 8h5M17.5 16h5"/></symbol>
+</defs></svg>
+<script>
+
+const ID = {guitar:'var(--pt-id-guitar)',bass:'var(--pt-id-bass)',drums:'var(--pt-id-drums)',keys:'var(--pt-id-keys)',vocals:'var(--pt-id-vocals)',other:'var(--pt-id-other)'};
+const ICON = {guitar:'i-guitar',bass:'i-bass',drums:'i-drums',keys:'i-keys',vocals:'i-mic'};
+const FX = {delay:'e-delay',reverb:'e-reverb',comp:'e-comp'};
+const ic = (id, s=24, cls='ic') => `<svg class="${cls}" width="${s}" height="${s}"><use href="#${id}"/></svg>`;
+const dbTo01 = (db, lo=-60, hi=6) => Math.max(0, Math.min(1, (db - lo) / (hi - lo)));
+const fmtDb = d => (d>0?'+':'') + d.toFixed(1);
+const vm = (v, cls='', aim=false) => `<div class="vm ${cls}" style="--full:${v>0?(100/v).toFixed(1)+'%':'100%'}">${aim?'<span class="aim"></span>':''}<i style="height:${Math.round(v*100)}%"></i></div>`;
+const S = {screen:'mike-amp', w:1440, h:900, six:false};
+
+/* ---------- the band (made up; Design/10 Revisions B-D). One record per player, read by the tab and the card. ----------
+   Every value is one the engine keeps today, except fx (the effects chain after the amp or DI: planned, Revision D). */
+const BAND = [
+ {id:'mike', name:'Mike', kind:'guitar', out:'3-4', mix:-4.0, mm:[.62,.6], more:2.0, click:true,
+  src:[{n:'Electric', type:'guitar', input:1, lv:.70, mode:'amp', plugin:'Neural Amp Modeler', preset:'Crunch rhythm', fx:[['delay','Delay'],['reverb','Reverb']], main:-3.0, hp:0.0},
+       {n:'Acoustic', type:'guitar', input:3, sb:true}]},
+ {id:'sam', name:'Sam', kind:'bass', out:'5-6', mix:-6.0, mm:[.58,.56], more:3.5, click:true,
+  src:[{n:'Bass', type:'bass', input:2, lv:.93, clip:true, mode:'di', fx:[['comp','Compressor'],['reverb','Reverb']], main:-2.0, hp:1.0}]},
+ {id:'yash', name:'Yash', kind:'drums', out:'7-8', mix:-2.0, mm:[.5,.52], more:0.0, click:true,
+  src:[{n:'Drums', type:'drums', midi:true, noplugin:true, lv:0}]},
+ {id:'ana', name:'Ana', kind:'keys', out:null, mix:0.0, mm:[0,0], more:0.0, click:false,
+  src:[{n:'Keys', type:'keys', midi:true, inst:true, lv:.48},{n:'Mic', type:'vocals', input:4, lv:.55, direct:true}]},
+];
+const EXTRA = [
+ {id:'lea', name:'Lea', kind:'vocals', out:'9', mix:-3.0, mm:[.5,.5], more:4.0, click:false,
+  src:[{n:'Vocals', type:'vocals', input:5, lv:.6, muted:true, direct:true}]},
+ {id:'tom', name:'Tom', kind:'guitar', out:'10', mix:-1.0, mm:[.93,.92], more:1.0, click:true, loud:true,
+  src:[{n:'Guitar', type:'guitar', input:6, lv:.64, mode:'amp'},{n:'Keys', type:'keys', sb:true}]},
+];
+const PLAYERS = () => S.six ? BAND.concat(EXTRA) : BAND;
+const P = id => BAND.concat(EXTRA).find(p=>p.id===id);
+
+/* one state per player, most urgent first; nothing when all is well */
+function status(q){
+  if (!q.out) return ['w','warn','No headphones',`${q.name} hears nothing: no headphones chosen.`];
+  const np = q.src.find(x=>x.noplugin); if (np) return ['w','warn','No plugin',`${np.n}: no sound and not recorded until a plugin is chosen.`];
+  const cl = q.src.find(x=>x.clip); if (cl) return ['r','rec','Clipped',`${cl.n} came in too loud: turn Gain ${cl.input} down a little.`];
+  const mu = q.src.find(x=>x.muted); if (mu) return ['m','mu','Muted',`${mu.n} is muted for everyone.`];
+  if (q.loud) return ['w','warn','Too loud',`Ear protection is holding ${q.name}'s headphones down: lower them.`];
+  return null;
+}
+
+/* ---------- the tab row (as built; statuses in one or two words) ---------- */
+function tabs(){
+  const sub = {mike:'Electric',sam:'<span class="warnc">Clipped</span>',yash:'<span class="warnc">No plugin</span>',ana:'<span class="warnc">No headphones</span>',lea:'<span class="mutec">Muted</span>',tom:'<span class="warnc">Too loud</span>'};
+  const lv = {mike:[.62],sam:[.58],yash:[0],ana:[.48,.4],lea:[0],tom:[.5]};
+  const warnm = {sam:1,yash:1,ana:1,tom:1};
+  const tab = S.screen==='band' ? 'band' : S.screen.split('-')[0];
+  const pl = PLAYERS();
+  const cmain = S.w < 1400 || (pl.length+2)*206 + 160 > S.w, call = 2*130 + pl.length*(S.w<1400?182:206) + 160 > S.w;
+  return `<div class="tabs"><div class="tab main${tab==='band'?' on':''}${cmain?' compact':''}" style="--id:var(--pt-text-1)"><div class="ti">${ic('i-band',17)}</div><div class="tn"><b>Band</b><span>${pl.length} players</span></div></div>
+    <div class="tab main${cmain?' compact':''}" style="--id:var(--pt-text-1)"><div class="ti">${ic('i-main',18)}</div><div class="tn"><b>Main mix</b><span>Speakers</span></div><div class="tm"><i><b style="height:17px"></b></i><i><b style="height:16px"></b></i></div></div>
+    <div class="scroll">${pl.map(p=>`<div class="tab${tab===p.id?' on':''}${call?' compact':''}" style="--id:${ID[p.kind]}"><div class="ti">${ic(ICON[p.src[0].type],18)}${warnm[p.id]?'<span class="warnmark"></span>':''}</div><div class="tn"><b>${p.name}</b><span>${sub[p.id]}</span></div><div class="tm">${lv[p.id].map(l=>`<i><b style="height:${Math.round(l*26)}px"></b></i>`).join('')}</div></div>`).join('')}</div>
+    <div class="tab add">${ic('s-plus',16)}Add player</div></div>`;
+}
+
+/* ---------- a player's tab: the chain, then the chosen block's detail ---------- */
+function playerHead(p, x){
+  return `<div class="ph"><span class="pn">${p.name}</span>
+    <div class="chips">${p.src.map(s=> s.sb
+      ? `<div class="chip sb" style="--id:${ID[s.type]}" title="${s.n}: standby. ▶ makes it live (${x.n} goes on standby). Not while recording."><span class="ci">${ic(ICON[s.type],16)}</span>${s.n}<span class="livep" title="Make live">Live</span></div>`
+      : `<div class="chip${s===x?' on':''}" style="--id:${ID[s.type]}" title="${s.n}: live"><span class="ci">${ic(ICON[s.type],16)}</span>${s.n}<span class="cm"><b style="height:${Math.round((s.lv||0)*16)}px"></b></span></div>`).join('')}
+      <div class="chip add" title="Add an instrument">${ic('s-plus',14)}</div></div>
+    <span class="adv" title="Advanced: everything else for ${x.n} (gain help, pan, what a take keeps, the last 30 seconds)">Advanced ${ic('s-chev',14)}</span></div>`;
+}
+function chain(p, x, sel){
+  const mu = x.muted ? ' mu' : '';
+  const inB = `<div class="blk b-in${sel==='in'?' sel':''}" title="Input ${x.input}: the socket on the interface. Click for gain.">
+      <div class="l">${ic('e-jack',30)}<span class="big"><small>IN</small>${x.input}</span></div>
+      <div class="m"><span class="led${x.clip?' on':''}" title="Clip light"></span>${vm(x.lv,'',true)}</div>
+      ${x.clip?'<span class="prob r"><span class="dot rec"></span>Clipped</span>':''}</div>`;
+  const amp = x.mode==='di'
+    ? `<div class="blk b-amp di${sel==='amp'?' sel':''}" title="DI: the ${x.n.toLowerCase()} as it comes in, no amp. Click to switch to AMP.">
+        <div class="top2"><span class="ai">${ic('e-di',34)}</span><span style="color:var(--pt-text-3)">${ic('e-lock',16)}</span></div>
+        <span class="bigl">DI</span></div>`
+    : `<div class="blk b-amp${sel==='amp'?' sel':''}" title="Amp: ${x.plugin}, ${x.preset}. Click for its window.">
+        <div class="top2"><span class="ai">${ic('e-amp',34)}</span></div>
+        <div><span class="bigl">AMP</span><div class="bn" style="margin-top:6px;color:var(--pt-text-2);font-weight:500;font-size:13px">${x.plugin}</div></div></div>`;
+  const fx = x.fx.map(([k,n])=>`<div class="blk b-fx" title="${n}: click for its window. Drag to reorder."><span>${ic(FX[k],30)}</span><span class="bl"${n.length>8?' style="font-size:10px;letter-spacing:.08em"':''}>${n}</span></div>`).join('');
+  const knobv = db => knob(dbTo01(db,-40,6),40,dbTo01(0,-40,6));
+  const outs = `<div class="outs">
+      <div class="blk b-out${sel==='main'?' sel':''}" title="${x.n} in the Main mix (the speakers and every take's starting level). Drag the knob.">${ic('e-spk',32)}
+        <div class="t"><span class="bl">Main mix</span><span class="bv">${fmtDb(x.main)}<small>dB</small></span></div>${knobv(x.main)}</div>
+      <div class="blk b-out${sel==='hp'?' sel':''}" title="${p.name}'s headphones: ${x.n} in ${p.name}'s mix. Click for the whole mix.">${ic('s-hp',32)}
+        <div class="t"><span class="bl">Headphones</span><span class="bv">${fmtDb(x.hp)}<small>dB</small></span></div>${knobv(x.hp)}</div></div>`;
+  const forkCol = x.muted ? 'var(--pt-mute)' : '#6a6a6a', dash = x.muted ? ' stroke-dasharray="6 5"' : '';
+  const fork = `<svg class="fork" viewBox="0 0 64 176"><path d="M0 88 C 30 88, 26 39, 58 39 M0 88 C 30 88, 26 137, 58 137" fill="none" stroke="${forkCol}" stroke-width="2"${dash}/>
+      <path d="M57 34 l7 5 -7 5z M57 132 l7 5 -7 5z" fill="${forkCol}"/></svg>`;
+  return `<div class="chain" id="chain">${inB}<i class="ln"></i>${amp}<i class="ln"></i>
+     <div class="fxg">${fx}<span class="b-add" title="Add an effect (reverb, delay, EQ...)">${ic('s-plus',18)}</span></div><i class="ln"></i>
+     <div class="node${x.muted?' on':''}" title="Mute for everyone (M): nobody hears ${x.n}">${ic('e-mute',24)}${x.muted?'<span class="prob m" style="top:62px">Muted</span>':''}</div>
+     ${fork}${outs}</div>`;
+}
+function detAmp(p, x){
+  return `<div class="det" id="det"><div class="dbar">
+      <div class="seg" title="AMP: through an amp plugin. DI: no amp, the effects stay. Switching keeps the amp as it was."><span class="on">${ic('e-amp',16)}AMP</span><span>${ic('e-di',16)}DI</span></div>
+      <span class="vsep" style="margin:14px 0"></span>
+      <span style="font-size:15px;font-weight:600;color:var(--pt-text-1)" title="Right-click for another amp">${x.plugin}</span>
+      <div style="display:flex;align-items:center;gap:4px;margin-left:auto">
+        <span class="ibtn" title="Previous preset">${ic('s-left',18)}</span>
+        <div class="field" style="width:230px;height:34px" title="Preset">${ic('s-list',16)}${x.preset}<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div>
+        <span class="ibtn" title="Next preset">${ic('s-right',18)}</span></div>
+      <span class="vsep" style="margin:14px 0"></span>
+      <span class="ibtn on" title="On (click to bypass)">${ic('s-power',19)}</span>
+      <span class="ibtn" title="Open full size">${ic('e-full',18)}</span></div>
+    <div class="pwin"><b>${x.plugin}</b><span>the plugin's own window</span></div></div>`;
+}
+function detInput(p, x){
+  const sc = [-40,-30,-20,-12,-6,0];
+  const pos = d => (dbTo01(d,-48,0)*100).toFixed(1)+'%';
+  return `<div class="det" id="det"><div class="ins">
+      <div class="chosen" title="Which socket ${x.n} comes in on">
+        <div class="field" style="height:40px;font-size:16px;width:150px">${ic('e-jack',18)}In ${x.input}<svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div></div>
+      <div class="hm" title="Play your loudest: the bar should end in AIM. Clip light: click to clear.">
+        <div class="aiml"><span>AIM</span></div>
+        <div class="row"><div class="hbar" style="--full:${(100/0.985).toFixed(1)}%"><span class="aim"></span><i style="width:98.5%"></i><span class="pk" style="left:calc(98.5% - 3px)"></span></div>
+          <span class="bigled${x.clip?' on':''}">CLIP</span></div>
+        <div class="sc">${sc.map(d=>`<span style="left:${pos(d)}">${d}</span>`).join('')}</div></div>
+      <div class="face" title="On the interface, front panel">
+        <div class="panel"><div class="pcol"><span class="sock"></span><span class="lbl">${x.input}</span></div>
+          <div class="pcol"><span class="instb"></span><span class="lbl">INST</span></div>
+          <div class="pcol" style="position:relative">${knob(0.82,84,0)}<span class="lbl">Gain</span>
+            <span class="turn" style="position:absolute;top:-20px;right:-26px" title="Turn down a little">${ic('e-ccw',26)}</span></div></div></div>
+    </div></div>`;
+}
+function stripsFor(p){
+  const ch = [
+    {who:'Mike', type:'guitar', own:p.id==='mike', db:0.0, lv:.62},
+    {who:'Mike', type:'guitar', own:p.id==='mike', sb:true, db:-3.0, lv:0, n:'Acoustic'},
+    {who:'Sam', type:'bass', db:-3.0, lv:.58},
+    {who:'Yash', type:'drums', db:-1.5, lv:0},
+    {who:'Ana', type:'keys', db:-6.0, lv:.40},
+    {who:'Ana', type:'vocals', db:-4.0, lv:.30, m:true},
+    {who:'Song', song:true, db:-8.0, lv:0},
+  ];
+  const t = d => (dbTo01(d,-40,6)*100).toFixed(1)+'%';
+  return ch.map(c=>`<div class="st${c.own?' own':''}${c.sb?' sb':''}" style="--id:${c.song?'var(--pt-text-2)':ID[c.type]}" title="${c.song?'The song playing back':c.who+(c.sb?' (Acoustic, standby)':'')} in ${p.name}'s headphones">
+     <span class="si">${ic(c.song?'e-song':ICON[c.type],24)}</span><span class="sn">${c.who}</span>
+     <div class="sbody"><div class="slot sm8 zero" style="--z:${t(0)}"><div class="fill" style="height:${t(c.db)}"></div><div class="cap s" style="bottom:${t(c.db)}"></div></div><div class="mtr">${vm(c.lv)}</div></div>
+     <span class="sv">${fmtDb(c.db)}</span><span class="sm${c.m?' on':''}" title="${c.m?'Muted in this mix: click to hear it again':'Muted in this mix: only '+p.name+' stops hearing it'}">M</span></div>`).join('');
+}
+function hpFader(db, mm, loud, scale=true){
+  const t = d => (dbTo01(d,-40,6)*100).toFixed(1)+'%';
+  return `${scale?`<div class="scale">${[6,0,-10,-20,-40].map(d=>`<span style="bottom:${t(d)}">${d>0?'+'+d:d}</span>`).join('')}</div>`:''}
+    <div class="slot zero" style="--z:${t(0)}"><div class="fill" style="height:${t(db)}"></div><div class="cap" style="bottom:${t(db)}"></div></div>
+    <div class="mtr">${mm.map(v=>vm(v,loud?'held':'')).join('')}</div>`;
+}
+function detHp(p, x){
+  return `<div class="det" id="det"><div class="hps"><div class="strips">${stripsFor(p)}</div>
+    <div class="mine">
+      <div class="vol" title="${p.name}'s headphones: how loud (Mix level)">${ic('s-hp',26)}<div class="fbody">${hpFader(p.mix,p.mm,p.loud)}</div><span class="fval">${fmtDb(p.mix)}<span class="unit"> dB</span></span></div>
+      <div class="tile" title="More me: ${p.name}'s own sound louder than the rest, in these headphones only">${ic('e-moreme',24)}${knob(dbTo01(p.more,-12,12),64,0.5)}<span class="v">${fmtDb(p.more)}</span></div>
+      <div class="tile" style="gap:12px">
+        <span class="clkb${p.click?' on':''}" title="${p.name} hears the click">${ic('s-metro',24)}<span class="bl"></span></span>
+        <span class="outchip" title="Where the headphones plug in: Outputs ${p.out}. Click to change.">${ic('e-jack',18)}<small>OUT</small>${p.out}</span></div>
+    </div></div></div>`;
+}
+function playerPage(){
+  const [pid, sel] = S.screen.split('-');
+  const p = P(pid), x = p.src.find(s=>!s.sb);
+  const map = {amp:'amp', input:'in', hp:'hp'};
+  const det = sel==='amp' ? detAmp(p,x) : sel==='input' ? detInput(p,x) : detHp(p,x);
+  return playerHead(p,x) + chain(p,x,map[sel]) + det;
+}
+
+/* ---------- the Band tab: a card per player, the same drawing in small ---------- */
+function mini(q, x){
+  if (x.sb) return `<div class="mc sb" style="--id:${ID[x.type]}" title="${x.n}: standby. Click Live to make it live (the other goes on standby). Not while recording.">
+     <span class="mh"><span class="ci">${ic(ICON[x.type],18)}</span><span class="nmw">${x.n}</span></span><span class="livep">Live</span></div>`;
+  const mu = x.muted ? ' mu' : '';
+  const src = x.midi ? `<span class="msrc" title="MIDI">${ic('e-midi',20)}</span>`
+    : `<span class="msrc" title="Input ${x.input}">${ic('e-jack',20)}${x.input}<span class="mvm"><span class="led${x.clip?' on':''}"></span>${vm(x.lv)}</span></span>`;
+  let mid;
+  if (x.noplugin) mid = `<span class="mp none" title="No plugin: no sound">?</span>`;
+  else if (x.mode==='di') mid = `<span class="mp" title="DI: no amp">DI</span>`;
+  else if (x.mode==='amp') mid = `<span class="mp" title="Amp">${ic('e-amp',20)}</span>`;
+  else if (x.inst) mid = `<span class="mp" title="Instrument plugin">${ic('p-plugins',22)}</span>`;
+  else mid = '';
+  const outs = `<span class="mouts"><span title="Main mix">${ic('e-spk',15)}</span><span class="${q.out?'':'off'}" title="${q.out?'Headphones':'No headphones'}">${ic(q.out?'s-hp':'s-hp-off',15)}</span></span>`;
+  return `<div class="mc" style="--id:${ID[x.type]}" title="${x.n}: click to open">
+     <span class="mh"><span class="ci">${ic(ICON[x.type],18)}</span>${x.n}</span>
+     <div class="mrow">${src}<i class="mln${mu}"></i>${mid}${mid?`<i class="mln${mu}"></i>`:''}${outs}</div></div>`;
+}
+function bcard(q){
+  const st = status(q), live = q.src.filter(s=>!s.sb), muted = live.some(s=>s.muted), off = !q.out;
+  return `<div class="bcard" style="--id:${ID[q.kind]}">
+    <div class="bh" title="Open ${q.name}'s tab"><span class="av">${ic(ICON[q.src[0].type],28)}</span>
+      <div class="nm"><b>${q.name}</b>${st?`<span class="bst ${st[0]}" title="${st[3]}"><span class="dot ${st[1]}"></span>${st[2]}</span>`:''}</div>
+      <span class="go">${ic('s-chev',20)}</span></div>
+    <div class="bins">${q.src.map(x=>mini(q,x)).join('')}</div>
+    <div class="mute${muted?' on':''}" title="${muted?'Muted for everyone: click to unmute':'Mute for everyone: nobody hears '+q.name}">${ic('e-mute',22)}${muted?'Muted':'Mute'}</div>
+    <div class="bmix${off?' off':''}">
+      <div class="fcol" title="${off?q.name+' hears nothing: no headphones chosen':q.name+"'s headphones: how loud"}">
+        <div class="fhead">${ic(off?'s-hp-off':(q.loud?'s-hp-loud':'s-hp'),22)}</div>
+        <div class="fbody">${hpFader(q.mix,q.mm,q.loud)}</div>
+        <div class="fval${q.loud?' w':''}">${fmtDb(q.mix)}<span class="unit"> dB</span></div></div>
+      <div class="rcol">
+        <div class="kn" title="More me: ${q.name}'s own sound louder, in ${q.name}'s headphones only">${ic('e-moreme',22)}${knob(dbTo01(q.more,-12,12),S.six?60:(S.h<800?64:84),0.5)}<span class="v">${fmtDb(q.more)}</span></div>
+        <span class="clkb${q.click?' on':''}" title="${q.click?q.name+' hears the click':q.name+' does not hear the click'}">${ic('s-metro',24)}<span class="bl"></span></span>
+      </div></div></div>`;
+}
+function bandRow(){
+  const all = PLAYERS(), c = k => all.filter(q=>{const s=status(q);return s&&s[2]===k;}).length;
+  const it = (n, cls, inner, tip) => n ? `<span class="${cls}" title="${tip}">${inner}${n}</span>` : '';
+  return `<div class="pages" style="grid-template-columns:auto 1fr;height:60px"><div class="who"><b>Band</b></div>
+    <div class="bandsum" style="justify-content:flex-end">
+      <span title="Players">${ic('s-user',17)}${all.length}</span>
+      ${it(c('No headphones'),'w',ic('s-hp-off',17),'No headphones chosen')}
+      ${it(c('No plugin'),'w',ic('p-plugins',18),'No plugin')}
+      ${it(c('Clipped'),'r','<span class="dot rec" style="width:8px;height:8px"></span>','Clipped')}
+      ${it(c('Muted'),'m',ic('e-mute',17),'Muted for everyone')}
+      ${it(c('Too loud'),'w',ic('s-hp-loud',17),'Too loud')}</div></div>`;
+}
+function band(){ const all = PLAYERS(); return bandRow() + `<div class="bwrap"><div class="bgrid" style="--n:${all.length}">${all.map(bcard).join('')}</div></div>`; }
+
+/* ---------- render ---------- */
+function render(){
+  const win = document.getElementById('win');
+  win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400); win.classList.toggle('six', S.six && S.screen==='band');
+  win.style.setProperty('--ins-h', S.h < 800 ? '164px' : '172px');
+  const help = S.screen==='band' ? 'Hover for what it does. Click a name for the rest.' : 'Click a block to see it below. Hover for what it does.';
+  win.innerHTML = topBar() + tabs() + (S.screen==='band' ? band() : playerPage()) + footer(help);
+  const sel = win.querySelector('.blk.sel'), det = document.getElementById('det');
+  if (sel && det) { let x = sel.offsetLeft + sel.offsetWidth/2; det.style.setProperty('--cx', (x + 0) + 'px'); }
+}
+function sync(){ const q = new URLSearchParams(); q.set('screen',S.screen); if (S.w!==1440) q.set('size',S.w+'x'+S.h); if (S.six) q.set('six',1); if (document.body.classList.contains('bare')) q.set('bare',1); if (document.documentElement.style.zoom) q.set('x2',1); history.replaceState(null,'','#'+q); }
+function load(){
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (q.get('screen')) S.screen = q.get('screen');
+  if (q.get('size')) { const [w,h] = q.get('size').split('x').map(Number); S.w=w; S.h=h; }
+  S.six = !!q.get('six');
+  if (q.get('bare')) document.body.classList.add('bare');
+  if (q.get('x2')) document.documentElement.style.zoom = 2;
+  rscreen.value = S.screen; rsize.value = S.w+'x'+S.h; rsix.checked = S.six;
+}
+rscreen.addEventListener('change', e => { S.screen = e.target.value; render(); sync(); });
+rsize.addEventListener('change', e => { const [w,h]=e.target.value.split('x').map(Number); S.w=w; S.h=h; render(); sync(); });
+rsix.addEventListener('change', e => { S.six=e.target.checked; render(); sync(); });
+load(); render();
+function topBar(){
+  return `<div class="top">
+   <div class="l"><span class="mark">LIVE ROOM</span><div class="pill"><span class="on">Stage</span><span>Studio</span></div></div>
+   <div class="scene"><div style="display:flex;flex-direction:column;gap:2px"><span class="cap" style="font-size:10px;letter-spacing:.1em">SCENE</span>
+     <div style="display:flex;align-items:center;gap:0"><div class="arrows" style="gap:0">${ic('s-left',16)}</div><div class="field" style="margin:0 6px">${ic('s-list',16)}<span class="num">2</span><span>Verse riff</span><svg class="ic chev" width="16" height="16"><use href="#s-down"/></svg></div><div class="arrows">${ic('s-right',16)}</div></div></div>
+     <button class="tbtn">Update scene</button><button class="tbtn">Save as new scene</button></div>
+   <div class="r"><div class="sign" title="Yash's drums will not be recorded: no plugin chosen"><span class="dot warn"></span>1<span class="sw"> not recorded</span></div>
+     <button class="recbtn" style="gap:8px"><span class="play"></span>Play</button>
+     <div class="songsel"><span class="cap">Song</span><b>Tuesday jam ${ic('s-down',14)}</b></div>
+     <button class="recbtn"><span class="dot"></span>Record take</button></div></div>`;
+}
+function footer(help){
+  return `<div class="foot"><div class="fi">${ic('s-metro',14)}Click <span style="color:var(--pt-text-3)">off</span></div><div class="fi">Tap <span style="color:var(--pt-text-1)">120.0 BPM</span></div>
+    <div class="fi">4/4 <span class="beats"><i class="on"></i><i></i><i></i><i></i></span></div><div class="fi">${ic('s-phone',14)}Phones <span style="color:var(--pt-text-1)">2</span></div>
+    <div class="help">${help}</div><div class="fi">${S.unplugged?'<span class="dot warn"></span><span class="warnc">MacBook speakers · 48 kHz</span>':'<span class="dot ok"></span>Audio interface · 48 kHz · 5.8 ms'}</div><div class="fi">${ic('s-gear',14)}</div></div>`;
+}
+
+/* ---------- drawn controls ---------- */
+function knob(v, size=44, from=0){
+  const r = size/2 - 3, c = size/2, a0 = 135, span = 270;
+  const pt = t => { const a = (a0 + span*t) * Math.PI/180; return [c + r*Math.cos(a), c + r*Math.sin(a)]; };
+  const arc = (t1,t2) => { const [x1,y1]=pt(t1),[x2,y2]=pt(t2); const large = (t2-t1)*span > 180 ? 1:0; return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`; };
+  const lo = Math.min(v,from), hi = Math.max(v,from), a = (a0 + span*v) * Math.PI/180, ir = r - 6, pr = r*0.28;
+  return `<svg width="${size}" height="${size}" style="overflow:visible;flex:none"><circle cx="${c}" cy="${c}" r="${r-5}" fill="var(--pt-knob-face)"/><circle cx="${c}" cy="${c}" r="${r-5}" fill="none" stroke="rgba(255,255,255,.07)"/>
+   <path d="${arc(0,1)}" fill="none" stroke="var(--pt-knob-track)" stroke-width="3" stroke-linecap="round"/>${hi-lo>0.005?`<path d="${arc(lo,hi)}" fill="none" stroke="var(--pt-knob-value)" stroke-width="3" stroke-linecap="round"/>`:''}
+   <line x1="${(c+pr*Math.cos(a)).toFixed(2)}" y1="${(c+pr*Math.sin(a)).toFixed(2)}" x2="${(c+ir*Math.cos(a)).toFixed(2)}" y2="${(c+ir*Math.sin(a)).toFixed(2)}" stroke="var(--pt-knob-value)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+}
+
+</script>
+</body></html>

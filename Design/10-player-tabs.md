@@ -456,3 +456,36 @@ A tiny **DI** tag after the instrument's name on its live chip (hover: "DI: plai
 - **Dry** keeps its meaning (the plain copy a take keeps); "Dry (DI)" on a DI instrument says that copy is the same plain sound.
 
 **For the beginner-advocate:** is "DI" clear to a beginner with the help line, or should the switch read AMP | NO AMP; does the lock read as "not allowed" or "broken"; is "Press INST" enough without a picture of the switch.
+
+## Revision E (2026-12-17): few words
+
+The owner on Revisions C-D: "Can we mock up the cards and player tabs to have as few words as possible while having everything be immediately obvious what it is. If that means drawing simple versions of signal chains, fine." Mock-up only, nothing built: `Design/mockups/simple.html` (review bar: screen, window size, six players). Pictures at 2x, all looked at: `Design/mockups/img/simple-mike-amp.png`, `simple-sam-input.png`, `simple-mike-headphones.png`, `simple-band-4.png`, `simple-band-6.png` (1440 x 900), `simple-band-1240x760.png` (six players).
+
+### E1. A player's tab is its signal chain
+
+- Under the name and instrument chips, one drawn chain for the selected instrument, left to right: **IN 1** (socket icon, input meter with its aim band, clip light) → **AMP** (amp icon, plugin name) or **DI** (DI-box icon, lock) → one small block per effect (icon and one word: Delay, Reverb, Compressor) and a dashed **+** → a round **mute** node (Mute for everyone: blue when on, the lines after it turn blue and dashed) → a fork to **MAIN MIX** (speaker, the instrument's Main mix level, knob) and **HEADPHONES** (the instrument's level in the player's own mix, knob).
+- The chain replaces the Input / Plugins / Mix / Output icon row and the numbered step panels. Decided because the chain *is* the order of those pages, drawn once; four page names plus a chain would say it twice. The page row's Mute for everyone switch and In the Main mix knob move into the chain (one home each).
+- A click on a block shows its detail in the panel under the chain, with a notch pointing at the chosen block: **amp/effect**: AMP | DI switch, plugin name, preset ← → and list, on/bypass, open full size, the plugin's window; **input**: the input choice (In 2), a wide meter with an AIM bracket and the CLIP light, and a drawing of the interface's input (socket 2, INST lit, a Gain knob with a red turn-down arrow when clipped); **headphones**: the player's mix strips (icon, player name, fader, meter, value, M = Muted in this mix), the Song strip, and the player's own column: headphone volume (Mix level) with meter, More me (icon + knob), click, OUT 3-4. **Main mix** opens the instrument's Main mix level and pan (not drawn).
+- Status only where something is wrong, under the block it concerns: CLIPPED under IN 2, MUTED under the node. Nothing when all is well.
+- Standby instrument: a dim chip with a **▶ Live** pill (makes it live; the chip itself still only selects).
+
+### E2. Band cards use the same drawing
+
+Per card: player colour, icon and name; status (dot + one or two words) only when something is wrong; per live instrument a mini chain (name; socket + number + meter + clip light, or MIDI → amp icon / **DI** / instrument-plugin icon / dashed orange **?** for no plugin / nothing for direct → speaker and headphones icons, the headphones crossed in orange when none are chosen); standby instruments as a dim row with **▶ Live**; one big **Mute** (mutes all the player's live instruments for everyone; blue **Muted**); the headphone fader with its meter and dB; More me as an icon over a knob; the click as a metronome button. Four across fill 1440 x 900; six fit across 1440 x 900 and 1240 x 760.
+
+### E3. Moved behind a click or "Advanced" (top right of a player's tab)
+
+Behind a block's click: preset list, bypass, open full size, the plugin window; the input choice and the gain drawing; the mix strips, More me, click and output on the headphones block. Behind **Advanced**: pan (Main mix and each strip), Hears through details, the interface drawing with every output, what a take keeps (wet, dry, MIDI), the last 30 seconds strip, gain help sentences, Copy mix from, MIDI monitor and the last hits, Kit module's own sound. Gone from the screen, kept as hover tips: every help sentence, the step numbers, the page names and captions, Ear protection's label (the orange held line on the meter stays).
+
+### E4. Backed by
+
+Today's engine: `inputLevel`, `inputClipped`, `muted` (`setMuted`, per instrument; the card's Mute calls it for each live instrument), the Main mix level, `sends[id].db` and `muted` per mix, `mixLevelDb`, `mixMeter`, `mixTooLoud`, More me, `setMixClick`, `mixOutput`, `chooseLive`, `needs::of`, the plugin and its presets. **Planned (Revision D, architect):** the effects blocks, the + after them, the AMP | DI switch and DI keeping the amp's state. Effect icons come from the plugin's VST3/AU category (Fx|Delay, Fx|Reverb, Fx|Dynamics); a plugin with no known category gets a plain plugin icon and its own name.
+
+### E5. Glossary proposals (not yet in `docs/glossary.md`)
+
+- **Mute** on a Band card (alone, with the mute icon) = Mute for everyone, of that player's live instruments; the glossary lists "Mute (alone)" as a word to avoid. Proposed: allow it on the card and on the chain's mute node (icon only, hover "Mute for everyone (M)"), as the phone's dock already says "Mute me".
+- **Headphones** as the block's label for the instrument's level in the player's own mix; **Live** on the ▶ pill for Make live.
+
+### For the beginner-advocate
+
+(1) Is the chain read as "where my sound goes" with no words, and is a click on a block found? (2) The mute node in the middle of the chain: found, and understood as "nobody hears it"? (3) The headphones block shows this instrument's level in my mix, while the headphones' overall volume is inside it: confusing? (4) Mute on the card mutes all of Ana's live instruments at once: right for a quick card? (5) Are the AIM bracket and the turn-down arrow enough without "Play your loudest" on screen?
