@@ -668,14 +668,17 @@ void MasterControls::resized()
 {
     // "Output", the meter over its scale, the limiter light, then the fader and its number.
     auto area = getLocalBounds();
-    labelArea = area.removeFromLeft (pt::width (pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f), "OUTPUT") + 8);   // (as wide as its word, in the Stage's label type)
-    volume.setBounds (area.removeFromRight (76 + 6 + textBoxWidth).withSizeKeepingCentre (76 + 6 + textBoxWidth, ui::controlHeight));
+    const auto compact = getWidth() < width;
+    labelArea = area.removeFromLeft (pt::width (pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f), compact ? "OUT" : "OUTPUT") + 8);   // (as wide as its word, in the Stage's label type)
+    const auto box = compact ? 52 : textBoxWidth, run = compact ? 64 : 76;
+    volume.setTextBoxStyle (Slider::TextBoxRight, false, box, ui::controlHeight);
+    volume.setBounds (area.removeFromRight (run + 6 + box).withSizeKeepingCentre (run + 6 + box, ui::controlHeight));
     area.removeFromRight (6);
     lightArea = area.removeFromRight (26).withSizeKeepingCentre (26, 14);
     area.removeFromRight (8);
     area.removeFromLeft (2);
-    meterArea = { area.getX(), getHeight() / 2 - 7, area.getWidth(), 6 };
-    scaleArea = { area.getX(), meterArea.getBottom() + 1, area.getWidth(), 12 };
+    meterArea = { area.getX(), getHeight() / 2 - (compact ? 3 : 7), area.getWidth(), 6 };
+    scaleArea = compact ? Rectangle<int>() : Rectangle<int> (area.getX(), meterArea.getBottom() + 1, area.getWidth(), 12);
 }
 
 void MasterControls::refresh()
@@ -693,13 +696,14 @@ void MasterControls::refresh()
 
 void MasterControls::paint (Graphics& g)
 {
-    pt::drawLabel (g, "Output", labelArea, pt::text3, Justification::centredLeft, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+    pt::drawLabel (g, getWidth() < width ? "Out" : "Output", labelArea, pt::text3, Justification::centredLeft, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 
     shownLevel = engine.masterLevel;
     shownLimit = engine.limiterDb;
     const auto at = meterPosition (shownLevel);
     pt::drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));   // (the Stage's white meter)
-    ui::drawMeterScale (g, scaleArea.toFloat(), false);
+    if (! scaleArea.isEmpty())
+        ui::drawMeterScale (g, scaleArea.toFloat(), false);
 
     // the limiter light: orange (a caution, not a fault): an outline while the limiter is reducing the output, filled
     // while it is too loud (as the Mixes tab's Lim, ui::drawLimLight)
@@ -1680,19 +1684,14 @@ void MainComponent::paint (Graphics& g)
 {
     g.fillAll (ui::bg1);
 
-    if (studioShown)   // the Studio's shell strip, in the Stage's top bar's look (owner, 2026-12-17): LIVE ROOM, the two pills
+    if (studioShown)   // the Studio: its view draws the top bar (Revision S1); the footer, as the Stage's
     {
-        g.setColour (pt::bg2);
-        // (as tall as the Stage's, its LIVE ROOM the same size and place: the bar does not jump between the tabs; owner, 2026-12-17)
-        g.fillRect (0, 0, getWidth(), pt::topHeight);
+        const auto foot = getLocalBounds().removeFromBottom (pt::footHeight);
+        g.setColour (pt::bg0);
+        g.fillRect (foot);
         g.setColour (pt::line);
-        g.fillRect (0, pt::topHeight - 1, getWidth(), 1);
-        pt::drawLabel (g, "Live Room", Rectangle<int> (16, 0, 120, pt::topHeight), pt::text1, Justification::centredLeft,
-                       pt::font (13.0f, ui::Weight::bold).withExtraKerningFactor (0.30f));
-
-        for (const auto x : { engineStatus.getX() - 7, masterControls.getX() - 7, settingsButton.getX() - 7 })
-            g.fillRect (x, 15, 1, pt::topHeight - 31);
-
+        g.fillRect (foot.getX(), foot.getY(), foot.getWidth(), 1);
+        g.fillRect (engineStatus.getX() - 7, foot.getY() + 7, 1, foot.getHeight() - 14);
         return;
     }
 
@@ -1753,47 +1752,73 @@ void MainComponent::resized()
     if (! studioShown)
         return layoutTabsMode();
 
-    // the Studio: the shell strip over it
+    // the Studio (Revision S1, Design/05-studio.md): the view has the whole window above the footer; its top bar (drawn by
+    // the view, with the transport in it) as tall as the Stage's. The window's own things stand over it: Stage / Studio at
+    // the left, the Output master and, while something records, the recording clock and Stop at the right. The footer,
+    // as the Stage's: the help line, then the audio read-out and Settings at the right.
     auto area = getLocalBounds();
-
-    // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
-    auto shell = area.removeFromTop (pt::topHeight).withTrimmedBottom (1);   // (the Stage's top bar's height: nothing jumps between the tabs)
-    auto pill = Rectangle<int> (146, 0, 148, 34).withCentre ({ 146 + 74, shell.getCentreY() });   // (where layoutTabsMode puts them)
+    auto top = area.removeFromTop (pt::topHeight).withTrimmedBottom (1);
+    auto pill = Rectangle<int> (146, 0, 148, 34).withCentre ({ 146 + 74, top.getCentreY() });   // (where layoutTabsMode puts them)
     stageTab.setBounds (pill.removeFromLeft (72));
     studioTab.setBounds (pill.removeFromLeft (76));
-    shell.setLeft (studioTab.getRight() + 14);
-    shell.removeFromRight (8);
-    settingsButton.setBounds (shell.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, ui::controlHeight));
-    shell.removeFromRight (13);
-    masterControls.setBounds (shell.removeFromRight (MasterControls::width));
-    shell.removeFromRight (13);
-    const auto signInShell = needsSign != nullptr && needsSign->isVisible() && stage != nullptr && stage->take().recording;
-    const auto signWidth = signInShell ? static_cast<NeedsSign&> (*needsSign).idealWidth() : 0;
-    const auto statusWidth = jmin (engineStatus.idealWidth(), 380, jmax (120, shell.getWidth() - (signInShell ? jmax (300, 13 + 56 + recordingState.idealWidth() + 6 + signWidth) : 300)));   // (a long name is cut short, never the recording clock)
-    engineStatus.setBounds (shell.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, ui::controlHeight));
-    shell.removeFromRight (13);
+    top.setLeft (studioTab.getRight() + 14);
+    top.removeFromRight (14);
+    masterControls.setBounds (top.removeFromRight (MasterControls::compactWidth).withSizeKeepingCentre (MasterControls::compactWidth, pt::topHeight - 1));
+    masterControls.setVisible (true);
+    top.removeFromRight (12);
+
+    const auto recordingAny = engine.studio().isRecording() || engine.isRecording();
+    recordingState.setVisible (recordingAny);
 
     if (stopButton.isVisible())
     {
-        stopButton.setBounds (shell.removeFromRight (52).withSizeKeepingCentre (52, ui::controlHeight));
-        shell.removeFromRight (4);
+        stopButton.setBounds (top.removeFromRight (52).withSizeKeepingCentre (52, ui::controlHeight));
+        top.removeFromRight (4);
     }
 
-    const auto stateWidth = jmin (recordingState.idealWidth(), shell.getWidth() - (signInShell ? signWidth + 6 : 0));
-    recordingState.setBounds (shell.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, ui::controlHeight));
+    if (recordingAny)
+    {
+        const auto stateWidth = jmin (recordingState.idealWidth(), 300);
+        recordingState.setBounds (top.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, ui::controlHeight));
+        top.removeFromRight (8);
+    }
+
+    const auto signInShell = needsSign != nullptr && needsSign->isVisible() && stage != nullptr && stage->take().recording;
 
     if (signInShell)
     {
-        shell.removeFromRight (6);
-        needsSign->setBounds (shell.removeFromRight (signWidth).withSizeKeepingCentre (signWidth, ui::controlHeight));
+        const auto signWidth = static_cast<NeedsSign&> (*needsSign).idealWidth();
+        needsSign->setBounds (top.removeFromRight (signWidth).withSizeKeepingCentre (signWidth, ui::controlHeight));
+        top.removeFromRight (8);
     }
 
-    // the hover-help line along the bottom
+    // the footer
+    auto foot = area.removeFromBottom (pt::footHeight);
+    foot.removeFromRight (10);
+    settingsButton.setBounds (foot.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, 24));
+    foot.removeFromRight (8);
+    const auto statusWidth = jmin (engineStatus.idealWidth(), 320);
+    engineStatus.setBounds (foot.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, 24));
+    foot.removeFromRight (8);
+
     if (helpLine.isVisible())
-        helpLine.setBounds (area.removeFromBottom (ui::helpHeight));
+        helpLine.setBounds (foot);
 
     if (studioView != nullptr)
-        studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
+    {
+        studioView->bar.leftReserve = studioTab.getRight();
+        studioView->bar.rightReserve = getWidth() - top.getRight();
+        studioView->setBounds (area.withTop (0));   // (from the window's top: its top bar is the view's)
+
+        if (studioView->bar.getWidth() > 0)
+            studioView->resized();
+    }
+
+    for (auto* c : std::initializer_list<Component*> { &stageTab, &studioTab, &masterControls, &recordingState, &stopButton, &settingsButton, &engineStatus, &helpLine })
+        c->toFront (false);
+
+    if (signInShell)
+        needsSign->toFront (false);
 
     // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
 
@@ -2083,11 +2108,11 @@ void MainComponent::updateHelpLine()
         repaint();
     }
 
-    // ...but the Stage's player tabs keep their help in hover tips (Design/10 Revision E: few words on the page), so there
-    // the tips float whether or not the help line shows
-    const auto tipsWanted = ! wanted || ! studioShown;
+    // ...but the Stage's player tabs keep their help in hover tips (Design/10 Revision E: few words on the page), and so
+    // does the Studio since its toolbar became icons (Revision S1): the tips float whether or not the help line shows
+    const auto tipsWanted = true;
 
-    if (tipsWanted && tooltips == nullptr)        tooltips = std::make_unique<TooltipWindow> (nullptr, 700);
+    if (tipsWanted && tooltips == nullptr)        tooltips = std::make_unique<NamedTips> ();
     else if (! tipsWanted && tooltips != nullptr) tooltips.reset();
 }
 
@@ -2203,7 +2228,7 @@ void MainComponent::setHelpShown (bool shouldShow)
     else if (! flag.existsAsFile())    flag.create();
 
     if (! shouldShow && tooltips == nullptr && ! helpLine.isVisible())
-        tooltips = std::make_unique<TooltipWindow> (nullptr, 700);   // (a desktop window: see above)
+        tooltips = std::make_unique<NamedTips>();   // (a desktop window: see above)
 
     updateHelpLine();
     commands.commandStatusChanged();
@@ -2890,6 +2915,7 @@ void MainComponent::showStudio()
     tabChanged();
     view.setVisible (true);
     view.toFront (true);
+    resized();   // (the window's own things in the top bar and footer stand over the view)
 }
 
 //==============================================================================
@@ -3451,3 +3477,13 @@ void MainComponent::showAudioSettings()
     options.launchAsync();
 }
 
+
+String MainComponent::NamedTips::getTipFor (Component& c)
+{
+    const auto tip = TooltipWindow::getTipFor (c);
+
+    if (auto* b = dynamic_cast<studio::IconButton*> (&c); b != nullptr && b->label.isEmpty() && tip.isNotEmpty() && ! tip.startsWith (b->getName()))
+        return b->getName() + ". " + tip;
+
+    return tip;
+}

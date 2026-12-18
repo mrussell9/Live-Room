@@ -90,7 +90,14 @@ public:
     std::function<bool (int panel)> panelOpen;
 
     struct GiveWay { bool zoom = true, time = true, longRecord = true, tempoUnit = true; };
-    int widthFor (GiveWay) const;        // how wide it must be to show all it is let show
+    int widthFor (GiveWay, int songsWidth, bool topBar) const;   // how wide the window must be for that row to show all it is let show
+
+    /** Revision S1 (Design/05-studio.md): the bar covers the window's top bar and the toolbar row under it. The top bar
+        holds the transport (centred), the "n not recorded" sign at its right; the window's own LIVE ROOM, Stage / Studio
+        pills and Output master stand over it (leftReserve, rightReserve: what they take at each end). The toolbar row has
+        the song tabs (the view's, up to songsRight), then the icons. Only the buttons take the mouse. */
+    static constexpr int topRow = pt::topHeight, toolRow = 44;
+    int leftReserve = 308, rightReserve = 260, songsRight = 0;
     void setGiveWay (GiveWay);
     GiveWay giveWay() const              { return given; }
 
@@ -116,7 +123,8 @@ private:
     void showLeftOut();
     void showOverflow();
     String recordHelp (const Studio::RecordTarget&) const;
-    int layOut (GiveWay, int width, bool apply);   // the width it took
+    int layOut (GiveWay, int width, bool apply);   // the width it took (the wider row)
+    int topWanted = 0, toolWanted = 0;             // (each row's, from the last layOut)
 
     Arrange& a;
     IconButton startButton { "Go to start", icons::toStart(), "Return" },
@@ -125,7 +133,7 @@ private:
                loopButton { "Loop", icons::loop(), "Plays the light bar in the ruler round and round. L" },
                punchButton { "Punch in/out", icons::punch(), "Records only inside the red bar in the ruler. Drag in the time ruler to draw the range" },
                clickButton { "Click", icons::metronome(), "K" },
-               countInButton { "Count-in", {}, "Bars of click before recording starts" },
+               countInButton { "Count-in", {}, "Bars of click before recording starts. Click to choose" },
                pointerButton { "Smart pointer", {}, "Moves, trims, fades and sets gain depending on where you point at a clip" },
                splitButton { "Split tool", {}, "Click a clip to cut it. T. Cmd T splits at the playhead" },
                snapButton { "Snap", icons::magnet(), "Drags stick to the grid. N. Hold Shift to ignore it" },
@@ -138,7 +146,7 @@ private:
                zoneButton { "Lower zone", {}, "The Song mixer, the Editor and Effects. X, E, D" },
                browserButton { "Browser", {}, "Effects to add to a track. B" },
                exportButton { "Export", {}, "A mix of the song, and a file per track if you want. Cmd E" },
-               overflowButton { "More", {}, "What has no room in the toolbar: zoom, and how tracks are coloured" };
+               overflowButton { "More", {}, "What has no room in the toolbar: zoom" };
     std::unique_ptr<WordButton> recordButton, leftOutButton;
     PositionDisplay display;
     Array<int> dividers;

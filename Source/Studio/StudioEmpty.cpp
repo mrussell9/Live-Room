@@ -58,7 +58,8 @@ String memberLabel (Engine& engine, const Member& m)
 
 String recordTakeWords (const Studio::RecordTarget& target, bool narrow)
 {
-    return narrow ? target.words() : "Record take" + dot + target.words();
+    // (narrow, the top bar short of room: the whole band needs no naming; armed tracks are named, as they are the change)
+    return narrow ? (target.band ? String ("Record take") : target.words()) : "Record take" + dot + target.words();
 }
 
 String leftOutWords (const Studio::RecordTarget& target)

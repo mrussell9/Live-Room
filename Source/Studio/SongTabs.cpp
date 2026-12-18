@@ -59,7 +59,7 @@ void SongTabs::refresh()
 
 int SongTabs::tabWidth (const String& name)
 {
-    return jlimit (84, 220, roundToInt (GlyphArrangement::getStringWidth (ui::font (12.0f, ui::Weight::bold), name.isNotEmpty() ? name : String ("Untitled"))) + 44);
+    return jlimit (84, 220, roundToInt (GlyphArrangement::getStringWidth (pt::font (14.0f, ui::Weight::medium), name.isNotEmpty() ? name : String ("Untitled"))) + 50);
 }
 
 int SongTabs::fullWidth() const
@@ -125,8 +125,8 @@ void SongTabs::layOut()
     for (size_t i = 0; i < tabs.size(); ++i)
     {
         const auto w = jmax (60, roundToInt (widths[i] * squeeze));
-        tabs[i].area = { x, 4, w, getHeight() - 4 };
-        tabs[i].cross = { x + w - 21, 4 + (getHeight() - 4 - 18) / 2, 18, 18 };
+        tabs[i].area = { x, (getHeight() - 34) / 2, w, 34 };   // (Revision S1: the open song a pill, as the Stage / Studio pills)
+        tabs[i].cross = { x + w - 23, (getHeight() - 18) / 2, 18, 18 };
         x += w + 2;
     }
 
@@ -157,9 +157,7 @@ void SongTabs::resized()
 
 void SongTabs::paint (Graphics& g)
 {
-    g.fillAll (pt::bg3);
-    g.setColour (pt::bg0);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    g.fillAll (pt::bg2);
 
     if (oneMenu)
     {
@@ -203,27 +201,22 @@ void SongTabs::paint (Graphics& g)
         if (open || over)
         {
             // the open song's tab runs into the bar beneath it; the others are only words until pointed at
-            Path shape;
-            shape.addRoundedRectangle (area.getX(), area.getY(), area.getWidth(), area.getHeight() + (open ? 1.0f : -3.0f), pt::cornerControl, pt::cornerControl, true, true, ! open, ! open);
-            g.setColour (open ? pt::bg3 : Colours::white.withAlpha (0.05f));
-            g.fillPath (shape);
+            g.setColour (open ? pt::bg4 : Colours::white.withAlpha (0.05f));
+            g.fillRoundedRectangle (area, pt::cornerControl);
         }
 
         if (open)
         {
-            g.setColour (pt::text1);
-            g.fillRect (area.getX(), area.getY(), area.getWidth(), 2.0f);
-
             // a light for whether it is saved (it saves itself)
             g.setColour (daw.project().folder() == File() ? pt::text3.withAlpha (0.6f) : daw.project().isDirty() ? pt::warn : pt::ok.withAlpha (0.85f));
-            g.fillEllipse (area.getX() + 10.0f, area.getCentreY() - 3.0f, 6.0f, 6.0f);
+            g.fillEllipse (area.getX() + 11.0f, area.getCentreY() - 3.5f, 7.0f, 7.0f);
         }
 
         if (! (box != nullptr && ! naming && open))
         {
             g.setColour ((open ? pt::text1 : pt::text3.brighter (over ? 0.5f : 0.15f)).withMultipliedAlpha (busy && ! open ? 0.45f : 1.0f));
-            g.setFont (open ? ui::font (12.0f, ui::Weight::bold) : ui::strong());
-            g.drawText (tab.name.isNotEmpty() ? tab.name : String ("Untitled"), tab.area.withTrimmedLeft (open ? 23 : 12).withTrimmedRight (22), Justification::centredLeft, true);
+            g.setFont (pt::font (14.0f, open ? ui::Weight::medium : ui::Weight::regular));
+            g.drawText (tab.name.isNotEmpty() ? tab.name : String ("Untitled"), tab.area.withTrimmedLeft (open ? 25 : 12).withTrimmedRight (22), Justification::centredLeft, true);
         }
 
         // the cross puts the tab away (not the last one, and not while recording)

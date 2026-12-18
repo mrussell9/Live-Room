@@ -65,7 +65,8 @@ public:
     void mouseMove (const MouseEvent&) override;
     void mouseExit (const MouseEvent&) override;
     void mouseDoubleClick (const MouseEvent&) override;
-    bool reordering = false;             // being dragged up or down the list
+    bool reordering = false;
+    static constexpr int iconSize = 26;  // the player's icon in its dark circle (Revision S1)             // being dragged up or down the list
     void refresh();                      // after the track or the band changed
     void tick();                         // follows the meter, the clip light and an automated level
     void clearClip();
@@ -124,6 +125,10 @@ private:
     bool levelGesture = false;           // a gesture of the level is going on: its later changes join its undo step
     std::unique_ptr<TextEditor> nameBox;
     Rectangle<int> nameArea, kindArea, readingArea, throughArea, meterArea, lightArea;
+    Rectangle<int> iconArea, chainArea, chainHit, statusArea;   // Revision S1: the player's icon, the small chain and its word
+    bool hovered = false;                // the pointer is over it (its take lanes, automation and Dry buttons show)
+    String statusWord() const;           // "Silent" when its MIDI plays through no plugin; empty when all is well
+    void chainClicked();
     mutable String shownReading;         // the wording last drawn (a test copy)
     int takesShown = 0;                  // how many takes the take-lanes button counts
     int helpShown = 0;                   // the hover help of a part of the header (1 the clip light, 2 the reading, 3 a take's play, 4 Use this take), 0 its own

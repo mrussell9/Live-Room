@@ -388,6 +388,7 @@ public:
     void refresh();                    // call regularly: redraws the meter when the level changes
 
     static constexpr int width = 326;
+    static constexpr int compactWidth = 238;   // the Studio's top bar (Revision S1): OUT, the meter without its scale
 
 private:
     Engine& engine;
@@ -579,7 +580,13 @@ private:
     void layoutTabsMode();             // the window's own controls on the tabs' top bar and footer
     String menuState;                  // what the menus last showed that can change (so they are rebuilt only then)
     String shellWidths;                // how wide the shell strip's read-outs last were
-    std::unique_ptr<TooltipWindow> tooltips;       // floating tips, only while the help line is hidden
+    /** The floating tips: a button that shows only an icon says its name first ("Click. K"). A desktop window (no parent). */
+    struct NamedTips final : public TooltipWindow
+    {
+        NamedTips()  : TooltipWindow (nullptr, 700) {}
+        String getTipFor (Component&) override;
+    };
+    std::unique_ptr<TooltipWindow> tooltips;       // floating tips
     std::unique_ptr<Component> pinnedPanel;        // see pinPanel
     std::unique_ptr<CallOutBox> pinnedBox;
     Component::SafePointer<DialogWindow> drumWindow;   // see showDrumNotes

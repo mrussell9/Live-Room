@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MainComponent.h"
+#include "StageLook.h"
 
 //==============================================================================
 /** THE SHARED CHANNEL STRIP (Design/02-direction.md, section 6.1): one component for every channel of every
@@ -55,6 +56,8 @@ public:
 
     struct Section
     {
+        enum class Role { none, source, effects, sends, output };
+        Role role = Role::none;    // the card's chain (below) draws each section as its part of the chain
         String title;
         String helpName, help;     // what the help line says over its title (else only that it opens and closes)
         bool open = true, canClose = true;
@@ -198,6 +201,16 @@ public:
         latched. For the folder strip and the Studio's track headers. One level for both bars where only one is known. */
     static void drawThinMeter (Graphics&, Rectangle<float> area, float left, float right, float peak, bool clipped, bool vertical, float bar = 3.0f);
 
+    /*  THE CARD (the Song mixer, Design/05-studio.md Revision S1). A strip or master strip drawn as a card: the identity
+        colour along its top, the icon, NAME and player; then the chain in one row, left to right, from its sections (by
+        their role): the source's title as a word, each effect a block with its light (a click: what its row does), "+" for
+        another, each send a knob (dragged as its row), the output an icon (a menu where its row is one); then the fader
+        with its scale and the meter at the left, and at the right the pan knob with its read-out, the letters (M as a
+        speaker) and the level, typed as ever. Gestures and callbacks are the strip's own. A folder strip is never a card. */
+    bool card = false;
+    std::optional<pt::Icon> icon;        // the card's icon (an instrument, a bus, the Song master)
+    pt::Icon outputIcon = pt::Icon::mix; // the chain's last part
+
     /** Call after changing the sections, the size or which parts it has: lays it out again and redraws. */
     void contentChanged();
     void setFader (float db);            // moves the fader, unless it is being dragged
@@ -281,6 +294,9 @@ private:
 
     void layout();
     void layoutRow();
+    void layoutCard();
+    void paintCard (Graphics&);
+    Rectangle<int> chainArea, sourceWordArea;
     void paintRow (Graphics&);
     void paintNote (Graphics&);
     void paintControlRows (Graphics&);
@@ -347,6 +363,7 @@ public:
     bool automated = false;
     Colour identity { ui::text3 };         // the track's colour: the cap's while automated
     bool showValue = true;                 // false: the fader alone (a header column narrower than 232 px); call resized() after
+    bool slim = false;                     // a thin line with a small cap (the Studio's track headers, Revision S1): no value
     String helpName, help;                 // what the help line says over the fader ("Vocals · Yash level", "How loud ...")
 
     std::function<void (float db)> onChange;

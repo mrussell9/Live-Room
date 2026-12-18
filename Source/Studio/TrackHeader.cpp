@@ -106,7 +106,86 @@ void MiniSlider::mouseDoubleClick (const MouseEvent&)
 namespace
 {
 const String dotWords = String::fromUTF8 (" \xc2\xb7 ");
-constexpr int letterWidth = 20, letterHeight = 18, letterGap = 2, meterColumn = 14, rowOne = 22;
+constexpr int letterWidth = 22, letterHeight = 19, letterGap = 3, meterColumn = 14, rowOne = 22;
+
+/** The header's small chain (Revision S1, Design/05-studio.md): the source word, a line, the effects' icons in one block
+    (a dashed + when there are none; an orange dashed ? for a MIDI track with no plugin), a ring when it sends, an arrow
+    on to where it goes (words only on the Song master: ALL -> MAIN MIX). Returns the part drawn, to be clicked. */
+Rectangle<int> drawMiniChain (Graphics& g, Rectangle<int> area, const String& source, int effects, int effectsOn, bool sends,
+                              const String& output, bool missing, bool dim)
+{
+    const auto y = (float) area.getCentreY();
+    const auto words = pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f);
+    const auto colour = dim ? pt::textOff : pt::text3;
+    auto x = area.getX();
+    const auto start = x;
+    const auto wire = [&] (int length, bool head)
+    {
+        g.setColour (pt::tick);
+        g.fillRect ((float) x, y - 0.5f, (float) length - (head ? 3.0f : 0.0f), 1.0f);
+
+        if (head)
+        {
+            Path p;
+            p.addTriangle ((float) (x + length) - 4.0f, y - 3.0f, (float) (x + length) - 4.0f, y + 3.0f, (float) (x + length), y);
+            g.fillPath (p);
+        }
+
+        x += length;
+    };
+
+    pt::drawLabel (g, source, { x, area.getY(), pt::width (words, source.toUpperCase()) + 1, area.getHeight() }, colour, Justification::centredLeft, words);
+    x += pt::width (words, source.toUpperCase()) + 3;
+
+    if (output.isNotEmpty() && effects == 0 && ! missing)   // (the Song master: everything, on to the Main mix)
+    {
+        wire (50, true);
+        x += 4;
+        pt::drawLabel (g, output, { x, area.getY(), pt::width (words, output.toUpperCase()) + 1, area.getHeight() }, colour, Justification::centredLeft, words);
+        return { start, area.getY(), x + pt::width (words, output.toUpperCase()) - start, area.getHeight() };
+    }
+
+    wire (8, false);
+    const auto shown = jmin (effects, 4);
+    const auto block = Rectangle<int> (x, area.getCentreY() - 7, shown > 0 ? 6 + shown * 13 : 16, 14);
+    const auto box = block.toFloat().reduced (0.5f);
+
+    if (shown > 0)
+    {
+        g.setColour (pt::bg4);
+        g.fillRoundedRectangle (box, 3.0f);
+
+        for (int i = 0; i < shown; ++i)
+            pt::drawIcon (g, pt::Icon::effect, Rectangle<float> ((float) block.getX() + 3.5f + (float) i * 13.0f, (float) block.getY() + 1.5f, 11.0f, 11.0f),
+                          i < effectsOn ? pt::text2 : pt::textOff, 1.6f);
+    }
+    else
+    {
+        Path outline;
+        outline.addRoundedRectangle (box, 3.0f);
+        const float dashes[] { 2.0f, 2.0f };
+        PathStrokeType (1.0f).createDashedStroke (outline, outline, dashes, 2);
+        g.setColour (missing ? pt::warn : pt::tick);
+        g.fillPath (outline);
+        g.setColour (missing ? pt::warn : pt::text3);
+        g.setFont (pt::font (10.0f, ui::Weight::bold));
+        g.drawText (missing ? "?" : "+", block, Justification::centred, false);
+    }
+
+    x = block.getRight();
+    wire (6, false);
+
+    if (sends)
+    {
+        g.setColour (pt::text2);
+        g.drawEllipse (Rectangle<float> (8.0f, 8.0f).withCentre ({ (float) x + 4.0f, y }), 1.3f);
+        x += 8;
+        wire (6, false);
+    }
+
+    wire (10, true);
+    return { start, area.getY(), x - start, area.getHeight() };
+}
 }
 
 /** R, M or S: unlit, lit in its colour, or dim when the state comes from elsewhere (muted by another's solo, a folder
@@ -139,10 +218,25 @@ public:
         g.fillRoundedRectangle (area, 4.0f);
         g.setColour (on ? lit : pt::line2);
         g.drawRoundedRectangle (area, 4.0f, 1.0f);
-        g.setColour (on ? (lit.getPerceivedBrightness() > 0.62f ? pt::bg0 : Colours::white)
-                     : implied ? lit.brighter (0.7f) : ! enabled ? pt::textOff : over ? pt::text1 : pt::text2);
-        g.setFont (ui::font (11.0f, ui::Weight::bold));
-        g.drawText (getName(), getLocalBounds(), Justification::centred, false);
+        const auto ink = on ? (lit.getPerceivedBrightness() > 0.62f ? pt::bg0 : Colours::white)
+                            : implied ? lit.brighter (0.7f) : ! enabled ? pt::textOff : over ? pt::text1 : pt::text2;
+
+        // (Revision S1: arm a round light, grey until armed; mute the speaker, as the Stage's mute; solo its letter)
+        if (getName() == "R")
+        {
+            g.setColour (on ? Colours::white : ! enabled ? pt::textOff : over ? pt::text2 : pt::text3);
+            g.fillEllipse (area.withSizeKeepingCentre (9.0f, 9.0f));
+        }
+        else if (getName() == "M")
+        {
+            pt::drawIcon (g, on ? pt::Icon::speakerMuted : pt::Icon::speakerOn, area.withSizeKeepingCentre (14.0f, 14.0f), ink, 1.6f);
+        }
+        else
+        {
+            g.setColour (ink);
+            g.setFont (ui::font (11.0f, ui::Weight::bold));
+            g.drawText (getName(), getLocalBounds(), Justification::centred, false);
+        }
     }
 };
 
@@ -455,10 +549,11 @@ void TrackHeader::refresh()
     takesButton.setToggleState (a.takesOpen.count (id()) != 0, dontSendNotification);
     ui::setHelp (takesButton, "Take lanes", takeCount > 1 ? String (takeCount) + " takes. Shows them under the track so you can choose the best parts. Shift A"
                                                           : String ("Only one take so far: record over it to have more to choose from"));
-    takesButton.setVisible (canTake && size() != Size::small);
+    const auto handy = hovered || list.chosen() == id();   // (Revision S1: these three on the hovered or chosen header, or while on)
+    takesButton.setVisible (canTake && size() != Size::small && takeCount > 1 && (handy || takesButton.getToggleState()));
 
     const auto hasCopy = r != nullptr && r->copyId != 0;
-    copyButton.setVisible (hasCopy && size() != Size::small);
+    copyButton.setVisible (hasCopy && size() != Size::small && (handy || r->copyShown));
 
     if (hasCopy)
     {
@@ -474,14 +569,17 @@ void TrackHeader::refresh()
 
     const auto found = a.automationOpen.find (id());
     autoButton.setToggleState (found != a.automationOpen.end() && found->second != 0, dontSendNotification);
-    autoButton.setVisible (! folder && size() != Size::small);
+    autoButton.setVisible (! folder && size() != Size::small && (handy || autoButton.getToggleState()));
     autoButton.setEnabled (! lockedShown);
 
     fader.setVisible (hasLevel() && size() != Size::small);
+    fader.slim = true;
+    fader.showValue = false;
     fader.setValue ((float) (double) track.getProperty (ids::gainDb));
     fader.identity = look::colourOf (track);
     fader.helpName = textIn (track, ids::name) + " level";
-    fader.help = "Drag change · Shift-drag fine · Double-click 0 dB · Click the number type"
+    fader.help = ChannelStrip::decibels ((float) (double) track.getProperty (ids::gainDb), true)
+                 + String::fromUTF8 (". Drag change \xc2\xb7 Shift-drag fine \xc2\xb7 Double-click 0 dB \xc2\xb7 Wheel half a dB")
                  + String (recording ? ". Changes what you hear, not what is recorded" : "");
 
     for (auto* c : std::initializer_list<Component*> { &openButton, &takeChooser })
@@ -493,35 +591,47 @@ void TrackHeader::refresh()
                    : textIn (track, ids::source) == "dry" ? "The plain recording, before the amp. Add effects to build a new sound from it"
                    : folder ? "Shows or hides the tracks inside. Double-click the folder does the same"
                    : "The sound as it was heard when recorded, after the player's plugin";
-    ui::setHelp (*this, textIn (track, ids::name), String (tip) + ". Click select · Drag move · Double-click the name rename · Drag the bottom edge height");
+    const auto kind = kindLine();
+    ui::setHelp (*this, textIn (track, ids::name) + (kind.isNotEmpty() ? dotWords + kind : String()),
+                 String (tip) + ". Click select · Drag move · Double-click the name rename · Drag the bottom edge height");
     resized();
     repaint();
 }
 
 void TrackHeader::resized()
 {
+    // Revision S1 (Design/05-studio.md): the player's icon at the left; row 1 NAME and player, arm, mute, solo; row 2 the
+    // small chain (and, on the hovered or chosen header, take lanes, automation and Dry at its right); the level a thin
+    // line along the foot; a Large track's row 3 says where the sound comes from. A folder keeps its own rows.
     const auto w = getWidth(), h = jmin (getHeight(), mainHeight);
     const auto small = size() == Size::small || isFolder();
-    const auto rowY = small ? (jmin (h, isFolder() ? 28 : h) - letterHeight) / 2 : (rowOne - letterHeight) / 2 + 1;
-    const auto left = 8 + indent;
+    const auto rowY = small ? (jmin (h, isFolder() ? 28 : h) - letterHeight) / 2 : 3;
 
     // the meter at the far right; S, M, R in fixed columns before it
     meterArea = isFolder() ? Rectangle<int>() : Rectangle<int> (w - meterColumn + 3, 3, 8, h - 6);
     lightArea = meterArea.withHeight (6).expanded (2, 2);
-    const auto sX = w - meterColumn - 2 - letterWidth;
+    const auto sX = w - meterColumn - 3 - letterWidth;
     soloButton->setBounds (sX, rowY, letterWidth, letterHeight);
     muteButton->setBounds (sX - letterWidth - letterGap, rowY, letterWidth, letterHeight);
     armButton->setBounds (sX - 2 * (letterWidth + letterGap), rowY, letterWidth, letterHeight);
-    const auto lettersX = sX - 2 * (letterWidth + letterGap) - 6;
+    const auto lettersX = (armButton->isVisible() ? armButton->getX() : soloButton->isVisible() ? muteButton->getX() : muteButton->getX()) - 6;
 
-    auto x = left;
+    auto x = 8 + indent;
+    iconArea = {};
 
     if (isFolder())
     {
         openButton.setBounds (x - 4, rowY, 18, letterHeight);
         x += 16;
     }
+    else
+    {
+        const auto side = small ? jmin (18, h - 4) : iconSize;
+        iconArea = Rectangle<int> (side, side).withCentre ({ look::stage4::stripe + 6 + indent + side / 2, small ? h / 2 : jmin (h, 46) / 2 });
+        x = iconArea.getRight() + 9;
+    }
 
+    const auto left = x;
     nameArea = { x, rowY, jmax (0, lettersX - x), letterHeight };
 
     if (isBandFolder())
@@ -534,55 +644,70 @@ void TrackHeader::resized()
         nextTake.setBounds (takeChooser.getRight() + 2, y2, 18, ui::controlHeight);
     }
 
-    kindArea = nameArea;   // (the kind line runs on after the name's own width, in paint)
-    readingArea = {};
+    kindArea = nameArea;
+    readingArea = throughArea = chainArea = statusArea = {};
 
     if (! small)
     {
-        // row 2
-        auto rowTwo = Rectangle<int> (left, rowOne + 1, w - meterColumn - 4 - left, letterHeight);
+        // row 2: the chain, then (hovered or chosen) take lanes, automation, Dry from the right
+        auto rowTwo = Rectangle<int> (left, rowOne - 1, w - meterColumn - 4 - left, 13);
+        const auto place = [&rowTwo] (Component& c, int width) { c.setBounds (rowTwo.removeFromRight (width).withSizeKeepingCentre (width, 18)); rowTwo.removeFromRight (2); };
+
+        if (copyButton.isVisible())
+            place (copyButton, GlyphArrangement::getStringWidthInt (ui::strong(), copyButton.label) + 12);
+
+        if (autoButton.isVisible())
+            place (autoButton, 20);
 
         if (takesButton.isVisible())
         {
-            // "2 takes" where the rest of the row keeps room (the level's fader, a MIDI track's level line); else "2"
-            const auto words = String (takesShown) + (takesShown == 1 ? " take" : " takes");
-            const auto wide = GlyphArrangement::getStringWidthInt (ui::strong(), words) + 42;   // (IconButton: 9 + icon 16 + 6 + the words + 9, and room)
-            takesButton.label = takesShown <= 0 ? String() : rowTwo.getWidth() - wide - 3 - 30 >= 120 ? words : String (takesShown);
-            takesButton.setBounds (rowTwo.removeFromLeft (takesButton.label.isEmpty() ? 24 : GlyphArrangement::getStringWidthInt (ui::strong(), takesButton.label) + 42)),
-                rowTwo.removeFromLeft (3);
+            takesButton.label = String (takesShown);
+            place (takesButton, GlyphArrangement::getStringWidthInt (ui::strong(), takesButton.label) + 30);
         }
 
-        if (copyButton.isVisible())
-        {
-            const auto wanted = GlyphArrangement::getStringWidthInt (ui::strong(), copyButton.label) + 14;
-            copyButton.setBounds (rowTwo.removeFromLeft (jmin (wanted, rowTwo.getWidth() / 2))), rowTwo.removeFromLeft (3);
-        }
-
-        if (autoButton.isVisible())
-            autoButton.setBounds (rowTwo.removeFromLeft (24)), rowTwo.removeFromLeft (6);
+        chainArea = rowTwo;
 
         if (fader.isVisible())
         {
-            fader.showValue = getWidth() >= look::stage4::headerValueHidesBelow;
-            fader.setBounds (rowTwo.withHeight (letterHeight));
+            fader.setBounds (left - 4, mainHeight - 10, soloButton->getRight() + 2 - (left - 4), 6);   // (the bottom 4 px stay the edge to drag)
             fader.resized();
-        }
-        else if (isMidi())
-        {
-            readingArea = rowTwo;
         }
 
         // row 3: where the sound comes from (a MIDI track: what it plays through)
-        throughArea = {};
-
         if (size() == Size::large && ! isMidi())
-            readingArea = { left, rowOne + letterHeight + 6, w - meterColumn - 4 - left, 16 };
+            readingArea = { left, rowOne + 18, w - meterColumn - 4 - left, 15 };
         else if (size() == Size::large && through().isNotEmpty())
-            throughArea = { left, rowOne + letterHeight + 6, w - meterColumn - 4 - left, 16 };
+            throughArea = { left, rowOne + 18, w - meterColumn - 4 - left, 15 };
     }
 
     if (nameBox != nullptr)
         nameBox->setBounds (nameArea.withWidth (jmax (90, jmin (nameArea.getWidth(), 200))));
+}
+
+String TrackHeader::statusWord() const
+{
+    if (! isMidi())
+        return {};
+
+    const auto* m = member();
+    return m == nullptr || ! m->plugin.has_value() ? String ("Silent") : String();
+}
+
+void TrackHeader::chainClicked()
+{
+    // the chain: the track's Effects tab; a MIDI track's sound is its player's plugin, on the Stage
+    if (isMidi())
+    {
+        if (auto* m = member(); m != nullptr && list.onOpenOnStage != nullptr)
+            list.onOpenOnStage (m->id);
+        else
+            a.say (reading());
+
+        return;
+    }
+
+    if (list.onShowEffects != nullptr)
+        list.onShowEffects (id());
 }
 
 void TrackHeader::paint (Graphics& g)
@@ -688,24 +813,88 @@ void TrackHeader::paint (Graphics& g)
     g.setColour (pt::bg0);
     g.fillRect (0, h - 1, w, 1);
 
-    // the name, then the player and kind in grey
+    // the player's icon in its dark circle, in the track's colour
+    if (! iconArea.isEmpty())
+    {
+        g.setColour (pt::bg1);
+        g.fillEllipse (iconArea.toFloat());
+        const auto* m = member();
+        const auto icon = isMaster() ? pt::Icon::mix : isBus() ? pt::Icon::module : m != nullptr ? pt::iconFor (*m) : isMidi() ? pt::Icon::keys : pt::Icon::wave;
+        pt::drawIcon (g, icon, iconArea.toFloat().reduced (iconArea.getWidth() * 0.24f), colour.withMultipliedAlpha (muted ? 0.5f : 1.0f), 1.7f);
+    }
+
+    // the NAME, then the player in grey
     if (nameBox == nullptr && ! nameArea.isEmpty())
     {
         const auto name = textIn (track, ids::name);
-        const auto nameFont = look::stage4::trackName();
-        const auto nameWidth = jmin (nameArea.getWidth(), GlyphArrangement::getStringWidthInt (nameFont, name) + 1);
+        const auto nameFont = isFolder() ? look::stage4::trackName() : pt::font (14.0f, ui::Weight::bold).withExtraKerningFactor (0.06f);
+        const auto shown = isFolder() ? name : name.toUpperCase();
+        const auto nameWidth = jmin (nameArea.getWidth(), GlyphArrangement::getStringWidthInt (nameFont, shown) + 1);
         const auto notIn = r != nullptr && r->notIn.isNotEmpty();
         g.setColour (muted || notIn ? pt::text3 : pt::text1);
         g.setFont (nameFont);
-        g.drawText (name, nameArea.withWidth (nameWidth), Justification::centredLeft, true);
+        g.drawText (shown, nameArea.withWidth (nameWidth), Justification::centredLeft, true);
 
-        if (const auto kind = kindLine(); kind.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
+        // (a folder says what it holds; a track only its player, the rest is in its tip; a bus or the master nothing)
+        const auto* m = member();
+        const auto* holder = m != nullptr && m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
+        const auto second = isFolder() ? kindLine() : holder != nullptr ? holder->name : String();
+
+        if (second.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
         {
-            const auto silent = kind.startsWith ("silent");
-            g.setColour (silent ? pt::warn : pt::text3);
-            g.setFont (look::stage4::kindLine());
-            g.drawText (kind, nameArea.withTrimmedLeft (nameWidth + 6).translated (0, 1), Justification::centredLeft, true);
+            g.setColour (pt::text3);
+            g.setFont (pt::font (13.0f));
+            g.drawText (second, nameArea.withTrimmedLeft (nameWidth + 7).translated (0, 1), Justification::centredLeft, true);
         }
+    }
+
+    // row 2: the small chain, and one word after it when something is wrong
+    if (! chainArea.isEmpty())
+    {
+        const auto source = isMaster() ? String ("All") : isBus() ? String ("In") : isMidi() ? String ("MIDI")
+                          : textIn (track, ids::source) == "dry" ? String ("Dry") : textIn (track, ids::member).isNotEmpty() ? String ("Wet") : String ("Audio");
+        auto effects = 0, on = 0;
+        auto missing = false;
+
+        if (isMidi())
+        {
+            const auto* m = member();
+            missing = m == nullptr || ! m->plugin.has_value();
+            effects = on = missing ? 0 : 1;
+        }
+        else
+        {
+            for (const auto& fx : a.project.effectsOf (track))
+            {
+                ++effects;
+                on += flagIn (fx, ids::bypass) ? 0 : 1;
+            }
+        }
+
+        const auto sends = ! isMidi() && ! a.project.sendsOf (track).isEmpty();
+        chainHit = drawMiniChain (g, chainArea, source, effects, on, sends, isMaster() && effects == 0 ? String ("Main mix") : String(), missing, muted);
+        statusArea = {};
+
+        if (const auto word = statusWord(); word.isNotEmpty())
+        {
+            const auto font = pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f);
+            statusArea = Rectangle<int> (chainHit.getRight() + 8, chainArea.getY(), 12 + pt::width (font, word.toUpperCase()), chainArea.getHeight());
+            g.setColour (pt::warn);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) statusArea.getX() + 3.0f, (float) statusArea.getCentreY() }));
+            pt::drawLabel (g, word, statusArea.withTrimmedLeft (11), pt::warn, Justification::centredLeft, font);
+        }
+
+        // while the level is dragged, its value at the row's right
+        if (fader.isVisible() && fader.isMouseButtonDown())
+        {
+            g.setColour (pt::text1);
+            g.setFont (pt::numbers (12.0f, ui::Weight::medium));
+            g.drawText (ChannelStrip::decibels (fader.value(), true), chainArea, Justification::centredRight, false);
+        }
+    }
+    else
+    {
+        chainHit = {};
     }
 
     if (! readingArea.isEmpty())
@@ -748,6 +937,16 @@ void TrackHeader::paint (Graphics& g)
 
 void TrackHeader::tick()
 {
+    // the pointer over the header or anything on it: its take lanes, automation and Dry buttons show (Revision S1)
+    if (const auto over = isMouseOver (true) && ! reordering; over != hovered)
+    {
+        hovered = over;
+        refresh();
+    }
+
+    if (fader.isMouseButtonDown())
+        repaint (chainArea);
+
     if (meterArea.isEmpty())
         return;
 
@@ -812,6 +1011,31 @@ void TrackHeader::mouseMove (const MouseEvent& e)
         name = "Level";
         text = String::fromUTF8 ("Click the red light to clear \xc2\xb7 Opt-click clear all");
     }
+    else if (statusArea.contains (e.getPosition()))
+    {
+        part = 5;
+        name = statusWord();
+        text = reading() + ". Open the player on the Stage to choose a plugin";
+    }
+    else if (chainHit.expanded (2).contains (e.getPosition()))
+    {
+        part = 6;
+
+        if (isMidi())
+        {
+            name = "Sound";
+            text = (through().isNotEmpty() ? through() : reading()) + ". Click to open the player on the Stage";
+        }
+        else
+        {
+            const auto effects = a.project.effectsOf (track).size();
+            name = "Effects";
+            text = String::fromUTF8 ("What happens to this track: where it comes from â ")
+                 + (effects == 0 ? String ("no effects") : String (effects) + (effects == 1 ? " effect" : " effects"))
+                 + (a.project.sendsOf (track).isEmpty() ? String() : String (" â a send"))
+                 + String::fromUTF8 (" â where it goes. Click to open its Effects");
+        }
+    }
     else if (readingArea.contains (e.getPosition()) && isMidi())
     {
         part = 2;
@@ -875,6 +1099,12 @@ void TrackHeader::mouseDown (const MouseEvent& e)
         if (e.mods.isAltDown())   list.clearClips();
         else                      clearClip();
 
+        return;
+    }
+
+    if (chainHit.expanded (2).contains (e.getPosition()) || statusArea.contains (e.getPosition()))
+    {
+        chainClicked();
         return;
     }
 
@@ -1190,6 +1420,9 @@ var TrackHeader::describe() const
     o->setProperty ("reading", readingArea.isEmpty() ? String() : reading());
     o->setProperty ("readingShown", readingArea.isEmpty() ? String() : shownReading);
     o->setProperty ("through", throughArea.isEmpty() ? String() : through());
+    o->setProperty ("chain", rect (chainHit));
+    o->setProperty ("status", statusWord());
+    o->setProperty ("icon", rect (iconArea));
 
     if (const auto* r = row())   // the take lanes' play buttons and Use this take
     {

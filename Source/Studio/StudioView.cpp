@@ -8,7 +8,7 @@ namespace
 {
 namespace frame   // Design/05-studio.md section 1
 {
-    constexpr int toolbar = look::stage4::toolbarHeight;       // 32: the song tabs, then the transport, in one row
+    constexpr int toolbar = TransportBar::topRow + TransportBar::toolRow;   // Revision S1: the window's top bar (the transport) and the toolbar row
     constexpr int onePanelBelow = look::stage4::onePanelBelow; // narrower than this, the inspector and the browser take turns
     constexpr int panelWidth = look::stage4::sidePanelWidth, panelMin = look::stage4::sidePanelMin, panelMax = look::stage4::sidePanelMax;
     constexpr int panelTitle = ui::controlHeight;              // 22: "Inspector", "Browser"
@@ -74,7 +74,7 @@ public:
 
     void resized() override
     {
-        card->setTopLeftPosition ((getWidth() - card->getWidth()) / 2, look::stage4::toolbarHeight);
+        card->setTopLeftPosition ((getWidth() - card->getWidth()) / 2, TransportBar::toolRow);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -348,31 +348,44 @@ void StudioView::resized()
 {
     auto area = getLocalBounds();
 
-    // ONE TOOLBAR ROW: the song tabs, then the transport and the rest (05 section 2). It never wraps: when it is
-    // short of room things give way, in this order: the song tabs become one song menu, "bpm" goes, the zoom buttons go
-    // into the overflow menu (their keys and a pinch still zoom), Record take says only its target ("Band"), and last
-    // the time counter hides (a click on the bars counter swaps). (The time stays longest since the beginner review.)
+    // THE TOP BAR AND THE TOOLBAR ROW (Revision S1): the transport in the window's top bar, the song tabs and the icons
+    // under it. Short of room things give way, in this order: the song tabs become one song menu, "bpm" goes, the zoom
+    // buttons go into the overflow menu (their keys and a pinch still zoom), Record take says only its target ("Band")
+    // and the sign its number, and last the time counter hides (a click on the bars counter swaps).
     auto toolbar = area.removeFromTop (frame::toolbar);
     songsWidths = { songs.fullWidth(), songs.compactWidth() };
     TransportBar::GiveWay giveWay;
     auto compact = false;
 
-    for (int level = 0; level <= 5; ++level)
+    // the top bar: the time counter first (under about 1400 wide, as the mock-up), then "bpm", then Record take's target
+    // and the sign's words; the toolbar row: the song tabs become one menu, then zoom goes into the overflow
+    for (int level = 0; level <= 3; ++level)
     {
-        compact = level >= 1;                // (05 section 2: the song tabs first, then the time counter, then zoom)
-        giveWay.tempoUnit = level < 2;       // ("bpm", zoom and the long Record take words go before the time does:
-        giveWay.zoom = level < 3;            //  the beginner review)
-        giveWay.longRecord = level < 4;
-        giveWay.time = level < 5;
+        giveWay.time = level < 1;
+        giveWay.tempoUnit = level < 2;
+        giveWay.longRecord = level < 3;
 
-        if ((compact ? songsWidths.second : songsWidths.first) + bar.widthFor (giveWay) <= toolbar.getWidth())
+        if (bar.widthFor (giveWay, songsWidths.first, true) <= toolbar.getWidth())
+            break;
+    }
+
+    for (int level = 0; level <= 2; ++level)
+    {
+        compact = level >= 1;
+        giveWay.zoom = level < 2;
+
+        if (bar.widthFor (giveWay, compact ? songsWidths.second : songsWidths.first, false) <= toolbar.getWidth())
             break;
     }
 
     songs.setCompact (compact);
-    songs.setBounds (toolbar.removeFromLeft (jmin (toolbar.getWidth() / 2, compact ? songsWidths.second : songsWidths.first)));
+    const auto songsRow = toolbar.withTrimmedTop (TransportBar::topRow).withTrimmedBottom (1);
+    songs.setBounds (songsRow.withWidth (jmin (toolbar.getWidth() / 2, compact ? songsWidths.second : songsWidths.first)));
+    songs.toFront (false);
+    bar.songsRight = songs.getRight();
     bar.setGiveWay (giveWay);
     bar.setBounds (toolbar);
+    bar.resized();
 
     // THE SIDE PANELS, each with its title bar; in a narrow window only the one opened last
     const auto showInspectorNow = inspectorShown(), showBrowserNow = browserShown();
@@ -466,7 +479,7 @@ void StudioView::resized()
     headerEdge->toFront (false);
 
     if (sheet != nullptr)
-        sheet->setBounds (getLocalBounds());
+        sheet->setBounds (getLocalBounds().withTrimmedTop (TransportBar::topRow));
 
     if (fitWhenSized && lanes.getWidth() > 100)
     {
