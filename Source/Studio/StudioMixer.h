@@ -37,7 +37,8 @@ public:
     std::function<void()> onRecordTake, onNewTrack;   // the empty mixer's two buttons
 
     static constexpr int preferredHeight = 330;
-    static constexpr int trackWidth = 84, wideWidth = 100;   // tracks and folders; buses and the Song master
+    static constexpr int trackWidth = 84, wideWidth = 100;   // folders (and, before Revision S1, tracks); buses and the Song master
+    static constexpr int cardMin = 150, cardMax = 300, pinnedCardWidth = 172, cardGap = 10;   // Revision S1: the cards
 
     var describe();                      // for a test copy: every strip, where it is, what it shows
 

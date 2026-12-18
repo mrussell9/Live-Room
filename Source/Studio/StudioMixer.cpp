@@ -61,8 +61,8 @@ void MixerPane::paint (Graphics& g)
     // the line between the strips that scroll and those pinned at the right
     if (pinned.getWidth() > 0)
     {
-        g.setColour (pt::bg0);
-        g.fillRect (pinned.getX() - 1, 0, 1, getHeight());
+        g.setColour (pt::line2);
+        g.fillRect (pinned.getX() - cardGap - 1, pinned.getY() + 10, 1, pinned.getHeight() - 20);
     }
 
     // no tracks yet: what to do
@@ -174,6 +174,7 @@ void MixerPane::rebuild()
                    : w.kind == Strip::Kind::master ? ChannelStrip::Size::master : ChannelStrip::Size::strip;
             v.signedScale = true;
             v.ptLook = true;   // the Stage's strips: charcoal, a lit white cap, white meters (owner, 2026-12-17)
+            v.card = w.kind != Strip::Kind::folder;   // Revision S1: a card with its chain (a folder keeps its strip)
             v.readoutCaptions = true;
             v.controlRows = w.kind != Strip::Kind::folder;
             v.noteRow = false;
@@ -353,9 +354,21 @@ void MixerPane::fill (Strip& s)
     const auto name = plateName (track, row);
 
     v.identity = row != nullptr ? row->colour : look::colourOf (track);
+    {
+        const Member* who = nullptr;
+
+        for (auto* m : a.engine.members)
+            if (m->uid == textIn (track, ids::member))
+                who = m;
+
+        v.icon = s.kind == Strip::Kind::master ? pt::Icon::mix : s.kind == Strip::Kind::bus ? pt::Icon::module
+               : who != nullptr ? pt::iconFor (*who) : pt::Icon::wave;
+        const auto into = a.project.outputOf (track);
+        v.outputIcon = s.kind == Strip::Kind::master ? pt::Icon::speaker : into.isValid() && a.project.isBus (into) && ! a.project.isMaster (into) ? pt::Icon::module : pt::Icon::mix;
+    }
     v.name = name;
     v.subLead = {};
-    v.subName = s.kind == Strip::Kind::master ? String ("to Main mix") : s.kind == Strip::Kind::bus ? String ("bus")
+    v.subName = s.kind == Strip::Kind::master ? String ("To Main mix") : s.kind == Strip::Kind::bus ? String ("Bus")
               : s.kind == Strip::Kind::folder ? String ("folder")
               : player.isNotEmpty() && name.containsIgnoreCase (player)   // ("Vocals · Yash": the player is named already; the kind instead, 06 2.2)
                   ? (textIn (track, ids::source) == "dry" ? String ("dry") : String ("wet"))
@@ -410,14 +423,15 @@ void MixerPane::fill (Strip& s)
         // 1. the source: plain words, not a button
         ChannelStrip::Section source;
         const auto pair = a.project.pluginOutOf (track);
-        source.title = s.kind == Strip::Kind::master ? String ("Song master") : s.kind == Strip::Kind::bus ? String ("Bus")
+        source.title = s.kind == Strip::Kind::master ? String ("All") : s.kind == Strip::Kind::bus ? String ("In")
                      : pair > 0 ? "out " + String (pair * 2 - 1) + "/" + String (pair * 2)
                      : textIn (track, ids::source) == "dry" ? String ("Dry") : player.isNotEmpty() ? String ("Wet") : String ("Audio");
         source.canClose = false;
+        source.role = ChannelStrip::Section::Role::source;
         source.helpName = source.title;
         source.help = s.kind == Strip::Kind::master ? "Everything in the song passes through it last, on its way to the Main mix. "
                                                       "Drums and keys played through a MIDI plugin go straight to the Main mix, not through it."
-                    : s.kind == Strip::Kind::bus ? "Tracks play into it or send to it; it plays into the Song master."
+                    : s.kind == Strip::Kind::bus ? "What tracks play into it or send to it. It plays into the Song master."
                     : source.title == "Dry" ? player + "'s instrument as it came in, before the amp and effects."
                     : source.title == "Wet" ? player + "'s sound as it was heard in the room."
                     : "Where this track's sound comes from.";
@@ -431,7 +445,8 @@ void MixerPane::fill (Strip& s)
         const auto effects = a.project.effectsOf (track);
         const auto open = showEffects && ! effectsShut;
         fx.title = open ? String ("Effects") : effects.isEmpty() ? String ("Effects") : "Effects " + String (effects.size());
-        fx.open = open;
+        fx.open = open || v.card;
+        fx.role = ChannelStrip::Section::Role::effects;
         fx.helpName = "Effects";
         fx.help = "Show or hide the effect rows on every strip.";
         add (Sec::effects, fx);
@@ -488,7 +503,8 @@ void MixerPane::fill (Strip& s)
         const auto list_ = a.project.sendsOf (track);
         const auto open = showSends && ! sendsShut;
         sends.title = open || list_.isEmpty() ? String ("Sends") : "Sends " + String (list_.size());
-        sends.open = open;
+        sends.open = open || v.card;
+        sends.role = ChannelStrip::Section::Role::sends;
         sends.helpName = "Sends";
         sends.help = "Show or hide the send rows on every strip.";
         add (Sec::sends, sends);
@@ -539,7 +555,8 @@ void MixerPane::fill (Strip& s)
         // 4. the output: a menu on a track; plain words on a bus and the Song master
         ChannelStrip::Section out;
         out.title = "Output";
-        out.open = showOutput;
+        out.open = showOutput || v.card;
+        out.role = ChannelStrip::Section::Role::output;
         out.helpName = "Output";
         out.help = "Where this track plays into: the Song master, or a bus.";
         add (Sec::output, out);
@@ -593,69 +610,41 @@ void MixerPane::fill (Strip& s)
 //==============================================================================
 void MixerPane::layOutStrips()
 {
-    auto area = getLocalBounds();
-    const auto height = jmax (120, area.getHeight() - look::scrollBarSize);
-    int pinnedWidth = 0, scrolledWidth = 0;
-
-    for (auto& s : list)
-        (s->view.getParentComponent() == &pinned ? pinnedWidth : scrolledWidth) += s->kind == Strip::Kind::bus || s->kind == Strip::Kind::master ? wideWidth : trackWidth;
-
-    pinned.setBounds (area.removeFromRight (pinnedWidth).withHeight (height));
-    viewport.setBounds (area.withTrimmedRight (pinnedWidth > 0 ? 1 : 0));
-    strips.setSize (jmax (1, scrolledWidth), height);
-
-    // every strip keeps the same room above its buttons and the same lines on its plate, so the faders line up
-    auto most = 0, lines = 1;
+    // Revision S1: the strips are cards sharing the width evenly (never narrower than cardMin: then the tracks scroll);
+    // the buses and the Song master at the right after a line; a folder keeps its narrow strip
+    auto area = getLocalBounds().reduced (12, 0).withTrimmedTop (10).withTrimmedBottom (10);
+    const auto height = jmax (200, area.getHeight() - look::scrollBarSize);
+    auto pinnedCount = 0, trackCount = 0, folders = 0;
 
     for (auto& s : list)
     {
-        const auto width = s->kind == Strip::Kind::bus || s->kind == Strip::Kind::master ? wideWidth : trackWidth;
-        s->view.reservedTop = 0;
-        s->view.setSize (width, height);
-        most = jmax (most, s->view.sectionsHeight());
-        lines = jmax (lines, ChannelStrip::linesNeeded (s->view.name, width));
+        if (s->view.getParentComponent() == &pinned)   ++pinnedCount;
+        else if (s->kind == Strip::Kind::folder)       ++folders;
+        else                                           ++trackCount;
     }
 
-    // too short for a 120 px fader: Effects closes, then Sends; shorter still (a 660 px window), the sections go and
-    // only the strip itself stays (all of them come back when there is room: a taller zone, or maximised)
-    const auto spare = height - most - ChannelStrip::plateHeightFor (lines) - 20 - ChannelStrip::readoutCaptionHeight - ChannelStrip::panReadHeight
-                     - ChannelStrip::panBarHeight - ChannelStrip::panGap - ChannelStrip::buttonRowHeight;
-    const auto closedTitles = 4 * 14 + 4;   // (about what the closed sections take)
-    const auto shutEffects = spare < 120 && showEffects && ! effectsShut && ! tight;
-    const auto shutSends = spare < 120 && effectsShut && showSends && ! sendsShut && ! tight;
-    const auto goTight = spare < 90 && ! tight && ! shutEffects && ! shutSends;
-    const auto untight = tight && spare - closedTitles >= 100;
-    const auto reopen = ! tight && (effectsShut || sendsShut) && spare >= 120 + 18 * effectRows + 14;
-
-    if (shutEffects || shutSends || goTight || untight || reopen)
-    {
-        if (untight)                { tight = false; }
-        else if (goTight)           { tight = true; }
-        else if (reopen)            { effectsShut = sendsShut = false; }
-        else if (shutEffects)       { effectsShut = true; }
-        else                        { sendsShut = true; }
-
-        for (auto& s : list)
-            fill (*s);
-
-        return layOutStrips();
-    }
-
-    for (auto& s : list)
-        s->view.nameLines = lines;
+    const auto pinnedWidth = pinnedCount > 0 ? pinnedCount * pinnedCardWidth + (pinnedCount - 1) * cardGap + 2 * cardGap + 1 : 0;
+    pinned.setBounds (area.removeFromRight (pinnedWidth).withTrimmedLeft (pinnedCount > 0 ? 2 * cardGap + 1 : 0).withHeight (height));
+    viewport.setBounds (area.withHeight (area.getHeight()));
+    const auto spare = area.getWidth() - folders * (trackWidth + cardGap);
+    const auto cardWidth = trackCount > 0 ? jlimit (cardMin, cardMax, (spare - (trackCount - 1) * cardGap) / trackCount) : cardMin;
 
     int xs = 0, xp = 0;
 
     for (auto& s : list)
     {
         auto& v = s->view;
-        const auto width = s->kind == Strip::Kind::bus || s->kind == Strip::Kind::master ? wideWidth : trackWidth;
-        v.reservedTop = most;
-        auto& x = v.getParentComponent() == &pinned ? xp : xs;
+        const auto isPinned = v.getParentComponent() == &pinned;
+        const auto width = s->kind == Strip::Kind::folder ? trackWidth : isPinned ? pinnedCardWidth : cardWidth;
+        auto& x = isPinned ? xp : xs;
+        v.nameLines = 1;
+        v.reservedTop = 0;
         v.setBounds (x, 0, width, height);
         v.contentChanged();
-        x += width;
+        x += width + cardGap;
     }
+
+    strips.setSize (jmax (1, xs - cardGap), height);
 
     const auto recordWidth = GlyphArrangement::getStringWidthInt (ui::strong(), recordButton.label) + 40;
     const auto buttons = viewport.getBounds().withSizeKeepingCentre (recordWidth + 130, 28).translated (0, 34);
