@@ -866,7 +866,8 @@ public:
         done: while the band is recorded or counted in, or a mix is exported (effectChangesAllowed); with mostEffects
         there already; for an instrument whose input pair is heard straight (effectsHeard). The plugin loads as an
         instrument's does (Effect::loading, then running, or `error` with `failure`); it is in the list at once and
-        heard when it has loaded.
+        heard when it has loaded. It is chosen by hand, so it starts 60 ms later, once its "is loading" can be drawn
+        (a VST3 is made on the message thread and holds it; as assignPlugin); one put back from a band or scene at once.
         removeEffect, moveEffect (`to`: its new place in the list, 0 first): false and nothing done under the same
         rule, or for a number the instrument has not got.
         loadEffectAgain: one that is missing or failed, tried again with the settings kept for it. Same rule.
@@ -1207,8 +1208,8 @@ private:
     // An instrument's effects (see addEffect)
     int nextEffectId = 1;
     int claimEffectId (int wanted);                  // `wanted` if no effect in the band has it, else a new one
-    int placeEffect (Member&, const PluginDescription&, MemoryBlock state, bool on, int at, int wantedId);
-    void startEffectLoad (Member&, int effectId);
+    int placeEffect (Member&, const PluginDescription&, MemoryBlock state, bool on, int at, int wantedId, bool byHand = false);
+    void startEffectLoad (Member&, int effectId, bool byHand = false);   // byHand: made 60 ms later, once "is loading" is on screen (as assignPlugin)
     void effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance>, const String& error);
     void wireEffect (Member&, Member::Effect&, std::unique_ptr<AudioPluginInstance>);
     void wireArrivedEffects();                       // those that loaded during a take, once it is over (updateMeters asks)

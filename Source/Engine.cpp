@@ -2082,7 +2082,7 @@ int Engine::claimEffectId (int wanted)
     return wanted;
 }
 
-int Engine::placeEffect (Member& m, const PluginDescription& desc, MemoryBlock state, bool on, int at, int wantedId)
+int Engine::placeEffect (Member& m, const PluginDescription& desc, MemoryBlock state, bool on, int at, int wantedId, bool byHand)
 {
     Member::Effect fx;
     fx.id = claimEffectId (wantedId);
@@ -2092,7 +2092,7 @@ int Engine::placeEffect (Member& m, const PluginDescription& desc, MemoryBlock s
     const auto id = fx.id;
     const auto where = at < 0 || at > (int) m.effects.size() ? (int) m.effects.size() : at;
     m.effects.insert (m.effects.begin() + where, std::move (fx));
-    startEffectLoad (m, id);
+    startEffectLoad (m, id, byHand);
     return id;
 }
 
@@ -2102,12 +2102,12 @@ int Engine::addEffect (Member& m, const PluginDescription& desc, int at)
         || desc.isInstrument || amp::isAmp (desc))
         return 0;
 
-    const auto id = placeEffect (m, desc, {}, true, at, 0);
+    const auto id = placeEffect (m, desc, {}, true, at, 0, true);
     touch();
     return id;
 }
 
-void Engine::startEffectLoad (Member& m, int effectId)
+void Engine::startEffectLoad (Member& m, int effectId, bool byHand)
 {
     auto* fx = m.effect (effectId);
 
@@ -2123,11 +2123,31 @@ void Engine::startEffectLoad (Member& m, int effectId)
     // (the answer always comes in a later turn of the message thread, never inside this call: JUCE posts it. By
     //  then the list may have moved, so the effect is found again by its number, and the serial says whether the
     //  answer is still wanted, as Engine::assignPlugin does for an instrument's plugin.)
-    loadEffect (fx->description, [weak = WeakReference<Engine> (this), memberId = m.id, effectId, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+    const auto start = [weak = WeakReference<Engine> (this), memberId = m.id, effectId, serial]
     {
-        if (weak != nullptr)
-            weak->effectLoaded (memberId, effectId, serial, std::move (instance), error);
-    });
+        if (weak == nullptr)
+            return;
+
+        auto* member = weak->find (memberId);
+        auto* waiting = member != nullptr ? member->effect (effectId) : nullptr;
+
+        if (waiting == nullptr || waiting->loadSerial != serial)
+            return;   // removed, or asked for again, before it started
+
+        weak->loadEffect (waiting->description, [weak, memberId, effectId, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+        {
+            if (weak != nullptr)
+                weak->effectLoaded (memberId, effectId, serial, std::move (instance), error);
+        });
+    };
+
+    // Chosen by hand (+, Change..., Load it again, a phone): a moment later, once its "is loading" is on screen. A VST3 is
+    // made on the message thread and holds it, and made at once it held the chooser over the old window (owner,
+    // 2026-12-18; as Engine::assignPlugin). Put back from a band or a scene: at once.
+    if (byHand)
+        Timer::callAfterDelay (60, start);
+    else
+        start();
 }
 
 void Engine::effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance> instance, const String& error)
@@ -2356,7 +2376,7 @@ bool Engine::loadEffectAgain (Member& m, int effectId)
                 break;
             }
 
-    startEffectLoad (m, effectId);
+    startEffectLoad (m, effectId, true);
     touch();
     return true;
 }

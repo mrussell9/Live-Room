@@ -72,6 +72,7 @@ private:
     class InputPage;
     class PluginsPage;
     class EffectPage;
+    class ChooserPage;
     class HeadphonesPanel;
     class OutputPage;
     class BandPage;
@@ -85,6 +86,7 @@ private:
     friend class InputPage;
     friend class PluginsPage;
     friend class EffectPage;
+    friend class ChooserPage;
     friend class HeadphonesPanel;
     friend class OutputPage;
     friend class BandPage;
@@ -130,7 +132,9 @@ private:
     bool effectsLocked() const;
     bool effectsOffered (const Member&) const;       // its effects are in its sound (not a pair heard straight)
     Member::Effect* shownEffect() const;             // the effect shown on the right, if that is what is shown
-    void showEffectChooser (Component* target, int replacing = 0);   // "+" (or Change...): the effect plugins to choose from
+    void showEffectChooser (int replacing = 0);    // "+" (or Change...): the effect plugins to choose from, in the window at the right (ChooserPage)
+    void closeChooser (bool relayout = true);      // back to what was shown (Escape, Cancel, another block)
+    void chooseEffect (const PluginDescription&);  // a tile chosen: the chooser goes at once, then the effect is added (or put in the changed one's place)
     void addChosenEffect (const PluginDescription&, int replacing);
     bool removeEffectNow (int effectId);
     bool moveEffectTo (int effectId, int to);
@@ -146,6 +150,7 @@ private:
     Page page = Page::mix;
     Page playerPage = Page::plugins;          // the block a player tab shows (kept from tab to tab)
     int effectId = 0;                         // Page::effect: which of the instrument's effects (its number)
+    int choosing = -1, choosingFor = 0;       // the effect chooser: -1 closed, 0 adding (+), else the effect being changed; for that instrument
     std::map<int, int> chosen;                // per player: the chip chosen
     bool stale = true, pretendTake = false;
     String shownStructure, said;
@@ -160,6 +165,7 @@ private:
     std::unique_ptr<InputPage> inputPage;
     std::unique_ptr<PluginsPage> pluginsPage;
     std::unique_ptr<EffectPage> effectPage;
+    std::unique_ptr<ChooserPage> chooserPage;
     std::unique_ptr<HeadphonesPanel> headphonesPanel;
     std::unique_ptr<OutputPage> outputPage;
     std::unique_ptr<BandPage> bandPage;
@@ -173,6 +179,7 @@ private:
     std::unique_ptr<ChannelControls> picker;
     StringArray lastMenu;                     // (a test copy: the last menu's items)
     Array<PluginDescription> chooserItems;    // (the effect chooser's choices, as last offered)
+    String afterPick;                         // (a test copy: what the window showed right after a tile was chosen)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StageTabs)
 };

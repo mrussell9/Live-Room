@@ -1034,6 +1034,15 @@ public:
 
     Rectangle<int> chosenBox() const
     {
+        if (stage.choosing == 0)   // (the effect chooser, from +: + is the chosen block)
+            return addBox;
+
+        if (stage.choosing > 0)    // (...from an effect's Change...: that effect)
+        {
+            for (const auto& f : fx) if (f.id == stage.choosing) return f.area;
+            return {};
+        }
+
         switch (stage.page)
         {
             case Page::input:    return inputBox;
@@ -1169,7 +1178,17 @@ public:
                 if (auto* e = m->effect (f.id))
                     paintEffect (g, *m, *e, f.area, hovered == Part::effect && overFx == f.id);
 
-        if (! addBox.isEmpty())
+        if (! addBox.isEmpty() && chosenBox() == addBox)   // (the chooser is open: + runs on into the window, as a chosen block)
+        {
+            drawCard (g, addBox, true, false);
+            auto r = addBox.reduced (14, 0).withTrimmedLeft (2);
+            pt::drawIcon (g, pt::Icon::plus, r.removeFromLeft (22).toFloat().withSizeKeepingCentre (16.0f, 16.0f), pt::text1, 1.6f);
+            r.removeFromLeft (11);
+            g.setColour (pt::text1);
+            g.setFont (pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.12f));
+            g.drawFittedText ("ADD AN EFFECT", r, Justification::centredLeft, 1, 0.75f);
+        }
+        else if (! addBox.isEmpty())
         {
             const auto locked = stage.effectsLocked();
             const auto over = hovered == Part::add && ! locked;
@@ -1415,7 +1434,7 @@ public:
 
     void paintEffect (Graphics& g, const Member& m, const Member::Effect& e, Rectangle<int> area, bool over)
     {
-        const auto chosen = stage.page == Page::effect && stage.effectId == e.id && ! (dragging && dragId == e.id);
+        const auto chosen = chosenBox() == area && ! (dragging && dragId == e.id);
         drawCard (g, area, chosen, over);
         auto r = area.reduced (14, 0).withTrimmedLeft (chosen ? 2 : 0);
         const auto broken = e.error.isNotEmpty();
@@ -1577,7 +1596,7 @@ public:
             case Part::input:     stage.showPage (Page::input); break;
             case Part::amp:       stage.showPage (Page::plugins); break;
             case Part::effect:    stage.showEffect (which); break;
-            case Part::add:       if (! stage.effectsLocked()) stage.showEffectChooser (this); else stage.say ("Add an effect after the take: not while recording."); break;
+            case Part::add:       if (! stage.effectsLocked()) stage.showEffectChooser(); else stage.say ("Add an effect after the take: not while recording."); break;
             case Part::mute:      stage.toggleMute (m->id); break;
             case Part::speakers:  stage.showTab (mainTab); break;
             case Part::output:    stage.showPage (Page::output); break;
@@ -2344,7 +2363,7 @@ public:
 
         change.text = "Change...";
         change.outlined = false;
-        change.onClick = [this] { if (auto* e = stage.shownEffect()) stage.showEffectChooser (&change, e->id); };
+        change.onClick = [this] { if (auto* e = stage.shownEffect()) stage.showEffectChooser (e->id); };
         onOff.text = "On";
         onOff.onClick = [this] { if (auto* e = stage.shownEffect()) stage.switchEffect (e->id, ! e->on); };
         remove.text = "Remove";
@@ -2579,6 +2598,473 @@ public:
     String getTooltip() override   { return getProperties()[ui::helpTextId].toString(); }
 
     StageTabs& stage;
+};
+
+//==============================================================================
+/** THE EFFECT CHOOSER (owner, 2026-12-18: "do that plugin addition in the plugin window itself in a more stylized
+    manner"). + (or an effect's Change...) shows the effect plugins in the window at the right, in place of a menu that
+    stood wherever the + was: a search field, and tiles grouped by kind as the sound goes (Drive, Compressor, EQ and
+    filter, Delay, Reverb, Other), each its icon, name and maker. A click, or Return on the tile the arrows lit, chooses
+    it: the chooser goes at once and the new effect's window shows it loading (Engine::addEffect makes it 60 ms later).
+    Escape, Cancel or a click on another block: back to what was shown. While it is open the chain shows + (or the
+    effect being changed) as the chosen block. It offers only Engine::effectChoicesFor, and nothing while recording. */
+class StageTabs::ChooserPage final : public pt::Tipped
+{
+public:
+    /** The search field: hands Up, Down, Return and Escape (and Left and Right while it is empty) to the chooser. */
+    class Field final : public TextEditor
+    {
+    public:
+        std::function<bool (const KeyPress&)> onKey;
+        bool keyPressed (const KeyPress& k) override   { return (onKey != nullptr && onKey (k)) || TextEditor::keyPressed (k); }
+    };
+
+    /** The tiles, in a viewport (drawn by the page). */
+    class Grid final : public pt::Tipped
+    {
+    public:
+        explicit Grid (ChooserPage& p)  : page (p)   {}
+        void paint (Graphics& g) override                 { page.paintGrid (g); }
+        void mouseMove (const MouseEvent& e) override     { page.hover (page.tileAt (e.getPosition())); }
+        void mouseExit (const MouseEvent&) override       { page.hover (-1); }
+        void mouseUp (const MouseEvent& e) override
+        {
+            if (! e.mouseWasDraggedSinceMouseDown())
+                if (const auto i = page.tileAt (e.getPosition()); i >= 0)
+                    page.pick (i);
+        }
+        ChooserPage& page;
+    };
+
+    struct Tile { int item = -1; int kind = 0; Rectangle<int> area; };   // item: its index in StageTabs::chooserItems
+    struct Section { int kind = 0; Rectangle<int> area; };
+
+    static int kindOf (const PluginDescription& d)
+    {
+        switch (pt::iconForEffect (d))
+        {
+            case pt::Icon::drive:       return 0;
+            case pt::Icon::compressor:  return 1;
+            case pt::Icon::eq:          return 2;
+            case pt::Icon::delay:       return 3;
+            case pt::Icon::reverb:      return 4;
+            default:                    return 5;
+        }
+    }
+
+    static String kindName (int k)
+    {
+        static const char* names[] { "Drive", "Compressor", "EQ and filter", "Delay", "Reverb", "Other effects" };
+        return names[jlimit (0, 5, k)];
+    }
+
+    static pt::Icon kindIcon (int k)
+    {
+        static const pt::Icon icons[] { pt::Icon::drive, pt::Icon::compressor, pt::Icon::eq, pt::Icon::delay, pt::Icon::reverb, pt::Icon::effect };
+        return icons[jlimit (0, 5, k)];
+    }
+
+    explicit ChooserPage (StageTabs& s)  : stage (s), grid (*this)
+    {
+        setRepaintsOnMouseActivity (true);
+        port.setViewedComponent (&grid, false);
+        port.setScrollBarsShown (true, false);
+        port.setScrollBarThickness (6);
+        addAndMakeVisible (port);
+
+        field.setFont (pt::body());
+        field.setIndents (12, 0);
+        field.setJustification (Justification::centredLeft);
+        field.setColour (TextEditor::backgroundColourId, pt::bg1);
+        field.setColour (TextEditor::outlineColourId, pt::line2);
+        field.setColour (TextEditor::focusedOutlineColourId, pt::text3);
+        field.setColour (TextEditor::textColourId, pt::text1);
+        field.setColour (TextEditor::highlightColourId, pt::bg5);
+        field.setColour (CaretComponent::caretColourId, pt::text1);
+        field.setTitle ("Search the effects");
+        field.onTextChange = [this] { search = field.getText().trim(); highlighted = search.isEmpty() ? -1 : 0; lay(); };
+        field.onKey = [this] (const KeyPress& k) { return key (k); };
+        addAndMakeVisible (field);
+
+        cancel.text = "Cancel";
+        cancel.icon = pt::Icon::close;
+        cancel.outlined = false;
+        cancel.onClick = [this] { stage.closeChooser(); };
+        cancel.setTip ("Cancel", "Nothing is added; back to what was shown. (Escape)");
+        addAndMakeVisible (cancel);
+
+        scan.text = "Look for new plugins";
+        scan.onClick = [this] { stage.engine.startScan(); fill(); };
+        scan.setTip ("Look for new plugins", "Goes through the plugins installed on this Mac.");
+        addChildComponent (scan);
+    }
+
+    ~ChooserPage() override   { port.setViewedComponent (nullptr, false); }
+
+    StageTabs& stage;
+    Viewport port;
+    Grid grid;
+    Field field;
+    pt::Button cancel, scan;
+    Rectangle<int> bar, well, titleArea;
+    Range<int> joined;
+    String title, search, shownNames;
+    std::vector<Tile> tiles;          // as shown, in order
+    std::vector<Section> sections;
+    int highlighted = -1, hovered = -1, columns = 1;
+
+    /** Opened afresh: an empty search, nothing lit, the field ready to type in. */
+    void open()
+    {
+        search.clear();
+        field.setText ({}, false);
+        highlighted = hovered = -1;
+        port.setViewPosition (0, 0);
+        fill();
+    }
+
+    void visibilityChanged() override
+    {
+        if (isShowing())
+            MessageManager::callAsync ([safe = SafePointer<ChooserPage> (this)] { if (safe != nullptr && safe->isShowing()) safe->field.grabKeyboardFocus(); });
+    }
+
+    /** What is offered now (a scan may have found more) and the words of the bar. */
+    void fill()
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr)
+            return;
+
+        auto* replaced = stage.choosing > 0 ? m->effect (stage.choosing) : nullptr;
+        title = replaced != nullptr ? "Change " + replaced->description.name + " to"
+                                    : "Add an effect after the " + String (m->plugin ? "amp" : "input");
+        stage.chooserItems = stage.engine.effectChoicesFor (*m);
+        stage.lastMenu.clear();
+
+        for (const auto& d : stage.chooserItems)
+            stage.lastMenu.add (d.name);
+
+        resized();
+        lay();
+        repaint();
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        bar = r.removeFromTop (58).reduced (18, 0);
+        r.removeFromTop (8);
+        well = r.reduced (14, 0).withTrimmedBottom (14);
+        auto row = bar.withSizeKeepingCentre (bar.getWidth(), 44);
+        cancel.setBounds (row.removeFromRight (cancel.idealWidth()).withSizeKeepingCentre (cancel.idealWidth(), pt::controlHeight + 4));
+        row.removeFromRight (12);
+        const auto fieldWidth = jlimit (160, 300, row.getWidth() / 3);
+        field.setBounds (row.removeFromRight (fieldWidth).withSizeKeepingCentre (fieldWidth, 34));
+        row.removeFromRight (16);
+        row.removeFromLeft (34);   // (the icon)
+        titleArea = row;
+        port.setBounds (well.reduced (2, 4));
+        scan.setBounds (well.withSizeKeepingCentre (scan.idealWidth(), pt::controlHeight + 4).translated (0, 60));
+        lay();
+    }
+
+    /** The tiles, from the search and the width: sections by kind, each a grid of tiles at least 230 wide. */
+    void lay()
+    {
+        tiles.clear();
+        sections.clear();
+        auto* m = stage.instrument();
+        const auto w = port.getWidth() - port.getScrollBarThickness();
+
+        if (m == nullptr || w <= 0)
+            return;
+
+        constexpr int pad = 18, gap = 10, tileHeight = 64, headHeight = 30, minWidth = 230;
+        columns = jmax (1, (w - 2 * pad + gap) / (minWidth + gap));
+        const auto tileWidth = (w - 2 * pad - (columns - 1) * gap) / columns;
+        std::array<Array<int>, 6> byKind;
+
+        for (int i = 0; i < stage.chooserItems.size(); ++i)
+        {
+            const auto& d = stage.chooserItems.getReference (i);
+
+            if (search.isEmpty() || (d.name + " " + d.manufacturerName + " " + kindName (kindOf (d))).containsIgnoreCase (search))
+                byKind[(size_t) kindOf (d)].add (i);
+        }
+
+        auto y = 10;
+        const auto kinds = (int) std::count_if (byKind.begin(), byKind.end(), [] (const Array<int>& a) { return ! a.isEmpty(); });
+
+        for (int k = 0; k < 6; ++k)
+        {
+            auto& list = byKind[(size_t) k];
+
+            if (list.isEmpty())
+                continue;
+
+            std::sort (list.begin(), list.end(), [this] (int a, int b) { return stage.chooserItems.getReference (a).name.compareNatural (stage.chooserItems.getReference (b).name) < 0; });
+
+            if (kinds > 1)   // (one kind only: no heading, the tiles alone)
+            {
+                sections.push_back ({ k, { pad, y, w - 2 * pad, headHeight } });
+                y += headHeight;
+            }
+            else
+            {
+                y += 8;
+            }
+
+            for (int n = 0; n < list.size(); ++n)
+            {
+                const auto col = n % columns, rowAt = n / columns;
+                tiles.push_back ({ list[n], k, { pad + col * (tileWidth + gap), y + rowAt * (tileHeight + gap), tileWidth, tileHeight } });
+            }
+
+            y += ((list.size() + columns - 1) / columns) * (tileHeight + gap) + 12;
+        }
+
+        highlighted = tiles.empty() ? -1 : jmin (highlighted, (int) tiles.size() - 1);
+        hovered = jmin (hovered, (int) tiles.size() - 1);
+        grid.setSize (w, jmax (y + 8, port.getHeight()));
+        scan.setVisible (stage.chooserItems.isEmpty() && ! stage.engine.isScanning());
+        shownNames.clear();
+
+        for (const auto& t : tiles)
+            shownNames << stage.chooserItems.getReference (t.item).name << "|";
+
+        grid.repaint();
+        repaint();
+    }
+
+    int tileAt (Point<int> p) const
+    {
+        for (int i = 0; i < (int) tiles.size(); ++i)
+            if (tiles[(size_t) i].area.contains (p))
+                return i;
+
+        return -1;
+    }
+
+    void hover (int i)
+    {
+        if (i == hovered)
+            return;
+
+        hovered = i;
+        grid.setTip ({}, tipFor (i));
+        grid.repaint();
+    }
+
+    /** What a tile says when pointed at. */
+    String tipFor (int i) const
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr || ! isPositiveAndBelow (i, (int) tiles.size()))
+            return {};
+
+        const auto& d = stage.chooserItems.getReference (tiles[(size_t) i].item);
+        auto* replaced = stage.choosing > 0 ? m->effect (stage.choosing) : nullptr;
+        const auto by = d.manufacturerName.isNotEmpty() ? ", by " + d.manufacturerName : String();
+
+        if (replaced != nullptr && isSamePlugin (replaced->description, d))
+            return d.name + by + ": in use here. Click to keep it.";
+
+        return d.name + by + (replaced != nullptr ? ". Click: it takes the place of " + replaced->description.name + ", whose settings go."
+                                                  : ". Click: it goes after the " + String (m->effects.empty() ? (m->plugin ? "amp" : "input") : "last effect") + ", on.");
+    }
+
+    void pick (int i)
+    {
+        if (isPositiveAndBelow (i, (int) tiles.size()))
+            stage.chooseEffect (stage.chooserItems.getReference (tiles[(size_t) i].item));
+    }
+
+    /** Lights a tile (the arrows) and scrolls it into view. */
+    void light (int i)
+    {
+        if (tiles.empty())
+            return;
+
+        highlighted = jlimit (0, (int) tiles.size() - 1, i);
+        const auto a = tiles[(size_t) highlighted].area;
+        const auto top = port.getViewPositionY();
+
+        if (a.getY() - 40 < top)                                port.setViewPosition (0, jmax (0, a.getY() - 40));   // (its section's heading too)
+        else if (a.getBottom() + 10 > top + port.getHeight())   port.setViewPosition (0, a.getBottom() + 10 - port.getHeight());
+
+        grid.repaint();
+    }
+
+    /** The nearest tile above or below the lit one (a grid's Up and Down, across sections too). */
+    int verticalFrom (int from, bool down) const
+    {
+        const auto a = tiles[(size_t) from].area;
+        int best = -1, bestRow = 0, bestDx = 0;
+
+        for (int i = 0; i < (int) tiles.size(); ++i)
+        {
+            const auto b = tiles[(size_t) i].area;
+
+            if (down ? b.getY() <= a.getY() : b.getY() >= a.getY())
+                continue;
+
+            const auto dy = std::abs (b.getY() - a.getY()), dx = std::abs (b.getX() - a.getX());
+
+            if (best < 0 || dy < bestRow || (dy == bestRow && dx < bestDx))
+                best = i, bestRow = dy, bestDx = dx;
+        }
+
+        return best < 0 ? from : best;
+    }
+
+    bool key (const KeyPress& k)
+    {
+        if (k.isKeyCode (KeyPress::escapeKey))   { stage.closeChooser(); return true; }
+
+        if (k.isKeyCode (KeyPress::returnKey))
+        {
+            if (isPositiveAndBelow (highlighted, (int) tiles.size()))   pick (highlighted);
+            else if (tiles.size() == 1)                                 pick (0);
+            return true;
+        }
+
+        if (tiles.empty())
+            return false;
+
+        const auto none = ! isPositiveAndBelow (highlighted, (int) tiles.size());
+
+        if (k.isKeyCode (KeyPress::downKey))   { light (none ? 0 : verticalFrom (highlighted, true)); return true; }
+        if (k.isKeyCode (KeyPress::upKey))     { light (none ? 0 : verticalFrom (highlighted, false)); return true; }
+
+        if (search.isEmpty() && (k.isKeyCode (KeyPress::leftKey) || k.isKeyCode (KeyPress::rightKey)))
+        {
+            light (none ? 0 : highlighted + (k.isKeyCode (KeyPress::rightKey) ? 1 : -1));
+            return true;
+        }
+
+        return false;
+    }
+
+    void paint (Graphics& g) override
+    {
+        drawWindowFrame (g, getLocalBounds(), joined);
+        g.setColour (pt::line);
+        g.fillRect (getLocalBounds().reduced (1, 0).withY (bar.getBottom()).withHeight (1));
+        auto* m = stage.instrument();
+
+        if (m == nullptr)
+            return;
+
+        const auto row = bar.withSizeKeepingCentre (bar.getWidth(), 44);
+        auto* replaced = stage.choosing > 0 ? m->effect (stage.choosing) : nullptr;
+        pt::drawIcon (g, replaced != nullptr ? pt::iconForEffect (replaced->description) : pt::Icon::plus, row.withWidth (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), pt::text1, 1.6f);
+        g.setColour (pt::text1);
+        g.setFont (pt::font (17.0f, ui::Weight::medium));
+        g.drawText (title, titleArea, Justification::centredLeft, true);
+
+        g.setColour (pt::bg2);
+        g.fillRoundedRectangle (well.toFloat(), pt::cornerControl);
+
+        if (! tiles.empty())
+            return;
+
+        // nothing to show: none installed, or none by that name
+        auto c = well.withSizeKeepingCentre (jmin (well.getWidth(), 560), 110).translated (0, -20);
+        const auto none = stage.chooserItems.isEmpty();
+        pt::drawIcon (g, pt::Icon::effect, c.removeFromTop (40).toFloat().withSizeKeepingCentre (36.0f, 36.0f), pt::text3, 1.5f);
+        c.removeFromTop (12);
+        pt::drawLabel (g, none ? (stage.engine.isScanning() ? String ("Looking for plugins...") : String ("No effect plugins are installed"))
+                               : String ("No effect by that name"),
+                       c.removeFromTop (24), pt::text1, Justification::centred, pt::font (16.0f, ui::Weight::medium));
+        g.setColour (pt::text3);
+        g.setFont (pt::body());
+        g.drawText (none ? String ("Install one (VST3), then look again.") : String ("Try a part of its name, its maker or its kind."), c.removeFromTop (20), Justification::centred, true);
+    }
+
+    void paintOverChildren (Graphics& g) override
+    {
+        // (a focused text field shows no words of its own)
+        if (field.getText().isEmpty())
+        {
+            g.setColour (pt::text3);
+            g.setFont (pt::body());
+            g.drawText ("Search", field.getBounds().reduced (13, 0), Justification::centredLeft, false);
+        }
+    }
+
+    void paintGrid (Graphics& g)
+    {
+        auto* m = stage.instrument();
+
+        if (m == nullptr)
+            return;
+
+        auto* replaced = stage.choosing > 0 ? m->effect (stage.choosing) : nullptr;
+
+        for (const auto& s : sections)
+        {
+            auto r = s.area;
+            pt::drawIcon (g, kindIcon (s.kind), r.removeFromLeft (16).toFloat().withSizeKeepingCentre (15.0f, 15.0f), pt::text3, 1.5f);
+            r.removeFromLeft (8);
+            const auto name = kindName (s.kind).toUpperCase();
+            const auto font = pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.14f);
+            pt::drawLabel (g, name, r, pt::text3, Justification::centredLeft, font);
+            const auto lineX = r.getX() + pt::width (font, name) + 12;
+            g.setColour (pt::line);
+            g.fillRect (lineX, r.getCentreY(), jmax (0, r.getRight() - lineX), 1);
+        }
+
+        for (int i = 0; i < (int) tiles.size(); ++i)
+        {
+            const auto& t = tiles[(size_t) i];
+            const auto& d = stage.chooserItems.getReference (t.item);
+            const auto over = i == hovered, lit = i == highlighted;
+            const auto inUse = replaced != nullptr && isSamePlugin (replaced->description, d);
+            auto inChain = false;
+
+            for (const auto& e : m->effects)
+                inChain = inChain || (replaced == nullptr && isSamePlugin (e.description, d));
+
+            const auto box = t.area.toFloat();
+            g.setColour (over ? pt::bg5 : pt::bg4);
+            g.fillRoundedRectangle (box, pt::cornerCard);
+            g.setColour (lit || inUse ? pt::text1 : over ? pt::tick : pt::line2);
+            g.drawRoundedRectangle (box.reduced (lit ? 0.75f : 0.5f), pt::cornerCard, lit ? 1.5f : 1.0f);
+
+            auto r = t.area.reduced (12, 0);
+            const auto badge = r.removeFromLeft (40).toFloat().withSizeKeepingCentre (40.0f, 40.0f);
+            g.setColour (pt::bg1);
+            g.fillRoundedRectangle (badge, pt::cornerControl);
+            g.setColour (pt::line);
+            g.drawRoundedRectangle (badge.reduced (0.5f), pt::cornerControl, 1.0f);
+            pt::drawIcon (g, pt::iconForEffect (d), badge.withSizeKeepingCentre (22.0f, 22.0f), over || lit ? pt::text1 : pt::text2, 1.5f);
+            r.removeFromLeft (12);
+
+            const auto tag = inUse ? String ("In use") : inChain ? String ("In the chain") : String();
+            const auto tagFont = pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.14f);
+
+            if (tag.isNotEmpty())
+            {
+                auto tagArea = r.removeFromRight (pt::width (tagFont, tag.toUpperCase()) + 2);
+                pt::drawLabel (g, tag, tagArea.withHeight (22).withY (t.area.getY() + 9), inUse ? pt::text1 : pt::text3, Justification::centredRight, tagFont);
+                r.removeFromRight (8);
+            }
+
+            const auto maker = d.manufacturerName.isNotEmpty();
+            auto words = r.withSizeKeepingCentre (r.getWidth(), maker ? 38 : 20);
+            g.setColour (pt::text1);
+            g.setFont (pt::name());
+            g.drawFittedText (d.name, words.removeFromTop (20), Justification::centredLeft, 1, 0.85f);
+            g.setColour (pt::text3);
+            g.setFont (pt::caption());
+            g.drawText (d.manufacturerName, words, Justification::centredLeft, true);
+        }
+    }
+
+    String getTooltip() override   { return getProperties()[ui::helpTextId].toString(); }
 };
 
 //==============================================================================
@@ -4348,6 +4834,8 @@ StageTabs::StageTabs (Engine& e)  : engine (e)
     chain = std::make_unique<ChainView> (*this);
     effectPage = std::make_unique<EffectPage> (*this);
     addChildComponent (*effectPage);
+    chooserPage = std::make_unique<ChooserPage> (*this);
+    addChildComponent (*chooserPage);
     inputPage = std::make_unique<InputPage> (*this);
     headphonesPanel = std::make_unique<HeadphonesPanel> (*this);
     outputPage = std::make_unique<OutputPage> (*this);
@@ -4518,6 +5006,7 @@ void StageTabs::showTab (int id)
     if (auto* m = id > 0 ? engine.find (id) : nullptr; m != nullptr && m->ownerId != 0)
         id = m->ownerId;
 
+    closeChooser (false);
     tab = id;
 
     if (tab == mainTab && (page == Page::input || page == Page::plugins))
@@ -4552,6 +5041,7 @@ void StageTabs::showPage (Page p)
     if (p == Page::effect && shownEffect() == nullptr)
         p = Page::plugins;
 
+    closeChooser (false);   // (another block clicked while choosing: that block)
     page = p;
 
     if (tab > 0)
@@ -4590,6 +5080,10 @@ void StageTabs::chooseInstrument (int memberId)
         return;
 
     const auto owner = m->ownerId != 0 ? m->ownerId : m->id;
+
+    if (choosing >= 0 && choosingFor != m->id)
+        closeChooser (false);
+
     chosen[owner] = m->id;
 
     if (tab != owner)
@@ -5114,9 +5608,25 @@ void StageTabs::update()
     if (tab > 0 && page == Page::effect && shownEffect() == nullptr)   // (removed, by a scene or a phone: the amp)
         layoutPages();
 
+    if (choosing >= 0)   // (the chooser stays only while what it was opened for still stands: a take, a phone or a scene may change that)
+    {
+        auto* m = instrument();
+        const auto stands = tab > 0 && m != nullptr && m->id == choosingFor && effectsOffered (*m) && ! effectsLocked()
+                         && (choosing == 0 ? (int) m->effects.size() < Member::mostEffects : m->effect (choosing) != nullptr);
+
+        if (! stands)
+        {
+            if (m != nullptr && m->id == choosingFor && effectsLocked())
+                say ("Not while recording: effects are added and changed between takes.");
+
+            closeChooser();
+        }
+    }
+
     if (inputPage->isVisible())        inputPage->fill();
     if (pluginsPage->isVisible())      pluginsPage->fill();
     if (effectPage->isVisible())       effectPage->fill();
+    if (chooserPage->isVisible())      chooserPage->fill();
     if (outputPage->isVisible())       outputPage->fill();
     if (headphonesPanel->isVisible())  headphonesPanel->fill();
     if (bandPage->isVisible())         bandPage->fill();
@@ -5215,12 +5725,15 @@ void StageTabs::layoutPages()
         page = playerPage = Page::plugins;
 
     const auto playerPage = page == Page::mix ? Page::output : page;
+    const auto chooser = player && choosing >= 0;   // (the effect chooser stands in the window, over what it showed)
+    const auto shown = player && ! chooser;
     chain->setVisible (player);
-    inputPage->setVisible (player && playerPage == Page::input);
-    pluginsPage->setVisible (player && playerPage == Page::plugins);
-    effectPage->setVisible (player && playerPage == Page::effect);
-    headphonesPanel->setVisible (player && playerPage == Page::output);
-    mixer->setVisible ((player && playerPage == Page::output) || (tab == mainTab && page == Page::mix));
+    inputPage->setVisible (shown && playerPage == Page::input);
+    pluginsPage->setVisible (shown && playerPage == Page::plugins);
+    effectPage->setVisible (shown && playerPage == Page::effect);
+    headphonesPanel->setVisible (shown && playerPage == Page::output);
+    chooserPage->setVisible (chooser);
+    mixer->setVisible ((shown && playerPage == Page::output) || (tab == mainTab && page == Page::mix));
     outputPage->setVisible (tab == mainTab && page == Page::output);
     bandPage->setVisible (tab == bandTab);
     addPage->setVisible (tab == addTab);
@@ -5237,9 +5750,9 @@ void StageTabs::layoutPages()
         chain->setBounds (chainArea);
         chain->layout();
         const auto join = chain->join() + (chainArea.getY() - detailArea.getY());
-        inputPage->joined = pluginsPage->joined = effectPage->joined = headphonesPanel->joined = join;
+        inputPage->joined = pluginsPage->joined = effectPage->joined = headphonesPanel->joined = chooserPage->joined = join;
 
-        for (auto* c : std::initializer_list<Component*> { inputPage.get(), pluginsPage.get(), effectPage.get(), headphonesPanel.get() })
+        for (auto* c : std::initializer_list<Component*> { inputPage.get(), pluginsPage.get(), effectPage.get(), headphonesPanel.get(), chooserPage.get() })
         {
             c->setBounds (detailArea);
             c->repaint();
@@ -5304,7 +5817,7 @@ Member::Effect* StageTabs::shownEffect() const
 
 String StageTabs::effectWords (const Member::Effect& e) const   { return e.description.name; }
 
-void StageTabs::showEffectChooser (Component* target, int replacing)
+void StageTabs::showEffectChooser (int replacing)
 {
     auto* m = instrument();
 
@@ -5317,41 +5830,62 @@ void StageTabs::showEffectChooser (Component* target, int replacing)
     if (replacing == 0 && (int) m->effects.size() >= Member::mostEffects)
         return say ("At most " + String (Member::mostEffects) + " effects on one instrument.");
 
-    // the effect plugins, by name; a long list in submenus by maker (the first letters of the makers' names)
-    chooserItems = engine.effectChoicesFor (*m);
-    PopupMenu menu;
-    menu.addSectionHeader (replacing != 0 ? "Change to" : "Add an effect after the " + String (m->plugin ? "amp" : "input"));
-    lastMenu.clear();
+    if (replacing != 0 && m->effect (replacing) == nullptr)
+        return;
 
-    if (chooserItems.isEmpty())
-        menu.addItem (-1, "No effect plugins are installed", false);
+    // in the window at the right, in place of what it shows (which comes back on Escape): ChooserPage
+    choosing = replacing;
+    choosingFor = m->id;
+    afterPick.clear();
+    layoutPages();
+    chooserPage->open();
+    chain->repaint();
+}
 
-    std::map<String, PopupMenu> byMaker;
-    const auto grouped = chooserItems.size() > 16;
+void StageTabs::closeChooser (bool relayout)
+{
+    if (choosing < 0)
+        return;
 
-    for (int i = 0; i < chooserItems.size(); ++i)
+    choosing = -1;
+    choosingFor = 0;
+
+    if (chooserPage->field.hasKeyboardFocus (false))
+        grabKeyboardFocus();
+
+    if (relayout)
     {
-        const auto& d = chooserItems.getReference (i);
-        const auto maker = d.manufacturerName.isNotEmpty() ? d.manufacturerName : String ("Other");
-        lastMenu.add (d.name);
+        layoutPages();
+        update();
+    }
+}
 
-        if (grouped)
-            byMaker[maker].addItem (i + 1, d.name);
-        else
-            menu.addItem (i + 1, d.name + (d.manufacturerName.isNotEmpty() ? "  -  " + d.manufacturerName : String()));
+void StageTabs::chooseEffect (const PluginDescription& d)
+{
+    auto* m = instrument();
+    const auto replacing = choosing;
+
+    if (m == nullptr || replacing < 0)
+        return;
+
+    // the one it would change, chosen again: nothing changes (its settings would go), the chooser goes
+    if (auto* e = replacing > 0 ? m->effect (replacing) : nullptr; e != nullptr && isSamePlugin (e->description, d))
+    {
+        closeChooser (false);
+        showEffect (replacing);
+        return;
     }
 
-    for (auto& [maker, sub] : byMaker)
-        menu.addSubMenu (maker, sub);
+    // the chooser goes first, so the new effect's window, saying it is loading, is what is drawn next (the plugin is
+    // made 60 ms later: Engine::addEffect)
+    closeChooser (false);
+    addChosenEffect (d, replacing);
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (target).withPreferredPopupDirection (PopupMenu::Options::PopupDirection::downwards),
-                        [safe = SafePointer<StageTabs> (this), replacing, memberId = m->id] (int result)
-    {
-        if (safe == nullptr || result <= 0 || safe->selected() != memberId || ! isPositiveAndBelow (result - 1, safe->chooserItems.size()))
-            return;
+    if (chooserPage->isVisible())   // (refused: what was shown, and the line says why)
+        layoutPages();
 
-        safe->addChosenEffect (safe->chooserItems.getReference (result - 1), replacing);
-    });
+    if (choosing < 0 && effectPage->isVisible())
+        afterPick = effectPage->stateNow() == EffectPage::State::loading ? "loading" : String ((int) effectPage->stateNow());
 }
 
 void StageTabs::addChosenEffect (const PluginDescription& d, int replacing)
@@ -5571,6 +6105,12 @@ bool StageTabs::keyPressed (const KeyPress& key)
 
     if (key.isKeyCode (KeyPress::escapeKey))
     {
+        if (choosing >= 0)
+        {
+            closeChooser();
+            return true;
+        }
+
         if (pluginsPage->isVisible() && screen->listShown() && screen->sidebar->escape())
             return true;
 
@@ -5746,65 +6286,82 @@ String StageTabs::test (const StringArray& w)
         if (m == nullptr)
             return "no instrument";
 
-        if (w[1] == "choose" || w[1] == "change")   // fx choose <name...>: + clicked and that plugin chosen; fx change <name...>: the shown one's Change...
+        if ((w[1] == "choose" || w[1] == "change") && w.size() > 2)   // fx choose <name...>: + clicked and that tile chosen; fx change <name...>: the shown one's Change..., then that tile
         {
-            const auto replacing = w[1] == "change" ? effectId : 0;
-
-            if (w[1] == "change" && (shownEffect() == nullptr || ! effectPage->change.isEnabled()))
+            if (w[1] == "change" && (shownEffect() == nullptr || ! effectPage->change.isVisible() || ! effectPage->change.isEnabled()))
                 return "Change... is not there to click";
 
             if (w[1] == "choose" && (chain->addBox.isEmpty() || effectsLocked()))
                 return chain->addBox.isEmpty() ? "no + in the chain" : "+ is dim";
 
-            showEffectChooser (chain.get(), replacing);
-            PopupMenu::dismissAllActiveMenus();
+            if (w[1] == "change")
+                effectPage->change.onClick();
+            else
+                chain->mouseUp (mouseAt (*chain, chain->addBox.getCentre(), chain->addBox.getCentre()));
+
+            update();
             const auto wanted = w.joinIntoString (" ", 2);
 
-            for (const auto& d : chooserItems)
-                if (d.name == wanted)
+            if (! chooserPage->isVisible())
+                return "the chooser did not open";
+
+            for (int i = 0; i < (int) chooserPage->tiles.size(); ++i)
+                if (chooserItems.getReference (chooserPage->tiles[(size_t) i].item).name == wanted)
                 {
-                    addChosenEffect (d, replacing);
+                    const auto at = chooserPage->tiles[(size_t) i].area.getCentre();
+                    chooserPage->grid.mouseUp (mouseAt (chooserPage->grid, at, at));
                     update();
                     return {};
                 }
 
+            closeChooser();
             return "not offered: " + wanted;
         }
-        else if (w[1] == "menu")    { showEffectChooser (chain.get()); PopupMenu::dismissAllActiveMenus(); }   // the chooser's items, read (dump: menu)
-        else if (w[1] == "menushot")   // fx menushot <file.png>: + clicked, and a picture of the window with the chooser open over it
+        else if (w[1] == "change")  // fx change: the shown effect's Change... clicked (the chooser opens for it)
         {
-            const auto at = chain->addBox.getCentre();
+            if (shownEffect() == nullptr || ! effectPage->isVisible() || ! effectPage->change.isVisible())
+                return "Change... is not there to click";
 
-            if (chain->addBox.isEmpty())
-                return "no + in the chain";
+            if (! effectPage->change.isEnabled())
+                return "Change... is dim";
 
-            chain->mouseUp (mouseAt (*chain, at, at));
-            auto* peer = getPeer();
-            auto image = peer != nullptr ? captureNativeView (peer->getNativeHandle()) : Image();
+            const auto at = effectPage->change.getLocalBounds().getCentre();
+            effectPage->change.mouseUp (mouseAt (effectPage->change, at, at));
+        }
+        else if (w[1] == "menu")    // fx menu: the chooser opened from + and closed again; its choices read (dump: menu)
+        {
+            showEffectChooser();
+            closeChooser();
+        }
+        else if (w[1] == "search")  { if (! chooserPage->isVisible()) return "no chooser open";  chooserPage->field.setText (w.joinIntoString (" ", 2), true); }   // fx search <text>: typed into the chooser's field
+        else if (w[1] == "key")     // fx key <key>: pressed in the chooser's field (down, up, left, right, return, escape)
+        {
+            if (! chooserPage->isVisible())
+                return "no chooser open";
 
-            if (! image.isValid())
-                image = getTopLevelComponent()->createComponentSnapshot (getTopLevelComponent()->getLocalBounds(), true, 2.0f);
+            const auto k = w[2] == "down" ? KeyPress (KeyPress::downKey) : w[2] == "up" ? KeyPress (KeyPress::upKey) : w[2] == "left" ? KeyPress (KeyPress::leftKey)
+                         : w[2] == "right" ? KeyPress (KeyPress::rightKey) : w[2] == "return" ? KeyPress (KeyPress::returnKey) : KeyPress (KeyPress::escapeKey);
 
-            // the menu is a window of its own: drawn onto the picture where it stands
-            const auto top = getTopLevelComponent()->getScreenBounds();
-            const auto k = (float) image.getWidth() / (float) jmax (1, top.getWidth());
+            if (! chooserPage->field.keyPressed (k))
+                return "key not taken";
+        }
+        else if (w[1] == "pick")    // fx pick <name...>: that tile of the open chooser clicked
+        {
+            const auto wanted = w.joinIntoString (" ", 2);
 
-            for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
-                if (auto* c = Desktop::getInstance().getComponent (i); c != nullptr && c != getTopLevelComponent() && c->isShowing() && c->getWidth() > 40 && c->getHeight() > 40
-                                                                        && c->getScreenBounds().intersects (top) && dynamic_cast<TooltipWindow*> (c) == nullptr)
+            if (! chooserPage->isVisible())
+                return "no chooser open";
+
+            for (const auto& t : chooserPage->tiles)
+                if (chooserItems.getReference (t.item).name == wanted)
                 {
-                    const auto menu = c->createComponentSnapshot (c->getLocalBounds(), true, k);
-                    Graphics g (image);
-                    g.drawImageAt (menu, roundToInt ((float) (c->getScreenX() - top.getX()) * k), roundToInt ((float) (c->getScreenY() - top.getY()) * k));
-                    break;
+                    const auto at = t.area.getCentre();
+                    chooserPage->grid.mouseUp (mouseAt (chooserPage->grid, at, at));
+                    update();
+                    return {};
                 }
 
-            PopupMenu::dismissAllActiveMenus();
-            File file (w[2]);
-            file.deleteFile();
-
-            if (FileOutputStream out (file); out.openedOk() && image.isValid())
-                PNGImageFormat().writeImageToStream (image, out);
+            return "no such tile: " + wanted;
         }
         else if (w[1] == "show")    showEffect (w[2].getIntValue());
         else if (w[1] == "switch" || w[1] == "remove" || w[1] == "window" || w[1] == "here" || w[1] == "again")   // a button of the effect's window, clicked
@@ -6134,7 +6691,31 @@ String StageTabs::test (const StringArray& w)
         }
 
         o->setProperty ("effectPanel", var (ep));
-        o->setProperty ("panel", inputPage->isVisible() ? "input" : pluginsPage->isVisible() ? "amp" : effectPage->isVisible() ? "effect" : headphonesPanel->isVisible() ? "output" : "");
+        o->setProperty ("panel", inputPage->isVisible() ? "input" : pluginsPage->isVisible() ? "amp" : effectPage->isVisible() ? "effect" : headphonesPanel->isVisible() ? "output"
+                               : chooserPage->isVisible() ? "chooser" : "");
+
+        auto* cp = new DynamicObject();   // the effect chooser
+        cp->setProperty ("visible", chooserPage->isVisible());
+        cp->setProperty ("changing", choosing > 0 ? var (choosing) : var());
+        cp->setProperty ("title", chooserPage->title);
+        cp->setProperty ("search", chooserPage->search);
+        cp->setProperty ("focused", chooserPage->field.hasKeyboardFocus (false));
+        cp->setProperty ("columns", chooserPage->columns);
+        cp->setProperty ("lit", isPositiveAndBelow (chooserPage->highlighted, (int) chooserPage->tiles.size())
+                                    ? var (chooserItems.getReference (chooserPage->tiles[(size_t) chooserPage->highlighted].item).name) : var());
+        cp->setProperty ("afterPick", afterPick);
+        Array<var> tilesShown, kinds;
+
+        for (const auto& t : chooserPage->tiles)
+            tilesShown.add (chooserItems.getReference (t.item).name);
+
+        for (const auto& k : chooserPage->sections)
+            kinds.add (ChooserPage::kindName (k.kind));
+
+        cp->setProperty ("tiles", tilesShown);
+        cp->setProperty ("sections", kinds);
+        cp->setProperty ("well", boxOf (chooserPage->well + chooserPage->getPosition()));
+        o->setProperty ("chooser", var (cp));
         o->setProperty ("mixerCompact", mixer->isHeadphonesPanel() && mixer->isVisible());
 
         auto* input = new DynamicObject();

@@ -57,7 +57,7 @@ try:
     do('amppage %d page pedals' % MIKE, 1200); window_shot('04c-mike-amp-pedals')
     do('amppage %d page amp' % MIKE, 800)
     do('chain fx 0', 2500); window_shot('20-mike-effect')
-    run('wait 300', 'do stagetab fx menushot %s/21-effect-chooser.png' % SHOTS, 'wait 300'); print('picture', SHOTS + '/21-effect-chooser.png')
+    do('chain add', 600); shot('21-effect-chooser'); do('fx key escape', 300)   # (the chooser in the window: Tests/effect_chooser.py)
     do('block amp', 1500)
     do('block input', 1200); shot('05-mike-input')
     do('block output', 1000); shot('06-mike-output')
