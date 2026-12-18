@@ -1888,59 +1888,76 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
     const auto serial = ++m.loadSerial;
     const auto id = m.id;
 
-    auto* device = deviceManager.getCurrentAudioDevice();
-    const auto sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
-    const auto blockSize  = device != nullptr ? device->getCurrentBufferSizeSamples() : 512;
+    // A plugin chosen by hand starts a moment later, once its "is loading" is on screen: a VST3 or an AU is made on the
+    // message thread and holds it (a second or two for some), and made at once it held the old screen, the list still
+    // open over it (owner, 2026-12-18). Put back from a band, scene or player: at once, as before.
+    const auto start = [weak = WeakReference<Engine> (this), id, serial, desc]
+    {
+        if (weak == nullptr)
+            return;
 
-    formatManager.createPluginInstanceAsync (desc, sampleRate, blockSize,
-        [weak = WeakReference<Engine> (this), id, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
-        {
-            if (weak == nullptr)
-                return;
+        if (auto* waiting = weak->find (id); waiting == nullptr || waiting->loadSerial != serial)
+            return;   // removed or re-assigned before it started
 
-            auto* member = weak->find (id);
+        auto* device = weak->deviceManager.getCurrentAudioDevice();
+        const auto sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
+        const auto blockSize  = device != nullptr ? device->getCurrentBufferSizeSamples() : 512;
 
-            if (member == nullptr || member->loadSerial != serial)
-                return;   // removed or re-assigned while loading
-
-            member->loading = false;
-
-            if (instance == nullptr)
+        weak->formatManager.createPluginInstanceAsync (desc, sampleRate, blockSize,
+            [weak, id, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
             {
-                member->loadError = error.isNotEmpty() ? error : "Couldn't load plugin";
+                if (weak == nullptr)
+                    return;
 
-                // Missing or failed, decided now. A VST3 is a file at a path; anything else is named by an
-                // identifier, and is here if the scan found it. (The settings stay in pendingState either way.)
-                if (const auto& d = *member->plugin; File::isAbsolutePath (d.fileOrIdentifier))
-                    member->loadFailure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+                auto* member = weak->find (id);
+
+                if (member == nullptr || member->loadSerial != serial)
+                    return;   // removed or re-assigned while loading
+
+                member->loading = false;
+
+                if (instance == nullptr)
+                {
+                    member->loadError = error.isNotEmpty() ? error : "Couldn't load plugin";
+
+                    // Missing or failed, decided now. A VST3 is a file at a path; anything else is named by an
+                    // identifier, and is here if the scan found it. (The settings stay in pendingState either way.)
+                    if (const auto& d = *member->plugin; File::isAbsolutePath (d.fileOrIdentifier))
+                        member->loadFailure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+                    else
+                        member->loadFailure = weak->knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
+                }
                 else
-                    member->loadFailure = weak->knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
-            }
-            else
-            {
-                const auto bySelf = member->pendingState.isEmpty();   // (no settings given: a plugin newly chosen)
+                {
+                    const auto bySelf = member->pendingState.isEmpty();   // (no settings given: a plugin newly chosen)
 
-                if (! bySelf)
-                    presets::handState (*instance, member->pendingState);   // (the plugin's own "preset changed" mark ends as saved)
+                    if (! bySelf)
+                        presets::handState (*instance, member->pendingState);   // (the plugin's own "preset changed" mark ends as saved)
 
-                member->pendingState.reset();
-                instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
-                member->pluginNode = weak->graph.addNode (std::move (instance));
-                weak->rewire (*member);
-                weak->rebuildVelocityTable (*member);
-                weak->syncDrumSettings (*member, true);   // (Superior Drummer: the member's own curves and hi-hat, whatever the settings held)
+                    member->pendingState.reset();
+                    instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
+                    member->pluginNode = weak->graph.addNode (std::move (instance));
+                    weak->rewire (*member);
+                    weak->rebuildVelocityTable (*member);
+                    weak->syncDrumSettings (*member, true);   // (Superior Drummer: the member's own curves and hi-hat, whatever the settings held)
 
-                // As it is now, with nothing changed by anybody: what Engine::keepEdited compares with before it
-                // keeps a set (Member::arrivedState). After the line above, which may write into Superior Drummer.
-                member->arrivedState.reset();
+                    // As it is now, with nothing changed by anybody: what Engine::keepEdited compares with before it
+                    // keeps a set (Member::arrivedState). After the line above, which may write into Superior Drummer.
+                    member->arrivedState.reset();
 
-                if (bySelf)
-                    if (auto* p = member->processor())
-                        p->getStateInformation (member->arrivedState);
-            }
+                    if (bySelf)
+                        if (auto* p = member->processor())
+                            p->getStateInformation (member->arrivedState);
+                }
 
-            weak->touch();
-        });
+                weak->touch();
+            });
+    };
+
+    if (restoring)
+        start();
+    else
+        Timer::callAfterDelay (60, start);
 
     touch();
 }
