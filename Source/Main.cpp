@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "StageLook.h"
 #include "DrumNotesPanel.h"
 #include "Amp.h"
 
@@ -32,6 +33,9 @@ struct BandLook final : public LookAndFeel_V4
         const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
         const auto enabled = b.isEnabled();
         const auto on = b.getToggleState();
+
+        if (pt::inTree (&b) && style != "pill" && style != "tab")   // the Studio, in the Stage's look (StageLook.h)
+            return drawPtButtonBackground (g, b, style, over, down);
 
         if (style == "gear" || style == "flat")   // nothing until the pointer is over it
         {
@@ -116,6 +120,71 @@ struct BandLook final : public LookAndFeel_V4
         g.drawRoundedRectangle (area, ui::corner, 1.0f);
     }
 
+    /** A button in the Stage's look: a dark field with a line round it and a 6 px corner; lit, white with dark words;
+        a running record red, a running play green; nav rows and flat buttons only on hover. */
+    static void drawPtButtonBackground (Graphics& g, Button& b, const String& style, bool over, bool down)
+    {
+        const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
+        const auto enabled = b.isEnabled();
+        const auto on = b.getToggleState();
+
+        if (style == "gear" || style == "flat" || style == "previous" || style == "next")
+        {
+            if (enabled && (over || down))
+            {
+                g.setColour (down ? pt::bg4 : pt::bg5);
+                g.fillRoundedRectangle (area, pt::cornerControl);
+            }
+
+            return;
+        }
+
+        if (style == "nav")
+        {
+            if (on || over)
+            {
+                g.setColour (on ? pt::bg5 : pt::bg4);
+                g.fillRoundedRectangle (area, pt::cornerControl);
+            }
+
+            if (on)
+            {
+                g.setColour (pt::text1);
+                g.fillRect (area.withWidth (2.0f).reduced (0.0f, 4.0f));
+            }
+
+            return;
+        }
+
+        if (style == "transport")
+        {
+            g.setColour (pt::bg0);
+            g.fillRoundedRectangle (area, pt::cornerControl);
+            g.setColour (over ? pt::tick : pt::line2);
+            g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+            return;
+        }
+
+        const auto active = (bool) b.getProperties()["active"];
+        auto fill = pt::bg4;
+        auto outline = pt::line2;
+
+        if (! enabled)                              { fill = pt::bg3; outline = pt::line; }
+        else if (style == "record" && active)       fill = outline = over ? pt::rec.brighter (0.1f) : pt::rec;
+        else if (style == "play" && active)         fill = outline = over ? pt::ok.brighter (0.1f) : pt::ok;
+        else if (style == "primary" || on)          fill = outline = over ? Colours::white : pt::text1;
+        else if (down)                              fill = pt::bg3;
+        else if (over)                              fill = pt::bg5;
+
+        if (style == "ghost" && ! on && ! over)
+            fill = Colours::transparentBlack;
+
+        g.setColour (fill);
+        g.fillRoundedRectangle (area, pt::cornerControl);
+        g.setColour (outline);
+        g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+    }
+
     Font getTextButtonFont (TextButton&, int) override   { return ui::strong(); }
 
     void drawButtonText (Graphics& g, TextButton& b, bool over, bool) override
@@ -182,6 +251,23 @@ struct BandLook final : public LookAndFeel_V4
         }
 
         const auto active = (bool) b.getProperties()["active"];
+        const auto inPt = pt::inTree (&b);
+
+        if (inPt && style != "tab" && style != "pill" && style != "nav" && style != "play" && style != "record")
+        {
+            // the Stage's buttons: their words in white, a lit one's dark (the words stay as written: the Studio's are
+            // sentences and names, and its widths were measured on them)
+            auto colour = (style == "primary" || on) ? pt::bg0 : style == "danger" ? Colour (ui::dangerText) : style == "flat" ? (over ? pt::text1 : pt::text2) : pt::text1;
+
+            if (! enabled)
+                colour = pt::textOff;
+
+            g.setFont (ui::strong());
+            g.setColour (colour);
+            g.drawText (b.getButtonText(), area.reduced (6, 0), Justification::centred, true);
+            return;
+        }
+
         auto colour = ui::text1;
         auto textArea = area.reduced (6, 0);
         auto justification = Justification::centred;
@@ -256,6 +342,9 @@ struct BandLook final : public LookAndFeel_V4
         const auto on = b.getToggleState();
         const auto enabled = b.isEnabled();
 
+        if (pt::inTree (&b))
+            return drawPtToggle (g, b, style, on, enabled, over, down);
+
         if (style == "pill" || style == "mute" || style == "solo" || style == "arm" || style == "live")   // a switch drawn as a button that lights up
         {
             // Mute is blue, solo yellow, record-arm red and live green wherever they appear; anything else lights neutral.
@@ -295,10 +384,62 @@ struct BandLook final : public LookAndFeel_V4
         g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (19), Justification::centredLeft, true);
     }
 
+    /** A switch in the Stage's look: lit buttons as the Stage's (mute blue, arm red, live green, others white);
+        a tick box as a 14 px box with a white line, a white check while on. */
+    static void drawPtToggle (Graphics& g, ToggleButton& b, const String& style, bool on, bool enabled, bool over, bool down)
+    {
+        if (style == "pill" || style == "mute" || style == "solo" || style == "arm" || style == "live")
+        {
+            const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
+            const auto lit = style == "mute" ? pt::mute : style == "solo" ? ui::solo : style == "arm" ? pt::rec : style == "live" ? pt::ok : pt::text1;
+            const auto litText = style == "mute" || style == "arm" ? Colours::white : pt::bg0;
+
+            g.setColour (! enabled ? pt::bg3 : on ? (over ? lit.brighter (0.12f) : lit) : down ? pt::bg3 : over ? pt::bg5 : pt::bg4);
+            g.fillRoundedRectangle (area, pt::cornerControl);
+            g.setColour (on && enabled ? lit : pt::line2);
+            g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+
+            const auto letter = b.getWidth() <= 26;
+            g.setColour (! enabled ? pt::textOff : on ? litText : over ? pt::text1 : pt::text2);
+            g.setFont (letter ? ui::font (11.0f, ui::Weight::bold) : ui::strong());
+            g.drawText (style == "live" ? String (on ? "Live" : "Standby") : letter ? b.getButtonText().substring (0, 1).toUpperCase() : b.getButtonText(),
+                        b.getLocalBounds(), Justification::centred);
+            return;
+        }
+
+        const auto box = Rectangle<float> (0.5f, ((float) b.getHeight() - 14.0f) * 0.5f, 14.0f, 14.0f);
+        g.setColour (on && enabled ? pt::text1 : pt::bg0);
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (! enabled ? pt::line : on ? pt::text1 : over ? pt::text2 : pt::text3);
+        g.drawRoundedRectangle (box, 3.0f, 1.5f);
+
+        if (on)
+            pt::drawIcon (g, pt::Icon::check, box.reduced (2.0f), enabled ? pt::bg0 : pt::textOff, 2.4f);
+
+        g.setColour (enabled ? pt::text1 : pt::textOff);
+        g.setFont (ui::body());
+        g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (21), Justification::centredLeft, true);
+    }
+
     //==============================================================================
     void drawComboBox (Graphics& g, int width, int height, bool, int, int, int, int, ComboBox& box) override
     {
         const auto area = Rectangle<float> (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f);
+
+        if (pt::inTree (&box))   // the Stage's look: a dark field, a line round it, a chevron
+        {
+            g.setColour (! box.isEnabled() ? pt::bg3 : box.isMouseOver (true) ? pt::bg5 : pt::bg4);
+            g.fillRoundedRectangle (area, pt::cornerControl);
+
+            if (box.isEnabled())
+            {
+                g.setColour (box.isPopupActive() ? pt::text1 : pt::line2);
+                g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+                pt::drawIcon (g, pt::Icon::chevronDown, Rectangle<float> ((float) width - 18.0f, 0.0f, 12.0f, (float) height), pt::text2, 2.0f);
+            }
+
+            return;
+        }
 
         // A menu with nothing to choose is drawn as a plain read-out, so it looks unavailable rather than broken.
         if (! box.isEnabled())
@@ -337,8 +478,9 @@ struct BandLook final : public LookAndFeel_V4
     void drawLabel (Graphics& g, Label& label) override
     {
         const auto area = label.getLocalBounds().toFloat().reduced (0.5f);
+        const auto corner = pt::inTree (&label) ? pt::cornerControl : ui::corner;
         g.setColour (label.findColour (Label::backgroundColourId));
-        g.fillRoundedRectangle (area, ui::corner);
+        g.fillRoundedRectangle (area, corner);
 
         if (! label.isBeingEdited())
         {
@@ -356,13 +498,13 @@ struct BandLook final : public LookAndFeel_V4
             g.setColour (label.findColour (Label::outlineColourId));
         }
 
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
+        g.drawRoundedRectangle (area, corner, 1.0f);
     }
 
     void fillTextEditorBackground (Graphics& g, int width, int height, TextEditor& editor) override
     {
         g.setColour (editor.findColour (TextEditor::backgroundColourId));
-        g.fillRoundedRectangle (0.0f, 0.0f, (float) width, (float) height, ui::corner);
+        g.fillRoundedRectangle (0.0f, 0.0f, (float) width, (float) height, pt::inTree (&editor) ? pt::cornerControl : ui::corner);
     }
 
     void drawTextEditorOutline (Graphics& g, int width, int height, TextEditor& editor) override
@@ -372,7 +514,7 @@ struct BandLook final : public LookAndFeel_V4
 
         const auto focused = editor.hasKeyboardFocus (true) && ! editor.isReadOnly();
         g.setColour (editor.findColour (focused ? TextEditor::focusedOutlineColourId : TextEditor::outlineColourId));
-        g.drawRoundedRectangle (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f, ui::corner, 1.0f);
+        g.drawRoundedRectangle (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f, pt::inTree (&editor) ? pt::cornerControl : ui::corner, 1.0f);
     }
 
     //==============================================================================
@@ -407,6 +549,26 @@ struct BandLook final : public LookAndFeel_V4
 
         const auto enabled = slider.isEnabled();
         const auto active = slider.isMouseOverOrDragging();
+
+        if (pt::inTree (&slider))   // the Stage's look: a black slot, the travel to the cap in white, the lit white cap
+        {
+            const auto horizontal = style == Slider::LinearHorizontal;
+            const auto c = horizontal ? std::floor ((float) y + (float) height * 0.5f) : std::floor ((float) x + (float) width * 0.5f);
+            const auto slot = horizontal ? Rectangle<float> ((float) x - 4.0f, c - 2.0f, (float) width + 8.0f, 4.0f)
+                                         : Rectangle<float> (c - 2.0f, (float) y - 5.0f, 4.0f, (float) height + 10.0f);
+            g.setColour (pt::faderSlot);
+            g.fillRoundedRectangle (slot, 2.0f);
+
+            if (enabled)
+            {
+                g.setColour (pt::text3);
+                g.fillRoundedRectangle (horizontal ? slot.withRight (sliderPos) : slot.withTop (sliderPos), 2.0f);
+            }
+
+            pt::drawFaderCap (g, horizontal ? Rectangle<float> (8.0f, 16.0f).withCentre ({ std::floor (sliderPos) + 0.5f, c })
+                                            : Rectangle<float> (20.0f, 8.0f).withCentre ({ c, std::floor (sliderPos) + 0.5f }), active, enabled);
+            return;
+        }
 
         // A flat slot and a small cap; nothing is filled in under the cap.
         if (style == Slider::LinearHorizontal)

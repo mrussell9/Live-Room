@@ -29,6 +29,8 @@ const Colour ok   { 0xff3fd26b };
 const Colour rec  { 0xffff3b30 };
 const Colour mute { 0xff4c8dff };
 const Colour warn { 0xffff9f2e };
+// a stretch of time or a band of things chosen (the Studio): white, faint; its edge is a 1 px text1 line
+const Colour selFill { 0x1af2f2f2 };
 // meters
 const Colour meterWell { 0xff0a0a0a };
 const Colour meter     { 0xffe9e9e9 };
@@ -397,6 +399,19 @@ inline Icon iconForEffect (const PluginDescription& d)
     if (has ({ "eq", "equal", "filter", "tone" }))                       return Icon::eq;
     if (has ({ "drive", "dist", "fuzz", "boost", "sat" }))               return Icon::drive;
     return Icon::effect;
+}
+
+/** A component tree drawn in this look by the app's LookAndFeel (BandLook, Main.cpp): its JUCE buttons, switches, menus,
+    fields and sliders (the Studio, 2026-12-17: "the same new style as the stage"). Set on the tree's top; read going up. */
+inline const Identifier treeId { "ptLook" };
+inline void markTree (Component& c)   { c.getProperties().set (treeId, true); }
+inline bool inTree (const Component* c)
+{
+    for (; c != nullptr; c = c->getParentComponent())
+        if (c->getProperties()[treeId])
+            return true;
+
+    return false;
 }
 
 /** While a pt strip is painting, ChannelStrip and ui::drawMeter draw in this look (set by ChannelStrip::paint when its
