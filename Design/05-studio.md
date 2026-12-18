@@ -868,3 +868,33 @@ Revision 2c: all answered. Each question keeps its recommendation and the owner'
 10. **Click in the upper half of an empty lane moves the playhead** (today double-click). **Recommended:** keep, as Pro Tools and Logic do. **Decided (owner, 2026-12-13):** keep.
 11. **Armed is a red R.** **Recommended:** keep the red R and the red Record label "n tracks"; the row turns red only while recording. **Decided (owner, 2026-12-13):** keep.
 12. **Header width 268 px.** With pan gone, 268 gives the level fader its length. **Recommended:** keep 268. **Decided (owner, 2026-12-13):** keep 268.
+
+---
+
+## Revision S1 (2026-12-17): the Stage's treatment, mock-up
+
+The owner, after the Studio's restyle: "Should the Studio's layout get the same treatment as the Stage, with simpler mixer strips, fewer words and less empty space?" "Mock it up." Mock-up only, nothing built: `Design/mockups/studio-simple.html` (review bar: screen, window size; hover anything for its tip). Pictures at 2x, all looked at: `Design/mockups/img/studio-simple-arrange.png`, `-mixer.png`, `-chain.png`, `-source.png`, `-editor.png`, `-empty.png` (1440 x 900), `-mixer-1240x760.png`. The arrange stays a real timeline (rulers, markers, loop, clips, waveforms, snap, zoom, tools).
+
+**What moved**
+- **Top bar** (the shell) now holds the transport: go to start, stop, play, **Record take · Band**, one counter (bars, time, tempo, 4/4); the time hides below 1400 wide. "Not recorded" and the Output master (meter, dB) at the right. The engine status ("Audio interface · 48 kHz · 5.8 ms") and the gear go to the footer, as on the Stage; "Not recording" goes (the Record button and the clock show recording).
+- **Toolbar**: icons with hover tips for loop, punch, click, pointer, split, snap, follow, zoom, the three panels; words kept only where a value is shown (song tabs, **1 bar** count-in, **1/4** grid) and on **Export**.
+- **Track header** (268 wide, 240 below 1400): colour stripe, player icon, NAME and player; arm (grey dot, red when armed), mute (speaker icon, as the Stage's mute node), S; a thin meter. Row 2 is a **mini chain**: WET / DRY / MIDI as plain text → the effects' icons in one block (dashed + if none) → a ring when it sends → arrow on to the Song master. A click on it opens the Effects tab on that track. Level is a thin line along the header's foot (drag; value in the tip and while dragging). Status only when wrong, one word after the chain (**SILENT** with its reason in the tip). The "Mason · wet" kind line and the warning sentence go to tips.
+- **Song mixer**: strips share the width evenly (a grid: tracks get equal columns, the bus and the Song master fixed at the right after a line), so there is no empty middle. Each strip: colour bar, icon, name, player; a drawn chain (source → effect blocks → send knob → output) replaces the WET / EFFECTS / SENDS / OUTPUT text rows; then the fader with scale and meter on the left, pan knob, mute, solo and the dB value on the right.
+- **Effects tab = the track's chain**, left to right like the Stage: the recording (Wet · take 3, Yash · In 3) → each effect (light, icon, word, plugin) → **+** → Send → Level · pan → Output. The chosen block joins the panel under it. An effect's panel: on switch, name, move earlier / later, bigger, own window, remove, then the plugin's own view. The recording's panel: take and Take lanes; Hear **Wet | Dry**; where it came from with Open on the Stage (the inspector's content).
+- **Editor**: the same tool bar look (snap, grid, Quantise, strength, lanes); left column name, Silent, and the typed note fields in two columns; keyboard; velocity lane under a label.
+- **Empty song**: one big record button, **Record take**, "The whole band, in one press.", one card per player (icon, name, green dot and instrument, what is kept: "Wet · Dry", "Wet · MIDI"; or orange "No plugin" with **Fix on the Stage**); click, count-in and tempo under it; **+ Track** small at the bottom right for anyone who wants tracks by hand. The explaining sentence moves to the footer's help line.
+
+**Behind a click or hover**
+- Take lanes, automation and **▸ Dry** show on the selected or hovered header only (and stay in the right-click menu and keys).
+- Pan, sends and output in the header: the mixer strip or the chain. Inspector and browser keep their keys (I, B) and toolbar icons.
+- The limiter switch (Lim): a click on the Output master value. Effect names: the tip and the Effects tab.
+
+**Backed by**: everything drawn is built or backed in the status tables above and in `06-studio-lower.md` (pan, M/S, faders, meters, clip light, sends at any level, output menu, effects on/off/move/remove/own window, Hear dry/wet, take lanes, typed note fields, quantise, band-take not-recorded list). Folders and their strips are unchanged and not drawn.
+
+**Would need engine work**
+- Effect icons by kind (Delay, Reverb, EQ, Compressor): the plugin's category must be read when it is added (VST3 category; for AU, a lookup by name or none). Until then a plain plugin icon and the plugin's name. (plugin-host, small.)
+- The send knob on a strip edits the first send only; a strip with two or more sends shows a count and opens the Send block. (view only, studio-features.)
+
+**Glossary proposals** (not yet in `docs/glossary.md`): **Silent** (a track's one-word status when its MIDI plays through no plugin); **Send** as a block label (the glossary has "send" only in Studio help); **ALL** / **IN** as the source words on the Song master and a bus.
+
+**For the beginner-advocate**: (1) Is the header's mini chain read as "what happens to this track", and found as clickable? (2) Mute as a speaker icon next to a lettered S: clear, or should solo get an icon too? (3) Is the thin level line under the header found without a number? (4) The empty song: does a first-time musician press the big button, and is "Fix on the Stage" enough for Ana?
