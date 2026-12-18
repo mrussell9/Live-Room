@@ -74,8 +74,8 @@ try:
     e = empty()
     say('   empty: %s' % {k: e.get(k) for k in ('title', 'button', 'willRecord', 'leftOut', 'reasons', 'plan', 'newTrack', 'saved')})
     check('the view shows the empty song', frame().get('empty') is True and e.get('visible') is True)
-    check('"Nothing recorded in this song yet" and its sentence',
-          e.get('title') == 'Nothing recorded in this song yet' and 'Record take records the whole band in one press' in e.get('sentence', ''))
+    check('"Record take" and its line (Revision S1)',
+          e.get('title') == 'Record take' and e.get('sentence') == 'The whole band, in one press.', (e.get('title'), e.get('sentence')))
     check('one button: "Record take · Band"', e.get('button') == 'Record take' + DOT + 'Band' and e.get('buttonShown') is True, e.get('button'))
     will = e.get('willRecord') or []
     check('"Will record:" lists the players with an input (Mason, Yash, John...)',
@@ -85,9 +85,13 @@ try:
     check('the sign says how many are left out, one reason each (%s)' % e.get('leftOut'),
           e.get('leftOut') == '%d not recorded' % len(reasons) and len(reasons) >= 1, (e.get('leftOut'), reasons))
     check('Lee\'s reason: "Lee\'s ...: no input chosen"', any(r.startswith("Lee's ") and r.endswith(': no input chosen') for r in reasons), reasons)
-    check('Choose on the Stage is beside it', e.get('stageButton') is True and e.get('stageRect'))
+    cards = e.get('cards') or []
+    lee = [c for c in cards if c['player'] == 'Lee']
+    check('a card per instrument; Lee\'s says why and offers "Fix on the Stage"', len(cards) >= 4 and lee and lee[0]['why'] and lee[0]['fixRect'], [(c['player'], c['instrument'], c['why'], c['kept']) for c in cards])
+    check('a card that records says what is kept ("Wet · Dry" or "Wet · MIDI")', all(c['kept'] in ('Wet' + DOT + 'Dry', 'Wet' + DOT + 'MIDI') for c in cards if not c['why']), [c['kept'] for c in cards])
+    check('the click and the count-in are under the cards', e.get('clickRect') and e.get('countInRect') and e.get('countIn') == '1 bar', (e.get('clickRect'), e.get('countIn')))
     check('"Click on · 1 bar count-in · 120 bpm · Space stops"', e.get('plan') == DOT.join(['Click on', '1 bar count-in', '120 bpm', 'Space stops']), e.get('plan'))
-    check('no New track... before the first take', e.get('newTrack') is False and e.get('recorded') is False)
+    check('+ Track from the start (Revision S1), nothing recorded yet', e.get('newTrack') is True and e.get('recorded') is False)
     check('"Not saved yet: your first take saves the song." exactly while the song has no folder',
           e.get('notSavedWords') == ('' if e.get('saved') else 'Not saved yet: your first take saves the song.'))
     run('shot %s/empty-1440.png' % SHOTS)
@@ -104,7 +108,8 @@ try:
     f = frame()
     lanes = f.get('lanes') or {}
     inside = lambda r: r and lanes and r[0] >= 0 and r[0] + r[2] <= 1240 and r[1] + r[3] <= 660
-    check('at 1240 x 660 the button and Choose on the Stage are inside the window', inside(e.get('recordRect')) and inside(e.get('stageRect')), (e.get('recordRect'), e.get('stageRect'), lanes))
+    fixes = [c['fixRect'] for c in (e.get('cards') or []) if c.get('fixRect')]
+    check('at 1240 x 660 the button and every "Fix on the Stage" are inside the window', inside(e.get('recordRect')) and fixes and all(inside(r) for r in fixes), (e.get('recordRect'), fixes, lanes))
     run('shot %s/empty-1240.png' % SHOTS)
     run('size 1440 900', 'wait 800')
 

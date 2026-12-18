@@ -52,14 +52,43 @@ public:
     void paint (Graphics&) override;
     void paintOverChildren (Graphics&) override;
     void visibilityChanged() override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+    void mouseUp (const MouseEvent&) override;
 
 private:
     struct Player { String label; Colour colour; Rectangle<int> area; };
 
+    /** Revision S1: a card per instrument that will play: its colour, icon, PLAYER, a light and the instrument, then what
+        a take keeps of it ("Wet · Dry", "Wet · MIDI") or, when it will not be recorded, why and "Fix on the Stage". */
+    struct Card
+    {
+        int memberId = 0;
+        String player, instrument, kept, why;
+        Colour colour;
+        pt::Icon icon = pt::Icon::wave;
+        bool problem = false;
+        Rectangle<int> area, link;
+    };
+
+    /** The big round Record take button (its words under it are drawn by the view). */
+    struct RoundRecord final : public Button
+    {
+        RoundRecord() : Button ("Record take")   { setWantsKeyboardFocus (false); setMouseClickGrabsKeyboardFocus (false); }
+        String label;
+        bool nobodyShown = false;
+        void paintButton (Graphics&, bool over, bool down) override;
+    };
+
     Arrange& a;
-    IconButton recordButton { "Record take", icons::record() },
-               stageButton { "Choose on the Stage", {} },
-               newTrackButton { "New track", {} };
+    RoundRecord recordButton;
+    IconButton stageButton { "Choose on the Stage", {} },
+               newTrackButton { "New track", {} },
+               clickButton { "Click", icons::metronome(), "The click while recording. K" },
+               countInButton { "Count-in", {}, "Bars of click before recording starts. Click to choose" };
+    std::vector<Card> cards;
+    Rectangle<int> tempoArea;
+    int overLink = -1;
     String shown { "?" };
     bool nobody = false, saved = false, recorded = false;
     String title, sentence, leftOutSign, plan;
