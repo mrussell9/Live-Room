@@ -76,8 +76,8 @@ String signedDb (float db, int places = 1)
 }
 
 //==============================================================================
-/*  The pictures: page.json and the images beside it, read when first wanted. Plates are large (2240 x 1136), so only
-    the last few are kept decoded. */
+/*  The pictures: page.json and the images beside it, read when first wanted. Plates are large (an amp plate 4480 x 3600
+    pixels: twice its table's 2240 x 1800, its "pixels"), so only the last few are kept decoded. */
 class Art
 {
 public:
@@ -88,6 +88,15 @@ public:
     var knobStyle (const String& style) const   { return table["knobs"][Identifier (style)]; }
     var small (const String& key) const   { return table["small"][Identifier (key)]; }
     var board() const                     { return table["board"]; }   // (the Pedals page's board: Design/07 A17, 5d 10)
+
+    /** How many image pixels a plate pixel is in a plate's or knob strip's pictures: its "pixels" (2 for the amp and cab
+        plates, 2.5 for the amp's knob strips, so they are sharp on a Retina screen), 1 where it has none. The table's
+        positions and sizes are always in plate pixels. */
+    static float pixels (const var& rec)
+    {
+        const auto p = (double) rec.getProperty ("pixels", 1.0);
+        return p > 0.0 ? (float) p : 1.0f;
+    }
 
     Image image (const String& file)
     {
@@ -103,24 +112,8 @@ public:
                 return hit.second;
             }
 
-        auto loaded = ImageFileFormat::loadFrom (folder.getChildFile (file));
-
-        if (loaded.isValid() && loaded.getFormat() != Image::ARGB)
-            loaded = loaded.convertedToFormat (Image::ARGB);
-
-        kept.add ({ file, loaded });
-
-        int64 bytes = 0;
-
-        for (int i = kept.size(); --i >= 0;)
-        {
-            const auto& im = kept.getReference (i).second;
-            bytes += (int64) im.getWidth() * im.getHeight() * 4;
-
-            if (bytes > 120 * 1024 * 1024)   // (about ten plates)
-                kept.remove (i);
-        }
-
+        auto loaded = load (file);
+        keep (file, loaded);
         return loaded;
     }
 
@@ -152,7 +145,7 @@ public:
                 }
         }
 
-        kept.add ({ key, im });
+        keep (key, im);
         return im;
     }
 
@@ -166,7 +159,8 @@ public:
             if (k.first == key)
                 return k.second;
 
-        const auto rgb = image (file), a = image (alpha);
+        // (the picture and its alpha are read for this and let go: only the cut-out is kept)
+        const auto rgb = load (file), a = load (alpha);
 
         if (! rgb.isValid() || ! a.isValid() || rgb.getBounds() != a.getBounds())
             return feather > 0 ? feathered (file, feather) : rgb;
@@ -189,7 +183,7 @@ public:
                 }
         }
 
-        kept.add ({ key, im });
+        keep (key, im);
         return im;
     }
 
@@ -202,6 +196,32 @@ private:
 
         if (folder != File())
             table = JSON::parse (folder.getChildFile ("page.json"));
+    }
+
+    Image load (const String& file) const
+    {
+        auto loaded = ImageFileFormat::loadFrom (folder.getChildFile (file));
+
+        if (loaded.isValid() && loaded.getFormat() != Image::ARGB)
+            loaded = loaded.convertedToFormat (Image::ARGB);
+
+        return loaded;
+    }
+
+    /** Kept, newest last; the oldest go once all of them pass about three cut-out amp plates (the newest always stays). */
+    void keep (const String& key, const Image& im)
+    {
+        kept.add ({ key, im });
+        int64 bytes = 0;
+
+        for (int i = kept.size(); --i >= 0;)
+        {
+            const auto& k = kept.getReference (i).second;
+            bytes += (int64) k.getWidth() * k.getHeight() * 4;
+
+            if (bytes > 200 * 1024 * 1024 && i < kept.size() - 1)
+                kept.remove (i);
+        }
     }
 
     var table;
@@ -1210,6 +1230,7 @@ public:
     Image film;
     Point<float> frameCentre { 56.0f, 56.0f };
     float frameScale = 0.5f;
+    float filmPixels = 1.0f;   // (image pixels per plate pixel in the film: Art::pixels)
     float dimmed = 1.0f, lastDim = 1.0f;
     bool bipolar = false;
     Colour ground = fallbackGround;
@@ -1231,7 +1252,7 @@ void Knob::paint (Graphics& g)
     {
         const auto frame = jlimit (0, film.getHeight() / film.getWidth() - 1, roundToInt (value() * 10.0f));
         const auto fw = (float) film.getWidth();
-        const auto size = fw * frameScale;
+        const auto size = fw / filmPixels * frameScale;
         g.setOpacity (dimmed);
         g.setImageResamplingQuality (Graphics::highResamplingQuality);
         // (the knob stands centred on the frame as seen; placeKnobs put its foot, the table's centre, where it belongs)
@@ -5455,7 +5476,7 @@ void Page::layoutBoard()
         const auto style = Art::get().knobStyle (spot.art.cap);
         const auto film = Art::get().image (style["file"].toString());
         const auto foot = board::pointOf (style["centre"]);
-        const auto fw = (float) film.getWidth();
+        const auto fw = (float) film.getWidth() / Art::pixels (style);
         const auto centre = board::pointOf (L["knobs"][at]["centre"]) + Point<float> ((float) spot.art.dx(), 0.0f);
         const auto c = placed.toPage (centre) - (foot - Point<float> (fw * 0.5f, fw * 0.5f)) * s;
         const auto d = roundToInt (jmax (28.0f, (float) (double) L["knobs"][at]["radius"] * s * 2.6f));
@@ -5463,6 +5484,7 @@ void Page::layoutBoard()
         k->film = film;
         k->frameCentre = foot;
         k->frameScale = s;
+        k->filmPixels = Art::pixels (style);
         k->dimmed = spot.noRoom ? 0.4f : 1.0f;
         k->ground = edges.average;
         k->setVisible (k->param != nullptr && i != dragFrom);
@@ -6329,7 +6351,7 @@ void Page::layout()
             // (the table gives the knob's foot; the strip's frames say where the foot is in a frame, so the knob as seen,
             //  the frame's middle, may stand above it: the Pedals page's camera looks at the pedal from in front)
             const auto foot = centreOf (style);
-            const auto fw = (float) film (style).getWidth();
+            const auto fw = (float) film (style).getWidth() / Art::pixels (art.knobStyle (style));
             const auto c = fw > 0 ? placed.toPage (t["centre"]) - (foot - Point<float> (fw * 0.5f, fw * 0.5f)) * placed.scale
                                   : placed.toPage (t["centre"]);
             const auto r = (float) (double) t["radius"] * placed.scale;
@@ -6338,6 +6360,7 @@ void Page::layout()
             k->film = film (style);
             k->frameCentre = centreOf (style);
             k->frameScale = placed.scale;
+            k->filmPixels = Art::pixels (art.knobStyle (style));
             k->dimmed = dim;
             k->ground = edges.average;
         }
@@ -6569,7 +6592,8 @@ void Page::compose()
         Graphics lg (layer);
         lg.setImageResamplingQuality (Graphics::highResamplingQuality);
         const auto src = placed.box;
-        lg.drawImage (image, 0, 0, layer.getWidth(), layer.getHeight(), roundToInt (src.getX()), roundToInt (src.getY()), roundToInt (src.getWidth()), roundToInt (src.getHeight()));
+        const auto ip = pedalsFill() ? 1.0f : Art::pixels (plate);   // (the picture's pixels per plate pixel)
+        lg.drawImage (image, 0, 0, layer.getWidth(), layer.getHeight(), roundToInt (src.getX() * ip), roundToInt (src.getY() * ip), roundToInt (src.getWidth() * ip), roundToInt (src.getHeight() * ip));
         base = layer.createCopy();   // (the plate alone: what the layers below add to it is kept, wall or not)
 
         const auto over = [&] (const String& file, const String& alpha, const var& at, const var& size, bool feather)
@@ -6587,42 +6611,17 @@ void Page::compose()
             lg.drawImage (im, Rectangle<float> (x, y, w, h));
         };
 
+        /*  The head's toggle (the owner, 2026-12-17): its own small picture for each position, the lever up (on) or down
+            (off), the panel round it fading into the plate (art/amp_page.py job_lever). Laid before the lamp, whose lit
+            picture reaches over the toggle's edge. */
+        if (onAmp() && plate["lever"].isObject())
+        {
+            const auto lever = plate["lever"][ampOff() ? "down" : "up"];
+            over (lever["file"].toString(), {}, lever["at"], lever["size"], false);
+        }
+
         if (lampLit())   // (lit when the amp plays: switched on, with a sound. Dark with no sound, A16, and when switched off)
             over (plate["on"]["file"].toString(), {}, plate["on"]["at"], plate["on"]["size"], false);
-
-        /*  The head's toggle, switched off. The plates were rendered with the lever up, and there is no second
-            picture: the lever is turned down by drawing the plate's own toggle upside down over itself, a round
-            piece about the nut's middle whose edge fades into the panel (brushed metal, the same above and below).
-            Nothing is stretched and nothing is drawn by hand. */
-        if (onAmp() && ampOff())
-            if (const auto at = switchAt (plate); at.isArray())
-            {
-                constexpr int half = 46;                   // plate pixels: the lever's tip is 35 from the nut's middle
-                constexpr float whole = 37.0f, gone = 45.0f;   // the piece is whole to here, and gone by here
-                const auto cx = roundToInt ((double) at[0]), cy = roundToInt ((double) at[1]);
-                const Rectangle<int> from (cx - half, cy - half, half * 2, half * 2);
-
-                if (image.getBounds().contains (from))
-                {
-                    Image piece (Image::ARGB, half * 2, half * 2, true);
-                    {
-                        const Image::BitmapData source (image, from.getX(), from.getY(), half * 2, half * 2);   // (read only)
-                        Image::BitmapData into (piece, Image::BitmapData::writeOnly);
-
-                        for (int y = 0; y < half * 2; ++y)
-                            for (int x = 0; x < half * 2; ++x)
-                            {
-                                const auto d = std::hypot ((float) x + 0.5f - (float) half, (float) y + 0.5f - (float) half);
-                                const auto t = jlimit (0.0f, 1.0f, (gone - d) / (gone - whole));
-                                into.setPixelColour (x, y, source.getPixelColour (x, half * 2 - 1 - y).withMultipliedAlpha (t * t * (3.0f - 2.0f * t)));
-                            }
-                    }
-
-                    const auto sx = (float) layer.getWidth() / src.getWidth(), sy = (float) layer.getHeight() / src.getHeight();
-                    lg.drawImage (piece, Rectangle<float> (((float) from.getX() - src.getX()) * sx, ((float) from.getY() - src.getY()) * sy,
-                                                           (float) from.getWidth() * sx, (float) from.getHeight() * sy));
-                }
-            }
 
         // The head switched off: drawn a little toward the ground, down to where it stands on the cab (the plate's
         // `cabTop`, with a few rows to cross over in); the cab keeps its full strength.
@@ -6728,7 +6727,9 @@ void Page::paint (Graphics& g)
     // the knob names on the gear, in the panel's print colour (dark on a light panel, light on a dark one)
     auto& art = Art::get();
     const auto plate = art.plate (plateKey());
-    const auto image = art.image (plate["file"].toString());
+    const auto image = plate["alpha"].toString().isNotEmpty() ? art.cutout (plate["file"].toString(), plate["alpha"].toString())
+                                                               : art.image (plate["file"].toString());
+    const auto ip = Art::pixels (plate);
 
     for (auto* knobs : { &ampKnobs })
         for (auto* k : *knobs)
@@ -6740,7 +6741,7 @@ void Page::paint (Graphics& g)
 
                 if (image.isValid())
                 {
-                    const auto p = placed.box.getTopLeft() + (Point<float> (c.x, c.y + r * 1.9f) - placed.origin) / placed.scale;
+                    const auto p = (placed.box.getTopLeft() + (Point<float> (c.x, c.y + r * 1.9f) - placed.origin) / placed.scale) * ip;
                     const auto px = image.getPixelAt (jlimit (0, image.getWidth() - 1, roundToInt (p.x)), jlimit (0, image.getHeight() - 1, roundToInt (p.y)));
                     ink = px.getPerceivedBrightness() > 0.42f ? Colour (0xff1d1a16) : Colour (0xffeee3cf);
                 }

@@ -42,7 +42,14 @@ group, pbr, scene = RS["group"], RS["pbr"], bpy.context.scene
 MM = 0.001
 W, H = 2240, 1136                                   # a plate: 1120 x 568 points at 2x (A16)
 SAMPLES = int(os.environ.get("PAGE_SAMPLES", "256"))
-SCALE = float(os.environ.get("PAGE_SCALE", "1"))   # under 1: a quick look at a smaller size
+SCALE = float(os.environ.get("PAGE_SCALE", "1"))   # under 1: a quick look at a smaller size; 2 (plates), 2.5 (knob strips): Retina
+# PAGE_CUT=1 (the owner, 2026-12-17: the page is the Stage's charcoal, "a red tint around the buttons and on/off switch",
+# "very low res"): the gear alone on a transparent ground (no wall, no floor seen; they still bounce and are seen in the
+# chrome, neutral grey), every light white (no warm pool), the jewel neutral dark glass, amber when lit; the head's toggle
+# also rendered down (a layer per position); a cab plate is its old 2240 view only. Shipped by art/amp_page_ship.py.
+CUT = os.environ.get("PAGE_CUT", "") == "1"
+JEWEL_OFF, JEWEL_ON = (.30, .30, .30), (1.0, .40, .03)      # (CUT) the jewel's glass unlit and lit; the bulb behind it
+BULB_ON = (1.0, .62, .28)
 
 
 def band_app_running():
@@ -156,12 +163,18 @@ def finish():
 def special_materials():
     """Made before the parts that use them: the jewel's faceted glass and the lamp behind it, a sharper chrome."""
     if "amp2_page_jewel_glass" not in bpy.data.materials:
-        m = pbr("amp2_page_jewel_glass", (1.0, .16, .05), rough=.04)
+        m = pbr("amp2_page_jewel_glass", JEWEL_OFF if CUT else (1.0, .16, .05), rough=.04)
         b = m.node_tree.nodes["Principled BSDF"]
         b.inputs["Transmission"].default_value, b.inputs["IOR"].default_value = 1.0, 1.55
-        m2 = pbr("amp2_page_bulb", (1.0, .55, .25), rough=.3)
-        m2.node_tree.nodes["Principled BSDF"].inputs["Emission"].default_value = (1.0, .42, .12, 1)
+        m2 = pbr("amp2_page_bulb", (.42, .41, .40) if CUT else (1.0, .55, .25), rough=.3)   # (CUT: a clear bulb, grey unlit)
+        m2.node_tree.nodes["Principled BSDF"].inputs["Emission"].default_value = (*BULB_ON, 1) if CUT else (1.0, .42, .12, 1)
         pbr("amp2_page_bulb_socket", (.02, .02, .02), rough=.4, metallic=.6)
+    if CUT:   # (the materials may have been made already from the plain table, by the frame's first build: set them here)
+        b = bpy.data.materials["amp2_page_jewel_glass"].node_tree.nodes["Principled BSDF"]
+        b.inputs["Base Color"].default_value, b.inputs["Roughness"].default_value = (*JEWEL_OFF, 1), .04
+        b.inputs["Transmission"].default_value, b.inputs["IOR"].default_value = 1.0, 1.55
+        b = bpy.data.materials["amp2_page_bulb"].node_tree.nodes["Principled BSDF"]
+        b.inputs["Base Color"].default_value, b.inputs["Emission"].default_value = (.42, .41, .40, 1), (*BULB_ON, 1)
     return bpy.data.materials["amp2_page_bulb"]
 
 
@@ -527,8 +540,11 @@ def stage(floor_light=1.0):
     link(br.outputs["Fac"], inv.inputs[1])
     link(inv.outputs[0], bump.inputs["Height"])
     link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    if CUT:                                             # (neutral grey boards: they bounce onto the gear and show in its chrome)
+        for nm, v in (("Color1", .060), ("Color2", .045), ("Mortar", .008)):
+            br.inputs[nm].default_value = (v * floor_light, v * floor_light, v * floor_light, 1)
     RS["box"]((8, 12, .02), (0, -3.0, -.01), m=floor, name="stage_floor")
-    wall = pbr("page_wall", WALL, rough=.95)
+    wall = pbr("page_wall", (.003, .003, .003) if CUT else WALL, rough=.95)
     wall.node_tree.nodes["Principled BSDF"].inputs["Specular Tint"].default_value = WALL_TINT
     RS["box"]((8, .05, 4), (0, 2.6, 2.0), m=wall, name="stage_back")
     card = pbr("page_card", (0, 0, 0), emission=(.97, .96, .95), strength=.07)
@@ -536,14 +552,17 @@ def stage(floor_light=1.0):
     o.visible_camera = False
     w = bpy.data.worlds.new("page")
     w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs["Color"].default_value = (.003, .0027, .0024, 1)
+    w.node_tree.nodes["Background"].inputs["Color"].default_value = (.0027, .0027, .0027, 1) if CUT else (.003, .0027, .0024, 1)
     scene.world = w
+    if CUT:
+        for n in ("stage_floor", "stage_back"):
+            bpy.data.objects[n].visible_camera = False
 
 
 def area(name, loc, aim, watts, size, kelvin, spread=None):
     d = bpy.data.lights.new(name, "AREA")
     d.energy, d.size = watts, size
-    d.color = kelvin_rgb(kelvin)
+    d.color = (1.0, 1.0, 1.0) if CUT else kelvin_rgb(kelvin)
     if spread:
         d.spread = radians(spread)
     o = bpy.data.objects.new(name, d)
@@ -566,6 +585,8 @@ def lights(target, size, key=1.0, key_at=(-1.7, -1.8, 1.7), key_size=.9, pool=1.
     "look kinda gold"); only the pool, which falls on the wall, stays warm."""
     t = Vector(target)
     s = max(size, .5)
+    if CUT:
+        pool = 0.0
     area("key", t + Vector(key_at) * s * 1.6, t, 300 * key * s * s, key_size * s, 5000)
     area("fill", t + Vector((2.0, -1.6, .2)) * s * 1.6, t, 22 * s * s, 2.0 * s, 6500)
     for sx in (-1, 1):
@@ -611,7 +632,7 @@ def setup_render():
     scene.view_settings.view_transform, scene.view_settings.look = "Filmic", "Medium High Contrast"
     scene.view_settings.exposure = EXPOSURE[0]
     r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.color_depth = "PNG", "RGBA", "8"
-    r.film_transparent = False
+    r.film_transparent = CUT
     prefs = bpy.context.preferences.addons["cycles"].preferences
     prefs.compute_device_type = "METAL"
     prefs.get_devices()
@@ -774,9 +795,16 @@ def job_amp(look, kind):
     bsdf.inputs["Emission Strength"].default_value = 0.0
     times["plate"] = render(os.path.join(d, "plate.png"))
     lb = box_of(lamp, 80)
-    bsdf.inputs["Emission Strength"].default_value = 60.0
+    glass = bpy.data.materials["amp2_page_jewel_glass"].node_tree.nodes["Principled BSDF"].inputs["Base Color"]
+    if CUT:
+        glass.default_value = (*JEWEL_ON, 1)
+    bsdf.inputs["Emission Strength"].default_value = 30.0 if CUT else 60.0
     times["on"] = render(os.path.join(d, "on.png"), lb, bloom=True, soft=True)
+    bsdf.inputs["Emission Strength"].default_value = 0.0
+    if CUT:
+        glass.default_value = (*JEWEL_OFF, 1)
     head_obj = [o for o in bpy.data.objects if o.name.startswith("head_on")][0]
+    lever_layers = job_lever(d, name, head_obj, hd, times) if CUT else None
     rec = dict(file=name + "/plate.png", size=[W, H], head=look, cab=kind, cabTop=round(cab_top_row(c), 1),
                knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R[style], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1))
                       for n, k in zip(("Gain", "Bass", "Middle", "Treble", "Presence", "Volume"), knobs)],
@@ -784,6 +812,12 @@ def job_amp(look, kind):
                jack=px(head_obj.matrix_world @ Vector((JACK_X, hd["y"], hd["zc"]))),
                # (the toggle's nut, its middle: the page turns the amp on and off there, and draws the lever down when it is off)
                switch=px(head_obj.matrix_world @ Vector((SWITCH_X, hd["y"], hd["zc"]))), seconds=times)
+    if lever_layers:
+        rec["lever"] = lever_layers
+    if CUT:                                             # (the cards and small pictures stay as shipped)
+        TABLE["plates"][name] = rec
+        save_table()
+        return
     # the Sound card's picture (168 x 120 at 2x): the whole head on the whole cab, knobs on, the lamp off
     for k in knobs:
         for o in tagged(k.name):
@@ -807,6 +841,56 @@ def job_amp(look, kind):
     setup_render()
     TABLE["plates"][name] = rec
     save_table()
+
+
+def job_lever(d, name, head_obj, hd, times):
+    """(CUT) The head's toggle as two layers, a crop round it with its lever up (on) and down (off), the panel and the
+    lever's shadow in it, the edge fading into the plate (soft): the page lays the one for the switch's state."""
+    lever = [o for o in bpy.data.objects if o.name.split(".")[0] == "lever" and o.type == "MESH"]
+    nut = [o for o in bpy.data.objects if o.type == "MESH" and any(p.name.startswith("toggle") for p in parents(o))]
+    mid = head_obj.matrix_world @ Vector((SWITCH_X, hd["y"], hd["zc"]))
+    zc, row = mid.z, px(mid)[1]
+    bu = box_of(lever + nut, 0)                         # (up, and the same mirrored about the nut's row: down)
+    bx = [bu[0] - 34, int(min(bu[1], 2 * row - bu[3])) - 30, bu[2] + 40, int(max(bu[3], 2 * row - bu[1])) + 44]
+    out = {}
+    for pos in ("up", "down"):
+        if pos == "down":                               # the lever mirrored about the nut's middle: down
+            for o in lever:
+                mw, inv = o.matrix_world.copy(), o.matrix_world.inverted()
+                for v in o.data.vertices:
+                    w = mw @ v.co
+                    w.z = 2 * zc - w.z
+                    v.co = inv @ w
+                flip(o.data)
+            bpy.context.view_layer.update()
+        times["lever_" + pos] = render(os.path.join(d, "lever_%s.png" % pos), bx, soft=True)
+        out[pos] = dict(file=name + "/lever_%s.png" % pos, at=bx[:2], size=[bx[2] - bx[0], bx[3] - bx[1]])
+    for o in lever:                                     # (back up, as the plate has it)
+        mw, inv = o.matrix_world.copy(), o.matrix_world.inverted()
+        for v in o.data.vertices:
+            w = mw @ v.co
+            w.z = 2 * zc - w.z
+            v.co = inv @ w
+        flip(o.data)
+    bpy.context.view_layer.update()
+    return out
+
+
+def flip(me):
+    """A mirrored mesh's faces turned the right way out again."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
+def parents(o):
+    while o is not None:
+        yield o
+        o = o.parent
 
 
 CAB_POOL = {"1x12": .33, "2x12": .36, "4x10": .62, "4x12": 1.13}   # the wall's warm pool on each cab's plate (the camera now
@@ -851,11 +935,12 @@ CAB_W = int(os.environ.get("CAB_W", "4480"))     # the cab plates twice the page
 
 def job_cab(kind):
     global W, H
-    W, H = CAB_W, 1136
+    W, H = (2240 if CUT else CAB_W), 1136              # (CUT: the old view alone; the page's ground is beyond it)
     off = (W - 2240) // 2                               # the old 2240 frame's left edge in the wide plate
     clear()
     stage(.22)
-    flat_wall(CAB_WALL)
+    if not CUT:
+        flat_wall(CAB_WALL)
     b, S = A.Build(A.Scene(RS)), Shapes(RS)
     c = cab(b, kind)
     finish()
@@ -865,11 +950,11 @@ def job_cab(kind):
     camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), fw * W / 2240, centre=(0, c["h"] * .5 - .03))
     EXPOSURE[0] = 1.0
     lights(mid, max(.9, c["h"] * 1.2), key=1.3, key_at=(-.9, -2.4, 1.1), key_size=.35, pool=float(os.environ.get("CAB_POOL", CAB_POOL[kind])), pool_k=2400)
-    wash = float(os.environ.get("CAB_WASH", "160"))       # a broad soft light over the far boards, so the floor is lit right to the wall,
+    wash = 0.0 if CUT else float(os.environ.get("CAB_WASH", "160"))       # a broad soft light over the far boards, so the floor is lit right to the wall,
     if wash:                                             # a long strip, so it is as bright out at the wide plate's ends as beside the cab
         o = area("wash", (0, 1.7, 1.6), (0, 2.45, 0), wash * 5, 3.0, 4500)
         o.data.shape, o.data.size, o.data.size_y = "RECTANGLE", 16.0, 3.0
-    side = float(os.environ.get("CAB_SIDE", "260"))      # and over the wide plate's outer floor, away from the cab, two more, so the boards
+    side = 0.0 if CUT else float(os.environ.get("CAB_SIDE", "260"))      # and over the wide plate's outer floor, away from the cab, two more, so the boards
     for sx in (-1, 1) if side else ():                   # out there are as bright as beside it (the key falls off toward the ends)
         o = area("side", (sx * 4.5, 1.3, 1.4), (sx * 4.5, 1.3, 0), side, 6.0, 4500)
         o.data.shape, o.data.size, o.data.size_y = "RECTANGLE", 6.0, 3.5
@@ -883,7 +968,8 @@ def job_cab(kind):
     keep = (scene.camera, EXPOSURE[0])
     camera((0, -7.0, c["h"] * .5), (0, c["front"], 0), max(c["w"] * 1.14, c["h"] * 1.14 * 1.4), centre=(0, c["h"] * .5))
     scene.render.resolution_x, scene.render.resolution_y = 448, 320
-    times["thumb"] = render(os.path.join(OUT, "thumb_cab_%s.png" % kind))
+    if not CUT:                                         # (CUT: the small pictures stay as shipped)
+        times["thumb"] = render(os.path.join(OUT, "thumb_cab_%s.png" % kind))
     scene.camera = keep[0]
     setup_render()
     sx, sy, sz = c["speakers"][-1 if len(c["speakers"]) < 4 else 3]           # the lower right speaker (the only one in a 1x12)
