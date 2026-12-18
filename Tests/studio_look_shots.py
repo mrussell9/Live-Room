@@ -105,6 +105,9 @@ try:
     lr.studio('new', name='Empty song', wait=1.0)
     run('do tab studio', 'size 1440 900', 'wait 800'); shot('09-empty-1440')
     run('size 1240 760', 'wait 600'); shot('09-empty-1240')
+    # the Stage at the same sizes, so the top bar can be compared (it must not change between the tabs)
+    run('do tab stage', 'size 1440 900', 'wait 800'); shot('10-stage-1440')
+    run('size 1240 760', 'wait 600'); shot('10-stage-1240')
 finally:
     lr.stop()
 print('pictures in', SHOTS)

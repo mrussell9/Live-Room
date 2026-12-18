@@ -1683,14 +1683,15 @@ void MainComponent::paint (Graphics& g)
     if (studioShown)   // the Studio's shell strip, in the Stage's top bar's look (owner, 2026-12-17): LIVE ROOM, the two pills
     {
         g.setColour (pt::bg2);
-        g.fillRect (0, 0, getWidth(), ui::shellHeight);
+        // (as tall as the Stage's, its LIVE ROOM the same size and place: the bar does not jump between the tabs; owner, 2026-12-17)
+        g.fillRect (0, 0, getWidth(), pt::topHeight);
         g.setColour (pt::line);
-        g.fillRect (0, ui::shellHeight - 1, getWidth(), 1);
-        pt::drawLabel (g, "Live Room", Rectangle<int> (16, 0, 120, ui::shellHeight - 1), pt::text1, Justification::centredLeft,
-                       pt::font (12.0f, ui::Weight::bold).withExtraKerningFactor (0.30f));
+        g.fillRect (0, pt::topHeight - 1, getWidth(), 1);
+        pt::drawLabel (g, "Live Room", Rectangle<int> (16, 0, 120, pt::topHeight), pt::text1, Justification::centredLeft,
+                       pt::font (13.0f, ui::Weight::bold).withExtraKerningFactor (0.30f));
 
         for (const auto x : { engineStatus.getX() - 7, masterControls.getX() - 7, settingsButton.getX() - 7 })
-            g.fillRect (x, 9, 1, ui::shellHeight - 19);
+            g.fillRect (x, 15, 1, pt::topHeight - 31);
 
         return;
     }
@@ -1756,11 +1757,11 @@ void MainComponent::resized()
     auto area = getLocalBounds();
 
     // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
-    auto shell = area.removeFromTop (ui::shellHeight).withTrimmedBottom (1);
-    shell.removeFromLeft (128);   // (LIVE ROOM, as on the Stage's top bar)
-    stageTab.setBounds (shell.removeFromLeft (72).withSizeKeepingCentre (72, 32));
-    studioTab.setBounds (shell.removeFromLeft (76).withSizeKeepingCentre (76, 32));
-    shell.removeFromLeft (14);
+    auto shell = area.removeFromTop (pt::topHeight).withTrimmedBottom (1);   // (the Stage's top bar's height: nothing jumps between the tabs)
+    auto pill = Rectangle<int> (146, 0, 148, 34).withCentre ({ 146 + 74, shell.getCentreY() });   // (where layoutTabsMode puts them)
+    stageTab.setBounds (pill.removeFromLeft (72));
+    studioTab.setBounds (pill.removeFromLeft (76));
+    shell.setLeft (studioTab.getRight() + 14);
     shell.removeFromRight (8);
     settingsButton.setBounds (shell.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, ui::controlHeight));
     shell.removeFromRight (13);
@@ -2037,7 +2038,7 @@ void MainComponent::updateShell()
     {
         shellWidths = widths;
         resized();
-        repaint (0, 0, getWidth(), ui::shellHeight);
+        repaint (0, 0, getWidth(), studioShown ? pt::topHeight : ui::shellHeight);
     }
 }
 
