@@ -51,9 +51,10 @@ def click_tab(name, shift=False):
 
 def regions(label, width, height):
     f = frame(); size = f['size']; z = f['zone']
-    check('%s: one toolbar row, the song tabs then the transport, 32 high' % label,
-          f['songs']['y'] == 0 and f['songs']['h'] == 32 and f['transport']['y'] == 0 and f['transport']['h'] == 32 and right(f['songs']) <= f['transport']['x'], (f['songs'], f['transport']))
-    check('%s: the corner block and the ruler stand right under it' % label, f['corner']['y'] == 32 and f['ruler']['y'] == 32, (f['corner'], f['ruler']))
+    # (Revision S1: the transport in the 52 px top bar, the song tabs and tools in the 44 px row under it)
+    check('%s: the top bar and the toolbar row, 96 high, the song tabs in the row under the top bar' % label,
+          f['transport']['y'] == 0 and f['transport']['h'] == 96 and f['songs']['y'] >= 52 and bottom(f['songs']) <= 96, (f['songs'], f['transport']))
+    check('%s: the corner block and the ruler stand right under it' % label, f['corner']['y'] == 96 and f['ruler']['y'] == 96, (f['corner'], f['ruler']))
     check('%s: no status row: the lower zone reaches the foot of the Studio' % label, bottom(z['bounds']) == size['h'], (z['bounds'], size))
     check('%s: the lanes and their scroll bar end on the zone' % label, bottom(f['acrossBar']) == z['bounds']['y'] and bottom(f['lanes']) == f['acrossBar']['y'], (f['lanes'], f['acrossBar'], z['bounds']))
     left = f['inspector']['w'] if f['inspector'] else 0

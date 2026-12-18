@@ -71,7 +71,7 @@ try:
     run('do piano %d' % clip, 'wait 500'); p = piano()
     check('a MIDI clip opens in the Editor tab', p is not None and p['clip'] == clip, p and p['clip'])
     check('...with no close of its own (the zone has Close)', p['closeButton'] is False)
-    check('...its bar ruler right under the tool bar, the notes under it', p['rulerY'] == 26 and p['gridY'] == 26 + 15, (p['rulerY'], p['gridY']))
+    check('...its bar ruler right under the tool bar, the notes under it', p['rulerY'] == 40 and p['gridY'] == 40 + 15, (p['rulerY'], p['gridY']))
     x, lanes = aligned()
     check('its notes line up with the lanes (the default header width, 268)', x == lanes and p['left'] == 268, (x, lanes, p['left']))
     f = p['fields']
