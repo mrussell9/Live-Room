@@ -489,6 +489,87 @@ def jewel_lamp(b, x, y, z):
         b.mesh("lamp_jewel", v, out, "page_jewel_glass", 1)
 
 
+def hex_nut(b, name, af, z0, z1, mat, inner, n=144, m=MM):
+    """A hex nut facing out (af across the flats, from z0 to z1, mm), its corners chamfered at the top and a little at
+    the foot, its top an annulus in to `inner`."""
+    th = np.arange(n) * 2 * pi / n
+    a = af / 2
+    hexr = a / np.cos(np.radians((np.degrees(th) % 60.0) - 30.0))
+    rows = []
+    for zz in (z0, z0 + .12, z0 + .3, z0 + .6, z1 - 1.0, z1 - .75, z1 - .55, z1 - .38, z1 - .24, z1 - .12, z1):
+        r = np.minimum(hexr, np.minimum(a * .965 + (z1 - zz) * 1.732, a * .99 + (zz - z0) * 1.732))
+        rows.append((r * m, np.full(n, zz * m)))
+    rows.append((np.full(n, inner * m), np.full(n, z1 * m)))
+    ring_mesh(b, name, rows, mat, smooth=35)
+
+
+def tube(b, name, path, r, mat, seg=40, radius=None):
+    """A round tube along path (head-local metres), its frames carried along the path (no twist): the cable.
+    radius(i): the radius at point i, or r."""
+    P = np.asarray(path, float)
+    T = np.gradient(P, axis=0)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    n0 = np.cross(T[0], (0, 0, 1.0)) if abs(T[0][2]) < .9 else np.cross(T[0], (1.0, 0, 0))
+    n0 /= np.linalg.norm(n0)
+    N, v = [n0], []
+    for i in range(1, len(P)):
+        nn = N[-1] - np.dot(N[-1], T[i]) * T[i]
+        N.append(nn / np.linalg.norm(nn))
+    for i, p in enumerate(P):
+        bb = np.cross(T[i], N[i])
+        rr = radius(i) if radius else r
+        v += [tuple(p + rr * (cos(2 * pi * k / seg) * N[i] + sin(2 * pi * k / seg) * bb)) for k in range(seg)]
+    f = [(a * seg + k, a * seg + (k + 1) % seg, (a + 1) * seg + (k + 1) % seg, (a + 1) * seg + k) for a in range(len(P) - 1) for k in range(seg)]
+    b.mesh(name, v, f, mat, 50)
+
+
+A.MATS.update({"page_cable": A.M((.016, .016, .017), .42), "page_boot": A.M((.022, .022, .023), .62)})
+
+
+def input_jack(b, x, y, z, plugged=True):
+    """The input jack and, in it, a guitar lead (the owner, 2026-12-18: "add a cable going into the amp like they have";
+    decoration, it does nothing): a chamfered hex nut on a washer, a straight plug (a ribbed nickel collar, a plain
+    shell), a black strain-relief boot with rings, and the cable, which runs on out a little, bends down under its own
+    weight and hangs down in front of the cab, drifting a little left, out of the picture. Front on, the plug and boot are
+    seen end on, rings round the jack; the cable is what reads. Its parts are under "lead" (the jack's under "jack_fixed",
+    whose name and place the pedalboard's lead looks for)."""
+    m = MM
+    with b.facing("jack_fixed", x, y, z):
+        b.turned("jack_washer", [(10.8 * m, 0), (10.8 * m, .4 * m), (10.5 * m, .75 * m), (10.0 * m, .85 * m), (7.6 * m, .85 * m)], "page_washer", 96, smooth=40, close=False)
+        hex_nut(b, "amp_input", 14.0, .85, 3.9, "page_nickel", 6.4)
+        b.turned("jack_tube", [(6.3 * m, 3.9 * m), (6.3 * m, 8.2 * m), (5.8 * m, 8.7 * m), (3.4 * m, 8.7 * m)], "page_nickel", 64, close=False)
+        b.turned("jack_hole", [(3.4 * m, 8.5 * m), (.01 * m, 8.5 * m)], "amp_gap", 24, close=False)
+    if not plugged:
+        return
+    with b.at("lead"):
+        with b.facing("lead_plug", x, y, z):
+            n = 96
+            th = np.arange(n) * 2 * pi / n
+            rows = []
+            for zz in np.arange(8.8, 22.01, .2):             # the collar: a band of fine ribs round it, to grip by
+                rib = .18 * (.5 + .5 * np.cos(2 * pi * (zz - 8.8) / 1.0)) if 11.0 < zz < 20.0 else 0.0
+                rows.append((np.full(n, (6.9 - rib - (.5 if zz < 9.4 else 0.0)) * m), np.full(n, zz * m)))
+            rows += [(np.full(n, 6.6 * m), np.full(n, 22.4 * m)), (np.full(n, 6.1 * m), np.full(n, 22.6 * m))]
+            ring_mesh(b, "plug_collar", rows, "page_nickel", smooth=50)
+            b.turned("plug_shell", [(6.1 * m, 22.6 * m), (6.1 * m, 36.0 * m), (5.9 * m, 36.6 * m), (5.4 * m, 36.9 * m)], "page_nickel", 96, close=False)
+            prof = []
+            for zz in np.arange(36.0, 70.01, .5):           # the boot: tapering, with rings
+                t = (zz - 36.0) / 34.0
+                rr = 5.6 - 2.1 * t ** .8 + (.35 * max(0.0, cos(2 * pi * (zz - 36.0) / 3.0)) ** 4 if 40 < zz < 66 else 0.0)
+                prof.append((rr * m, zz * m))
+            b.turned("plug_boot", prof, "page_boot", 64, smooth=50, close=False)
+        # the cable, from the boot's end (70 mm out): on out, down, and hanging, a little left as it falls
+        out = (0, -1.0, 0)
+        p0 = np.array((x, y - .070, z))
+        p3 = np.array((x - .012, y - .112, z - .17))
+        c0, c1 = p0 + np.array(out) * .045, p3 + np.array((0, 0, .09))
+        path = [tuple((1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * c0 + 3 * (1 - t) * t * t * c1 + t ** 3 * p3) for t in np.linspace(0, 1, 60)]
+        for t in np.linspace(0, 1, 40)[1:]:
+            path.append(tuple(p3 + np.array((-.030 * t ** 1.4, .010 * t, -.85 * t))))
+        start = np.array(path[0]) - np.array(out) * .010            # (begun inside the boot)
+        tube(b, "lead_cable", [tuple(start)] + path, 3.1 * m, "page_cable")
+
+
 # ----------------------------------------------------------------------------- a head and a cab
 def panel_print(b, y, zc, ink):
     """Round each knob: eleven ticks and the figures 0 to 10, open at the bottom; the names are the app's, under the knob."""
@@ -530,7 +611,7 @@ def head(b, look):
         if L.get("piping"):
             piping(b, iw - .003, gh - .001, gz, front + .0050)
         panel_print(b, y, zc, L["ink"])
-        b.jack(JACK_X, y, zc)
+        input_jack(b, JACK_X, y, zc, plugged=CUT)
         jewel_lamp(b, LAMP_X, y, zc)
         bat_toggle(b, SWITCH_X, y, zc)
         b.strap(.105, h + .0055, .013, "leather_black2", w=.024, h=.007)
@@ -1064,6 +1145,9 @@ def probe(d, head_obj, hd, bsdf, glass):
     mirror(lever, zc)
     render(os.path.join(d, "probe_off.png"), bx)
     mirror(lever, zc)
+    lb = box_of(tagged("jack_fixed") + tagged("lead"), 60)
+    jx = px(head_obj.matrix_world @ Vector((JACK_X, hd["y"], hd["zc"])))
+    render(os.path.join(d, "probe_lead.png"), [max(0, int(jx[0]) - 260), max(0, int(jx[1]) - 200), int(jx[0]) + 260, min(H, lb[3])])
 
 
 def flip(me):

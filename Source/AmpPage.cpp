@@ -2015,7 +2015,7 @@ public:
     }
 
     void layout();
-    void compose();
+    void compose (float k);
 
     /** The line under the Amp page's chooser: what was just said, the cab's reminder, or the one-time line (A4, A6, A7). */
     String ampLine() const
@@ -2445,6 +2445,7 @@ public:
     Backdrop backdrop;
     String backdropKey;
     Image composed;
+    float composedScale = 0.0f;   // (the screen pixels per point `composed` was made for)
     String lastSignature, said, found, dragWords;
     uint32 saidUntil = 0;
     float inLevel = 0, outLevel = 0, inHold = 0, outHold = 0;
@@ -6549,7 +6550,7 @@ void Page::layout()
         adding->setBounds (getLocalBounds());
 }
 
-void Page::compose()
+void Page::compose (float k)
 {
     // The page's picture, drawn once for this size and state: one flat charcoal ground on every page, the Stage's own
     // panel, so the amp reads as part of the Stage (the owner, 2026-12-17: "use a charcoal background on all pages now that
@@ -6563,7 +6564,11 @@ void Page::compose()
                      : cut.isNotEmpty() ? art.cutout (plate["file"].toString(), cut)
                                         : art.image (plate["file"].toString());
 
-    const auto k = jmax (1.0f, Component::getApproximateScaleFactorForComponent (this));
+    // k: the screen's pixels per point where it is drawn (paint's). Not Component::getApproximateScaleFactorForComponent,
+    // which counts only the components' own transforms, 1 on a Retina screen: the page was composed at 1x and doubled
+    // when painted, a third of the fine detail of the plate lost (measured 2026-12-18 on the grille: 0.030 of edge
+    // energy shown against 0.090 for the plate drawn straight at 2x).
+    composedScale = k;
     composed = Image (Image::RGB, jmax (1, roundToInt (getWidth() * k)), jmax (1, roundToInt (getHeight() * k)), false);
     Graphics g (composed);
     g.addTransform (AffineTransform::scale (k));
@@ -6719,8 +6724,12 @@ void Page::compose()
 //==============================================================================
 void Page::paint (Graphics& g)
 {
-    if (! composed.isValid())
-        compose();
+    // (composed for the pixels it lands on: 2 per point on a Retina screen, 1 on another; made again if the window moves
+    //  to a screen of the other kind)
+    const auto k = jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+
+    if (! composed.isValid() || composedScale != k)
+        compose (k);
 
     g.drawImage (composed, getLocalBounds().toFloat());
     paintStrip (g);
