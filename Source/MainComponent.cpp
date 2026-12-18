@@ -651,6 +651,7 @@ void RemotePanel::paint (Graphics& g)
 //==============================================================================
 MasterControls::MasterControls (Engine& e)  : engine (e)
 {
+    pt::markTree (*this);   // (on the Studio's shell strip, in the Stage's look)
     addAndMakeVisible (volume);
     volume.setRange (-60.0, 6.0, 0.1);
     volume.setTextValueSuffix (" dB");
@@ -667,7 +668,7 @@ void MasterControls::resized()
 {
     // "Output", the meter over its scale, the limiter light, then the fader and its number.
     auto area = getLocalBounds();
-    labelArea = area.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::caption(), "Output") + 8);   // (as wide as its word, whatever the type step)
+    labelArea = area.removeFromLeft (pt::width (pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f), "OUTPUT") + 8);   // (as wide as its word, in the Stage's label type)
     volume.setBounds (area.removeFromRight (76 + 6 + textBoxWidth).withSizeKeepingCentre (76 + 6 + textBoxWidth, ui::controlHeight));
     area.removeFromRight (6);
     lightArea = area.removeFromRight (26).withSizeKeepingCentre (26, 14);
@@ -692,12 +693,12 @@ void MasterControls::refresh()
 
 void MasterControls::paint (Graphics& g)
 {
-    drawCaption (g, "Output", labelArea);
+    pt::drawLabel (g, "Output", labelArea, pt::text3, Justification::centredLeft, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 
     shownLevel = engine.masterLevel;
     shownLimit = engine.limiterDb;
     const auto at = meterPosition (shownLevel);
-    drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));
+    pt::drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));   // (the Stage's white meter)
     ui::drawMeterScale (g, scaleArea.toFloat(), false);
 
     // the limiter light: orange (a caution, not a fault): an outline while the limiter is reducing the output, filled
@@ -1679,6 +1680,21 @@ void MainComponent::paint (Graphics& g)
 {
     g.fillAll (ui::bg1);
 
+    if (studioShown)   // the Studio's shell strip, in the Stage's top bar's look (owner, 2026-12-17): LIVE ROOM, the two pills
+    {
+        g.setColour (pt::bg2);
+        g.fillRect (0, 0, getWidth(), ui::shellHeight);
+        g.setColour (pt::line);
+        g.fillRect (0, ui::shellHeight - 1, getWidth(), 1);
+        pt::drawLabel (g, "Live Room", Rectangle<int> (16, 0, 120, ui::shellHeight - 1), pt::text1, Justification::centredLeft,
+                       pt::font (12.0f, ui::Weight::bold).withExtraKerningFactor (0.30f));
+
+        for (const auto x : { engineStatus.getX() - 7, masterControls.getX() - 7, settingsButton.getX() - 7 })
+            g.fillRect (x, 9, 1, ui::shellHeight - 19);
+
+        return;
+    }
+
     // the shell strip
     g.setColour (ui::bg3);
     g.fillRect (0, 0, getWidth(), ui::shellHeight);
@@ -1741,9 +1757,9 @@ void MainComponent::resized()
 
     // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
     auto shell = area.removeFromTop (ui::shellHeight).withTrimmedBottom (1);
-    shell.removeFromLeft (38);
-    stageTab.setBounds (shell.removeFromLeft (62));
-    studioTab.setBounds (shell.removeFromLeft (64));
+    shell.removeFromLeft (128);   // (LIVE ROOM, as on the Stage's top bar)
+    stageTab.setBounds (shell.removeFromLeft (72).withSizeKeepingCentre (72, 32));
+    studioTab.setBounds (shell.removeFromLeft (76).withSizeKeepingCentre (76, 32));
     shell.removeFromLeft (14);
     shell.removeFromRight (8);
     settingsButton.setBounds (shell.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, ui::controlHeight));
@@ -2449,7 +2465,7 @@ void MainComponent::tabChanged()
     recordBand->setVisible (! studioShown);   // (in the Stage's and the Mixer's own toolbars)
 
     for (auto* tab : { &stageTab, &studioTab })
-        ui::setStyle (*tab, studioShown ? "tab" : "pill");
+        ui::setStyle (*tab, "pill");   // (the Studio's shell strip too, in the Stage's look)
 
     masterControls.setVisible (studioShown);   // (on the Stage the Output master is on the Main mix tab, Design/10 D9)
     playButton->setVisible (! studioShown);
