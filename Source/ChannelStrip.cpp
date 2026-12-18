@@ -1110,7 +1110,7 @@ Rectangle<int> ChannelStrip::rowArea (int section, int row) const
         if (part.what == Part::row && part.a == section && part.b == row)
             return part.area;
 
-    return getLocalBounds();
+    return card ? Rectangle<int>() : getLocalBounds();   // (a card leaves some rows out of its chain: the send's "+")
 }
 
 //==============================================================================

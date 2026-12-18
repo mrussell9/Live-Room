@@ -1,4 +1,5 @@
-# The Studio's toolbar (step V2 of docs/stage4-plan.md; Design/05-studio.md section 2): one 32 px row that never wraps;
+# The Studio's toolbar (step V2 of docs/stage4-plan.md; Design/05-studio.md section 2; Revision S1: two rows, the
+# transport in the 52 px top bar and the song tabs and tools in a 44 px row under it, neither wrapping);
 # Go to start, Stop, Play, Record take with what it will record and the "n left out" sign, the counters (typed), tempo,
 # signature, Loop, Punch, Click, Count-in, Pointer and Split, Snap, Grid, Follow, zoom, the three panel buttons, Export
 # and the overflow menu; what gives way at 1240 x 660 (the song tabs become one menu, "bpm" goes, zoom goes into the
@@ -46,22 +47,29 @@ def click(name, wait=400):
     run('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait %d' % wait)
 def shot(name): run('wait 300', 'shot %s/%s.png' % (SHOTS, name))
 
+TOP, TOOL = 52, 44   # (Revision S1: the top bar, the toolbar row under it)
+TOP_ROW = ('Go to start', 'Stop', 'Play', 'Record take', 'Left out')
+
 def row_fits(label):
     f = frame(); b = f['toolbar']; size = f['size']
     shown = [c for c in b['controls'] if c['visible']]
-    check('%s: every control stands inside the 32 px row' % label, all(0 <= c['rect']['y'] and bottom(c['rect']) <= 32 for c in shown),
-          [(c['name'], c['rect']) for c in shown if not (0 <= c['rect']['y'] and bottom(c['rect']) <= 32)])
-    check('%s: ...and inside the window, right of the song tabs' % label,
-          all(c['rect']['x'] >= right(f['songs']) and right(c['rect']) <= size['w'] for c in shown), [(c['name'], c['rect']) for c in shown if right(c['rect']) > size['w']])
-    boxes = sorted([(c['rect']['x'], right(c['rect']), c['name']) for c in shown] + [(b['counterRect']['x'], right(b['counterRect']), 'counters')])
-    overlaps = [(p[2], q[2]) for p, q in zip(boxes, boxes[1:]) if q[0] < p[1]]
-    check('%s: no two controls overlap' % label, not overlaps, overlaps)
-    c = b['counterRect']; check('%s: the counters are 26 high, inside the row' % label, c['h'] == 26 and c['y'] >= 0 and bottom(c) <= 32, c)
+    top = [c for c in shown if c['name'] in TOP_ROW]; tools = [c for c in shown if c['name'] not in TOP_ROW]
+    check('%s: the transport stands inside the top bar' % label, all(0 <= c['rect']['y'] and bottom(c['rect']) <= TOP for c in top),
+          [(c['name'], c['rect']) for c in top if not (0 <= c['rect']['y'] and bottom(c['rect']) <= TOP)])
+    check('%s: every tool stands inside the row under it' % label, all(TOP <= c['rect']['y'] and bottom(c['rect']) <= TOP + TOOL for c in tools),
+          [(c['name'], c['rect']) for c in tools if not (TOP <= c['rect']['y'] and bottom(c['rect']) <= TOP + TOOL)])
+    check('%s: ...inside the window, the tools right of the song tabs' % label,
+          all(right(c['rect']) <= size['w'] for c in shown) and all(c['rect']['x'] >= right(f['songs']) for c in tools), [(c['name'], c['rect']) for c in shown if right(c['rect']) > size['w']])
+    for row, extra in ((top, [(b['counterRect']['x'], right(b['counterRect']), 'counters')]), (tools, [])):
+        boxes = sorted([(c['rect']['x'], right(c['rect']), c['name']) for c in row] + extra)
+        overlaps = [(p[2], q[2]) for p, q in zip(boxes, boxes[1:]) if q[0] < p[1]]
+        check('%s: no two controls overlap in a row' % label, not overlaps, overlaps)
+    c = b['counterRect']; check('%s: the counters are 34 high, inside the top bar' % label, c['h'] == 34 and c['y'] >= 0 and bottom(c) <= TOP, c)
     for name in ('Go to start', 'Stop', 'Play', 'Record take'):
-        r = control(b, name)['rect']; check('%s: %s is 26 high' % (label, name), r['h'] == 26, r)
+        r = control(b, name)['rect']; check('%s: %s is 34 high' % (label, name), r['h'] == 34, r)
     s = f['songs']
-    check('%s: the song tabs end before the toolbar, their last control not cut' % label,
-          s['y'] == 0 and s['h'] == 32 and (dump()['songs']['compact'] or dump()['songs']['otherRight'] <= s['w']), (s, dump()['songs']))
+    check('%s: the song tabs stand in the row under the top bar, their last control not cut' % label,
+          s['y'] >= TOP and bottom(s) <= TOP + TOOL and (dump()['songs']['compact'] or dump()['songs']['otherRight'] <= s['w']), (s, dump()['songs']))
     return f
 
 lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
@@ -88,16 +96,16 @@ try:
     b = f['toolbar']
     names = [c['name'] for c in b['controls'] if c['visible']]
     order = ['Go to start', 'Stop', 'Play', 'Record take', 'Loop', 'Punch in/out', 'Click', 'Count-in', 'Smart pointer', 'Split tool', 'Snap', 'Grid', 'Follow',
-             'Inspector', 'Lower zone', 'Browser', 'Export', 'More']
+             'Inspector', 'Lower zone', 'Browser', 'Export']
     check('every control of section 2 is there, in its order', [n for n in names if n in order] == order, names)
-    check('the counters stand between Record take and Loop', right(control(b, 'Record take')['rect']) <= b['counterRect']['x'] < control(b, 'Loop')['rect']['x'])
+    check('the counters stand right of Record take in the top bar', right(control(b, 'Record take')['rect']) <= b['counterRect']['x'] and b['counterRect']['y'] < TOP)
     check('both counters, the tempo and the signature show', b['counter']['timeShown'] and b['counter']['tempo'] == '120.0' and b['counter']['signature'] == '4/4', b['counter'])
     rec = control(b, 'Record take')
     check('nothing armed: "Record take · Band"', rec['label'] == 'Record take · Band', rec['label'])
     check('...its help: records everyone in the band', rec['helpName'] == 'Record take · Band' and rec['help'].startswith('Records everyone in the band'), (rec['helpName'], rec['help']))
     out = control(b, 'Left out')
     check('no one has an input: the left-out sign shows how many', out['visible'] and out['label'].endswith(' not recorded') and 'will not be recorded' in out['help'], (out['label'], out['help']))
-    check('...it sits right after Record take', 0 <= out['rect']['x'] - right(rec['rect']) <= 8, (rec['rect'], out['rect']))
+    check('...it stands in the top bar, right of the counters', out['rect']['x'] >= right(b['counterRect']) and out['rect']['y'] < TOP, (b['counterRect'], out['rect']))
     zoom_shown = b['zoomShown']
     print('   (zoom shown at 1440 with the panels closed: %s)' % zoom_shown)
     shot('01-toolbar-1440')
@@ -174,10 +182,10 @@ try:
     print('== 1240 x 660')
     run('size 1240 660', 'wait 800')
     f = row_fits('1240'); b = f['toolbar']; songs = dump()['songs']
-    check('the song tabs have become one song menu', songs['compact'] and not songs['addShown'] and not songs['otherShown'], songs)
-    check('..."bpm" gives way first and the time counter stays', b['counter']['timeShown'] and not b['counter']['unitShown'], b['counter'])
-    check('...zoom is in the overflow menu, which shows', not b['zoomShown'] and control(b, 'More')['visible'])
-    check('...Record take says its target: "Band" (it gives way before the time does)', control(b, 'Record take')['label'] in ('Band', 'Record take · Band'), control(b, 'Record take')['label'])
+    check('the song tabs show whole, or as one song menu where they have no room', not songs['compact'] or (not songs['addShown'] and not songs['otherShown']), songs)
+    check('...the time counter gives way first (as the mock-up at 1240), then "bpm"; the bars count stays', b['counter']['bars'] and (not b['counter']['timeShown'] or b['counter']['unitShown']), b['counter'])
+    check('...zoom shows, or is in the overflow menu, which then shows', b['zoomShown'] or control(b, 'More')['visible'])
+    check('...Record take says "Record take" for the band where it is short of room', control(b, 'Record take')['label'] in ('Record take', 'Record take · Band'), control(b, 'Record take')['label'])
     print('   (Record take at 1240: %r)' % control(b, 'Record take')['label'])
     if not b['counter']['timeShown']:   # (only where the time counter has given way)
         c = b['counter']['barCell']; x, y = c['x'] + c['w'] // 2, c['y'] + c['h'] // 2

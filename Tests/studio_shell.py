@@ -278,7 +278,7 @@ try:
         elif words[0] == 'hide':   window('tip', 'hide', f)
         else:                      window('tip', words[1], words[2], f, words[3])
         return json.load(open(f))
-    check('help line shown: no floating tips', tips().get('exists') is False)
+    check('help line shown: the floating tips stay too (Revision S1: the icon toolbar names each button on hover)', tips().get('exists') is True)
     window('help', 'off'); time.sleep(0.3)
     for tab in ('studio', 'stage'):
         run('do tab ' + tab, 'wait 600')
@@ -293,7 +293,7 @@ try:
         t = tips('hide')
         check('%s: ...and it closes (off the desktop)' % tab, t.get('visible') is False and t.get('onDesktop') is False, t)
     window('help', 'on'); time.sleep(0.3)
-    check('help line shown again: the floating tips are gone', tips().get('exists') is False)
+    check('help line shown again: the floating tips stay', tips().get('exists') is True)
 finally:
     lr.stop()
 

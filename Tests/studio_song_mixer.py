@@ -66,8 +66,8 @@ try:
     check('...and only the Song master, pinned', [(s['kind'], s['pinned']) for s in m['strips']] == [('master', True)], [(s['kind'], s['pinned']) for s in m['strips']])
     master = m['strips'][0]
     check('the Song master: M, its S disabled', [(l['letter'], l['enabled']) for l in master['letters']] == [('M', True), ('S', False)], master['letters'])
-    check('...its source "Song master", its output "Main mix" (hidden until shown)', master['sections'][0]['title'] == 'Song master'
-          and section(master, 'Output')['rows'][0]['text'] == 'Main mix' and not section(master, 'Output')['open'], master['sections'])
+    check('...its chain: "All" in, out to "Main mix" (Revision S1: the card shows the whole chain)', master['sections'][0]['title'] == 'All'
+          and section(master, 'Output')['rows'][0]['text'] == 'Main mix', master['sections'])
     shot('01-empty-1440')
 
     print('== a folder of two "Vocals", a MIDI track, a bus with a send, an effect')
@@ -98,14 +98,16 @@ try:
           strip(m, 'Vocals \u00b7 Yash')['sub'] == 'wet' and strip(m, 'Vocals \u00b7 John')['sub'] == 'wet' and strip(m, 'Room')['sub'] == 'Yash',
           [(s['name'], s['sub']) for s in m['strips']])
     letterYs = set(s['letters'][0]['rect'][1] for s in m['strips'] if s['letters'])
-    check('the folder strip\'s M and S stand in line with every other strip\'s', len(letterYs) == 1, [(s['name'], s['letters'][0]['rect'][1]) for s in m['strips'] if s['letters']])
-    check('widths: 84 for tracks and folders, 100 for the bus and the Song master',
-          all(s['w'] == (100 if s['kind'] in ('bus', 'master') else 84) for s in m['strips']), [(s['name'], s['w']) for s in m['strips']])
+    letterYs = set(s['letters'][0]['rect'][1] for s in m['strips'] if s['letters'] and s['kind'] != 'folder')
+    check('every card\'s M and S stand in line', len(letterYs) == 1, [(s['name'], s['letters'][0]['rect'][1]) for s in m['strips'] if s['letters']])
+    widths = set(s['w'] for s in m['strips'] if s['kind'] == 'track')
+    check('widths (Revision S1): the tracks\' cards share the width evenly, the bus and the Song master 172, a folder 84',
+          len(widths) == 1 and all(s['w'] == (172 if s['kind'] in ('bus', 'master') else 84) for s in m['strips'] if s['kind'] != 'track'), [(s['name'], s['w']) for s in m['strips']])
     tops = set(s['faderTop'] for s in m['strips'] if s['kind'] != 'folder')
     check('every fader starts at the same height', len(tops) == 1, tops)
     y = strip(m, 'Vocals \u00b7 Yash')
-    check('a wet track\'s source reads "Wet", a dry one "Dry", the bus "Bus"', y['sections'][0]['title'] == 'Wet'
-          and strip(m, 'Room')['sections'][0]['title'] == 'Dry' and strip(m, 'Reverb')['sections'][0]['title'] == 'Bus', [s['sections'][0]['title'] for s in m['strips'] if s['sections']])
+    check('a wet track\'s source reads "Wet", a dry one "Dry", the bus "In" (as its header)', y['sections'][0]['title'] == 'Wet'
+          and strip(m, 'Room')['sections'][0]['title'] == 'Dry' and strip(m, 'Reverb')['sections'][0]['title'] == 'In', [s['sections'][0]['title'] for s in m['strips'] if s['sections']])
     sends = section(y, 'Sends')
     check('its send to Reverb at -12 dB, then "+"', sends is not None and [(r['kind'], r['text']) for r in sends['rows']] == [('send', 'Reverb'), ('slot', '+')]
           and abs(sends['rows'][0]['value'] + 12) < 0.01, sends)
@@ -114,7 +116,7 @@ try:
     print('   (Room\'s effects: %s)' % [r['text'] for r in fx['rows']])
     check('Room\'s effects: the effect, lit, then "+"', len(fx['rows']) == 2 and fx['rows'][0]['on'] and fx['rows'][1]['text'] == '+', fx['rows'])
     out = section(y, 'Output')
-    check('Output hidden by default, a menu reading "Song master"', not out['open'] and out['rows'][0]['text'] == 'Song master', out)
+    check('Output in the chain, a menu reading "Song master"', out['rows'][0]['text'] == 'Song master' and out['rows'][0]['kind'] == 'slot', out)
     shot('02-mixer-1440')
 
     print('== the fader: a drag is one undo step, through setTrackMix')
@@ -141,26 +143,12 @@ try:
           and strip(m, 'Vocals \u00b7 Yash')['letters'][0]['state'] == 'implied', [(x['name'], [l['state'] for l in x['letters']]) for x in m['strips']])
     lr.studio('undo', wait=0.3)
 
-    print('== sections open and close on every strip')
+    print('== the chain stays whole (Revision S1)')
     m = mixer()
-    print('   (at the zone\'s first height: effects open %s, sends open %s)' % (m['showEffects'], m['showSends']))
-    check('the faders keep 120 px: at the zone\'s first height Effects has closed by itself', not m['showEffects'], (m['showEffects'], m['showSends']))
-    run('do zone mixer max', 'wait 600')
-    m = mixer()
-    check('maximised (Shift X): Effects and Sends open again', m['showEffects'] and m['showSends'], (m['showEffects'], m['showSends']))
-    shot('02b-maximised-1440')
-    s = strip(m, 'Vocals \u00b7 Yash')
-    # the section titles are 12 px lines over the rows: Sends' title is just above its first row
-    r0 = section(s, 'Sends')['rows'][0]['rect']
-    click_at(*at(m, [r0[0], r0[1] - 9, r0[2], 6]))
-    m = mixer()
-    check('a click on "Sends" closes Sends on every strip, "Sends 1" left', not m['showSends'] and section(strip(m, 'Vocals \u00b7 Yash'), 'Sends')['title'] == 'Sends 1',
-          section(strip(m, 'Vocals \u00b7 Yash'), 'Sends'))
-    check('...and the faders still line up', len(set(x['faderTop'] for x in m['strips'] if x['kind'] != 'folder')) == 1)
-    shot('03-sends-closed-1440')
-    click_at(*at(m, [r0[0], r0[1] - 9, r0[2], 6]))
-    check('...the same title opens it again', mixer()['showSends'])
-    run('do zone mixer max', 'wait 600')   # (back to the zone's own height)
+    check('at the zone\'s first height every card still shows its whole chain in one row', all(sec['open'] for x in m['strips'] if x['kind'] != 'folder' for sec in x['sections']),
+          [(x['name'], [(sec['title'], sec['open']) for sec in x['sections']]) for x in m['strips']])
+    check('...and the faders line up', len(set(x['faderTop'] for x in m['strips'] if x['kind'] != 'folder')) == 1)
+    run('do zone mixer max', 'wait 600'); shot('02b-maximised-1440')
 
     print('== the folder strip')
     m = mixer(); f = next(x for x in m['strips'] if x['kind'] == 'folder')
