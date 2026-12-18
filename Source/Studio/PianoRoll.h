@@ -81,7 +81,7 @@ public:
     std::optional<int64> parsePosition (const String&) const;
     std::optional<int64> parseLength (const String&) const;
 
-    static constexpr int stripHeight = 26, rulerHeight = 15, rowHeight = 14, velocityHeight = 62, eventHeight = 20;
+    static constexpr int stripHeight = 40, rulerHeight = 15, rowHeight = 14, velocityHeight = 62, eventHeight = 20;
 
 private:
     struct Note { ValueTree node; int64 t = 0, length = 0; int note = 60, velocity = 100, channel = 1; bool selected = false, wasSelected = false; };
