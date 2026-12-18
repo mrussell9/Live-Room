@@ -50,6 +50,7 @@ SCALE = float(os.environ.get("PAGE_SCALE", "1"))   # under 1: a quick look at a 
 CUT = os.environ.get("PAGE_CUT", "") == "1"
 JEWEL_OFF, JEWEL_ON = (.30, .30, .30), (1.0, .40, .03)      # (CUT) the jewel's glass unlit and lit; the bulb behind it
 BULB_ON = (1.0, .62, .28)
+LAMP_ON = float(os.environ.get("PAGE_LAMP", "3"))         # (CUT) the bulb's strength lit (was 30: the jewel a white blob, its facets gone)
 
 
 def band_app_running():
@@ -317,6 +318,177 @@ def turn_for(value):
     return radians(150 - 300 * value / 10)
 
 
+# ----------------------------------------------------------------------------- the head's lamp and power toggle
+# (the owner, 2026-12-18: the toggle "still not great looking", the light "could also use a higher resolution"). Our own
+# parts, sized as the real ones are: a bat-handle toggle on a 12 mm threaded bushing with a hex nut on a dress washer, and a
+# jewel lamp, a faceted amber dome in a chrome bezel with a fluted cone. The camera is front on, so what reads is what
+# faces it: the washer's lip, the nut's chamfer, the thread's crests and the bat; the bezel's flutes and the facets.
+A.MATS.update({
+    "page_chrome_hi": A.M((.86, .86, .87), .045, 1.0), "page_chrome_lever": A.M((.86, .86, .87), .045, 1.0), "page_nickel": A.M((.74, .73, .71), .12, 1.0),
+    "page_washer": A.M((.70, .70, .71), .16, 1.0), "page_reflector": A.M((.80, .80, .80), .10, 1.0),
+})
+
+
+def studio_env(names=("amp2_page_chrome_hi", "amp2_page_chrome_lever", "amp2_page_nickel", "amp2_page_washer")):
+    """The bright parts' own surroundings to mirror (the scene round them is dark on purpose, and the panel mirrors what
+    the camera has behind it, so lighting the room for the chrome would light the panel too): a soft light from above,
+    a bright soft box up to the left and a thin strip to the right, dark below the horizon, looked up by the reflection's
+    direction and added as light, darkened in the parts' own creases (AO). Only these materials see it."""
+    for name in names:
+        m = bpy.data.materials.get(name)
+        if m is None or "lr_env" in m:
+            continue
+        m["lr_env"] = 1
+        nt = m.node_tree
+        new, link = nt.nodes.new, nt.links.new
+        bsdf, out = nt.nodes["Principled BSDF"], nt.nodes["Material Output"]
+        tc = new("ShaderNodeTexCoord")
+
+        def lobe(direction, lo, hi, gain):
+            d = Vector(direction).normalized()
+            dp = new("ShaderNodeVectorMath")
+            dp.operation = "DOT_PRODUCT"
+            dp.inputs[1].default_value = d
+            link(tc.outputs["Reflection"], dp.inputs[0])
+            mr = new("ShaderNodeMapRange")
+            mr.interpolation_type = "SMOOTHERSTEP"
+            mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = lo, hi
+            mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 0.0, gain
+            link(dp.outputs["Value"], mr.inputs["Value"])
+            return mr.outputs[0]
+        parts = [lobe((0, 0, 1), -.12, .55, .55), lobe((-.65, -.45, .62), .82, .96, 3.2), lobe((.85, -.35, .15), .93, .985, 1.1)]
+        total = parts[0]
+        for p_ in parts[1:]:
+            add = new("ShaderNodeMath")
+            add.operation = "ADD"
+            link(total, add.inputs[0])
+            link(p_, add.inputs[1])
+            total = add.outputs[0]
+        ao = new("ShaderNodeAmbientOcclusion")
+        ao.inputs["Distance"].default_value, ao.samples = .004, 8
+        col = new("ShaderNodeMixRGB")
+        col.blend_type, col.inputs[0].default_value = "MULTIPLY", 1.0
+        col.inputs[1].default_value = bsdf.inputs["Base Color"].default_value
+        link(ao.outputs["AO"], col.inputs[2])
+        em = new("ShaderNodeEmission")
+        link(col.outputs[0], em.inputs["Color"])
+        link(total, em.inputs["Strength"])
+        sh = new("ShaderNodeAddShader")
+        link(bsdf.outputs[0], sh.inputs[0])
+        link(em.outputs[0], sh.inputs[1])
+        link(sh.outputs[0], out.inputs["Surface"])
+        if name == "amp2_page_chrome_lever":        # the bat's shadow at 40 %: whole, it drew a long hard line across the panel
+            lp, tr, mx, k = new("ShaderNodeLightPath"), new("ShaderNodeBsdfTransparent"), new("ShaderNodeMixShader"), new("ShaderNodeMath")
+            k.operation, k.inputs[1].default_value = "MULTIPLY", .6
+            link(lp.outputs["Is Shadow Ray"], k.inputs[0])
+            link(k.outputs[0], mx.inputs[0])
+            link(sh.outputs[0], mx.inputs[1])
+            link(tr.outputs[0], mx.inputs[2])
+            link(mx.outputs[0], out.inputs["Surface"])
+
+
+def ring_mesh(b, name, rows, mat, smooth=38, close=False):
+    """rows of (r, z) arrays, each as long as every other (one value per angle round, starting at angle 0 = +x and going
+    counter-clockwise seen from the front), from the foot up and in: turned faces like Build.turned, r a function of the angle."""
+    n = len(rows[0][0])
+    th = np.arange(n) * 2 * pi / n
+    v = [(float(r[i] * cos(th[i])), float(r[i] * sin(th[i])), float(z[i])) for r, z in rows for i in range(n)]
+    f = [(a * n + i, a * n + (i + 1) % n, (a + 1) * n + (i + 1) % n, (a + 1) * n + i) for a in range(len(rows) - 1) for i in range(n)]
+    if close:
+        f.append(tuple((len(rows) - 1) * n + i for i in range(n)))
+    b.mesh(name, v, f, mat, smooth)
+
+
+TOGGLE_TILT = radians(32)                           # the bat's lean off the panel's normal, up (on) or down (off): more than a
+# real one's throw, so front on (the page's camera) the bat reaches well past the nut and up reads from down at a glance
+TOGGLE_S, LAMP_S = 1.3, 1.12                        # the toggle and the lamp a little over life size, to read beside the knobs
+
+
+def bat_toggle(b, x, y, z):
+    """The power toggle, front on: a dress washer, a hex nut (15 mm across the flats, its corners chamfered), the threaded
+    bushing standing out of it, a dark bore, and the bat (a slim shaft swelling to a round end, 27 mm from its pivot)
+    leaning up. Every part is under the group "toggle"; the bat's meshes are named "lever" (job_lever mirrors them down)."""
+    m, n = MM * TOGGLE_S, 144
+    th = np.arange(n) * 2 * pi / n
+    full = lambda r: np.full(n, r * m)
+    with b.facing("toggle", x, y, z):
+        b.turned("toggle_washer", [(11.6 * m, 0), (11.6 * m, .45 * m), (11.3 * m, .85 * m), (10.8 * m, 1.0 * m), (8.9 * m, 1.0 * m)], "page_washer", 128, smooth=40, close=False)
+        a, z0, z1 = 7.5, 1.0, 5.0                   # the nut: its flats' half-width, foot, top (mm)
+        hexr = a / np.cos(np.radians((np.degrees(th) % 60.0) - 30.0))
+        rows = []
+        for zz in (z0, z0 + .12, z0 + .3, z0 + .6, z1 - 1.0, z1 - .75, z1 - .55, z1 - .38, z1 - .24, z1 - .12, z1):
+            r = np.minimum(hexr, np.minimum(a * .965 + (z1 - zz) * 1.732, a * .99 + (zz - z0) * 1.732))
+            rows.append((r * m, full(zz)))
+        rows.append((full(6.45), full(z1)))
+        ring_mesh(b, "toggle_nut", rows, "page_nickel", smooth=35)
+        R, depth, pitch, zt = 6.3, .42, .80, z1 + 4.2   # the bushing: 12.6 mm across its threads, 32 to the inch
+        rows = []
+        for zz in np.arange(z1, zt + 1e-6, .05):
+            phase = zz / pitch - th / (2 * pi)
+            r = R - depth * (.5 + .5 * np.cos(2 * pi * phase))
+            r = np.minimum(r, R - .55 + (zt - zz) * 1.0)
+            rows.append((r * m, np.full(n, zz * m)))
+        rows += [(full(R - .8), full(zt)), (full(3.4), full(zt)), (full(3.1), full(zt - .3)), (full(3.0), full(zt - 1.2))]
+        ring_mesh(b, "toggle_bushing", rows, "page_nickel", smooth=60)
+        b.turned("toggle_bore", [(3.05 * m, (zt - 1.1) * m), (.01 * m, (zt - 1.1) * m)], "amp_gap", 48, close=False)
+        # the bat, about its pivot inside the bushing: u along it, r its radius (mm)
+        piv, L = zt - 2.2, 28.0
+        prof = [(0.0, 2.0), (3.0, 2.0), (7.0, 1.85), (10.0, 1.95), (14.0, 2.3), (18.0, 2.75), (21.5, 3.05), (L - 3.2, 3.2)]
+        prof += [(L - 3.2 + 3.2 * sin(radians(k)), 3.2 * cos(radians(k))) for k in (15, 30, 45, 60, 72, 82, 89)]
+        k = 64
+        ax, e2 = np.array((0, sin(TOGGLE_TILT), cos(TOGGLE_TILT))), np.array((0, cos(TOGGLE_TILT), -sin(TOGGLE_TILT)))
+        e1 = np.array((1.0, 0, 0))
+        v = []
+        for u, r in prof:
+            for i in range(k):
+                c, s_ = cos(2 * pi * i / k), sin(2 * pi * i / k)
+                p = np.array((0, 0, piv)) + ax * u + (e1 * c + e2 * s_) * r
+                v.append(tuple(p * m))
+        f = [(a_ * k + i, a_ * k + (i + 1) % k, (a_ + 1) * k + (i + 1) % k, (a_ + 1) * k + i) for a_ in range(len(prof) - 1) for i in range(k)]
+        f.append(tuple((len(prof) - 1) * k + i for i in range(k)))
+        b.mesh("lever", v, f, "page_chrome_lever", 60)
+
+
+def jewel_lamp(b, x, y, z):
+    """The power lamp: a chrome flange, a fluted cone up to a rolled lip, and in it a faceted jewel (an amber glass dome cut
+    in staggered rings of twelve facets) over a bulb in a bright reflector cup. Every part is under "lamp_at"."""
+    m, n = MM * LAMP_S, 240
+    th = np.arange(n) * 2 * pi / n
+    full = lambda r: np.full(n, r * m)
+    with b.facing("lamp_at", x, y, z):
+        b.turned("lamp_flange", [(11.8 * m, 0), (11.8 * m, .5 * m), (11.5 * m, .9 * m), (11.0 * m, 1.05 * m)], "page_chrome_hi", 160, close=False)
+        rows = []
+        for t in np.linspace(0, 1, 9):                       # a cone, a little domed
+            rows.append((full(11.0 - 2.3 * t), full(1.05 + 2.5 * sin(t * pi / 2) ** .8)))
+        rows += [(full(8.55), full(3.8)), (full(8.2), full(4.15)), (full(7.7), full(4.3)), (full(7.3), full(4.15))]
+        ring_mesh(b, "lamp_bezel", rows, "page_chrome_hi", smooth=50)
+        b.turned("lamp_socket", [(7.3 * m, 4.1 * m), (7.2 * m, 2.0 * m), (5.0 * m, .9 * m), (.01 * m, .7 * m)], "page_reflector", 96, close=False)
+        b.turned("lamp_bulb", [(.01 * m, 1.1 * m), (3.0 * m, 1.5 * m), (3.4 * m, 3.6 * m), (2.2 * m, 5.5 * m), (.01 * m, 5.9 * m)], "page_bulb", 32)
+        # the jewel: rings of 12 points, each turned half a facet from the one under it, and a point on top
+        rings = [(7.35, 3.7, 0), (7.0, 5.7, .5), (5.9, 7.45, 0), (4.0, 8.75, .5), (1.9, 9.45, 0)]
+        v, f, k = [], [], 12
+        for r, zz, off in rings:
+            v += [(r * m * cos(2 * pi * (i + off) / k), r * m * sin(2 * pi * (i + off) / k), zz * m) for i in range(k)]
+        v.append((0, 0, 9.75 * m))
+        for a_ in range(len(rings) - 1):
+            lo, hi = a_ * k, (a_ + 1) * k
+            if rings[a_][2] == 0:                    # (lo i, lo i+1, hi i) and (hi i, lo i+1, hi i+1)
+                for i in range(k):
+                    f += [(lo + i, lo + (i + 1) % k, hi + i), (hi + i, lo + (i + 1) % k, hi + (i + 1) % k)]
+            else:                                    # (lo i between hi i and hi i+1)
+                for i in range(k):
+                    f += [(lo + i, hi + (i + 1) % k, hi + i), (lo + i, lo + (i + 1) % k, hi + (i + 1) % k)]
+        top = len(rings) - 1
+        f += [(top * k + i, top * k + (i + 1) % k, len(v) - 1) for i in range(k)]
+        f.append(tuple(range(k))[::-1])
+        P, out = np.array(v), []
+        for q in f:                                   # every face turned to look out (the glass must be closed and right way out)
+            a_ = P[list(q)]
+            nrm = np.cross(a_[1] - a_[0], a_[2] - a_[0])
+            out.append(q if np.dot(nrm, a_.mean(0) - np.array((0, 0, 6.0 * m))) > 0 else tuple(q[::-1]))
+        b.mesh("lamp_jewel", v, out, "page_jewel_glass", 1)
+
+
 # ----------------------------------------------------------------------------- a head and a cab
 def panel_print(b, y, zc, ink):
     """Round each knob: eleven ticks and the figures 0 to 10, open at the bottom; the names are the app's, under the knob."""
@@ -359,12 +531,8 @@ def head(b, look):
             piping(b, iw - .003, gh - .001, gz, front + .0050)
         panel_print(b, y, zc, L["ink"])
         b.jack(JACK_X, y, zc)
-        with b.facing("lamp_at", LAMP_X, y, zc):
-            b.turned("lamp_bezel", [(.0105, 0), (.0105, .0030), (.0096, .0042), (.0078, .0046)], "amp_chrome2", 32, close=False)
-            b.turned("lamp_socket", [(.0074, .0005), (.0074, .0040)], "page_bulb_socket", 24, close=False)
-            b.turned("lamp_bulb", [(.0001, .0012), (.0030, .0016), (.0034, .0040), (.0022, .0060), (.0001, .0064)], "page_bulb", 16)
-            b.turned("lamp_jewel", [(.0080, .0040), (.0080, .0056), (.0066, .0084), (.0040, .0100), (.0001, .0105)], "page_jewel_glass", 10, smooth=1)
-        b.toggle(SWITCH_X, y, zc, up=True, size=1.2)
+        jewel_lamp(b, LAMP_X, y, zc)
+        bat_toggle(b, SWITCH_X, y, zc)
         b.strap(.105, h + .0055, .013, "leather_black2", w=.024, h=.007)
         for sx in (-1, 1):
             b.slab("handle_cap", (.044, .030, .009), (sx * .118, 0, h), "amp_black_steel", .0015)
@@ -793,12 +961,16 @@ def job_amp(look, kind):
     lamp = tagged("lamp_at")
     times = {}
     bsdf.inputs["Emission Strength"].default_value = 0.0
+    studio_env()
+    if os.environ.get("PAGE_PROBE") == "1":
+        head_obj = [o for o in bpy.data.objects if o.name.startswith("head_on")][0]
+        return probe(d, head_obj, hd, bsdf, bpy.data.materials["amp2_page_jewel_glass"].node_tree.nodes["Principled BSDF"].inputs["Base Color"])
     times["plate"] = render(os.path.join(d, "plate.png"))
     lb = box_of(lamp, 80)
     glass = bpy.data.materials["amp2_page_jewel_glass"].node_tree.nodes["Principled BSDF"].inputs["Base Color"]
     if CUT:
         glass.default_value = (*JEWEL_ON, 1)
-    bsdf.inputs["Emission Strength"].default_value = 30.0 if CUT else 60.0
+    bsdf.inputs["Emission Strength"].default_value = LAMP_ON if CUT else 60.0
     times["on"] = render(os.path.join(d, "on.png"), lb, bloom=True, soft=True)
     bsdf.inputs["Emission Strength"].default_value = 0.0
     if CUT:
@@ -855,17 +1027,16 @@ def job_lever(d, name, head_obj, hd, times):
     out = {}
     for pos in ("up", "down"):
         if pos == "down":                               # the lever mirrored about the nut's middle: down
-            for o in lever:
-                mw, inv = o.matrix_world.copy(), o.matrix_world.inverted()
-                for v in o.data.vertices:
-                    w = mw @ v.co
-                    w.z = 2 * zc - w.z
-                    v.co = inv @ w
-                flip(o.data)
-            bpy.context.view_layer.update()
+            mirror(lever, zc)
         times["lever_" + pos] = render(os.path.join(d, "lever_%s.png" % pos), bx, soft=True)
         out[pos] = dict(file=name + "/lever_%s.png" % pos, at=bx[:2], size=[bx[2] - bx[0], bx[3] - bx[1]])
-    for o in lever:                                     # (back up, as the plate has it)
+    mirror(lever, zc)                                   # (back up, as the plate has it)
+    return out
+
+
+def mirror(objs, zc):
+    """The meshes mirrored about the world row zc (the toggle's lever up to down and back)."""
+    for o in objs:
         mw, inv = o.matrix_world.copy(), o.matrix_world.inverted()
         for v in o.data.vertices:
             w = mw @ v.co
@@ -873,7 +1044,26 @@ def job_lever(d, name, head_obj, hd, times):
             v.co = inv @ w
         flip(o.data)
     bpy.context.view_layer.update()
-    return out
+
+
+def probe(d, head_obj, hd, bsdf, glass):
+    """(PAGE_PROBE=1) A quick look at the lamp and the toggle alone, no plate: the lamp lit with the lever up (on.png) and
+    dark with the lever down (off.png), in a crop round both."""
+    lever = [o for o in bpy.data.objects if o.name.split(".")[0] == "lever" and o.type == "MESH"]
+    zc = (head_obj.matrix_world @ Vector((SWITCH_X, hd["y"], hd["zc"]))).z
+    bx = box_of(tagged("lamp_at") + tagged("toggle"), 40)
+    mirror(lever, zc)
+    bx2 = box_of(tagged("toggle"), 40)
+    mirror(lever, zc)
+    bx = [min(bx[0], bx2[0]), min(bx[1], bx2[1]), max(bx[2], bx2[2]), max(bx[3], bx2[3])]
+    glass.default_value = (*JEWEL_ON, 1)
+    bsdf.inputs["Emission Strength"].default_value = LAMP_ON
+    render(os.path.join(d, "probe_on.png"), bx, bloom=True)
+    glass.default_value = (*JEWEL_OFF, 1)
+    bsdf.inputs["Emission Strength"].default_value = 0.0
+    mirror(lever, zc)
+    render(os.path.join(d, "probe_off.png"), bx)
+    mirror(lever, zc)
 
 
 def flip(me):

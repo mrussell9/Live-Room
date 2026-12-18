@@ -327,6 +327,9 @@ def the_page():
     check('1240 x 660: the switch is still in view, at least 30 points, and off', sw['shown'] and sw['rect'][2] >= 30 and sw['on'] is False, sw)
     shots(G, 'amp-off-1240')
     page(G, 'press amp'); check('...and a press there turns it on', value_of(G, 'Amp') == 1.0)
+    # (the owner, 2026-12-18: the toggle and the lamp re-made; on and off at 1240 x 775, to be looked at)
+    run('size 1240 775', 'wait 500'); shots(G, 'amp-on-1240x775')
+    page(G, 'press amp'); shots(G, 'amp-off-1240x775'); page(G, 'press amp')
     run('size 1440 900', 'wait 400')
     lr.stop()
 

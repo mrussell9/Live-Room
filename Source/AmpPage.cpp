@@ -6389,10 +6389,11 @@ void Page::layout()
 
         if (ampSwitch->isVisible())
         {
-            // (the toggle and its nut are about 70 plate pixels across: the place to press is that, and never less
-            //  than 30 points, so it is easy to hit in a small window)
-            const auto side = jmax (30.0f, 84.0f * placed.scale);
-            ampSwitch->setBounds (Rectangle<float> (side, side).withCentre (placed.toPage (at)).toNearestInt());
+            // (the toggle's washer is 98 plate pixels across and its bat reaches 77 above the nut's middle when up, as
+            //  far below when down (art/amp_page.py bat_toggle): the place to press is 100 across and 170 high, and
+            //  never less than 30 points across, so it is easy to hit in a small window)
+            const auto side = jmax (30.0f, 100.0f * placed.scale);
+            ampSwitch->setBounds (Rectangle<float> (side, side * 1.7f).withCentre (placed.toPage (at)).toNearestInt());
             ampSwitch->toFront (false);
             ampSwitch->setHelpWords (ampOff() ? "Amp off" : "Amp on", "Amp on/off. Off: the " + instrument (amp) + " goes straight to the cab.");
             ampSwitch->setTitle (ampOff() ? "Amp, off" : "Amp, on");
