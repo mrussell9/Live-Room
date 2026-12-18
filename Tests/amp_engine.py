@@ -188,8 +188,8 @@ def main():
     check('the Boost\'s knobs were moved with the Boost on', k['each'][0] == 'Boost', k['each'][0]); k['each'] = k['each'][1:]
     for e in k['each']:
         check('%-12s to its top, its bottom and back: no step larger than 1.5 times the steady sound\'s' % e['name'], e['worstStepRatio'] <= 1.5, 'worst %.2f times, loudest %.3f' % (e['worstStepRatio'], e['loudest']))
-    check('thirty-two settings (the amp\'s seventeen and the pedal board\'s pool of fifteen), Input level the first, Transpose after Output level, each a number all the way',
-          len(k['each']) == 32 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
+    check('thirty-three settings (the amp\'s eighteen, the head\'s switch the newest, and the pedal board\'s pool of fifteen), Input level the first, Transpose after Output level, each a number all the way',
+          len(k['each']) == 33 and k['each'][0]['name'] == 'Input level' and [e['name'] for e in k['each']][3:5] == ['Output level', 'Transpose'] and k['eachFinite'], len(k['each']))
     g = r['gate']
     check('the gate shuts out a tone 10 dB under where it opens, and switched off lets it through', g['switch'] == 'Gate on' and g['rmsShut'] * 30 < g['rmsOpen'], 'rms %.2e shut, %.2e open' % (g['rmsShut'], g['rmsOpen']))
     say('     all at once: largest step %.4f (steady tone %.4f, loudest moment %.3f)' % (k['stepDuring'], steady, k['peakDuring']))
@@ -313,7 +313,7 @@ def main():
               (t['id'], t['group'], t['index'], t['lowest'], t['highest'], t['steps'], t['discrete'], t['startsAt'], t['unit']))
           # (it can be automated, as every setting of the amp: a scene and a phone set it through the same door)
         check('it reads "-12", "-2", "0", "+2", "+12", and "+7" and "-3" are read back', t['texts'] == ['-12', '-2', '0', '+2', '+12'] and t['plusSevenRead'] == 7 and t['minusThreeRead'] == -3, t['texts'])
-        check('thirty-two settings with the board\'s pool and the Doubler\'s two: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (32, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
+        check('thirty-three settings with the board\'s pool, the Doubler\'s two and the head\'s switch: `input` still the first, `cabOn` still the last', (t['count'], t['firstId'], t['lastId']) == (33, 'input', 'cabOn'), (t['count'], t['firstId'], t['lastId']))
         check('a phone\'s pick of the eleventh of 25 (10/24) is -2; a value between two semitones is the nearer whole one', t['pickedTen'] == -2 and t['between'] == -2, (t['pickedTen'], t['between']))
         check('back at 0 after it has been on (set through the host, no fresh start), a second from rest is section 11\'s print from before the Input knob',
               t['printAfterOn'] == BEFORE_INPUT['plain'] and t['zeroThroughTheHost'] == 0 and t['delayWhileOn'] > 16 and t['delayBackAtZero'] == 0,
@@ -393,9 +393,9 @@ def pedals(p):
     say('    the parameters')
     q = p['parameters']; ids = q['ids'].split(',')
     pool = ['p%d%s' % (n, k) for n in (1, 2, 3) for k in ('On', 'Drive', 'Tone', 'Blend', 'Level')]
-    check('thirty-two: `input` first, `cabOn` last, the Doubler\'s two after Transpose, then the Boost\'s three and the pool\'s fifteen (p1On ... p3Level) before Gain',
-          q['count'] == 32 and ids[0] == 'input' and ids[-1] == 'cabOn' and ids[4:7] == ['transpose', 'doubler', 'doublerSpread'] and ids[7:10] == ['boostOn', 'drive', 'tight'] and ids[10:25] == pool and ids[25] == 'gain', q['ids'])
-    check('with the board every amp starts with, the pool is hidden (not automatable: the phones\' list leaves it out) and the amp\'s own seventeen are shown',
+    check('thirty-three: `input` first, `cabOn` last, the Doubler\'s two after Transpose, then the Boost\'s three and the pool\'s fifteen (p1On ... p3Level) before Gain; the head\'s switch (`ampOn`, Tests/amp_power.py) after Volume',
+          q['count'] == 33 and ids[0] == 'input' and ids[-1] == 'cabOn' and ids[4:7] == ['transpose', 'doubler', 'doublerSpread'] and ids[7:10] == ['boostOn', 'drive', 'tight'] and ids[10:25] == pool and ids[25] == 'gain' and ids[30:32] == ['volume', 'ampOn'], q['ids'])
+    check('with the board every amp starts with, the pool is hidden (not automatable: the phones\' list leaves it out) and the amp\'s own eighteen are shown',
           q['shownAtStart'].split(',') == [i for i in ids if i not in pool], q['shownAtStart'])
     check('the Boost\'s three are in a group of their own, "Pedals / Boost"; an empty place is "Pedals / Pedal 1"', q['boostGroup'] == 'Pedals / Boost' and q['emptyGroup'] == 'Pedals / Pedal 1', (q['boostGroup'], q['emptyGroup']))
     check('a pedal put on the board by a person: playing, on, its knobs at rest (5, 5, 5), in the first place, under its own name',
@@ -643,8 +643,8 @@ def doubler_part(r):
     check('a block handed over with one channel still plays, the same samples as the left of two; the second channel, handed over holding anything, is written whole; latency 0',
           b['oneChannelPlays'] and b['secondChannelWritten'] and b['latency'] == 0, (b['oneChannelPlays'], b['secondChannelWritten'], b['latency']))
     q = d['parameters']; ids = q['ids'].split(',')
-    check('the parameters: `doubler` and `doublerSpread`, in Levels straight after `transpose`; `input` first, `cabOn` last; thirty-two in all',
-          q['there'] and ids[4:7] == ['transpose', 'doubler', 'doublerSpread'] and q['groups'] == 'Levels,Levels,Levels' and ids[0] == 'input' and ids[-1] == 'cabOn' and q['count'] == 32, (q['groups'], ids[:8]))
+    check('the parameters: `doubler` and `doublerSpread`, in Levels straight after `transpose`; `input` first, `cabOn` last; thirty-three in all',
+          q['there'] and ids[4:7] == ['transpose', 'doubler', 'doublerSpread'] and q['groups'] == 'Levels,Levels,Levels' and ids[0] == 'input' and ids[-1] == 'cabOn' and q['count'] == 33, (q['groups'], ids[:8]))
     check('shown as "Doubler", a switch, off at the start, and "Doubler spread", a knob of 5 to 20 ms that starts at 6',
           q['names'] == 'Doubler,Doubler spread' and q['switchIsASwitch'] and q['switchAtStart'] == 0 and q['switchDefault'] == 0 and (q['knobLeast'], q['knobMost']) == (5, 20) and abs(q['knobAtStart'] - 6) < 1e-6 and abs(q['knobDefault'] - 6) < 1e-6,
           (q['names'], q['knobLeast'], q['knobMost'], q['knobAtStart'], q['knobDefault']))

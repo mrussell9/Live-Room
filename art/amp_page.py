@@ -781,7 +781,9 @@ def job_amp(look, kind):
                knobs=[dict(name=n, centre=px(k.matrix_world.translation), radius=round(abs(px(k.matrix_world @ Vector((KNOB_R[style], 0, 0)))[0] - px(k.matrix_world.translation)[0]), 1))
                       for n, k in zip(("Gain", "Bass", "Middle", "Treble", "Presence", "Volume"), knobs)],
                knobStyle=style, on=dict(file=name + "/on.png", at=lb[:2], size=[lb[2] - lb[0], lb[3] - lb[1]], centre=px(head_obj.matrix_world @ Vector((LAMP_X, hd["y"], hd["zc"])))),
-               jack=px(head_obj.matrix_world @ Vector((JACK_X, hd["y"], hd["zc"]))), seconds=times)
+               jack=px(head_obj.matrix_world @ Vector((JACK_X, hd["y"], hd["zc"]))),
+               # (the toggle's nut, its middle: the page turns the amp on and off there, and draws the lever down when it is off)
+               switch=px(head_obj.matrix_world @ Vector((SWITCH_X, hd["y"], hd["zc"]))), seconds=times)
     # the Sound card's picture (168 x 120 at 2x): the whole head on the whole cab, knobs on, the lamp off
     for k in knobs:
         for o in tagged(k.name):

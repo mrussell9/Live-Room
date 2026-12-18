@@ -1497,6 +1497,24 @@ public:
         gateSwitch = press ([this] (Graphics& g, Press& b) { drawPill (g, b.getLocalBounds().toFloat().reduced (0.5f), isOn (amp, "gateOn"), true); },
                             [this] { toggle ("gateOn"); });
 
+        // The head's own switch (the owner, 2026-12-17): the toggle in the picture turns the amp on and off. The
+        // picture itself shows which way it stands (compose); this is the place to press, with a ring while it is
+        // pointed at or has the keys. Only when the engine has the switch.
+        if (parameter (amp, "ampOn") != nullptr)
+        {
+            ampSwitch = press ([] (Graphics& g, Press& b)
+            {
+                if (b.isMouseOver() || b.hasKeyboardFocus (false))
+                {
+                    const auto r = b.getLocalBounds().toFloat().reduced (1.5f);
+                    g.setColour (ui::lit.withAlpha (b.down ? 0.9f : 0.6f));
+                    g.drawEllipse (r.withSizeKeepingCentre (jmin (r.getWidth(), r.getHeight()), jmin (r.getWidth(), r.getHeight())), 1.5f);
+                }
+            }, [this] { toggle ("ampOn"); });
+            ampSwitch->setWantsKeyboardFocus (true);
+            ampSwitch->setVisible (false);
+        }
+
         // The Doubler (07 A3b; docs/nam-plan.md 5e): one column like the Gate's, Spread the knob and the switch under
         // its read-out. Drawn only when the engine has both (an amp from before it has neither).
         if (parameter (amp, "doubler") != nullptr && parameter (amp, "doublerSpread") != nullptr)
@@ -1639,10 +1657,34 @@ public:
         return 1.0f;
     }
 
+    /** The head's lamp: lit while the amp plays, which is switched on and with an amp sound that is here. */
+    bool lampLit() const   { return onAmp() && amp.ampSound().id.isNotEmpty() && ! ampMissing() && ! ampOff(); }
+
+    /** Where the head's toggle is in the plate (the middle of its nut): page.json's "switch", or, for a plate written
+        before it had one, 142.3 pixels right of the lamp's middle (art/amp_page.py: LAMP_X and SWITCH_X, the same
+        height, on every head). Void when the plate has no lamp either. */
+    static var switchAt (const var& plate)
+    {
+        if (plate["switch"].isArray())
+            return plate["switch"];
+
+        if (const auto c = plate["on"]["centre"]; c.isArray())
+            return Array<var> { (double) c[0] + 142.3, (double) c[1] };
+
+        return {};
+    }
+
+    /** The amp has its switch and it is off (an amp from before the switch is always on). */
+    bool ampOff() const   { return parameter (amp, "ampOn") != nullptr && ! isOn (amp, "ampOn"); }
+
+    /** How the head alone is drawn on the Amp page: a little toward the ground while its switch is off (the cab under
+        it stays as it is: it still plays). */
+    float headDim() const   { return onAmp() && ampOff() ? 0.62f : 1.0f; }
+
     String signature() const
     {
         return String ((int) amp.view) + "|" + amp.ampSound().id + (ampMissing() ? "!" : "") + "|" + amp.cab().id + (cabMissing() ? "!" : "")
-             + "|" + String (library.version()) + "|" + (isOn (amp, "boostOn") ? "b" : "") + (isOn (amp, "cabOn") ? "c" : "") + (isOn (amp, "gateOn") ? "g" : "")
+             + "|" + String (library.version()) + "|" + (isOn (amp, "boostOn") ? "b" : "") + (isOn (amp, "cabOn") ? "c" : "") + (isOn (amp, "gateOn") ? "g" : "") + (ampOff() ? "a" : "")
              + "|" + (recording() ? "r" : "") + (amp.noteGone ? "n" : "") + "|" + said + "|" + found + "|" + String (getWidth()) + "x" + String (getHeight())
              + "|" + (onPedals() ? boardWords() : String())
              + "|" + (isOn (amp, "doubler") ? "d" : "") + String ((int) hearing (amp).sides) + (hearing (amp).ownMix ? "o" : "") + (hearing (amp).mainOneOutput ? "m" : "")
@@ -1927,6 +1969,9 @@ public:
     String ampLine() const
     {
         if (said.isNotEmpty())   return said;
+
+        if (ampOff())   // (the head's switch: what is heard now, before anything about the sound that is not playing)
+            return "Amp off: the " + instrument (amp) + " goes straight to the cab. Click the switch on the amp to turn it on.";
 
         // (the one-time line first, so a player's first amp sound shows it even with no cab yet: the chain says No cab)
         if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && ! amp.noteGone)
@@ -2335,6 +2380,7 @@ public:
     Press* next = nullptr;
     Press* nameButton = nullptr;
     Press* cabSwitch = nullptr;
+    Press* ampSwitch = nullptr;      // the toggle drawn on the head (`ampOn`): the picture is the switch, this is where it is pressed
     Array<Press*> tabs;
     Control inMeter { *this }, outMeter { *this }, lamp { *this };
     std::unique_ptr<Card> card;
@@ -6270,9 +6316,10 @@ void Page::layout()
     };
 
     const auto ampTable = plate["knobs"].isArray() ? plate["knobs"] : fallbackKnobs ({ "Gain", "Bass", "Middle", "Treble", "Presence", "Volume" }, 598.1f, 593.3f, 187.9f, 35.6f);
-    placeKnobs (ampKnobs, onAmp() ? ampTable : var(), plate["knobStyle"].toString(), onAmp(), amp.ampSound().id.isEmpty() || ampMissing() ? 0.55f : 1.0f);
+    placeKnobs (ampKnobs, onAmp() ? ampTable : var(), plate["knobStyle"].toString(), onAmp(),
+                amp.ampSound().id.isEmpty() || ampMissing() ? 0.55f : headDim());   // (off, the knobs dim with the head and still turn)
 
-    // the head's lamp and toggle: not switches of their own (A16)
+    // the head's lamp: not a switch of its own (A16). The toggle beside it is one (the owner, 2026-12-17)
     lamp.setVisible (onAmp() && plate["on"]["at"].isArray());
 
     if (lamp.isVisible())
@@ -6280,7 +6327,25 @@ void Page::layout()
         const auto at = placed.toPage (plate["on"]["at"]);
         const auto size = (float) (double) plate["on"]["size"][0] * placed.scale;
         lamp.setBounds (Rectangle<float> (at.x, at.y, size * 2.0f, size).toNearestInt());
-        lamp.setHelpWords (amp.ampSound().id.isNotEmpty() && ! ampMissing() ? "On" : "Off", "The amp is on whenever it has an amp sound.");
+        lamp.setHelpWords (lampLit() ? "On" : "Off", ampSwitch != nullptr ? "Lit while the amp is switched on and has an amp sound. The switch beside it turns the amp on and off."
+                                                                         : "The amp is on whenever it has an amp sound.");
+    }
+
+    if (ampSwitch != nullptr)
+    {
+        const auto at = switchAt (plate);
+        ampSwitch->setVisible (onAmp() && at.isArray());
+
+        if (ampSwitch->isVisible())
+        {
+            // (the toggle and its nut are about 70 plate pixels across: the place to press is that, and never less
+            //  than 30 points, so it is easy to hit in a small window)
+            const auto side = jmax (30.0f, 84.0f * placed.scale);
+            ampSwitch->setBounds (Rectangle<float> (side, side).withCentre (placed.toPage (at)).toNearestInt());
+            ampSwitch->toFront (false);
+            ampSwitch->setHelpWords (ampOff() ? "Amp off" : "Amp on", "Amp on/off. Off: the " + instrument (amp) + " goes straight to the cab.");
+            ampSwitch->setTitle (ampOff() ? "Amp, off" : "Amp, on");
+        }
     }
 
     if (lamp.getParentComponent() == nullptr)
@@ -6494,8 +6559,60 @@ void Page::compose()
             lg.drawImage (im, Rectangle<float> (x, y, w, h));
         };
 
-        if (onAmp() && amp.ampSound().id.isNotEmpty() && ! ampMissing())   // (lit when the amp plays; dark with no sound: A16)
+        if (lampLit())   // (lit when the amp plays: switched on, with a sound. Dark with no sound, A16, and when switched off)
             over (plate["on"]["file"].toString(), {}, plate["on"]["at"], plate["on"]["size"], false);
+
+        /*  The head's toggle, switched off. The plates were rendered with the lever up, and there is no second
+            picture: the lever is turned down by drawing the plate's own toggle upside down over itself, a round
+            piece about the nut's middle whose edge fades into the panel (brushed metal, the same above and below).
+            Nothing is stretched and nothing is drawn by hand. */
+        if (onAmp() && ampOff())
+            if (const auto at = switchAt (plate); at.isArray())
+            {
+                constexpr int half = 46;                   // plate pixels: the lever's tip is 35 from the nut's middle
+                constexpr float whole = 37.0f, gone = 45.0f;   // the piece is whole to here, and gone by here
+                const auto cx = roundToInt ((double) at[0]), cy = roundToInt ((double) at[1]);
+                const Rectangle<int> from (cx - half, cy - half, half * 2, half * 2);
+
+                if (image.getBounds().contains (from))
+                {
+                    Image piece (Image::ARGB, half * 2, half * 2, true);
+                    {
+                        const Image::BitmapData source (image, from.getX(), from.getY(), half * 2, half * 2);   // (read only)
+                        Image::BitmapData into (piece, Image::BitmapData::writeOnly);
+
+                        for (int y = 0; y < half * 2; ++y)
+                            for (int x = 0; x < half * 2; ++x)
+                            {
+                                const auto d = std::hypot ((float) x + 0.5f - (float) half, (float) y + 0.5f - (float) half);
+                                const auto t = jlimit (0.0f, 1.0f, (gone - d) / (gone - whole));
+                                into.setPixelColour (x, y, source.getPixelColour (x, half * 2 - 1 - y).withMultipliedAlpha (t * t * (3.0f - 2.0f * t)));
+                            }
+                    }
+
+                    const auto sx = (float) layer.getWidth() / src.getWidth(), sy = (float) layer.getHeight() / src.getHeight();
+                    lg.drawImage (piece, Rectangle<float> (((float) from.getX() - src.getX()) * sx, ((float) from.getY() - src.getY()) * sy,
+                                                           (float) from.getWidth() * sx, (float) from.getHeight() * sy));
+                }
+            }
+
+        // The head switched off: drawn a little toward the ground, down to where it stands on the cab (the plate's
+        // `cabTop`, with a few rows to cross over in); the cab keeps its full strength.
+        if (const auto hd = headDim(); hd < 1.0f && cut.isNotEmpty() && plate.hasProperty ("cabTop"))
+        {
+            const auto top = ((float) (double) plate["cabTop"] - src.getY()) * (float) layer.getHeight() / src.getHeight();
+            const auto rows = jmax (2.0f, 10.0f * (float) layer.getHeight() / src.getHeight());
+            Image::BitmapData data (layer, Image::BitmapData::readWrite);
+
+            for (int y = 0; y < layer.getHeight() && (float) y < top; ++y)
+            {
+                const auto t = jlimit (0.0f, 1.0f, (top - (float) y) / rows);
+                const auto a = 1.0f - (1.0f - hd) * t;
+
+                for (int x = 0; x < layer.getWidth(); ++x)
+                    data.setPixelColour (x, y, data.getPixelColour (x, y).withMultipliedAlpha (a));
+            }
+        }
 
         if (onCab())   // (one microphone position: every cab is one file, so the microphone stands in the middle: A4)
         {
@@ -6769,7 +6886,8 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
     auto anyOn = false;
     for (auto& e : onBoard) anyOn = anyOn || pedalOn (e);
     const auto noPedals = v == Processor::View::pedals && onBoard.isEmpty();
-    const auto off = (v == Processor::View::pedals && ! anyOn) || (v == Processor::View::cab && (! isOn (amp, "cabOn") || noCab));
+    const auto off = (v == Processor::View::pedals && ! anyOn) || (v == Processor::View::cab && (! isOn (amp, "cabOn") || noCab))
+                  || (v == Processor::View::amp && ampOff());   // (the head's own switch: the owner, 2026-12-17)
     const auto box = Rectangle<float> (56, 40).withCentre ({ b.getWidth() * 0.5f, 22.0f });
     const auto inkBox = Rectangle<int> (56, 40).withCentre ({ b.getX() + b.getWidth() / 2, b.getY() + 22 });
     const auto ink = readable (warm1, inkBox).withAlpha ((on ? 1.0f : b.isMouseOver() ? 0.85f : 0.7f) * (off || noPedals ? 0.45f : 1.0f));
@@ -6898,6 +7016,22 @@ var Page::describe() const
     }
     o->setProperty ("art", Art::get().ok());
     o->setProperty ("dim", plateDim());
+
+    if (ampSwitch != nullptr)   // (the head's toggle: where it is pressed, how it stands, what the lamp and the head show)
+    {
+        auto* sw = new DynamicObject();
+        sw->setProperty ("shown", ampSwitch->isVisible());
+        sw->setProperty ("on", ! ampOff());
+        const auto r = ampSwitch->getBounds();
+        sw->setProperty ("rect", Array<var> { r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+        sw->setProperty ("helpName", ampSwitch->getProperties()[ui::helpNameId].toString());
+        sw->setProperty ("help", ampSwitch->getProperties()[ui::helpTextId].toString());
+        sw->setProperty ("lamp", lampLit());
+        sw->setProperty ("lampHelpName", lamp.getProperties()[ui::helpNameId].toString());
+        sw->setProperty ("headDim", headDim());
+        o->setProperty ("ampSwitch", var (sw));
+    }
+
     o->setProperty ("chooser", onPedals() ? String() : nameButton->words);
     o->setProperty ("card", card->isVisible() ? card->title : String());
     o->setProperty ("cardText", card->isVisible() ? card->text : String());
@@ -7136,7 +7270,7 @@ String Page::test (const StringArray& w)
     else if (w[0] == "press")
     {
         Component* c = w[1] == "prev" ? (Component*) previous : w[1] == "next" ? (Component*) next : w[1] == "name" ? (Component*) nameButton
-                     : w[1] == "gate" ? (Component*) gateSwitch : w[1] == "cab" ? (Component*) cabSwitch
+                     : w[1] == "gate" ? (Component*) gateSwitch : w[1] == "cab" ? (Component*) cabSwitch : w[1] == "amp" ? (Component*) ampSwitch
                      : w[1] == "doubler" ? (Component*) doublerSwitch : w[1] == "doublernote" ? (Component*) doublerNote
                      : w[1] == "footswitch" ? [this]() -> Component* { for (auto* b : boardPresses) if (b->words == "footswitch" && b->isVisible()) return b; return nullptr; }()
                      : w[1].startsWith ("tab") ? (Component*) tabs[w[1].getTrailingIntValue()]

@@ -40,6 +40,8 @@ namespace
 constexpr int pieceSize = 64;            // the amp works in pieces of at most this many samples, whatever the device's block
 constexpr double modelRate = 48000.0;    // amp sounds are made for this rate; at any other device rate the amp is silent and says so
 constexpr double swapFadeSeconds = 0.010;
+constexpr double ampFadeSeconds = 0.015;   // the head's own switch (`ampOn`): the amp and the way past it cross over in this long
+constexpr double gainRampSeconds = 0.03;   // Input, Gain, Volume and Output level, the Boost's and the pedals' levels: a change arrives in this long
 constexpr double loudnessTargetDb = -18.0;
 constexpr double longestCabSeconds = 0.2;
 
@@ -49,6 +51,7 @@ constexpr float pedalDbAtEnds = 12.0f;        // Level and Drive: 0 to 10 is -12
 constexpr float pedalToneDb = 10.0f;          // Tone: a high shelf, -10 to +10 dB at the ends, 5 is the samples that came in
 constexpr double pedalToneHz = 1500.0;
 constexpr int pedalRestSamples = 8192;        // a pedal switched off is run on silence this long, then not at all (5d 4.7)
+constexpr int ampRestSamples = pedalRestSamples;   // and so is the amp sound, once the head is switched off
 constexpr float turnsOverBelow = -0.3f;       // a pedal whose output goes against its input this much turns the signal over (5d 4.9)
 
 std::atomic<int> modelsAliveNow { 0 };
@@ -1067,6 +1070,7 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
     AudioParameterBool* boostOn = nullptr; AudioParameterFloat* drive = nullptr; AudioParameterFloat* tight = nullptr;
     AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
     AudioParameterFloat* treble = nullptr; AudioParameterFloat* presence = nullptr; AudioParameterFloat* volume = nullptr;
+    AudioParameterBool* ampOn = nullptr;   // the switch on the head (after `volume`: `cabOn` stays last)
     AudioParameterBool* cabOn = nullptr;
 
     // The pool (5d 5.3): parameters for three places, whatever stands in them; and the Boost's three, which hide too.
@@ -1178,6 +1182,38 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
     float fadeNow[pieceSize] = {};
     bool boardDip = false;
 
+    /*  The switch on the head (`ampOn`; the owner, 2026-12-17; realtime-rules 3.10). Off, the amp is passed by: Gain,
+        the amp sound, the tone controls and Volume. What the board hands on goes, through the gate's closing, straight
+        to the cab, the Doubler and Output level, as a modeller does with its amp block off.
+
+        The two ways cross over in `ampFadeSeconds`, sample by sample (`ampMix`: 1 the amp, 0 past it), and what goes
+        INTO the amp is faded with the same numbers: switched off, the amp sound winds down on a signal that shrinks to
+        nothing; switched on, it starts from rest on a signal that grows, and is never given a step (as a change of
+        board: `fadeNow`, above). Neither way has a delay (the amp sound looks only backwards, the tone controls are
+        filters with none; what does delay, Transpose, stands before both), so the two are the same piece of time,
+        sample for sample, and nothing combs while they cross.
+
+        On, with the fade over, nothing here touches a sample: the amp is, bit for bit, the amp it was before it had
+        the switch (--test-amp holds the prints). Off, with the fade over, the amp sound is run on silence for
+        `ampRestSamples` more, so that it is at rest when it is next switched on, and then not at all (as a pedal:
+        runStage); the tone controls are cleared and start fresh, where their knobs then are. The switch is read once
+        for each piece; nothing is allocated and nothing is locked.
+
+        Volume is the head's, and is passed by with it; but it is applied after the cab, in `outputGain`, one gain
+        for both ways (moving it would move bits of the amp as it was). So a switch is two changes, the crossing
+        (`mixOn`) and Volume's share of that gain going in or out (`volumeIn`, on outputGain's own ramp), and they
+        are made ONE AFTER THE OTHER, whichever makes the sound quieter first (`ampLead` counts the first one out).
+        Made together, with Volume far from 5, the way past the amp would be heard for a moment at the amp's Volume,
+        or the amp at none: a bump as large as the knob's range. With Volume at 5 there is nothing to put in order
+        and the crossing starts at once. */
+    SmoothedValue<float> ampMix;
+    bool ampPlaying = true;          // the amp sound is run and heard, or fading (false: passed by, at rest or coming to it)
+    int ampRestLeft = 0;             // samples of silence still to go through the amp sound after the fade reached 0
+    bool mixOn = true;               // where the crossing is going (ampMix's target)
+    bool volumeIn = true;            // Volume is in outputGain's target
+    int ampLead = 0;                 // samples before the second of a switch's two changes is begun
+    float dry[pieceSize] = {}, mixNow[pieceSize] = {};
+
     // Transpose (docs/nam-plan.md 5c): our own pitch shifter, all of it in this object (Source/AmpTranspose.h)
     Transposer transposer;
     bool transposeTold = false;   // (the test's read-out of its delay is written only while it runs, and once after)
@@ -1247,11 +1283,11 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
         easeShare = (float) (1.0 - std::exp (-(double) pieceSize / (0.030 * rate)));
 
         for (auto* s : { &trimGain, &boostMix, &driveGain, &inputGain, &outputGain })
-            s->reset (rate, 0.03);
+            s->reset (rate, gainRampSeconds);
 
         for (auto& s : stages)
             for (auto* v : { &s.mix, &s.drive, &s.blend, &s.level })
-                v->reset (rate, 0.03);
+                v->reset (rate, gainRampSeconds);
 
         // (a change of board caught half-way, as the amp sound above. The Board goes back for the loader to free: its
         //  `outgoing` is empty, which takeArrivals saw to before it took this one. It snaps every stage.
@@ -1270,7 +1306,13 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
         boostMix.setCurrentAndTargetValue (boostWanted ? 1.0f : 0.0f);
         driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setCurrentAndTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
-        outputGain.setCurrentAndTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
+        // (the head's switch: where it is set, with no fade. Off, Volume is passed by with the rest of the head)
+        ampMix.reset (rate, ampFadeSeconds);
+        ampPlaying = mixOn = volumeIn = ampOn->get();
+        ampMix.setCurrentAndTargetValue (ampPlaying ? 1.0f : 0.0f);
+        ampRestLeft = ampPlaying ? 0 : ampRestSamples;   // (off: an amp sound that played before this is run to rest)
+        ampLead = 0;
+        outputGain.setCurrentAndTargetValue ((volumeIn ? volumeGain (volume->get()) : 1.0f) * Decibels::decibelsToGain (output->get()));
         tightNow.snap (tight->get());
         bassNow.snap (bass->get());
         middleNow.snap (middle->get());
@@ -1529,8 +1571,11 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
                 swap = Swap::down;
                 owner.dips.fetch_add (1, std::memory_order_relaxed);
 
-                if (current == nullptr)
-                    swapGain = 0.0f;   // (nothing is playing yet: nothing to fade out)
+                // (nothing is playing yet: nothing to fade out. But with the head switched off, or crossing, the way
+                //  past the amp is heard with no amp sound at all, and a board's dip multiplies it: that fades down
+                //  as any other; realtime-rules 3.10)
+                if (current == nullptr && (nextBoard == nullptr || (ampPlaying && ! ampMix.isSmoothing())))
+                    swapGain = 0.0f;
             }
         }
 
@@ -1730,40 +1775,136 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
             boardDip = swap != Swap::steady;
         }
 
-        // Gain.
-        for (int i = 0; i < n; ++i)
-            pre[i] = pre[i] * inputGain.getNextValue();
-
         if (inPeak > owner.inputPeak.load (std::memory_order_relaxed))
             owner.inputPeak.store (inPeak, std::memory_order_relaxed);
 
-        // The amp sound.
-        if (current != nullptr)   current->process (pre, post, n);
-        else                      FloatVectorOperations::clear (post, n);
+        // The switch on the head, read once for this piece (see ampMix), and Volume with it. A switch is two changes,
+        // one after the other: the one that makes the sound quieter, and when that has had its time, the other.
+        const auto ampWanted = ampOn->get();
+        const auto volumeNow = volumeGain (volume->get());
 
-        auto finite = true;
-        const auto level = current != nullptr ? current->gain : 0.0f;
-
-        for (int i = 0; i < n; ++i)
+        if (mixOn != ampWanted || volumeIn != ampWanted)
         {
-            finite = finite && std::isfinite (post[i]);
-            post[i] *= level * fadeNow[i] * gateNow[i];
+            // (putting Volume in makes it quieter when Volume is under 5, taking it out when it is over 5)
+            const auto volumeFirst = ampWanted ? volumeNow <= 1.0f : volumeNow >= 1.0f;
+            auto& first = volumeFirst ? volumeIn : mixOn;
+            auto& second = volumeFirst ? mixOn : volumeIn;
+
+            if (first != ampWanted)
+            {
+                first = ampWanted;
+                // (Volume at 5, or as good as: its share is 1 either way, and there is nothing to wait for)
+                ampLead = std::abs (volumeNow - 1.0f) < 0.02f ? 0 : roundToInt ((volumeFirst ? gainRampSeconds : ampFadeSeconds) * rate);
+            }
+
+            if (ampLead <= 0)   second = ampWanted;
+            else                ampLead -= n;
         }
 
-        if (! finite)   // (an amp sound gone wrong: silence in its place, counted; realtime-rules 7)
+        ampMix.setTargetValue (mixOn ? 1.0f : 0.0f);
+
+        if (mixOn && ! ampPlaying)
         {
-            FloatVectorOperations::clear (post, n);
-            owner.bad.fetch_add (1, std::memory_order_relaxed);
+            // Switched on: the amp sound is at rest (or new from the loader, which hands it over at rest); Gain and the
+            // tone controls start where their knobs are now, with nothing left in the filters. All of it under the fade.
+            ampPlaying = true;
+            ampRestLeft = 0;
+            inputGain.setCurrentAndTargetValue (inputGain.getTargetValue());
+            bassNow.snap (bass->get());
+            middleNow.snap (middle->get());
+            trebleNow.snap (treble->get());
+            presenceNow.snap (presence->get());
+
+            for (auto* f : { &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+                f->fresh();
         }
 
-        // Our tone controls.
-        if (bassNow.step (bass->get(), easeShare, 0.005f))           eqBass.lowShelf (rate, bassHz, knobToDb (bassNow.now, bassDb));
-        if (middleNow.step (middle->get(), easeShare, 0.005f))       eqMiddle.peak (rate, middleHz, 0.7, knobToDb (middleNow.now, middleDb));
-        if (trebleNow.step (treble->get(), easeShare, 0.005f))       eqTreble.highShelf (rate, trebleHz, knobToDb (trebleNow.now, trebleDb));
-        if (presenceNow.step (presence->get(), easeShare, 0.005f))   eqPresence.highShelf (rate, presenceHz, knobToDb (presenceNow.now, presenceDb));
+        if (ampPlaying)
+        {
+            // (crossing: this piece is part amp, part the way past it. Otherwise the amp is on and steady, and the
+            //  lines between here and the cab are the arithmetic they always were)
+            const auto crossing = ampMix.isSmoothing();
 
-        for (int i = 0; i < n; ++i)
-            post[i] = eqPresence.tick (eqTreble.tick (eqMiddle.tick (eqBass.tick (post[i]))));
+            if (crossing)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto mix = ampMix.getNextValue();
+                    mixNow[i] = mix;
+                    dry[i] = pre[i] * gateNow[i];   // (past the amp: what the board hands on, closed by the gate as the amp's own is)
+                    pre[i] *= mix;                  // (into the amp: it grows from nothing, or shrinks to it)
+                }
+            }
+
+            // Gain.
+            for (int i = 0; i < n; ++i)
+                pre[i] = pre[i] * inputGain.getNextValue();
+
+            // The amp sound.
+            if (current != nullptr)   current->process (pre, post, n);
+            else                      FloatVectorOperations::clear (post, n);
+
+            auto finite = true;
+            const auto level = current != nullptr ? current->gain : 0.0f;
+
+            for (int i = 0; i < n; ++i)
+            {
+                finite = finite && std::isfinite (post[i]);
+                post[i] *= level * fadeNow[i] * gateNow[i];
+            }
+
+            if (! finite)   // (an amp sound gone wrong: silence in its place, counted; realtime-rules 7)
+            {
+                FloatVectorOperations::clear (post, n);
+                owner.bad.fetch_add (1, std::memory_order_relaxed);
+            }
+
+            // Our tone controls.
+            if (bassNow.step (bass->get(), easeShare, 0.005f))           eqBass.lowShelf (rate, bassHz, knobToDb (bassNow.now, bassDb));
+            if (middleNow.step (middle->get(), easeShare, 0.005f))       eqMiddle.peak (rate, middleHz, 0.7, knobToDb (middleNow.now, middleDb));
+            if (trebleNow.step (treble->get(), easeShare, 0.005f))       eqTreble.highShelf (rate, trebleHz, knobToDb (trebleNow.now, trebleDb));
+            if (presenceNow.step (presence->get(), easeShare, 0.005f))   eqPresence.highShelf (rate, presenceHz, knobToDb (presenceNow.now, presenceDb));
+
+            for (int i = 0; i < n; ++i)
+                post[i] = eqPresence.tick (eqTreble.tick (eqMiddle.tick (eqBass.tick (post[i]))));
+
+            if (crossing)
+            {
+                for (int i = 0; i < n; ++i)
+                    post[i] = dry[i] + mixNow[i] * (post[i] - dry[i]);
+
+                if (! ampMix.isSmoothing() && ampMix.getTargetValue() <= 0.0f)   // (faded right out: from the next piece it is passed by)
+                {
+                    ampPlaying = false;
+                    ampRestLeft = ampRestSamples;
+
+                    for (auto* f : { &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+                        f->clear();
+                }
+            }
+        }
+        else
+        {
+            // The head is switched off: the amp is passed by. Its sound is run on silence until it is at rest (what
+            // it gives is not heard), and then not at all.
+            if (ampRestLeft > 0)
+            {
+                if (current != nullptr)
+                {
+                    FloatVectorOperations::clear (wetIn, n);
+                    current->process (wetIn, wetOut, n);
+                }
+
+                ampRestLeft -= n;
+            }
+            else
+            {
+                owner.ampPassed.fetch_add (1, std::memory_order_relaxed);
+            }
+
+            for (int i = 0; i < n; ++i)
+                post[i] = pre[i] * gateNow[i];
+        }
 
         // The cab (JUCE's convolution; passed by, with its own crossfade, when switched off or none is chosen).
         {
@@ -1786,9 +1927,9 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
 
         // Volume and Output, the meter, and the last look for bad numbers (a filter that has gone wrong stays wrong:
         // everything with a memory is cleared). One gain for both sides on each sample; the meter takes the louder.
-        outputGain.setTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
+        outputGain.setTargetValue ((volumeIn ? volumeNow : 1.0f) * Decibels::decibelsToGain (output->get()));   // (the head off: its Volume is passed by too)
         auto outPeak = 0.0f;
-        finite = true;
+        auto finite = true;
 
         for (int i = 0; i < n; ++i)
         {
@@ -1939,6 +2080,10 @@ Processor::Processor (Library& l)
     auto gain = knob ("gain", "Gain", 5.0f);                         auto bass = knob ("bass", "Bass", 5.0f);
     auto middle = knob ("middle", "Middle", 5.0f);                   auto treble = knob ("treble", "Treble", 5.0f);
     auto presence = knob ("presence", "Presence", 5.0f);             auto volume = knob ("volume", "Volume", 5.0f);
+    // (the switch on the head, the owner, 2026-12-17: the last of the Amp group, after `volume`. Every parameter before
+    //  it keeps its place in the list, and `cabOn` stays last. ITS START, ON, CAN NEVER MOVE: the settings leave it
+    //  out while it is on, so settings from before the switch are the same bytes written again and open with the amp on)
+    auto ampOn = onOff ("ampOn", "Amp", true);
     auto cabOn = onOff ("cabOn", "Cab", true);
 
     keep (impl->input, input);
@@ -1947,7 +2092,7 @@ Processor::Processor (Library& l)
     impl->doublerOn->addListener (impl.get());
     impl->boostOn = impl->boostShown = boostOn.get(); impl->drive = impl->driveShown = drive.get(); impl->tight = impl->tightShown = tight.get();
     keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
-    keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
+    keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->ampOn, ampOn); keep (impl->cabOn, cabOn);
 
     AudioProcessorParameterGroup tree;
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (input));
@@ -1984,7 +2129,7 @@ Processor::Processor (Library& l)
         tree.addChild (std::move (pedals));
     }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (gain)); v.push_back (std::move (bass)); v.push_back (std::move (middle));
-      v.push_back (std::move (treble)); v.push_back (std::move (presence)); v.push_back (std::move (volume));
+      v.push_back (std::move (treble)); v.push_back (std::move (presence)); v.push_back (std::move (volume)); v.push_back (std::move (ampOn));
       tree.addChild (group ("amp", "Amp", std::move (v))); }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (cabOn));
       tree.addChild (group ("cab", "Cab", std::move (v))); }
@@ -1993,7 +2138,8 @@ Processor::Processor (Library& l)
     // (the amp sound looks only backwards and the cab's convolution is the kind with no delay. Transpose does add a
     //  delay, one that moves with what is played, and it is NOT reported: docs/nam-plan.md 5c.6, realtime-rules 5)
     //  A pedal on the board adds none: a .nam file looks only backwards, and our own Tone is a filter with no delay.
-    //  The Doubler adds none to the played take; the right side's time is the effect itself: 5e 7.)
+    //  The Doubler adds none to the played take; the right side's time is the effect itself: 5e 7.
+    //  The head's switch adds none either way: the amp and the way past it are the same piece of time.)
     setLatencySamples (0);
     library.arrived (*this);
 }
@@ -2931,7 +3077,7 @@ void Processor::readBoard (const XmlElement* boardXml)
 /*  The settings: small, and in a fixed order with fixed figures, so that the same settings are the same bytes.
     <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output [transpose] [doubler]
     [doublerSpread] boostOn drive tight
-    gain bass middle treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each.
+    gain bass middle treble presence volume [ampOn] cabOn/>. The sounds by fingerprint, with the name shown beside each.
 
     `input` (the Input knob, added after settings were first written) is there only when it is not 0 dB. At 0 dB it
     does nothing, and settings without it are what every build before the knob wrote: left out, those settings are
@@ -2945,6 +3091,11 @@ void Processor::readBoard (const XmlElement* boardXml)
     `doubler` and `doublerSpread` (docs/nam-plan.md 5e 6) the same again: `doubler` is there only when it is on, and
     `doublerSpread` only when it is not 6 ms. Their starting values, off and 6 ms, can never move. Settings from
     before the Doubler are the same bytes written again, and read back they switch it off and put Spread at 6.
+
+    `ampOn` (the switch on the head, 2026-12-17) the same once more: it is there, as 0, only when the head is switched
+    off. Its starting value, on, can never move. Settings from before the switch are the same bytes written again,
+    and read back the amp is on. Unlike the four above it belongs to the sound: a preset holds it, and is "edited"
+    when it is changed.
 
     The board (docs/nam-plan.md 5d 6) is a child, <Board>, written only when the board is not the one every amp
     starts with (the Boost alone): settings from before boards are the same bytes written again. Its children are
@@ -2975,6 +3126,9 @@ std::unique_ptr<XmlElement> Processor::createState() const
             continue;
 
         if (p == impl->doublerSpread && std::abs (impl->doublerSpread->get() - spreadAtStart) < 0.005f)   // (6 ms, as it would be written: "6.00")
+            continue;
+
+        if (p == impl->ampOn && impl->ampOn->get())   // (on, the start: not written)
             continue;
 
         if (impl->inPool (p))   // (the board's: in <Board>, under the pedal they are the knobs of)

@@ -80,6 +80,10 @@
     374.1,
     696.9
    ],
+   "switch": [
+    1894.3,
+    696.9
+   ],
    "card": "amp_plain_2x12_card.jpg",
    "alpha": "amp_plain_2x12_alpha.png"
   },
@@ -160,6 +164,10 @@
    },
    "jack": [
     374.1,
+    697.3
+   ],
+   "switch": [
+    1894.3,
     697.3
    ],
    "card": "amp_plain_1x12_card.jpg",
@@ -244,6 +252,10 @@
     374.1,
     695.8
    ],
+   "switch": [
+    1894.3,
+    695.8
+   ],
    "card": "amp_plain_4x12_card.jpg",
    "alpha": "amp_plain_4x12_alpha.png"
   },
@@ -324,6 +336,10 @@
    },
    "jack": [
     374.1,
+    695.4
+   ],
+   "switch": [
+    1894.3,
     695.4
    ],
    "card": "amp_plain_4x10_card.jpg",
@@ -408,6 +424,10 @@
     374.1,
     697.3
    ],
+   "switch": [
+    1894.3,
+    697.3
+   ],
    "card": "amp_bright_1x12_card.jpg",
    "alpha": "amp_bright_1x12_alpha.png"
   },
@@ -488,6 +508,10 @@
    },
    "jack": [
     374.1,
+    696.9
+   ],
+   "switch": [
+    1894.3,
     696.9
    ],
    "card": "amp_bright_2x12_card.jpg",
@@ -572,6 +596,10 @@
     374.1,
     695.8
    ],
+   "switch": [
+    1894.3,
+    695.8
+   ],
    "card": "amp_bright_4x12_card.jpg",
    "alpha": "amp_bright_4x12_alpha.png"
   },
@@ -652,6 +680,10 @@
    },
    "jack": [
     374.1,
+    695.4
+   ],
+   "switch": [
+    1894.3,
     695.4
    ],
    "card": "amp_bright_4x10_card.jpg",
@@ -736,6 +768,10 @@
     374.1,
     697.3
    ],
+   "switch": [
+    1894.3,
+    697.3
+   ],
    "card": "amp_dark_1x12_card.jpg",
    "alpha": "amp_dark_1x12_alpha.png"
   },
@@ -816,6 +852,10 @@
    },
    "jack": [
     374.1,
+    696.9
+   ],
+   "switch": [
+    1894.3,
     696.9
    ],
    "card": "amp_dark_2x12_card.jpg",
@@ -900,6 +940,10 @@
     374.1,
     695.8
    ],
+   "switch": [
+    1894.3,
+    695.8
+   ],
    "card": "amp_dark_4x12_card.jpg",
    "alpha": "amp_dark_4x12_alpha.png"
   },
@@ -980,6 +1024,10 @@
    },
    "jack": [
     374.1,
+    695.4
+   ],
+   "switch": [
+    1894.3,
     695.4
    ],
    "card": "amp_dark_4x10_card.jpg",
@@ -1064,6 +1112,10 @@
     374.1,
     698.3
    ],
+   "switch": [
+    1894.3,
+    698.3
+   ],
    "card": "amp_bass_1x12_card.jpg",
    "alpha": "amp_bass_1x12_alpha.png"
   },
@@ -1144,6 +1196,10 @@
    },
    "jack": [
     374.1,
+    697.9
+   ],
+   "switch": [
+    1894.3,
     697.9
    ],
    "card": "amp_bass_2x12_card.jpg",
@@ -1228,6 +1284,10 @@
     374.1,
     696.7
    ],
+   "switch": [
+    1894.3,
+    696.7
+   ],
    "card": "amp_bass_4x12_card.jpg",
    "alpha": "amp_bass_4x12_alpha.png"
   },
@@ -1308,6 +1368,10 @@
    },
    "jack": [
     374.1,
+    696.4
+   ],
+   "switch": [
+    1894.3,
     696.4
    ],
    "card": "amp_bass_4x10_card.jpg",

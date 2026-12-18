@@ -399,10 +399,357 @@ static String measureFiles (const File& folder, const File& report, const String
     return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
 }
 
+/*  The switch on the head, `ampOn` (the owner, 2026-12-17; docs/realtime-rules.md 3.10; Tests/amp_power.py), and
+    nothing else: asked for with the environment's LIVEROOM_AMP_POWER. The library is made in `folder` from the
+    script's files in `folder`/made (a2.nam, a2b.nam, cab.wav). As everywhere here, numbers are written and the Python
+    side decides what passes. */
+static String powerTests (const File& folder, const File& report)
+{
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority asTheAudioThread;
+   #else
+    pthread_set_qos_class_self_np (QOS_CLASS_USER_INTERACTIVE, 0);
+    const auto previousLogger = malloc_logger;
+    malloc_logger = countHeap;
+    const ScopeGuard restore { [previousLogger] { malloc_logger = previousLogger; } };
+   #endif
+
+    auto root = new DynamicObject();
+    const var keep (root);
+    Library library (folder.getChildFile ("library"));
+    const auto made = folder.getChildFile ("made");
+    const auto a2 = library.addNow (made.getChildFile ("a2.nam"), {}).sound.id;
+    const auto a2b = library.addNow (made.getChildFile ("a2b.nam"), {}).sound.id;
+    const auto cab = library.addNow (made.getChildFile ("cab.wav"), {}).sound.id;
+    const auto text = XmlElement::TextFormat().singleLine();
+    root->setProperty ("added", a2.isNotEmpty() && a2b.isNotEmpty() && cab.isNotEmpty());
+
+    const auto switchOf = [] (Rig& rig)   { return dynamic_cast<AudioParameterBool*> (named (rig.p, "Amp")); };
+    const auto turn = [&switchOf] (Rig& rig, bool on)
+    {
+        if (auto* p = switchOf (rig))
+            p->setValueNotifyingHost (on ? 1.0f : 0.0f);
+    };
+    const auto with = [] (Rig& rig, const String& sound, const String& cabId = {})
+    {
+        auto ok = rig.settle (1);
+
+        if (sound.isNotEmpty())
+        {
+            rig.p.setAmpSound (sound);
+            ok = rig.settle (rig.p.swapsDone() + 1) && ok;
+        }
+
+        if (cabId.isNotEmpty())
+        {
+            rig.p.setCab (cabId);
+            ok = rig.settle (rig.p.swapsDone() + 1) && ok;
+        }
+
+        return ok;
+    };
+    // how far what came out is from the tone that went in, sample for sample (`out` ends at the rig's newest sample)
+    const auto fromInput = [] (const Rig& rig, const std::vector<float>& out, float level, size_t skip = 0)
+    {
+        auto worst = 0.0;
+
+        for (auto i = skip; i < out.size(); ++i)
+            worst = jmax (worst, (double) std::abs (out[i] - level * (float) std::sin (MathConstants<double>::twoPi * (double) ((rig.n - (int64) out.size() + (int64) i) % tonePeriod) / tonePeriod)));
+
+        return worst;
+    };
+
+    // 1. The parameter: there, a switch, on at the start, the last of the Amp group; `input` first and `cabOn` last.
+    {
+        Rig fresh (library);
+        auto o = new DynamicObject();
+        auto* p = switchOf (fresh);
+        o->setProperty ("there", p != nullptr);
+
+        if (p != nullptr)
+        {
+            StringArray ids;
+
+            for (auto* q : fresh.p.getParameters())
+                if (auto* r = dynamic_cast<RangedAudioParameter*> (q))
+                    ids.add (r->getParameterID());
+
+            const auto groups = fresh.p.getParameterTree().getGroupsForParameter (p);
+            const AudioProcessorParameter* asAHostSeesIt = p;   // (AudioParameterBool keeps these to itself)
+            o->setProperty ("id", p->getParameterID());
+            o->setProperty ("ids", ids.joinIntoString (","));
+            o->setProperty ("count", ids.size());
+            o->setProperty ("index", fresh.p.getParameters().indexOf (p));
+            o->setProperty ("group", groups.isEmpty() ? String() : groups.getLast()->getName());
+            o->setProperty ("isSwitch", asAHostSeesIt->isBoolean());
+            o->setProperty ("automatable", p->isAutomatable());
+            o->setProperty ("atStart", p->get());
+            o->setProperty ("default", (double) asAHostSeesIt->getDefaultValue());
+            o->setProperty ("texts", asAHostSeesIt->getText (1.0f, 20) + "," + asAHostSeesIt->getText (0.0f, 20));
+            o->setProperty ("latency", fresh.p.getLatencySamples());
+        }
+
+        root->setProperty ("parameter", var (o));
+    }
+
+    // 2. Settings and presets: not written while on; settings from before the switch open with the amp on and are the
+    //    same bytes written again; off is written, read back, and makes a preset "edited".
+    if (Rig probe (library); switchOf (probe) != nullptr)
+    {
+        auto o = new DynamicObject();
+        // (as a build before the switch wrote them: AmpTest's own `before`, section 11)
+        const String before ("<?xml version=\"1.0\" encoding=\"UTF-8\"?> <LiveRoomAmp version=\"1\" amp=\"\" ampName=\"\" cab=\"\" cabName=\"\" preset=\"\" "
+                             "gate=\"-55.00\" gateOn=\"1\" output=\"-3.00\" boostOn=\"1\" drive=\"6.50\" tight=\"3.00\" gain=\"7.30\" bass=\"5.00\" "
+                             "middle=\"4.20\" treble=\"5.00\" presence=\"5.00\" volume=\"5.00\" cabOn=\"1\"/>");
+        const auto old = parseXML (before);
+        Rig fresh (library), rig (library), other (library);
+        o->setProperty ("freshNotWritten", ! fresh.p.createState()->hasAttribute ("ampOn"));
+
+        turn (rig, false);   // (off first: what the old settings must turn back on)
+        o->setProperty ("oldRead", old != nullptr && rig.p.setState (*old));
+        o->setProperty ("oldOpensOn", switchOf (rig)->get());
+        o->setProperty ("oldWrittenAgainTheSame", rig.p.createState()->toString (text) == before);
+        o->setProperty ("oldWrittenAgain", rig.p.createState()->toString (text));
+
+        turn (rig, false);
+        const auto off = rig.p.createState();
+        o->setProperty ("offText", off->toString (text));
+        o->setProperty ("offWritten", off->toString (text).contains (" volume=\"5.00\" ampOn=\"0\" cabOn=\"1\""));
+        o->setProperty ("offReadBack", other.p.setState (*off) && ! switchOf (other)->get());
+        MemoryBlock block;
+        rig.p.getStateInformation (block);
+        turn (fresh, true);
+        fresh.p.setStateInformation (block.getData(), (int) block.getSize());
+        o->setProperty ("offThroughTheHost", ! switchOf (fresh)->get());
+
+        // presets
+        turn (rig, true);
+        int index = -2;
+        bool edited = true;
+        o->setProperty ("presetSaved", savePreset (rig.p, "Power on"));
+        const auto file = [] (const String& name)
+        {
+            for (const auto& f : presetFiles())
+                if (f.name == name)
+                    return f.file;
+
+            return File();
+        };
+        presetStatus (rig.p, presetFiles(), index, edited);
+        o->setProperty ("onItUnedited", index >= 0 && ! edited);
+        o->setProperty ("presetOnHasNone", ! file ("Power on").loadFileAsString().contains ("ampOn"));
+        turn (rig, false);
+        presetStatus (rig.p, presetFiles(), index, edited);
+        o->setProperty ("editedWhenSwitchedOff", index >= 0 && edited);
+        turn (rig, true);
+        presetStatus (rig.p, presetFiles(), index, edited);
+        o->setProperty ("uneditedWhenBackOn", index >= 0 && ! edited);
+        turn (rig, false);
+        o->setProperty ("presetOffSaved", savePreset (rig.p, "Power off"));
+        o->setProperty ("presetOffHoldsIt", file ("Power off").loadFileAsString().contains ("ampOn=\"0\""));
+        presetStatus (rig.p, presetFiles(), index, edited);
+        o->setProperty ("onOffPresetUnedited", index >= 0 && ! edited);
+        o->setProperty ("onPresetLoaded", loadPreset (rig.p, file ("Power on")));
+        o->setProperty ("onPresetTurnsItOn", switchOf (rig)->get());
+        o->setProperty ("offPresetLoaded", loadPreset (rig.p, file ("Power off")));
+        o->setProperty ("offPresetTurnsItOff", ! switchOf (rig)->get());
+        root->setProperty ("settings", var (o));
+    }
+
+    // 3. Heard: an amp sound playing, Gain, Bass and Volume well off their middles; switched off while the tone plays,
+    //    played on, switched on again. Then the same with a cab; with Volume at 5 (nothing to put in order: the
+    //    crossing alone); and with Volume at its two ends, where the crossing and Volume's own ramp made together
+    //    would be a bump (a quiet amp at Volume 10: the tone past it at the amp's Volume; a loud amp at Volume 1).
+    struct Heard { const char* key; String cabId; float gain, volume; };
+
+    for (const auto& [key, cabId, gain, volume] : { Heard { "sound", String(), 0.8f, 0.8f }, Heard { "withCab", cab, 0.8f, 0.8f }, Heard { "volumeAtFive", String(), 0.8f, 0.5f },
+                                                    Heard { "volumeAtTen", String(), 0.1f, 1.0f }, Heard { "volumeAtOne", String(), 0.8f, 0.1f } })
+    {
+        Rig rig (library);
+        auto o = new DynamicObject();
+        o->setProperty ("arrived", with (rig, a2, cabId));
+        named (rig.p, "Gain")->setValueNotifyingHost (gain);
+        named (rig.p, "Bass")->setValueNotifyingHost (0.9f);
+        named (rig.p, "Volume")->setValueNotifyingHost (volume);
+        rig.play (0.5, 0.2f);
+
+        std::vector<float> out;
+        rig.play (0.3, 0.2f, &out);
+        auto at = out.size();
+        const auto passedBefore = rig.p.ampPiecesPassed();
+        heapCalls = 0;
+        turn (rig, false);
+        rig.play (0.7, 0.2f, &out);
+        auto off = changeHeard (out, at);
+        off->setProperty ("heapCalls", (int) heapCalls.load());
+        o->setProperty ("off", var (off.get()));
+
+        // off and settled: the tone as it went in (with no cab), and the amp sound no longer run
+        out.clear();
+        const auto passedSettled = rig.p.ampPiecesPassed();
+        heapCalls = 0;
+        rig.play (0.5, 0.2f, &out);
+        o->setProperty ("offFarthestFromInput", fromInput (rig, out, 0.2f));
+        o->setProperty ("offRms", rmsOf (out, 0, out.size()));
+        o->setProperty ("offHeapCalls", (int) heapCalls.load());
+        o->setProperty ("piecesPassedWhileFading", passedSettled - passedBefore);
+        o->setProperty ("piecesPassedInHalfASecond", rig.p.ampPiecesPassed() - passedSettled);
+        o->setProperty ("piecesInHalfASecond", (int) (0.5 * rate) / rig.block);
+
+        // the knobs of the head do nothing while it is off (they are passed by), and Output level still does
+        named (rig.p, "Gain")->setValueNotifyingHost (0.3f);
+        named (rig.p, "Volume")->setValueNotifyingHost (0.2f);
+        named (rig.p, "Treble")->setValueNotifyingHost (0.9f);
+        rig.play (0.3, 0.2f);
+        out.clear();
+        rig.play (0.2, 0.2f, &out);
+        o->setProperty ("offRmsKnobsMoved", rmsOf (out, 0, out.size()));
+        auto* level = dynamic_cast<AudioParameterFloat*> (named (rig.p, "Output level"));
+        level->setValueNotifyingHost (level->convertTo0to1 (-6.0f));
+        rig.play (0.3, 0.2f);
+        out.clear();
+        rig.play (0.2, 0.2f, &out);
+        o->setProperty ("offRmsOutputDown6", rmsOf (out, 0, out.size()));
+        level->setValueNotifyingHost (level->convertTo0to1 (0.0f));
+        named (rig.p, "Gain")->setValueNotifyingHost (gain);
+        named (rig.p, "Volume")->setValueNotifyingHost (volume);
+        named (rig.p, "Treble")->setValueNotifyingHost (0.5f);
+        rig.play (0.3, 0.2f);
+
+        out.clear();
+        rig.play (0.3, 0.2f, &out);
+        at = out.size();
+        heapCalls = 0;
+        turn (rig, true);
+        rig.play (0.7, 0.2f, &out);
+        auto on = changeHeard (out, at);
+        on->setProperty ("heapCalls", (int) heapCalls.load());
+        o->setProperty ("on", var (on.get()));
+        o->setProperty ("badBlocks", rig.p.badBlocks());
+        root->setProperty (key, var (o));
+    }
+
+    // 4. On, the amp is the amp it was before it had the switch, bit for bit: the print amp_engine.py holds from the
+    //    build before the Input knob (a second of the tone through the script's first amp sound, from rest), by an amp
+    //    whose switch was never touched and by one that was switched off, played, and switched on again.
+    {
+        auto o = new DynamicObject();
+        Rig plain (library), other (library);
+        o->setProperty ("arrived", with (plain, a2) && with (other, a2));
+        turn (other, false);
+        other.play (0.6, 0.3f);
+        turn (other, true);
+        other.play (0.6, 0.3f);
+        const auto first = fromRest (plain, 1.0, 0.2f), second = fromRest (other, 1.0, 0.2f);
+        o->setProperty ("printPlain", printOf (first));
+        o->setProperty ("printAgain", printOf (second));
+        o->setProperty ("rms", rmsOf (first, 0, first.size()));
+        root->setProperty ("prints", var (o));
+    }
+
+    // 5. Switched every block, in blocks of 64 and then of every length from 1 to 64, a tone playing: numbers, no
+    //    step larger than the two sounds make, nothing on the heap.
+    {
+        Rig rig (library);
+        auto o = new DynamicObject();
+        o->setProperty ("arrived", with (rig, a2, cab));
+        std::vector<float> steady, out;
+        rig.play (0.3, 0.2f, &steady);
+        const auto stepOn = stepOf (steady, steady.size() / 2, steady.size());
+        turn (rig, false);
+        rig.play (0.5, 0.2f);
+        steady.clear();
+        rig.play (0.3, 0.2f, &steady);
+        const auto stepOff = stepOf (steady, steady.size() / 2, steady.size());
+        heapCalls = 0;
+        auto state = false;
+
+        for (int i = 0; i < 600; ++i)
+        {
+            // (every block, then every third, seventh, twentieth: fades cut short, fades that end, rests cut short)
+            if (i < 200 || (i < 350 && i % 3 == 0) || (i < 480 && i % 7 == 0) || i % 20 == 0)
+                turn (rig, state = ! state);
+
+            rig.run (i < 300 ? 64 : 1 + (i * 37) % 64, 0.2f, &out);
+        }
+
+        turn (rig, true);
+        rig.play (0.3, 0.2f, &out);
+        o->setProperty ("stepOn", stepOn);
+        o->setProperty ("stepOff", stepOff);
+        o->setProperty ("stepDuring", stepOf (out, 0, out.size()));
+        o->setProperty ("finite", allFinite (out));
+        o->setProperty ("heapCalls", (int) heapCalls.load());
+        o->setProperty ("badBlocks", rig.p.badBlocks());
+        root->setProperty ("rapid", var (o));
+    }
+
+    // 6. Another amp sound chosen while the head is off: taken, and not heard. Switched on, it is the new sound.
+    {
+        Rig rig (library), second (library);
+        auto o = new DynamicObject();
+        auto arrived = with (rig, a2) && with (second, a2b);
+        turn (rig, false);
+        rig.play (0.6, 0.2f);
+        std::vector<float> out;
+        rig.play (0.3, 0.2f, &out);
+        const auto at = out.size();
+        const auto swaps = rig.p.swapsDone();
+        heapCalls = 0;
+        rig.p.setAmpSound (a2b);
+        arrived = rig.settle (swaps + 1, 0.2f, &out) && arrived;
+        rig.play (0.3, 0.2f, &out);
+        auto h = changeHeard (out, at);
+        h->setProperty ("heapCalls", (int) heapCalls.load());
+        h->setProperty ("farthestFromInput", fromInput (rig, out, 0.2f));
+        h->setProperty ("taken", rig.p.swapsDone() > swaps);
+        o->setProperty ("swap", var (h.get()));
+        turn (rig, true);
+        rig.play (0.6, 0.2f);
+        second.play (0.6, 0.2f);
+        std::vector<float> x, y;
+        rig.play (0.3, 0.2f, &x);
+        second.play (0.3, 0.2f, &y);
+        o->setProperty ("rmsOnAfter", rmsOf (x, 0, x.size()));
+        o->setProperty ("rmsOfThatSound", rmsOf (y, 0, y.size()));
+        o->setProperty ("arrived", arrived);
+        root->setProperty ("swapWhileOff", var (o));
+    }
+
+    // 7. Off before it ever plays (settings read, then prepared, as a band's file is opened): past the amp from the
+    //    first sample. And with no amp sound chosen, off, the instrument passes as it comes too.
+    {
+        auto o = new DynamicObject();
+        Rig rig (library), none (library);
+        o->setProperty ("arrived", with (rig, a2) && with (none, {}));
+        auto settings = rig.p.createState();
+        settings->setAttribute ("ampOn", 0);
+        rig.p.setState (*settings);
+        rig.p.prepareToPlay (rate, rig.block);
+        std::vector<float> out;
+        rig.n = 0;
+        rig.play (0.2, 0.2f, &out);
+        o->setProperty ("farthestFromInput", fromInput (rig, out, 0.2f, 480));
+        o->setProperty ("farthestFromInputFromTheFirstSample", fromInput (rig, out, 0.2f));
+        turn (none, false);
+        none.play (0.5, 0.2f);
+        out.clear();
+        none.play (0.2, 0.2f, &out);
+        o->setProperty ("noSoundFarthestFromInput", fromInput (none, out, 0.2f));
+        root->setProperty ("startsOff", var (o));
+    }
+
+    root->setProperty ("done", true);
+    return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
+}
+
 String runOfflineTests (const File& folder, const File& report)
 {
     if (const auto list = SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_MEASURE", {}); list.isNotEmpty())
         return measureFiles (folder, report, StringArray::fromTokens (list, "|", ""));
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_POWER", {}).isNotEmpty())
+        return powerTests (folder, report);
 
     // (as the audio thread would run it: on the fast cores)
    #if JUCE_WINDOWS
