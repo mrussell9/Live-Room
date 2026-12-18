@@ -52,6 +52,9 @@ def at(r):
 def click(r, mods=''):
     x, y = at(r); run('mouse view down %d %d %s' % (x, y, mods), 'mouse view up %d %d %s' % (x, y, mods), 'wait 300')
 def shot(name): run('wait 300', 'shot %s/%s.png' % (SHOTS, name))
+def choose(name):
+    # (Revision S1: take lanes, automation and Dry show on the chosen or pointed-at header) a click on its name chooses it
+    r = header(name)['rect']; click({'x': r['x'] + 60, 'y': r['y'] + 6, 'w': 2, 'h': 2})
 def set_height(name, h): lr.studio('set', track=tid(name), name='height', value=h, wait=0.4)
 
 lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
@@ -78,19 +81,19 @@ try:
     e = header('Electric solo')
     check('44 px: medium', e['size'] == 'medium' and e['rect']['h'] == 44, (e['size'], e['rect']))
     check('the kind line is plain text: "Yash · wet"', e['kind'] == 'Yash · wet', e['kind'])
-    check('R M S shown, the level with its number', all(e[k]['visible'] for k in 'RMS') and e['level']['visible'] and e['level']['showValue'] and e['level']['text'] == '0.0',
-          (e['level'], [e[k]['visible'] for k in 'RMS']))
-    check('row 2: take lanes and automation, no Dry before a band take', e['takes']['visible'] and e['automation']['visible'] and not e['copy']['visible'])
+    check('R M S shown, the level a slim line along the foot (Revision S1: its number in its help and while dragged)', all(e[k]['visible'] for k in 'RMS') and e['level']['visible']
+          and not e['level']['showValue'] and e['level']['text'] == '0.0' and e['level']['rect']['h'] <= 8, (e['level'], [e[k]['visible'] for k in 'RMS']))
+    check('row 2 not crowded: no take lanes or automation buttons until it is chosen or pointed at', not e['takes']['visible'] and not e['automation']['visible'])
+    choose('Electric solo'); e = header('Electric solo')
+    check('...chosen: automation shows; no Dry before a band take (take lanes only with more than one take)', e['automation']['visible'] and not e['copy']['visible'], (e['takes'], e['automation']))
     k = header('Keys part')
     # (the made-up Ana has no plugin: her MIDI track is silent, and says so in the words the Editor uses)
-    check('a MIDI track: "Ana · MIDI", no level, row 2 says it is silent as she has no plugin, whole or shorter, never cut',
-          k['kind'] == 'Ana · MIDI' and not k['level']['visible'] and k['reading'] == 'Ana: no plugin, so it is silent'
-          and k['readingShown'] in ('Ana: no plugin, so it is silent', 'No plugin: silent'), (k['kind'], k['reading'], k['readingShown']))
+    check('a MIDI track: "Ana · MIDI", no level, row 2 says SILENT (why in its help) as she has no plugin',
+          k['kind'] == 'Ana · MIDI' and not k['level']['visible'] and k['reading'] == 'Ana: no plugin, so it is silent' and k['status'] == 'Silent', (k['kind'], k['reading'], k['status']))
     lr.studio('addTrack', name='Loose notes', kind='midi', wait=0.3); set_height('Loose notes', 44)
     n = header('Loose notes')
-    check('a MIDI track with no player: "No plugin: it has no player, so it is silent", shown whole or shorter, never cut',
-          n['reading'] == 'No plugin: it has no player, so it is silent'
-          and n['readingShown'] in ('No plugin: it has no player, so it is silent', 'No plugin: no player, silent', 'Silent: no player'), (n['reading'], n['readingShown']))
+    check('a MIDI track with no player: SILENT, "No plugin: it has no player, so it is silent" its reason',
+          n['reading'] == 'No plugin: it has no player, so it is silent' and n['status'] == 'Silent', (n['reading'], n['status']))
     lr.studio('removeTrack', track=track('Loose notes')['id'], wait=0.3)
     s = header('Spare idea')
     check('a track with no player: "audio", R not usable', s['kind'] == 'audio' and not s['R']['enabled'], (s['kind'], s['R']))
@@ -113,9 +116,9 @@ try:
     check('...the header shows it', header('Electric solo')['level']['text'] == '%.1f' % after, (header('Electric solo')['level']['text'], after))
     lr.studio('undo', wait=0.4)
     check('one undo puts the whole drag back', abs(track('Electric solo')['gainDb']) < 0.01, track('Electric solo')['gainDb'])
-    v = header('Electric solo')['level']['valueRect']
-    click(v); run('type -7.5', 'editkey return', 'wait 300')
-    check('the number clicked, -7.5 typed: the level is -7.5', abs(track('Electric solo')['gainDb'] + 7.5) < 0.01, track('Electric solo')['gainDb'])
+    x, y = at(header('Electric solo')['level']['fader'])
+    run('mouse view double %d %d' % (x, y), 'wait 300', 'type -7.5', 'editkey return', 'wait 400')
+    check('the level double-clicked, -7.5 typed: the level is -7.5', abs(track('Electric solo')['gainDb'] + 7.5) < 0.01, track('Electric solo')['gainDb'])
     lr.studio('set', track=tid('Electric solo'), name='gainDb', value=-144, wait=0.4)
     text = header('Electric solo')['level']['text']
     check('at the song\'s floor the level does not read -144', '144' not in text and text != '', text)
@@ -195,13 +198,14 @@ try:
         click(header(folder['name'])['open']['rect'])
     check('the band\'s folder opened by its triangle', next(t for t in studio()['tracks'] if t['id'] == folder['id'])['open'])
     c = column()
-    wet = [h for h in c['headers'] if h['copy']['visible']]
+    wet = [h for h in c['headers'] if h['copy']['label'].startswith('\u25b8 Dry')]
     print('   (rows after the take: %s)' % [(h['name'], h['kind'], h['copy']['label']) for h in c['headers']])
     check('the take\'s wet tracks carry the folded Dry', len(wet) >= 2, [(h['name'], h['copy']) for h in c['headers']])
     if wet:
         w = wet[0]
         check('...it reads "▸ Dry", not shown', w['copy']['label'].startswith('▸ Dry') and not w['copy']['on'], w['copy'])
         count = len(c['headers'])
+        choose(w['name']); w = header(w['name'])
         click(w['copy']['rect'])
         w2 = header(w['name'])
         check('clicked: "▾ Dry", the dry row shown under it', w2['copy']['on'] and w2['copy']['label'].startswith('▾') and len(column()['headers']) == count + 1,
@@ -216,9 +220,9 @@ try:
     c = column()
     john = [h for h in c['headers'] if h['kind'].startswith('John')]
     print('   (John\'s rows: %s)' % [(h['name'], h['kind'], h['copy']) for h in john])
-    check('John left out of the second take: his row\'s Dry is greyed', john and all(not h['copy']['enabled'] for h in john if h['copy']['visible']),
+    check('John left out of the second take: his row\'s Dry is greyed', john and all(not h['copy']['enabled'] for h in john if h['copy']['label']),
           [(h['name'], h['copy']) for h in john])
-    check('...its help says what is missing', john and any('Nothing of' in h['copy']['help'] for h in john if h['copy']['visible']), [h['copy']['help'] for h in john])
+    check('...its help says what is missing', john and any('Nothing of' in h['copy']['help'] for h in john if h['copy']['label']), [h['copy']['help'] for h in john])
     shot('05-not-in-take-1440')
 
     print('== 1240 x 660')

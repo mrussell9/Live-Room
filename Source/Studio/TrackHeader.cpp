@@ -310,6 +310,7 @@ TrackHeader::TrackHeader (Arrange& arrange, HeaderList& owner, const ValueTree& 
     fader.onGestureStart = [this] { levelGesture = false; };
     fader.onChange = [this] (float db) { setMix (ids::gainDb, (double) db, std::exchange (levelGesture, true)); };
     fader.onMessage = [this] (const String& text) { a.say (text); };
+    fader.onTypeWanted = [this] { typeLevel(); };
 
     refresh();
 }
@@ -579,7 +580,7 @@ void TrackHeader::refresh()
     fader.identity = look::colourOf (track);
     fader.helpName = textIn (track, ids::name) + " level";
     fader.help = ChannelStrip::decibels ((float) (double) track.getProperty (ids::gainDb), true)
-                 + String::fromUTF8 (". Drag change \xc2\xb7 Shift-drag fine \xc2\xb7 Double-click 0 dB \xc2\xb7 Wheel half a dB")
+                 + String::fromUTF8 (". Drag change \xc2\xb7 Shift-drag fine \xc2\xb7 Double-click type it \xc2\xb7 Alt-click 0 dB \xc2\xb7 Wheel half a dB")
                  + String (recording ? ". Changes what you hear, not what is recorded" : "");
 
     for (auto* c : std::initializer_list<Component*> { &openButton, &takeChooser })
@@ -1078,6 +1079,50 @@ void TrackHeader::mouseMove (const MouseEvent& e)
     }
 }
 
+void TrackHeader::typeLevel()
+{
+    // a field over the right end of row 2, the level in it chosen: Return sets it (one undo step), Escape or a click away leaves it
+    if (a.locked())
+        return;
+
+    levelEditor = std::make_unique<TextEditor>();
+    auto& ed = *levelEditor;
+    ed.setFont (pt::numbers (12.0f, ui::Weight::medium));
+    ed.setJustification (Justification::centred);
+    ed.setIndents (2, 1);
+    ed.setColour (TextEditor::backgroundColourId, pt::bg0);
+    ed.setColour (TextEditor::textColourId, pt::text1);
+    ed.setColour (TextEditor::outlineColourId, pt::text2);
+    ed.setColour (TextEditor::focusedOutlineColourId, pt::text2);
+    ed.setText (String ((double) numberIn (track, ids::gainDb), 1), false);
+    ed.setBounds (Rectangle<int> (fader.getRight() - 64, fader.getY() - 20, 64, 18));
+    addAndMakeVisible (ed);
+    ed.selectAll();
+    ed.grabKeyboardFocus();
+
+    const auto finish = [safe = SafePointer<TrackHeader> (this)] (bool keep)
+    {
+        MessageManager::callAsync ([safe, keep]
+        {
+            if (safe == nullptr || safe->levelEditor == nullptr)
+                return;
+
+            float db = 0.0f;
+
+            if (keep && ChannelStrip::parseDecibels (safe->levelEditor->getText(), db))
+                safe->fader.typed (db);
+            else if (keep)
+                safe->a.say ("Type a level in dB, such as -6");
+
+            safe->levelEditor.reset();
+        });
+    };
+
+    ed.onReturnKey = [finish] { finish (true); };
+    ed.onEscapeKey = [finish] { finish (false); };
+    ed.onFocusLost = [finish] { finish (false); };
+}
+
 void TrackHeader::mouseExit (const MouseEvent&)
 {
     setMouseCursor (MouseCursor::NormalCursor);
@@ -1417,7 +1462,7 @@ var TrackHeader::describe() const
     o->setProperty ("id", id());
     o->setProperty ("name", textIn (track, ids::name));
     o->setProperty ("kind", kindLine());
-    o->setProperty ("reading", readingArea.isEmpty() ? String() : reading());
+    o->setProperty ("reading", readingArea.isEmpty() && statusWord().isEmpty() ? String() : reading());
     o->setProperty ("readingShown", readingArea.isEmpty() ? String() : shownReading);
     o->setProperty ("through", throughArea.isEmpty() ? String() : through());
     o->setProperty ("chain", rect (chainHit));

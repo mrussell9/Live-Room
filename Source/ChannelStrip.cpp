@@ -2565,6 +2565,13 @@ void LevelFader::mouseExit (const MouseEvent&)
 void LevelFader::mouseDown (const MouseEvent& e)
 {
     endTyping (true);
+
+    if (slim && e.mods.isAltDown() && isEnabled())   // (slim: Alt-click is 0 dB, as on a console's fader)
+    {
+        pressed = Part::none;
+        return typed (0.0f);
+    }
+
     pressed = isEnabled() ? partAt (e.getPosition()) : Part::none;
     dragging = false;
     lastDrag = 0;
@@ -2622,10 +2629,23 @@ void LevelFader::mouseUp (const MouseEvent& e)
         typeValue();
 }
 
+void LevelFader::typed (float value)
+{
+    if (! isEnabled())
+        return;
+
+    if (onGestureStart != nullptr)  onGestureStart();
+    setFromUser (value);
+    if (onGestureEnd != nullptr)    onGestureEnd();
+}
+
 void LevelFader::mouseDoubleClick (const MouseEvent& e)
 {
     if (! isEnabled() || partAt (e.getPosition()) != Part::fader)
         return;
+
+    if (slim && onTypeWanted != nullptr)   // (slim: a double-click types; Alt-click goes back to 0 dB)
+        return onTypeWanted();
 
     if (onGestureStart != nullptr)  onGestureStart();
     setFromUser (0.0f);

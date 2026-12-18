@@ -364,6 +364,8 @@ public:
     Colour identity { ui::text3 };         // the track's colour: the cap's while automated
     bool showValue = true;                 // false: the fader alone (a header column narrower than 232 px); call resized() after
     bool slim = false;                     // a thin line with a small cap (the Studio's track headers, Revision S1): no value
+    std::function<void()> onTypeWanted;    // slim: a double-click asks for a level to be typed (its owner shows the field); Alt-click: 0 dB
+    void typed (float db);                 // a level typed elsewhere, as one gesture
     String helpName, help;                 // what the help line says over the fader ("Vocals · Yash level", "How loud ...")
 
     std::function<void (float db)> onChange;

@@ -126,6 +126,8 @@ private:
     std::unique_ptr<TextEditor> nameBox;
     Rectangle<int> nameArea, kindArea, readingArea, throughArea, meterArea, lightArea;
     Rectangle<int> iconArea, chainArea, chainHit, statusArea;   // Revision S1: the player's icon, the small chain and its word
+    std::unique_ptr<TextEditor> levelEditor;   // the slim level's typed value (a double-click on it)
+    void typeLevel();
     bool hovered = false;                // the pointer is over it (its take lanes, automation and Dry buttons show)
     String statusWord() const;           // "Silent" when its MIDI plays through no plugin; empty when all is well
     void chainClicked();
