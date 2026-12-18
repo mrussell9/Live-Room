@@ -295,6 +295,16 @@ def the_page():
     shots(G, 'amp-off')
     page(G, 'page cab'); shots(G, 'amp-off-cab-page'); page(G, 'page amp')
 
+    # No ring after a click (the owner, 2026-12-17: "I don't like that we draw a circle around everything I click on the
+    # NAM plugin"): the keys' ring is drawn only once Tab has brought the keys to a control, and goes at the next press.
+    # (What a test copy can show of it: its window is not the one the keys go to, so the ring itself is not in a picture.)
+    d = dump(G)
+    check('a knob was clicked and turned just now: no control draws the keys\' ring', d.get('keysInUse') is False and d.get('keysRing') == '', (d.get('keysInUse'), d.get('keysRing')))
+    page(G, 'knob Treble tab', 200); d = dump(G)
+    check('Tab brings the keys to a knob: the ring is for it', d.get('keysInUse') is True, (d.get('keysInUse'), d.get('keysRing')))
+    page(G, 'knob Treble drag 10', 300); page(G, 'knob Treble double', 300); d = dump(G)
+    check('...and a press of the mouse takes it away again', d.get('keysInUse') is False and d.get('keysRing') == '', (d.get('keysInUse'), d.get('keysRing')))
+
     check('a second press', page(G, 'press amp') is True)
     d = dump(G); sw = d['ampSwitch']
     check('...turns it on again: the engine, the lamp, the head at full', value_of(G, 'Amp') == 1.0 and sw['on'] and sw['lamp'] and sw['headDim'] == 1.0, (value_of(G, 'Amp'), sw))

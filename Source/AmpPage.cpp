@@ -1004,11 +1004,40 @@ const Paint* findPaint (const String& id)
 class Page;
 static Array<Page*>& pages()   { static Array<Page*> all; return all; }
 
+/*  The ring that says "the keys go to this one" (the owner, 2026-12-17: "I don't like that we draw a circle around
+    everything I click on the NAM plugin. Seems unnecessary"). It is for someone who drives the page by its keys: it
+    is drawn once Tab has brought the keys to a control, and it goes at the next press of the mouse anywhere on the
+    page. A click still gives its control the keys (the arrows turn the knob just clicked); it draws no mark. One
+    answer for every amp page that is open: there is one keyboard and one mouse. */
+namespace keys
+{
+    static bool& inUse()   { static bool on = false; return on; }
+
+    /** Told of every press of the mouse on a page and on what stands on it (Page's constructor). */
+    struct Watch final : public MouseListener
+    {
+        void mouseDown (const MouseEvent& e) override
+        {
+            if (! std::exchange (inUse(), false))
+                return;
+
+            if (auto* had = Component::getCurrentlyFocusedComponent())   had->repaint();
+            if (e.eventComponent != nullptr)                             e.eventComponent->repaint();
+        }
+    };
+
+    static Watch& watch()   { static Watch w; return w; }
+}
+
 /** The page's controls are Components, so that the hover help, VoiceOver, Tab and the keys reach each one. */
 class Control : public Component
 {
 public:
     explicit Control (Page& p) : page (p)   { setRepaintsOnMouseActivity (true); }
+    /** Whether to draw the keys' ring on this control: it has the keys, and they came by Tab (keys, above). */
+    bool keysRing() const   { return keys::inUse() && hasKeyboardFocus (false); }
+    void focusGained (FocusChangeType cause) override   { if (cause == focusChangedByTabKey) keys::inUse() = true; repaint(); }
+    void focusLost (FocusChangeType) override           { repaint(); }
     void setHelpWords (const String& name, const String& text)
     {
         if (getProperties()[ui::helpNameId].toString() != name || getProperties()[ui::helpTextId].toString() != text)
@@ -1217,7 +1246,7 @@ void Knob::paint (Graphics& g)
         drawFlatKnob (g, Rectangle<float> (d, d).withCentre (c).reduced (1.0f), pointing(), ground, dimmed, bipolar, 0.5f);
     }
 
-    if (hasKeyboardFocus (false))   // (a thin ring in our lit colour, not the system's blue: the page is warm)
+    if (keysRing())   // (a thin ring in our lit colour, not the system's blue: the page is warm; never after a click)
     {
         g.setColour (ui::lit.withAlpha (0.9f));
 
@@ -1419,7 +1448,7 @@ public:
         g.setFont (ui::numbers (17.0f, ui::Weight::medium));
         g.drawText (transposeNumber (n), box, Justification::centred);
 
-        if (hasKeyboardFocus (false))
+        if (keysRing())
         {
             g.setColour (ui::lit.withAlpha (0.9f));
             g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 1.25f);
@@ -1452,6 +1481,7 @@ public:
         pages().add (this);
         setOpaque (true);
         setWantsKeyboardFocus (true);
+        addMouseListener (&keys::watch(), true);   // (every press on the page, and on what stands on it: the keys' ring goes)
         make();
         setResizable (true, false);
         setResizeLimits (560, 420, 4000, 3000);
@@ -1498,16 +1528,17 @@ public:
                             [this] { toggle ("gateOn"); });
 
         // The head's own switch (the owner, 2026-12-17): the toggle in the picture turns the amp on and off. The
-        // picture itself shows which way it stands (compose); this is the place to press, with a ring while it is
-        // pointed at or has the keys. Only when the engine has the switch.
+        // picture itself shows which way it stands (compose); this is the place to press: a pointing hand and its
+        // help while it is pointed at, a ring only while Tab has brought the keys to it (keys, above). Only when the
+        // engine has the switch.
         if (parameter (amp, "ampOn") != nullptr)
         {
             ampSwitch = press ([] (Graphics& g, Press& b)
             {
-                if (b.isMouseOver() || b.hasKeyboardFocus (false))
+                if (b.keysRing())
                 {
                     const auto r = b.getLocalBounds().toFloat().reduced (1.5f);
-                    g.setColour (ui::lit.withAlpha (b.down ? 0.9f : 0.6f));
+                    g.setColour (ui::lit.withAlpha (0.9f));
                     g.drawEllipse (r.withSizeKeepingCentre (jmin (r.getWidth(), r.getHeight()), jmin (r.getWidth(), r.getHeight())), 1.5f);
                 }
             }, [this] { toggle ("ampOn"); });
@@ -3373,12 +3404,9 @@ public:
         return false;
     }
 
-    void focusGained (FocusChangeType) override   { repaint(); }
-    void focusLost (FocusChangeType) override     { repaint(); }
-
     void paint (Graphics& g) override
     {
-        if (hasKeyboardFocus (false))
+        if (keysRing())
         {
             g.setColour (ui::lit.withAlpha (0.9f));
             g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 8.0f, 1.5f);
@@ -5556,7 +5584,7 @@ void Page::drawEditButton (Graphics& g, Press& b)
     g.setFont (ui::font (13.0f, ui::Weight::medium));
     g.drawText (editing ? "Done" : "Edit pedals", text, Justification::centred);
 
-    if (b.hasKeyboardFocus (false))
+    if (b.keysRing())
     {
         g.setColour (ui::lit.withAlpha (0.9f));
         g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.25f);
@@ -7032,6 +7060,14 @@ var Page::describe() const
         o->setProperty ("ampSwitch", var (sw));
     }
 
+    // The keys' ring (keys, at the top): whether Tab has brought the keys to a control since the last press of the
+    // mouse, and the control that draws the ring now ("" after any click).
+    {
+        auto* has = dynamic_cast<Control*> (Component::getCurrentlyFocusedComponent());
+        o->setProperty ("keysInUse", keys::inUse());
+        o->setProperty ("keysRing", has != nullptr && isParentOf (has) && has->keysRing() ? has->getProperties()[ui::helpNameId].toString() : String());
+    }
+
     o->setProperty ("chooser", onPedals() ? String() : nameButton->words);
     o->setProperty ("card", card->isVisible() ? card->title : String());
     o->setProperty ("cardText", card->isVisible() ? card->text : String());
@@ -7219,6 +7255,7 @@ String Page::test (const StringArray& w)
         if (w[2] == "drag")
         {
             const auto to = c.translated (0.0f, w[3].getFloatValue());
+            keys::watch().mouseDown (event (*k, c, c, mods, 1, false));   // (as the page's listener is told of a real press)
             k->mouseDown (event (*k, c, c, mods, 1, false));
             k->mouseDrag (event (*k, to, c, mods, 1, true));
             k->mouseUp (event (*k, to, c, mods.withoutMouseButtons(), 1, true));
@@ -7226,7 +7263,8 @@ String Page::test (const StringArray& w)
         else if (w[2] == "double")   k->mouseDoubleClick (event (*k, c, c, mods, 2, false));
         else if (w[2] == "wheel")    { MouseWheelDetails d { 0.0f, w[3].getFloatValue() * 0.1f, false, false, false }; k->mouseWheelMove (event (*k, c, c, {}, 0, false), d); }
         else if (w[2] == "key")      k->keyPressed (KeyPress::createFromDescription (w.joinIntoString (" ", 3)));
-        else                         return "knob: drag, double, wheel or key";
+        else if (w[2] == "tab")      { k->grabKeyboardFocus(); k->focusGained (Component::focusChangedByTabKey); }   // (as if Tab had brought the keys to it)
+        else                         return "knob: drag, double, wheel, key or tab";
     }
     else if (w[0] == "meterred")    // meterred in|out: as if the meter had reached the top
     {
