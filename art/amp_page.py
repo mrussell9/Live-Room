@@ -572,10 +572,10 @@ def input_jack(b, x, y, z, plugged=True):
 
 # ----------------------------------------------------------------------------- a head and a cab
 def panel_print(b, y, zc, ink):
-    """Round each knob: eleven ticks and the figures 0 to 10, open at the bottom; the names are the app's, under the knob."""
+    """Round each knob: eleven ticks and the figures 2 to 8, open at the bottom; the names are the app's, under the knob."""
     for x in KNOB_X:
         b.scale(x, y - .00005, zc, .0160, ink, dots=11, size=.00072, line=.0005)
-        for k in (0, 2, 4, 6, 8, 10):
+        for k in (2, 4, 6, 8):                      # (no 0 and 10: they stood beside the knob names the app draws; owner, 2026-12-18)
             a = radians(240 - 30 * k)
             b.word(str(k), x + .0222 * cos(a), zc + .0222 * sin(a) - .0011, y - .00005, 2.9, ink)
 
