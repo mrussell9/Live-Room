@@ -60,6 +60,26 @@ void drawDot (Graphics& g, Point<float> c, Colour colour, float size = 6.0f)
     g.fillEllipse (Rectangle<float> (size, size).withCentre (c));
 }
 
+/** A standby instrument's "Use this": a button, outlined, that makes it the live one (the chip itself only selects).
+    The owner, 2026-12-17: "Live" beside an instrument read as a state, not as something to press. */
+void drawUseButton (Graphics& g, Rectangle<int> r, bool over)
+{
+    const auto box = r.toFloat().reduced (0.75f);
+    g.setColour (over ? pt::bg5 : pt::bg2);
+    g.fillRoundedRectangle (box, pt::cornerControl);
+    g.setColour (over ? pt::text1 : pt::text2);
+    g.drawRoundedRectangle (box, pt::cornerControl, 1.25f);
+    pt::drawLabel (g, "Use this", r, pt::text1, Justification::centred, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.02f));
+}
+
+/** The live instrument's mark, beside a standby one: a green dot and LIVE. A state: nothing to press. */
+constexpr int liveTagWidth = 46;
+void drawLiveTag (Graphics& g, Rectangle<int> r)
+{
+    drawDot (g, { (float) r.getX() + 4.0f, (float) r.getCentreY() }, pt::ok, 7.0f);
+    pt::drawLabel (g, "LIVE", r.withTrimmedLeft (12), pt::ok, Justification::centredLeft, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+}
+
 /** A KeyPress from a test copy's words ("i", "0", "[", "cmd+return", "left"). */
 KeyPress keyFrom (const String& text)
 {
@@ -368,7 +388,7 @@ public:
         addChildComponent (level);
     }
 
-    struct Chip { int id = 0; Rectangle<int> area, pill; };
+    struct Chip { int id = 0; Rectangle<int> area, pill, tag; };   // (pill: Use this, on a standby one; tag: LIVE, on the live one beside it)
     struct PageItem { Page page; Rectangle<int> area; };
     struct Counter { pt::Icon icon; int count = 0; Colour colour; String name, help; Rectangle<int> area; bool dot = false; };
     std::vector<Chip> chips;
@@ -377,7 +397,7 @@ public:
     std::vector<PageItem> items;
     pt::Knob level;
 
-    static constexpr int itemWidth = 134, pillWidth = 62;
+    static constexpr int itemWidth = 134, pillWidth = 74;
 
     static int heightFor (int tab)   { return tab == mainTab || tab == addTab ? pt::pagesHeight : 64; }
 
@@ -432,14 +452,20 @@ public:
             advanced = r.withTrimmedRight (24).removeFromRight (130).withSizeKeepingCentre (130, 30);
             const auto chipFont = pt::font (13.0f, ui::Weight::medium);
 
+            auto anyStandby = false;
+            for (auto* m : stage.groupOf (*p))
+                anyStandby = anyStandby || m->standby;
+
             for (auto* m : stage.groupOf (*p))
             {
                 const auto name = stage.engine.instrumentName (*m);
-                const auto w = 14 + 18 + 10 + pt::width (chipFont, name) + 10 + (m->standby ? pillWidth : 8) + (m->muted ? 18 : 0) + 6;
+                const auto tagged = anyStandby && ! m->standby;   // (LIVE only means something beside one that is not)
+                const auto w = 14 + 18 + 10 + pt::width (chipFont, name) + 10 + (m->standby ? pillWidth : 8) + (tagged ? liveTagWidth + 8 : 0) + (m->muted ? 18 : 0) + 6;
                 Chip chip;
                 chip.id = m->id;
                 chip.area = row.removeFromLeft (w).withSizeKeepingCentre (w, 34);
                 chip.pill = m->standby ? chip.area.withLeft (chip.area.getRight() - pillWidth - 6).withWidth (pillWidth).withSizeKeepingCentre (pillWidth, 24) : Rectangle<int>();
+                chip.tag = tagged ? chip.area.withLeft (chip.area.getRight() - liveTagWidth - 8).withWidth (liveTagWidth) : Rectangle<int>();
                 chips.push_back (chip);
                 row.removeFromLeft (8);
             }
@@ -584,18 +610,11 @@ public:
         if (! c.standby)
             pt::drawMeter (g, r.removeFromLeft (4).withSizeKeepingCentre (4, 16).toFloat(), pt::meterAt (c.level), true);
 
-        if (! chip.pill.isEmpty())   // ▶ Live: makes it live (the chip itself only selects)
-        {
-            const auto pill = chip.pill.toFloat();
-            g.setColour (overPill ? pt::bg5 : pt::bg2);
-            g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
-            g.setColour (overPill ? pt::text1 : pt::text2);
-            g.drawRoundedRectangle (pill.reduced (0.75f), pill.getHeight() * 0.5f, 1.5f);
-            auto in = chip.pill.reduced (10, 0);
-            pt::drawIcon (g, pt::Icon::play, in.removeFromLeft (12).toFloat().withSizeKeepingCentre (11.0f, 11.0f), pt::ok);
-            in.removeFromLeft (5);
-            pt::drawLabel (g, "Live", in, pt::text1, Justification::centredLeft, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.02f));
-        }
+        if (! chip.pill.isEmpty())   // Use this: makes it live (the chip itself only selects)
+            drawUseButton (g, chip.pill, overPill);
+
+        if (! chip.tag.isEmpty())    // LIVE: the one heard (a state)
+            drawLiveTag (g, chip.tag);
 
         if (needs::isProblem (needs::whatIsWrong (stage.engine, c)))
             drawDot (g, { box.getRight() - 4.0f, box.getY() + 4.0f }, pt::warn, 5.0f);
@@ -724,8 +743,9 @@ public:
                 if (auto* c = stage.engine.find (chip.id))
                 {
                     name = stage.engine.instrumentName (*c);
-                    text = chip.pill.contains (at) ? "Make live: " + p->name + " is heard on the " + needs::instrumentWords (stage.engine, *c) + ", and the one live now goes on standby."
-                         : c->standby ? String ("On standby: loaded and silent. Click: see its chain. Live: make it the one heard.")
+                    text = chip.pill.contains (at) ? "Use this: " + p->name + " is heard on the " + needs::instrumentWords (stage.engine, *c) + ", and the one live now goes on standby."
+                         : chip.tag.contains (at) ? String ("Live: this is the one heard. The others are on standby.")
+                         : c->standby ? String ("On standby: loaded and silent. Click: see its chain. Use this: make it the one heard.")
                          : c->type == InstrumentType::vocals ? String ("Click: see its chain. A microphone is always live.")
                          : String ("Live. Click: see its chain. Right-click: rename, standby, remove.");
                 }
@@ -2994,7 +3014,7 @@ public:
         const int playerId;
         Fader fader;
         pt::Knob moreMe;
-        struct Tile { int id = 0; Rectangle<int> area, pill; bool standby = false; };
+        struct Tile { int id = 0; Rectangle<int> area, pill; bool standby = false, tagged = false; };   // (tagged: LIVE, beside a standby one)
         std::vector<Tile> tiles;
         Rectangle<int> header, nameArea, tilesArea, muteButton, section, outputHalf, moreHalf, clickButton, pairArea;
         int tilesHeight = 0;   // (the band's tallest set of tiles: every card's are as tall)
@@ -3048,13 +3068,18 @@ public:
                 const auto needed = tilesNeeded (getHeight());
                 t = t.withSizeKeepingCentre (t.getWidth(), jmin (t.getHeight(), needed));
 
+                auto anyStandby = false;
+                for (auto* m : group)
+                    anyStandby = anyStandby || m->standby;
+
                 for (auto* m : group)
                 {
                     Tile tile;
                     tile.id = m->id;
                     tile.standby = m->standby;
+                    tile.tagged = anyStandby && ! m->standby;
                     tile.area = t.removeFromTop (m->standby ? standbyTileHeight (getHeight()) : liveTileHeight (getHeight()));
-                    tile.pill = m->standby ? tile.area.reduced (10, 0).removeFromRight (64).withSizeKeepingCentre (64, 24) : Rectangle<int>();
+                    tile.pill = m->standby ? tile.area.reduced (10, 0).removeFromRight (74).withSizeKeepingCentre (74, 24) : Rectangle<int>();
                     tiles.push_back (tile);
                     t.removeFromTop (8);
                 }
@@ -3291,20 +3316,14 @@ public:
                 g.setColour (pt::text3);
                 g.setFont (nameFont);
                 g.drawText (engine.instrumentName (m), r.withTrimmedRight (tile.pill.getWidth() + 8), Justification::centredLeft, true);
-                const auto pill = tile.pill.toFloat();
-                g.setColour (overPill ? pt::bg5 : pt::bg2);
-                g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
-                g.setColour (overPill ? pt::text1 : pt::text2);
-                g.drawRoundedRectangle (pill.reduced (0.75f), pill.getHeight() * 0.5f, 1.5f);
-                auto in = tile.pill.reduced (10, 0);
-                pt::drawIcon (g, pt::Icon::play, in.removeFromLeft (12).toFloat().withSizeKeepingCentre (11.0f, 11.0f), pt::ok);
-                in.removeFromLeft (5);
-                pt::drawLabel (g, "Live", in, pt::text1, Justification::centredLeft, pt::font (11.5f, ui::Weight::bold).withExtraKerningFactor (0.02f));
+                drawUseButton (g, tile.pill, overPill);
                 return;
             }
 
             // its name
             auto top = r.removeFromTop (r.getHeight() * 2 / 5).withTrimmedTop (4);
+            if (tile.tagged)
+                drawLiveTag (g, top.removeFromRight (liveTagWidth));
             pt::drawIcon (g, pt::iconFor (m), top.removeFromLeft (18).toFloat().withSizeKeepingCentre (17.0f, 17.0f), stage.colourOf (m), 1.5f);
             top.removeFromLeft (10);
             g.setColour (pt::text1);
@@ -3414,7 +3433,7 @@ public:
                     if (auto* m = engine.find (tile.id))
                     {
                         if (tile.pill.contains (at))
-                            return "Make live: " + p->name + " is heard on the " + needs::instrumentWords (engine, *m) + "; the one live now goes on standby.";
+                            return "Use this: " + p->name + " is heard on the " + needs::instrumentWords (engine, *m) + "; the one live now goes on standby.";
 
                         if (tile.standby)
                             return "On standby: loaded and silent.";
@@ -6020,7 +6039,8 @@ String StageTabs::test (const StringArray& w)
                 c->setProperty ("type", (int) m->type);
                 c->setProperty ("live", ! m->standby);
                 c->setProperty ("standby", m->standby);
-                c->setProperty ("pill", ! chip.pill.isEmpty());
+                c->setProperty ("pill", ! chip.pill.isEmpty());   // (Use this)
+                c->setProperty ("liveTag", ! chip.tag.isEmpty());
                 c->setProperty ("muted", m->muted);
                 c->setProperty ("selected", m->id == selected());
                 c->setProperty ("warning", needs::shortWords (engine, *m));

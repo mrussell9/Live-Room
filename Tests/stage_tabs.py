@@ -101,7 +101,8 @@ try:
     chips = d['instruments']
     check('...one chip per instrument: Electric and Acoustic', [c['id'] for c in chips] == [MIKE, ACOUSTIC], [(c['id'], c['name']) for c in chips])
     check('...the live one chosen, the acoustic on standby', chips[0]['selected'] and chips[0]['live'] and chips[1]['standby'] and not chips[1]['selected'], chips)
-    check('...the acoustic\'s chip has a Live pill', chips[1]['pill'] and not chips[0]['pill'], chips)
+    check('...the acoustic\'s chip has Use this, the electric\'s none', chips[1]['pill'] and not chips[0]['pill'], chips)
+    check('...the electric\'s chip says LIVE (a state, beside the standby one), the acoustic\'s not', chips[0]['liveTag'] and not chips[1]['liveTag'], chips)
     do('tab %d' % ANA, 400)
     chips = dump()['instruments']
     check('Ana\'s chips: keys and her microphone', [c['id'] for c in chips] == [ANA, MIC], chips)
@@ -270,7 +271,7 @@ try:
     check('the acoustic chosen: selected, and still on standby (the electric is still live)', d['instrument'] == ACOUSTIC and not r[ACOUSTIC]['live'] and r[MIKE]['live'], (d['instrument'], r[ACOUSTIC]['live'], r[MIKE]['live']))
     do('pill %d' % ACOUSTIC, 600)
     r = rigs(); d = dump()
-    check('Live on the acoustic\'s chip: the acoustic is live, the electric on standby, the pill now on the electric', r[ACOUSTIC]['live'] and not r[MIKE]['live'] and {c['id']: c['pill'] for c in d['instruments']} == {MIKE: True, ACOUSTIC: False}, (r[ACOUSTIC]['live'], r[MIKE]['live'], d['instruments']))
+    check('Use this on the acoustic\'s chip: the acoustic is live, the electric on standby, Use this now on the electric', r[ACOUSTIC]['live'] and not r[MIKE]['live'] and {c['id']: c['pill'] for c in d['instruments']} == {MIKE: True, ACOUSTIC: False}, (r[ACOUSTIC]['live'], r[MIKE]['live'], d['instruments']))
     do('live %d' % MIKE, 600); do('instrument %d' % MIKE, 300)
     check('...and back', rigs()[MIKE]['live'])
     do('chipmenu %d' % ACOUSTIC, 200)
