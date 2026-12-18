@@ -969,6 +969,13 @@ String runOfflineTests (const File& folder, const File& report)
         for (int i = 0; i < params.size(); ++i)
             params[i]->setValueNotifyingHost (std::fmod (0.137f * (float) (i + 1), 1.0f));
 
+        // (The head's switch, new on 2026-12-17, took the place in this row that set the cab's switch off, and would
+        //  itself be off: the amp passed by, so that "a sound that is not on this Mac" below would be the instrument
+        //  heard past the amp, not silence. The two switches as this part has always had them: the head on, the cab
+        //  off. The head off, in settings and by ear, is Tests/amp_power.py.)
+        named (one.p, "Amp")->setValueNotifyingHost (1.0f);
+        named (one.p, "Cab")->setValueNotifyingHost (0.0f);
+
         one.settle (2);
         MemoryBlock a, b, c;
         one.p.getStateInformation (a);
