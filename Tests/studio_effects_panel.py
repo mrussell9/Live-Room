@@ -67,8 +67,8 @@ try:
     p = panel(); check('it is offered where a plugin can be shown, and closed at first', p['available'] and not p['open'])
     fx('open %d %d' % (V, ids[1])); p = panel()
     check('a click on an effect opens the panel with it', p['open'] and p['effect'] == ids[1] and p['state'] == 'plugin', (p['open'], p['effect'], p['state']))
-    check('...the others are folded, in the order the sound passes', [f['id'] for f in p['folds']] == [ids[0], ids[2]] and p['folds'][0]['rect']['x'] < p['body']['x'] < p['folds'][1]['rect']['x'], p['folds'])
-    check('...each 30 wide', all(f['rect']['w'] == 30 for f in p['folds']))
+    check('...the others are cards in the chain, in the order the sound passes (Revision S1)', [f['id'] for f in p['folds']] == [ids[0], ids[2]] and p['folds'][0]['rect']['x'] < p['titleRect']['x'] < p['folds'][1]['rect']['x'], (p['folds'], p['titleRect']))
+    check('...the chain stands above the effect\'s window', all(f['rect']['y'] + f['rect']['h'] <= p['bar']['y'] for f in p['folds']) and p['bar']['y'] + p['bar']['h'] <= p['body']['y'], (p['bar'], p['body']))
     check('...its plugin has the place', p['placeShown'] and p['place']['effect'] == 'effect %d' % ids[1] and p['place']['live'], p['place'])
     check('...the header has Bigger and Own window; no Close (the zone\'s bar has it, 06 section 1)', buttons(p)[:2] == ['Bigger', 'Own window'] and 'Close' not in buttons(p), buttons(p))
     check('...and its track is marked', p['marked'] == V)
@@ -171,8 +171,9 @@ try:
     print('== small window')
     header('Lead vocals'); run('size 1100 700', 'wait 700'); p = panel()
     check('the smallest window: the track still in sight', p['viewHeight'] >= min(p['rowHeight'], 160) and p['rowTop'] >= 0, (p['viewHeight'], p['rowHeight'], p['rowTop']))
-    right = max(b['rect']['x'] + b['rect']['w'] for b in p['buttons'] if b['rect']['y'] < 40); left = min(b['rect']['x'] for b in p['buttons'] if b['rect']['y'] < 40 and b['rect']['w'] > 24)
-    check('...and the header fits', p['titleRect']['x'] + p['titleRect']['w'] <= left and right <= p['bounds']['w'], (p['titleRect'], left)); shot('11-small')
+    cards = [p['titleRect']] + [f['rect'] for f in p['folds']] + [v for v in p['cards'].values() if v['w'] > 0 and v is not p['cards']['switch']]
+    right = max(c['x'] + c['w'] for c in cards)
+    check('...and the chain fits the width', right <= p['bounds']['w'], (right, p['bounds']['w'])); shot('11-small')
 finally:
     lr.stop()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)

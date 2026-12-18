@@ -16,6 +16,7 @@
 namespace studio
 {
 class EffectsPanel final : public Component,
+                           public TooltipClient,
                            private ScrollBar::Listener
 {
 public:
@@ -36,18 +37,22 @@ public:
     void setDragging (bool);                      // a drag picture is on screen (the hide-first rule): its own reason
     void tick();                                  // follows what sends no message: loading done, a window closed
 
-    /** How high it stands: its 32 px header and what the plugin needs (with the bar across under a plugin wider than its
+    /** How high it stands: its header (Revision S1: the chain, then the open effect's bar) and what the plugin needs (with the bar across under a plugin wider than its
         place that cannot be made narrower), up to 56 % of the window; a height it was given (a test copy's "height"); Bigger:
         `most`. The zone's divider, dragged, sets the zone's own height for this tab (LowerZone). */
     int heightIn (int windowHeight, int most) const;
     /** grip: none of its own, the zone's divider is the one to drag (06-studio-lower.md 1); kept at 0 so the zone's sums stand. */
-    static constexpr int grip = 0, header = 32, folded = 30, smallest = 200;
+    static constexpr int grip = 0, chainHeight = 88, barHeight = 48, header = chainHeight + barHeight, smallest = 280;
 
     std::function<void()> onHeight;               // (onHeight: it wants another height, lay the view out again)
     std::function<void (int memberId)> onOpenOnStage;
 
     void paint (Graphics&) override;
     void resized() override;
+    void mouseUp (const MouseEvent&) override;
+    void mouseMove (const MouseEvent&) override;
+    void mouseExit (const MouseEvent&) override;
+    String getTooltip() override;
 
     var describe() const;                         // a test copy
     String test (const StringArray& words);       // a test copy: "do effects <words>"
@@ -69,7 +74,11 @@ private:
     void tellPlace();                             // the plugin's view is told what it shows
     String signature() const;
     void scrollBarMoved (ScrollBar*, double) override;
-    void layPlace();                              // the plugin's place, and bars beside it for one that is larger and cannot be made smaller
+    void layPlace();
+    void layChain();                              // Revision S1: the chain's cards, left to right
+    void step (int by);                           // the effect before or after the open one
+    enum class Card { none, head, source, send, level, output, onOff };
+    Card cardAt (Point<int>) const;                              // the plugin's place, and bars beside it for one that is larger and cannot be made smaller
 
     Arrange& a;
     std::unique_ptr<PluginPlace> place;
@@ -84,11 +93,17 @@ private:
     OwnedArray<Fold> folds;                       // every effect but the open one, in the sound's order
     std::unique_ptr<Title> title;
     IconButton biggerButton { "Bigger", {} }, windowButton { "Own window", {}, "Opens this effect in a window of its own" },
+               previousButton { "Previous effect", icons::chevronLeft(), "The effect before this one" },
+               nextButton { "Next effect", icons::chevronRight(), "The effect after this one" },
                addButton { "Add effect", icons::plus(), "Add an effect after the ones already here" },
                firstAction { "First action", {} }, secondAction { "Second action", {} };
     ScrollBar down { true }, across { false };
     static constexpr int barWidth = 10;
     Rectangle<int> nameArea, recordingArea, body, messageArea;
+    Rectangle<int> headArea, sourceCard, sendCard, levelCard, outputCard, barArea, switchArea, frameArea;
+    Card hovered = Card::none;
+    Component menuAnchor;                         // (where a card's menu opens from)
+    std::vector<Rectangle<int>> chainOrder;       // every card of the chain, left to right: the wires run between them
     String heading, sentence, recordingText;      // (recordingText: why Add effect is grey during a take)
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectsPanel)

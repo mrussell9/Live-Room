@@ -25,6 +25,58 @@ void drawLight (Graphics& g, Point<float> centre, bool off, bool loading, bool b
     g.fillEllipse (r);
 }
 
+Path expandIcon()   // two corners pulled apart: more room
+{
+    Path p;
+    p.startNewSubPath (9.5f, 2.5f); p.lineTo (13.5f, 2.5f); p.lineTo (13.5f, 6.5f);
+    p.startNewSubPath (13.5f, 2.5f); p.lineTo (9.0f, 7.0f);
+    p.startNewSubPath (6.5f, 13.5f); p.lineTo (2.5f, 13.5f); p.lineTo (2.5f, 9.5f);
+    p.startNewSubPath (2.5f, 13.5f); p.lineTo (7.0f, 9.0f);
+    return icons::stroked (p);
+}
+
+Path ownWindowIcon()   // a window with its title bar
+{
+    Path p;
+    p.addRoundedRectangle (2.0f, 3.0f, 12.0f, 10.0f, 1.5f);
+    p.startNewSubPath (2.0f, 6.0f); p.lineTo (14.0f, 6.0f);
+    return icons::stroked (p, 1.4f);
+}
+
+const Font cardLabel()   { return pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f); }
+const Font cardWords()   { return pt::font (14.0f, ui::Weight::medium); }
+
+/** A card of the chain: dark, rounded; a small spaced label over its words. */
+void drawCard (Graphics& g, Rectangle<int> r, bool hover, bool chosen = false)
+{
+    g.setColour (chosen ? pt::bg4 : hover ? pt::bg4 : pt::bg3);
+    g.fillRoundedRectangle (r.toFloat(), pt::cornerCard);
+
+    if (chosen)
+    {
+        g.setColour (pt::text2);
+        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+    }
+}
+
+void drawCardWords (Graphics& g, Rectangle<int> r, const String& label, const String& words, Colour ink, const String& after = {})
+{
+    auto top = r.withHeight (r.getHeight() / 2).withTrimmedBottom (1);
+    auto bottom = r.withTrimmedTop (r.getHeight() / 2 + 1);
+    pt::drawLabel (g, label, top, pt::text3, Justification::bottomLeft, cardLabel());
+    g.setFont (cardWords());
+    g.setColour (ink);
+    const auto w = jmin (bottom.getWidth(), widthOf (words, cardWords()));
+    g.drawText (words, bottom.removeFromLeft (w).withHeight (18), Justification::centredLeft, true);
+
+    if (after.isNotEmpty())
+    {
+        g.setColour (pt::text3);
+        g.setFont (pt::numbers (12.0f));
+        g.drawText (after, bottom.withTrimmedLeft (6).withHeight (18), Justification::centredLeft, true);
+    }
+}
+
 const char* const notWhileRecording = "Recording. Press Stop to change effects.";
 
 var boxOf (Rectangle<int> r)
@@ -54,7 +106,7 @@ public:
         repaint();
     }
 
-    virtual Rectangle<int> lightArea() const       { return getLocalBounds().withHeight (28); }
+    virtual Rectangle<int> lightArea() const       { return getLocalBounds().withWidth (24); }
     virtual void clicked()                         { panel.open (id); }
 
     void mouseUp (const MouseEvent& e) override
@@ -72,62 +124,37 @@ public:
             panel.showMenuFor (id, this);
     }
 
+    virtual bool chosen() const                    { return false; }
+
+    /** Revision S1: a card in the chain: its light, the effect icon (one for every effect: which kind a plugin is, is not
+        known), its name spaced over the plugin's own. */
+    int idealWidth() const
+    {
+        return jlimit (110, 230, 46 + jmax (widthOf (name.toUpperCase(), cardLabel()) + 12, widthOf (info, cardWords())) + 12);
+    }
+
     void paint (Graphics& g) override
     {
-        g.fillAll (isMouseOver() ? pt::bg4 : pt::bg3);
-        g.setColour (pt::bg0);
-        g.fillRect (getWidth() - 1, 0, 1, getHeight());
-        drawLight (g, lightArea().toFloat().getCentre().translated (-0.5f, 0.0f), off, loading, broken);
-
-        // the name runs down the column, from under the light
-        Graphics::ScopedSaveState s (g);
-        g.addTransform (AffineTransform::rotation (MathConstants<float>::halfPi).translated ((float) getWidth() - 1.0f, 0.0f));
-        g.setColour (off ? pt::text3 : pt::text1);
-        g.setFont (ui::body());
-        g.drawText (name, Rectangle<int> (30, 0, getHeight() - 36, getWidth() - 1), Justification::centredLeft, true);
+        const auto r = getLocalBounds();
+        drawCard (g, r, isMouseOver(), chosen());
+        drawLight (g, { 14.0f, (float) r.getCentreY() }, off, loading, broken);
+        pt::drawIcon (g, pt::Icon::effect, Rectangle<float> (24.0f, (float) r.getCentreY() - 9.0f, 18.0f, 18.0f), off ? pt::text3 : pt::text1, 1.5f);
+        drawCardWords (g, r.withTrimmedLeft (48).withTrimmedRight (8).reduced (0, 10), name, broken ? String ("Not working") : info, off || broken ? pt::text3 : pt::text1);
     }
 
     EffectsPanel& panel;
     int id = 0;
-    String name;
+    String name, info;   // (info: the plugin's own name, "AUDelay")
     bool off = false, loading = false, broken = false;
 };
 
-/** The open effect, in the header: its light, its name, and a menu behind the name. */
+/** The open effect's card in the chain: drawn chosen, joined to the window below; its name opens its menu. */
 class EffectsPanel::Title final : public Fold
 {
 public:
     explicit Title (EffectsPanel& p) : Fold (p)    {}
-    Rectangle<int> lightArea() const override      { return getLocalBounds().withWidth (24); }
     void clicked() override                        { panel.showMenuFor (id, this); }
-    int idealWidth() const                         { return 24 + widthOf (name, ui::strong()) + (off ? 6 + widthOf ("off", ui::small()) : 0) + 22; }
-
-    void paint (Graphics& g) override
-    {
-        auto area = getLocalBounds();
-        g.setColour (isMouseOver() ? pt::bg5 : pt::bg4);
-        g.fillRoundedRectangle (area.toFloat().reduced (0.5f), pt::cornerControl);
-        g.setColour (pt::line2);
-        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
-        drawLight (g, lightArea().toFloat().getCentre(), off, loading, broken);
-        auto text = area.withTrimmedLeft (24).withTrimmedRight (20);
-
-        if (off)
-        {
-            g.setColour (pt::text3);
-            g.setFont (ui::small());
-            g.drawText ("off", text.removeFromRight (widthOf ("off", ui::small()) + 2), Justification::centredRight, false);
-        }
-
-        g.setColour (off ? pt::text2 : pt::text1);
-        g.setFont (ui::strong());
-        g.drawText (name, text, Justification::centredLeft, true);
-        Path arrow;
-        const auto c = area.removeFromRight (20).toFloat().getCentre();
-        arrow.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
-        g.setColour (pt::text2);
-        g.fillPath (arrow);
-    }
+    bool chosen() const override                   { return true; }
 };
 
 //==============================================================================
@@ -164,11 +191,23 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
     across.setTitle ("More of the plugin, to the left and right");
     addChildComponent (*title);
 
-    for (auto* b : { &biggerButton, &windowButton, &firstAction, &secondAction })
+    for (auto* b : { &firstAction, &secondAction })
     {
         b->outlined = true;
         addChildComponent (b);
     }
+
+    biggerButton.icon = expandIcon();
+    windowButton.icon = ownWindowIcon();
+
+    for (auto* b : { &previousButton, &nextButton, &biggerButton, &windowButton })
+    {
+        b->quiet = true;
+        addChildComponent (b);
+    }
+
+    previousButton.onClick = [this] { step (-1); };
+    nextButton.onClick = [this] { step (1); };
 
     biggerButton.onClick = [this]
     {
@@ -178,7 +217,6 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
         if (onHeight != nullptr)
             onHeight();
     };
-    windowButton.label = "Own window";
     windowButton.onClick = [this]
     {
         if (const auto id = openId(); id != 0)
@@ -192,7 +230,8 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
         }
     };
     addChildComponent (addButton);
-    addButton.iconSize = 12.0f;
+    addChildComponent (menuAnchor);
+    addButton.iconSize = 14.0f;
     addButton.onClick = [this] { addEffect (&addButton); };
 
     firstAction.onClick = [this]
@@ -439,6 +478,7 @@ void EffectsPanel::refresh()
     {
         const auto id = idOf (e);
         auto& part = id == openNow ? static_cast<Fold&> (*title) : *folds[next++];
+        part.info = textIn (e, ids::name);
         part.set (id, effectName (e), flagIn (e, ids::bypass), a.daw.effectStatus (id));
 
         if (id == openNow)
@@ -528,12 +568,17 @@ void EffectsPanel::refresh()
     secondAction.setTitle (secondAction.label);
     secondAction.setEnabled (state == State::ownWindow || editable);
     recordingText = editable || all.isEmpty() ? String() : String (notWhileRecording);   // (beside the title, where Add effect has gone grey)
-    biggerButton.label = bigger ? "Smaller" : "Bigger";
-    biggerButton.setTitle (biggerButton.label);
+    biggerButton.setName (bigger ? "Smaller" : "Bigger");
+    biggerButton.setTitle (biggerButton.getName());
+    biggerButton.setToggleState (bigger, dontSendNotification);
     biggerButton.setTooltip (bigger ? "Back to the height the effect needs" : "As much room as there is, with this track still in sight");
     biggerButton.setVisible (true);
     windowButton.setVisible (state == State::plugin);
-    addButton.setVisible (! all.isEmpty());
+    previousButton.setVisible (openNow != 0 && all.size() > 1);
+    nextButton.setVisible (openNow != 0 && all.size() > 1);
+    previousButton.setEnabled (all.size() > 1 && idOf (all.getReference (0)) != openNow);
+    nextButton.setEnabled (all.size() > 1 && idOf (all.getLast()) != openNow);
+    addButton.setVisible (t.isValid() && textIn (t, ids::kind) == "audio");
     addButton.setEnabled (editable);
     tellPlace();
     resized();
@@ -545,6 +590,15 @@ void EffectsPanel::toggle (int effectId)
 {
     if (! a.locked())
         a.daw.setEffectBypassed (effectId, ! flagIn (a.project.effectWithId (effectId), ids::bypass));
+}
+
+void EffectsPanel::step (int by)
+{
+    const auto all = effects();
+
+    for (int i = 0; i < all.size(); ++i)
+        if (idOf (all.getReference (i)) == openId() && isPositiveAndBelow (i + by, all.size()))
+            return open (idOf (all.getReference (i + by)));
 }
 
 void EffectsPanel::showMenuFor (int effectId, Component* target)
@@ -640,25 +694,14 @@ void EffectsPanel::scrollBarMoved (ScrollBar*, double)
         place->setScroll ({ across.isVisible() ? roundToInt (across.getCurrentRangeStart()) : 0, down.isVisible() ? roundToInt (down.getCurrentRangeStart()) : 0 });
 }
 
-void EffectsPanel::resized()
+void EffectsPanel::layChain()
 {
-    auto area = getLocalBounds();
-    auto bar = area.removeFromTop (header).withTrimmedBottom (1).reduced (8, 0);
-    const auto put = [&bar] (Component& c, int width) { c.setBounds (bar.removeFromRight (width).withSizeKeepingCentre (width, ui::controlHeight)); bar.removeFromRight (ui::gap); };
-
-    if (windowButton.isVisible())
-        put (windowButton, buttonWidth (windowButton));
-
-    put (biggerButton, jmax (widthOf ("Smaller", ui::body()), widthOf ("Bigger", ui::body())) + 22);
-    recordingArea = recordingText.isNotEmpty() ? bar.removeFromRight (jmin (widthOf (recordingText, ui::body()) + 12, bar.getWidth() / 2)) : Rectangle<int>();
-    const auto name = widthOf (textIn (track(), ids::name), ui::title()) + 14;
-    const auto titleWidth = title->isVisible() ? title->idealWidth() : 0;
-    nameArea = bar.removeFromLeft (jmin (name, jmax (60, bar.getWidth() - jmin (titleWidth, 160) - 12)));
-    bar.removeFromLeft (12);
-    title->setBounds (bar.removeFromLeft (jmin (bar.getWidth(), titleWidth)).withSizeKeepingCentre (jmin (bar.getWidth() + titleWidth, titleWidth), ui::controlHeight)
-                          .getIntersection (getLocalBounds()));
-
-    // the chain, left to right as the sound passes: folded, the open one, folded, and the place for the next
+    // Revision S1: the track, its source, its effects (the open one chosen), "+", its send, level and pan, its output,
+    // left to right as the sound passes; short of room the track's own card goes first, then the cards narrow
+    const auto t = track();
+    const auto state = stateNow();
+    headArea = sourceCard = sendCard = levelCard = outputCard = {};
+    chainOrder.clear();
     const auto all = effects();
     const auto openNow = openId();
     auto before = 0;
@@ -666,16 +709,122 @@ void EffectsPanel::resized()
     while (before < all.size() && idOf (all.getReference (before)) != openNow)
         ++before;
 
-    for (int i = 0; i < folds.size() && i < before; ++i)
-        folds[i]->setBounds (area.removeFromLeft (folded));
+    std::vector<Component*> effectCards;
 
-    if (addButton.isVisible())
-        addButton.setBounds (area.removeFromRight (folded).withHeight (folded).reduced (3));
+    for (int i = 0; i < folds.size() && i < before; ++i)   effectCards.push_back (folds[i]);
+    if (title->isVisible())                                effectCards.push_back (title.get());
+    for (int i = before; i < folds.size(); ++i)            effectCards.push_back (folds[i]);
 
-    for (int i = folds.size(); --i >= before;)
-        folds[i]->setBounds (area.removeFromRight (folded));
+    if (! t.isValid())
+    {
+        for (auto* c : effectCards)
+            c->setBounds ({});
+        return;
+    }
 
-    body = area;
+    const auto inChain = state != State::folder;
+    const auto hasSends = ! a.project.sendsOf (t).isEmpty();
+    enum What { head, source, effect, add, send, level, output };
+    struct Item { What what; int width, least; Component* c; };
+    std::vector<Item> items;
+    items.push_back ({ head, 170, 0, nullptr });
+
+    if (inChain)
+    {
+        items.push_back ({ source, 150, 96, nullptr });
+
+        for (auto* c : effectCards)
+            items.push_back ({ effect, static_cast<Fold*> (c)->idealWidth(), 96, c });
+
+        if (addButton.isVisible())
+            items.push_back ({ add, 44, 36, &addButton });
+
+        if (hasSends)
+            items.push_back ({ send, 160, 104, nullptr });
+
+        items.push_back ({ level, 140, 104, nullptr });
+        items.push_back ({ output, 160, 104, nullptr });
+    }
+
+    const auto row = Rectangle<int> (12, 14, getWidth() - 24, chainHeight - 26);
+    auto gap = 22;
+    const auto total = [&]
+    {
+        auto sum = 0;
+        for (auto& i : items) sum += i.width;
+        return sum + gap * jmax (0, (int) items.size() - 1);
+    };
+
+    if (total() > row.getWidth() && items.size() > 1)
+        items.erase (items.begin());   // (the track's name is in the tab's bar and on its header)
+
+    for (auto pass = 0; pass < 40 && total() > row.getWidth(); ++pass)
+    {
+        auto changed = false;
+
+        for (auto& i : items)
+            if (i.width > i.least)   { i.width = jmax (i.least, i.width - 8); changed = true; }
+
+        if (! changed)
+        {
+            if (gap > 10)   gap -= 4;
+            else            break;
+        }
+    }
+
+    auto x = row.getX();
+
+    for (auto& i : items)
+    {
+        const auto r = Rectangle<int> (x, row.getY(), i.width, row.getHeight());
+        x += i.width + gap;
+
+        switch (i.what)
+        {
+            case head:     headArea = r; continue;   // (no wire into the track's own card)
+            case source:   sourceCard = r; break;
+            case effect:   i.c->setBounds (r); break;
+            case add:      i.c->setBounds (r.withSizeKeepingCentre (i.width, row.getHeight())); break;
+            case send:     sendCard = r; break;
+            case level:    levelCard = r; break;
+            case output:   outputCard = r; break;
+        }
+
+        chainOrder.push_back (r);
+    }
+
+    if (items.empty() || items.front().what != head)
+        headArea = {};
+}
+
+void EffectsPanel::resized()
+{
+    auto area = getLocalBounds();
+    area.removeFromTop (chainHeight);
+    layChain();
+
+    // the open effect's window: its bar (on / off, its name; the effect before and after, more room, its own window),
+    // then the plugin's view
+    frameArea = area.reduced (12, 0).withTrimmedBottom (10);
+    auto frame = frameArea;
+    barArea = frame.removeFromTop (barHeight);
+    auto bar = barArea.reduced (12, 0);
+    const auto put = [&bar] (Component& c, int width) { c.setBounds (bar.removeFromRight (width).withSizeKeepingCentre (width, 32)); bar.removeFromRight (6); };
+
+    if (windowButton.isVisible())    put (windowButton, 36);
+    put (biggerButton, 36);
+
+    if (nextButton.isVisible())
+    {
+        bar.removeFromRight (6);
+        put (nextButton, 32);
+        put (previousButton, 32);
+    }
+
+    recordingArea = recordingText.isNotEmpty() ? bar.removeFromRight (jmin (widthOf (recordingText, ui::body()) + 12, bar.getWidth() / 2)) : Rectangle<int>();
+    switchArea = title->isVisible() ? bar.removeFromLeft (40).withSizeKeepingCentre (40, 22) : Rectangle<int>();
+    nameArea = bar.withTrimmedLeft (12);
+    body = frame;
 
     layPlace();
 
@@ -693,32 +842,157 @@ void EffectsPanel::resized()
 void EffectsPanel::paint (Graphics& g)
 {
     g.fillAll (pt::bg2);
-    const auto bar = Rectangle<int> (0, grip, getWidth(), header);
-    g.setColour (pt::bg3);
-    g.fillRect (bar);
-    g.setColour (pt::bg0);
-    g.fillRect (bar.withTop (bar.getBottom() - 1));
+    const auto t = track();
 
-    if (const auto t = track(); t.isValid())
+    // the wires, an arrow into each card
+    for (size_t i = 0; i + 1 < chainOrder.size(); ++i)
     {
-        g.setColour (look::colourOf (t));
-        g.fillRect (nameArea.withWidth (3).withSizeKeepingCentre (3, 16));
-        g.setColour (pt::text1);
-        g.setFont (ui::title());
-        g.drawText (textIn (t, ids::name), nameArea.withTrimmedLeft (10), Justification::centredLeft, true);
+        const auto from = (float) chainOrder[i].getRight() + 3.0f, to = (float) chainOrder[i + 1].getX() - 3.0f;
+        const auto y = (float) chainOrder[i].getCentreY();
+
+        if (to - from < 6.0f)
+            continue;
+
+        g.setColour (pt::tick);
+        g.fillRect (from, y - 0.5f, to - from - 4.0f, 1.0f);
+        Path head;
+        head.addTriangle (to - 5.0f, y - 3.5f, to - 5.0f, y + 3.5f, to, y);
+        g.fillPath (head);
+    }
+
+    if (t.isValid())
+    {
+        const Member* who = player();
+        const auto master = a.project.isMaster (t), bus = a.project.isBus (t) && ! master;
+        const auto kind = textIn (t, ids::kind);
+        const auto midi = kind == "midi", dry = textIn (t, ids::source) == "dry";
+        String whoName;
+
+        if (who != nullptr)
+        {
+            auto* holder = who->ownerId != 0 ? a.engine.find (who->ownerId) : who;
+            whoName = holder != nullptr ? holder->name : who->name;
+        }
+
+        const auto sourceWord = master ? String ("All") : bus ? String ("In") : midi ? String ("MIDI") : dry ? String ("Dry")
+                              : who != nullptr ? String ("Wet") : String ("Audio");
+
+        if (! headArea.isEmpty())   // the track: its icon, NAME, player and what it is
+        {
+            const auto circle = headArea.withWidth (36).withSizeKeepingCentre (36, 36).toFloat();
+            g.setColour (pt::bg1);
+            g.fillEllipse (circle);
+            pt::drawIcon (g, master ? pt::Icon::mix : bus ? pt::Icon::module : who != nullptr ? pt::iconFor (*who) : pt::Icon::wave,
+                          circle.reduced (9.0f), look::colourOf (t), 1.7f);
+            auto words = headArea.withTrimmedLeft (46).reduced (0, 10);
+            g.setColour (pt::text1);
+            g.setFont (pt::font (16.0f, ui::Weight::bold).withExtraKerningFactor (0.06f));
+            g.drawFittedText (textIn (t, ids::name).toUpperCase(), words.removeFromTop (words.getHeight() / 2), Justification::bottomLeft, 1, 0.8f);
+            g.setColour (pt::text3);
+            g.setFont (pt::font (13.0f));
+            g.drawText (whoName.isNotEmpty() ? whoName + " " + String::fromUTF8 ("\xc2\xb7") + " " + sourceWord.toLowerCase() : sourceWord, words, Justification::centredLeft, true);
+        }
+
+        if (! sourceCard.isEmpty())
+        {
+            drawCard (g, sourceCard, hovered == Card::source && midi);
+            pt::drawIcon (g, midi ? pt::Icon::midi : bus || master ? pt::Icon::input : pt::Icon::wave,
+                          Rectangle<float> ((float) sourceCard.getX() + 12.0f, (float) sourceCard.getCentreY() - 10.0f, 20.0f, 20.0f), pt::text2, 1.5f);
+            const auto words = midi ? (who != nullptr && who->plugin ? who->plugin->name : String ("No plugin"))
+                             : whoName.isNotEmpty() ? whoName : bus ? String ("Sends, outputs") : master ? String ("Every track") : String ("Recording");
+            drawCardWords (g, sourceCard.withTrimmedLeft (42).withTrimmedRight (8).reduced (0, 10), sourceWord, words,
+                           midi && (who == nullptr || ! who->plugin) ? pt::warn : pt::text1);
+        }
+
+        if (addButton.isVisible())   // the place for the next effect: a dashed card
+        {
+            Path outline;
+            outline.addRoundedRectangle (addButton.getBounds().toFloat().reduced (0.5f), pt::cornerCard);
+            const float dashes[] { 4.0f, 3.0f };
+            PathStrokeType (1.0f).createDashedStroke (outline, outline, dashes, 2);
+            g.setColour (pt::line2.brighter (0.3f));
+            g.fillPath (outline);
+        }
+
+        if (! sendCard.isEmpty())
+        {
+            const auto sends = a.project.sendsOf (t);
+            drawCard (g, sendCard, hovered == Card::send);
+            pt::drawIcon (g, pt::Icon::output, Rectangle<float> ((float) sendCard.getX() + 12.0f, (float) sendCard.getCentreY() - 10.0f, 20.0f, 20.0f), pt::text2, 1.5f);
+            const auto& first = sends.getReference (0);
+            drawCardWords (g, sendCard.withTrimmedLeft (42).withTrimmedRight (8).reduced (0, 10), sends.size() > 1 ? "Sends " + String (sends.size()) : String ("Send"),
+                           textIn (first.bus, ids::name), pt::text1, look::decibels (first.gainDb).upToFirstOccurrenceOf (" ", false, false));
+        }
+
+        if (! levelCard.isEmpty())
+        {
+            drawCard (g, levelCard, false);
+            const auto db = look::decibels ((double) t.getProperty (ids::gainDb));
+            drawCardWords (g, levelCard.reduced (14, 10), master ? String ("Level") : String ("Level ") + String::fromUTF8 ("\xc2\xb7") + " Pan",
+                           master ? db : db + "  " + look::panText ((double) t.getProperty (ids::pan)), pt::text1);
+        }
+
+        if (! outputCard.isEmpty())
+        {
+            const auto into = a.project.outputOf (t);
+            drawCard (g, outputCard, hovered == Card::output);
+            pt::drawIcon (g, master ? pt::Icon::speaker : pt::Icon::mix,
+                          Rectangle<float> ((float) outputCard.getX() + 12.0f, (float) outputCard.getCentreY() - 10.0f, 20.0f, 20.0f), pt::text2, 1.5f);
+            drawCardWords (g, outputCard.withTrimmedLeft (42).withTrimmedRight (8).reduced (0, 10), "Output",
+                           master ? String ("Main mix") : into.isValid() ? textIn (into, ids::name) : a.project.masterTrack().isValid() ? String ("Song master") : String ("Main mix"),
+                           pt::text1);
+        }
+    }
+
+    // the window: its bar joined to the chosen card above, then the place for the plugin
+    g.setColour (pt::bg1);
+    g.fillRoundedRectangle (frameArea.toFloat(), pt::cornerCard);
+    g.setColour (pt::bg3);
+    g.fillRoundedRectangle (barArea.toFloat(), pt::cornerCard);
+    g.fillRect (barArea.withTrimmedTop (barArea.getHeight() / 2));
+
+    if (title->isVisible() && ! title->getBounds().isEmpty())
+    {
+        const auto tb = title->getBounds();
+        g.setColour (pt::bg3);
+        g.fillRect (Rectangle<int> (tb.getX() + 8, tb.getBottom() - 2, tb.getWidth() - 16, barArea.getY() - tb.getBottom() + 2));
+    }
+
+    if (title->isVisible() && ! switchArea.isEmpty())
+    {
+        const auto on = ! title->off;
+        const auto sw = switchArea.toFloat();
+        g.setColour (on ? pt::ok : pt::bg5);
+        g.fillRoundedRectangle (sw, sw.getHeight() * 0.5f);
+        g.setColour (on ? Colours::white : pt::text2);
+        g.fillEllipse (Rectangle<float> (sw.getHeight() - 6.0f, sw.getHeight() - 6.0f).withCentre ({ on ? sw.getRight() - sw.getHeight() * 0.5f : sw.getX() + sw.getHeight() * 0.5f, sw.getCentreY() }));
+
+        auto words = nameArea;
+        pt::drawIcon (g, pt::Icon::effect, words.removeFromLeft (20).toFloat().withSizeKeepingCentre (18.0f, 18.0f), on ? pt::text1 : pt::text3, 1.5f);
+        words.removeFromLeft (10);
+        g.setColour (on ? pt::text1 : pt::text2);
+        g.setFont (pt::font (16.0f, ui::Weight::bold));
+        const auto w = jmin (words.getWidth(), widthOf (title->name, pt::font (16.0f, ui::Weight::bold)));
+        g.drawText (title->name, words.removeFromLeft (w), Justification::centredLeft, true);
+        const auto e = a.project.effectWithId (title->id);
+        const auto kind = textIn (e, ids::plugin).startsWith ("AudioUnit") ? String ("AU") : String ("VST3");
+        g.setColour (pt::text3);
+        g.setFont (pt::font (13.0f));
+        g.drawText (title->info + " " + String::fromUTF8 ("\xc2\xb7") + " " + kind + (title->off ? String (" ") + String::fromUTF8 ("\xc2\xb7") + " off" : String()),
+                    words.withTrimmedLeft (10), Justification::centredLeft, true);
+    }
+    else if (t.isValid() && heading.isEmpty())
+    {
+        g.setColour (pt::text2);
+        g.setFont (pt::font (14.0f));
+        g.drawText (textIn (t, ids::name), nameArea, Justification::centredLeft, true);
     }
 
     if (! recordingArea.isEmpty())
     {
         g.setColour (pt::text2);
         g.setFont (ui::body());
-        g.drawText (recordingText, recordingArea, Justification::centredLeft, true);
-    }
-
-    if (addButton.isVisible())
-    {
-        g.setColour (pt::bg3);
-        g.fillRect (addButton.getBounds().expanded (3).withBottom (getHeight()));
+        g.drawText (recordingText, recordingArea, Justification::centredRight, true);
     }
 
     if (heading.isNotEmpty())
@@ -731,6 +1005,79 @@ void EffectsPanel::paint (Graphics& g)
         g.setFont (ui::body());
         g.drawText (sentence, text.removeFromTop (20), Justification::centred, true);
     }
+}
+
+EffectsPanel::Card EffectsPanel::cardAt (Point<int> p) const
+{
+    if (switchArea.expanded (4).contains (p) && title->isVisible())   return Card::onOff;
+    if (headArea.contains (p))     return Card::head;
+    if (sourceCard.contains (p))   return Card::source;
+    if (sendCard.contains (p))     return Card::send;
+    if (levelCard.contains (p))    return Card::level;
+    if (outputCard.contains (p))   return Card::output;
+    return Card::none;
+}
+
+void EffectsPanel::mouseMove (const MouseEvent& e)
+{
+    const auto now = cardAt (e.getPosition());
+    const auto routable = textIn (track(), ids::kind) == "audio" && ! a.project.isBus (track());
+    const auto clickable = now == Card::onOff || (now == Card::source && stateNow() == State::midi)
+                        || ((now == Card::send || now == Card::output) && routable);
+    setMouseCursor (clickable ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+
+    if (std::exchange (hovered, clickable ? now : Card::none) != hovered)
+        repaint();
+}
+
+void EffectsPanel::mouseExit (const MouseEvent&)
+{
+    if (std::exchange (hovered, Card::none) != Card::none)
+        repaint();
+}
+
+void EffectsPanel::mouseUp (const MouseEvent& e)
+{
+    if (e.mods.isPopupMenu() || e.mouseWasDraggedSinceMouseDown())
+        return;
+
+    const auto card = cardAt (e.getPosition());
+    const auto t = track();
+
+    if (card == Card::onOff)
+    {
+        toggle (title->id);
+    }
+    else if (card == Card::source && stateNow() == State::midi)
+    {
+        if (auto* m = player(); m != nullptr && onOpenOnStage != nullptr)
+            onOpenOnStage (m->id);
+    }
+    else if (card == Card::send || card == Card::output)
+    {
+        menuAnchor.setBounds (card == Card::send ? sendCard : outputCard);
+        showRoutingMenu (a, t, &menuAnchor);
+    }
+}
+
+String EffectsPanel::getTooltip()
+{
+    const auto t = track();
+    const auto name = textIn (t, ids::name);
+
+    switch (cardAt (getMouseXYRelative()))
+    {
+        case Card::onOff:    return title->name + (title->off ? " is off. Click to turn it on" : " is on. Click to turn it off");
+        case Card::head:     return name + ": the track whose effects these are. Click another track to see its own";
+        case Card::source:   return stateNow() == State::midi ? "What plays " + name + ": its player's plugin. Click to open it on the Stage"
+                                                              : "What comes into " + name + "'s effects, from the left";
+        case Card::send:     return "What " + name + " also sends to a bus. Click to change it";
+        case Card::level:    return name + "'s level and pan. Change them on its header or in the Song mixer";
+        case Card::output:   return "Where " + name + " plays into. Click to change it";
+        case Card::none:     break;
+    }
+
+    return {};
 }
 
 //==============================================================================
@@ -751,6 +1098,14 @@ var EffectsPanel::describe() const
     o->setProperty ("dragging", dragging);
     o->setProperty ("bounds", boxOf (getBounds()));
     o->setProperty ("body", boxOf (body));
+    o->setProperty ("bar", boxOf (barArea));
+    o->setProperty ("cards", [this]
+    {
+        auto* c = new DynamicObject();
+        c->setProperty ("head", boxOf (headArea)); c->setProperty ("source", boxOf (sourceCard)); c->setProperty ("send", boxOf (sendCard));
+        c->setProperty ("level", boxOf (levelCard)); c->setProperty ("output", boxOf (outputCard)); c->setProperty ("switch", boxOf (switchArea));
+        return var (c);
+    }());
     Array<var> chain, buttons;
 
     for (auto* f : folds)
@@ -763,7 +1118,7 @@ var EffectsPanel::describe() const
         chain.add (var (x));
     }
 
-    for (auto* b : { &biggerButton, &windowButton, &addButton, &firstAction, &secondAction })
+    for (auto* b : { &biggerButton, &windowButton, &previousButton, &nextButton, &addButton, &firstAction, &secondAction })
         if (b->isVisible())
         {
             auto* x = new DynamicObject();
@@ -790,7 +1145,7 @@ String EffectsPanel::test (const StringArray& w)
 
     if (w[0] == "press")
     {
-        for (auto* b : { &biggerButton, &windowButton, &addButton, &firstAction, &secondAction })
+        for (auto* b : { &biggerButton, &windowButton, &previousButton, &nextButton, &addButton, &firstAction, &secondAction })
             if (b->isVisible() && (b->label == rest || (b->label.isEmpty() && b->getName() == rest)))
             {
                 if (! b->isEnabled())
