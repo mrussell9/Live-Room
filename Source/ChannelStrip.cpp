@@ -352,6 +352,31 @@ void ChannelStrip::drawTag (Graphics& g, Rectangle<int> area, const String& tag,
 
 void ChannelStrip::drawSlot (Graphics& g, Rectangle<int> box, const Row& row, bool narrow, bool over)
 {
+    if (pt::painting())   // (the Studio's Song mixer in the Stage's look: a dark field, a 4 px corner, white words)
+    {
+        g.setColour (row.empty ? pt::bg2 : ! row.enabled ? pt::bg3 : over ? pt::bg5 : pt::bg4);
+        g.fillRoundedRectangle (box.toFloat(), 4.0f);
+        auto inner = box.reduced (narrow ? 3 : 6, 0);
+
+        if (! row.colour.isTransparent() && ! row.empty)
+        {
+            g.setColour (row.colour);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) inner.getX() + 3.0f, (float) box.getCentreY() }));
+            inner.removeFromLeft (narrow ? 8 : 10);
+        }
+
+        if (row.menu && ! narrow)
+        {
+            pt::drawIcon (g, pt::Icon::chevronRight, inner.removeFromRight (10).toFloat().withSizeKeepingCentre (10.0f, 10.0f), pt::text3, 2.0f);
+            inner.removeFromRight (2);
+        }
+
+        g.setColour (row.empty || ! row.enabled ? pt::textOff : pt::text1);
+        g.setFont (ui::small());
+        g.drawText (row.text, inner, Justification::centredLeft, true);
+        return;
+    }
+
     g.setColour (row.empty ? ui::bg1 : ! row.enabled ? ui::bg3 : over ? ui::bg5 : ui::bg4);
     g.fillRoundedRectangle (box.toFloat(), ui::corner);
     auto inner = box.reduced (narrow ? 2 : 4, 0);
@@ -833,6 +858,7 @@ void ChannelStrip::paint (Graphics& g)
 
     const auto panel = size == Size::panel, narrow = compact(), master = size == Size::master;
     const auto back = ground();
+    const ScopedValueSetter<bool> inPtLook (pt::painting(), ptLook);   // (the static drawing helpers ask)
     g.fillAll (back);
 
     // --- the sections
@@ -846,9 +872,16 @@ void ChannelStrip::paint (Graphics& g)
         else if (part.what == Part::sectionTitle)
         {
             const auto& section = sections[(size_t) part.a];
-            g.setFont (panel ? ui::font (11.0f, ui::Weight::bold) : ui::scale());
-            g.setColour (panel ? ui::text2 : over == part ? ui::text1 : ui::text3);
-            g.drawText (section.title, part.area.reduced (panel ? 8 : 4, 0), Justification::centredLeft, true);
+
+            if (ptLook)   // the Stage's labels: small, upper case, spaced
+                pt::drawLabel (g, section.title, part.area.reduced (4, 0), over == part ? pt::text1 : pt::text3, Justification::centredLeft,
+                               pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+            else
+            {
+                g.setFont (panel ? ui::font (11.0f, ui::Weight::bold) : ui::scale());
+                g.setColour (panel ? ui::text2 : over == part ? ui::text1 : ui::text3);
+                g.drawText (section.title, part.area.reduced (panel ? 8 : 4, 0), Justification::centredLeft, true);
+            }
 
             if (section.canClose && ! section.open)
                 drawChevron (g, { (float) part.area.getRight() - 6.0f, (float) part.area.getCentreY() }, false, ui::text3);
@@ -1239,7 +1272,7 @@ void ChannelStrip::paintControlRows (Graphics& g)
     {
         if (panCaption)
         {
-            g.setColour (ui::text3);
+            g.setColour (ptLook ? pt::text3 : ui::text3);
             g.setFont (captionFont());
             g.drawText (panCaptionText, captionArea.withTrimmedLeft (3), Justification::centredLeft, false);
         }
@@ -1249,6 +1282,9 @@ void ChannelStrip::paintControlRows (Graphics& g)
         // (doubled reads like off, and flashes bright when a change is tried)
         const auto flashing = panFlashUntil > 0.0 && Time::getMillisecondCounterHiRes() < panFlashUntil;
         g.setColour (flashing ? ui::text1 : panLocked() ? ui::textOff : panDragging || over.what == Part::panReadPart ? ui::text1 : std::abs (pan) < 0.005f ? ui::text3 : ui::text2);
+
+        if (ptLook)
+            g.setFont (pt::numbers (11.0f, ui::Weight::medium));
         g.drawText (panShown(), panReadArea, Justification::centred, false);
 
         studio::look::drawMiniSlider (g, panBarArea.toFloat(), (pan + 1.0f) * 0.5f, true,

@@ -37,7 +37,7 @@ Rectangle<int> Ruler::rowArea (Row row) const
 void Ruler::paint (Graphics& g)
 {
     const auto clip = g.getClipBounds();
-    g.fillAll (ui::bg2);
+    g.fillAll (pt::bg3);
     drawnText.clear();
 
     paintBars (g, clip);
@@ -45,10 +45,10 @@ void Ruler::paint (Graphics& g)
     paintMarkers (g, clip);
 
     // a hairline between the rows, and the block's foot
-    g.setColour (ui::lineSoft);
+    g.setColour (pt::line);
     g.fillRect (clip.getX(), rulerBars, clip.getWidth(), 1);
     g.fillRect (clip.getX(), rulerBars + rulerTime, clip.getWidth(), 1);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (clip.getX(), getHeight() - 1, clip.getWidth(), 1);
 }
 
@@ -75,11 +75,11 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
     for (; (double) bar * perBar <= last; bar += step)
     {
         const auto x = roundToInt (a.xOf ((int64) std::llround ((double) bar * perBar)));
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.fillRect (x, row.getBottom() - 8, 1, 8);
         const auto text = String (bar + 1);
         const auto width = GlyphArrangement::getStringWidthInt (font, text);
-        g.setColour (ui::text2);
+        g.setColour (pt::text2);
         g.drawText (text, x + 4, row.getY() + 5, width + 2, row.getHeight() - 5, Justification::centredLeft, false);
         drawnText.push_back ({ text, { x + 4, row.getY() + 5, width, row.getHeight() - 5 } });
 
@@ -94,14 +94,14 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
             for (int beat = 1; beat < grid.beatsPerBar; ++beat)
             {
                 const auto bx = roundToInt (a.xOf ((int64) std::llround (((double) bar * grid.beatsPerBar + beat) * grid.samplesPerBeat)));
-                g.setColour (ui::text3.withMultipliedAlpha (0.85f));
+                g.setColour (pt::text3.withMultipliedAlpha (0.85f));
                 g.fillRect (bx, row.getBottom() - 6, 1, 6);
 
                 if (labels)
                 {
                     const auto beatText = String (bar + 1) + "." + String (beat + 1);
                     const auto beatWidth = GlyphArrangement::getStringWidthInt (beatFont, beatText);
-                    g.setColour (ui::text3);
+                    g.setColour (pt::text3);
                     g.setFont (beatFont);
                     g.drawText (beatText, bx + 3, row.getY() + 6, beatWidth + 2, row.getHeight() - 6, Justification::centredLeft, false);
                     drawnText.push_back ({ beatText, { bx + 3, row.getY() + 6, beatWidth, row.getHeight() - 6 } });
@@ -114,7 +114,7 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
             for (int k = 1; k <= levels; ++k)
             {
                 const auto parts = 1 << k;
-                g.setColour (ui::text3.withMultipliedAlpha (jmax (0.45f, 0.8f - 0.1f * (float) k)));
+                g.setColour (pt::text3.withMultipliedAlpha (jmax (0.45f, 0.8f - 0.1f * (float) k)));
 
                 for (int beat = 0; beat < grid.beatsPerBar; ++beat)
                     for (int j = 1; j < parts; j += 2)
@@ -132,7 +132,7 @@ void Ruler::paintBars (Graphics& g, Rectangle<int> clip)
     {
         const auto x1 = (float) a.xOf (loop.first), x2 = (float) a.xOf (loop.second);
         const auto on = a.loopOn() || a.loopPreview.has_value();
-        const auto colour = on ? loopOn : ui::text3.withAlpha (0.55f);
+        const auto colour = on ? loopOn : pt::text3.withAlpha (0.55f);
         g.setColour (colour);
         g.fillRect (Rectangle<float> (x1, 0.0f, jmax (2.0f, x2 - x1), (float) loopBar));
         g.fillRect (Rectangle<float> (x1, 0.0f, 2.0f, (float) loopBar + 5.0f));
@@ -161,11 +161,11 @@ void Ruler::paintTime (Graphics& g, Rectangle<int> clip)
     for (auto s = (int) (std::floor (first / step) * step); s <= lastSecond; s += step)
     {
         const auto x = roundToInt (a.xOf ((int64) std::llround (s * rate)));
-        g.setColour (ui::lineCtl);
+        g.setColour (pt::line2);
         g.fillRect (x, row.getY() + 1, 1, 4);
         const auto text = secondsText (s);
         const auto width = GlyphArrangement::getStringWidthInt (font, text);
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.drawText (text, x + 4, row.getY(), width + 2, row.getHeight() - punchBar, Justification::centredLeft, false);
         drawnText.push_back ({ text, { x + 4, row.getY(), width, row.getHeight() - punchBar } });
     }
@@ -203,7 +203,7 @@ void Ruler::paintMarkers (Graphics& g, Rectangle<int> clip)
 
         Path flag;
         flag.addTriangle ((float) x, (float) row.getY() + 2.0f, (float) (x + flagWidth), (float) row.getY() + 6.0f, (float) x, (float) row.getY() + 10.0f);
-        g.setColour (i == draggedMarker ? ui::sel : ui::text2);
+        g.setColour (i == draggedMarker ? pt::text1 : pt::text2);
         g.fillPath (flag);
         g.fillRect (x, row.getY() + 2, 1, row.getHeight() - 2);
 
@@ -211,7 +211,7 @@ void Ruler::paintMarkers (Graphics& g, Rectangle<int> clip)
 
         if (nameArea.getWidth() >= 12)
         {
-            g.setColour (ui::text2);
+            g.setColour (pt::text2);
             g.drawText (text, nameArea, Justification::centredLeft, true);
             drawnText.push_back ({ text, nameArea.withWidth (jmin (nameArea.getWidth(), GlyphArrangement::getStringWidthInt (font, text))) });
         }

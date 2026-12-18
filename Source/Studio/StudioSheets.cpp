@@ -5,11 +5,18 @@ namespace studio
 {
 void paintCard (Graphics& g, Rectangle<int> bounds)
 {
-    // a sheet (Design/06-studio-lower.md section 6): a flat panel with a 1 px line, no rounded card
-    g.setColour (ui::bg2);
-    g.fillRect (bounds);
-    g.setColour (ui::lineDark);
-    g.drawRect (bounds, 1);
+    // a sheet (Design/06-studio-lower.md section 6) in the Stage's look (2026-12-17): its panel, an 8 px corner and a line round it
+    g.setColour (pt::bg3);
+    g.fillRoundedRectangle (bounds.toFloat(), pt::cornerCard);
+    g.setColour (pt::line2);
+    g.drawRoundedRectangle (bounds.toFloat().reduced (0.5f), pt::cornerCard, 1.0f);
+}
+
+/** A sheet's title and its captions in the Stage's type: upper case, spaced. */
+Font sheetTitleFont()   { return pt::font (15.0f, ui::Weight::bold).withExtraKerningFactor (0.08f); }
+void drawSheetCaption (Graphics& g, const String& text, Rectangle<int> area, Justification j = Justification::centredLeft)
+{
+    pt::drawLabel (g, text, area, pt::text3, j, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 }
 
 namespace
@@ -25,14 +32,12 @@ String clock (double seconds)
 
 void drawTitle (Graphics& g, const String& title, Rectangle<int> area)
 {
-    g.setColour (ui::text1);
-    g.setFont (ui::title());
-    g.drawText (title, area, Justification::centredLeft, true);
+    pt::drawLabel (g, title, area, pt::text1, Justification::centredLeft, sheetTitleFont());
 }
 
 void drawRowLabel (Graphics& g, const String& label, Rectangle<int> row)
 {
-    g.setColour (ui::text3);
+    g.setColour (pt::text3);
     g.setFont (ui::body());
     g.drawText (label, row.withWidth (labelWidth).withHeight (ui::controlHeight), Justification::centredLeft, false);
 }
@@ -40,7 +45,7 @@ void drawRowLabel (Graphics& g, const String& label, Rectangle<int> row)
 /** A refusal or failure under the thing it is about: a red dot and the words. */
 void drawProblem (Graphics& g, const String& text, Rectangle<int> area)
 {
-    g.setColour (ui::bad);
+    g.setColour (pt::rec);
     g.fillEllipse ((float) area.getX(), (float) area.getY() + 5.0f, 6.0f, 6.0f);
     g.setColour (ui::dangerText);
     g.setFont (ui::body());
@@ -203,33 +208,33 @@ public:
         drawRowLabel (g, "Range", rangeRow);
         drawRowLabel (g, "Save in", saveRow);
 
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.setFont (ui::body());
         g.drawText (rangeWords(), rangeArea, Justification::centredLeft, true);
 
-        g.setColour (ui::well);
+        g.setColour (pt::bg0);
         g.fillRect (folderArea);
-        g.setColour (ui::lineSoft);
+        g.setColour (pt::line);
         g.drawRect (folderArea, 1);
-        g.setColour (ui::text1);
+        g.setColour (pt::text1);
         g.setFont (ui::body());
         g.drawText (shortPath(), folderArea.reduced (8, 0), Justification::centredLeft, false);
 
         if (exporting)
         {
             auto bar = messageArea.withHeight (6).toFloat();
-            g.setColour (ui::well);
+            g.setColour (pt::bg0);
             g.fillRect (bar);
-            g.setColour (ui::lit);
+            g.setColour (pt::text1);
             g.fillRect (bar.withWidth (jmax (2.0f, bar.getWidth() * (float) progress)));
-            g.setColour (ui::text2);
+            g.setColour (pt::text2);
             g.setFont (ui::body());
             g.drawText ("Exporting" + String (stemsButton.getToggleState() ? " the mix and each track" : " the mix") + dot + String (roundToInt (progress * 100.0)) + "%",
                         messageArea.withTrimmedTop (12).withHeight (18), Justification::centredLeft, true);
         }
         else if (result.isNotEmpty() && succeeded)
         {
-            g.setColour (ui::text1);
+            g.setColour (pt::text1);
             g.setFont (ui::body());
             g.drawFittedText (result, messageArea, Justification::topLeft, 3, 1.0f);
         }
@@ -529,7 +534,7 @@ public:
         area.removeFromTop (10);
 
         AttributedString s;
-        s.append (body, ui::body(), ui::text2);
+        s.append (body, ui::body(), pt::text2);
         s.setWordWrap (AttributedString::byWord);
         TextLayout layout;
         layout.createLayout (s, (float) area.getWidth());
@@ -597,15 +602,13 @@ public:
     {
         paintCard (g, getLocalBounds());
         auto area = getLocalBounds().reduced (22, 20);
-        g.setColour (ui::text);
-        g.setFont (ui::title());
-        g.drawText (close != nullptr ? "Studio settings" : "Track colours in the Studio", area.removeFromTop (24), Justification::centredLeft);
+        pt::drawLabel (g, close != nullptr ? "Studio settings" : "Track colours in the Studio", area.removeFromTop (24), pt::text1, Justification::centredLeft, sheetTitleFont());
 
-        look::drawCaption (g, "Colour tracks by", { 22, instrumentButton.getY() - 17, 200, 12 });
-        look::drawCaption (g, "Colour scheme", { 22, schemesArea.getY() - 17, 140, 12 });
+        drawSheetCaption (g, "Colour tracks by", { 22, instrumentButton.getY() - 17, 200, 12 });
+        drawSheetCaption (g, "Colour scheme", { 22, schemesArea.getY() - 17, 140, 12 });
 
         const auto own = by() == ColourBy::own;
-        g.setColour (ui::dimText.brighter (0.25f));
+        g.setColour (pt::text3.brighter (0.25f));
         g.setFont (ui::small());
         g.drawText (by() == ColourBy::instrument ? "Goes by the track's name (\"Bass\", \"Lead guitar\", \"Snare\"). Rename a track to change its colour."
                     : by() == ColourBy::player   ? "Every track of one player has that player's colour."
@@ -619,7 +622,7 @@ public:
 
         if (! own)
             for (int i = 0; i < swatches; ++i)
-                look::drawCaption (g, by() == ColourBy::instrument ? instruments[i] : players[i], swatchArea (0, i).withY (schemesArea.getY() - 17).withHeight (12), Justification::centred);
+                drawSheetCaption (g, by() == ColourBy::instrument ? instruments[i] : players[i], swatchArea (0, i).withY (schemesArea.getY() - 17).withHeight (12), Justification::centred);
 
         const auto& schemes = colourSchemes();
 
@@ -630,18 +633,18 @@ public:
 
             if (chosen)
             {
-                g.setColour (ui::well);
-                g.fillRoundedRectangle (row.toFloat(), ui::corner);
-                g.setColour (ui::sel);
-                g.drawRoundedRectangle (row.toFloat().reduced (0.5f), ui::corner, 1.5f);
+                g.setColour (pt::bg0);
+                g.fillRoundedRectangle (row.toFloat(), pt::cornerControl);
+                g.setColour (pt::text1);
+                g.drawRoundedRectangle (row.toFloat().reduced (0.5f), pt::cornerControl, 1.5f);
             }
             else if (! own && i == over)
             {
                 g.setColour (Colours::white.withAlpha (0.05f));
-                g.fillRoundedRectangle (row.toFloat(), ui::corner);
+                g.fillRoundedRectangle (row.toFloat(), pt::cornerControl);
             }
 
-            g.setColour (ui::text.withAlpha (own ? 0.35f : chosen ? 1.0f : 0.85f));
+            g.setColour (pt::text1.withAlpha (own ? 0.35f : chosen ? 1.0f : 0.85f));
             g.setFont (ui::body());
             g.drawText (schemes[(size_t) i].name, row.withTrimmedLeft (12).withWidth (nameWidth - 12), Justification::centredLeft, true);
 

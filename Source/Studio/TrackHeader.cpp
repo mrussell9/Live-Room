@@ -135,12 +135,12 @@ public:
         const auto area = getLocalBounds().toFloat().reduced (0.5f);
         const auto on = getToggleState();
         const auto enabled = isEnabled();
-        g.setColour (on ? (over && enabled ? lit.brighter (0.12f) : lit) : implied ? dim : ! enabled ? ui::bg3 : over ? ui::bg5 : ui::bg4);
-        g.fillRoundedRectangle (area, ui::corner);
-        g.setColour (ui::lineCtl);
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
-        g.setColour (on ? (lit.getPerceivedBrightness() > 0.62f ? ui::textOnLit : Colours::white)
-                     : implied ? lit.brighter (0.7f) : ! enabled ? ui::textOff : over ? ui::text1 : ui::text2);
+        g.setColour (on ? (over && enabled ? lit.brighter (0.12f) : lit) : implied ? dim : ! enabled ? pt::bg3 : over ? pt::bg5 : pt::bg4);
+        g.fillRoundedRectangle (area, 4.0f);
+        g.setColour (on ? lit : pt::line2);
+        g.drawRoundedRectangle (area, 4.0f, 1.0f);
+        g.setColour (on ? (lit.getPerceivedBrightness() > 0.62f ? pt::bg0 : Colours::white)
+                     : implied ? lit.brighter (0.7f) : ! enabled ? pt::textOff : over ? pt::text1 : pt::text2);
         g.setFont (ui::font (11.0f, ui::Weight::bold));
         g.drawText (getName(), getLocalBounds(), Justification::centred, false);
     }
@@ -149,8 +149,8 @@ public:
 //==============================================================================
 TrackHeader::TrackHeader (Arrange& arrange, HeaderList& owner, const ValueTree& t)  : track (t), a (arrange), list (owner)
 {
-    armButton = std::make_unique<Letter> ("R", ui::rec, ui::recDim);
-    muteButton = std::make_unique<Letter> ("M", ui::mute, ui::muteDim);
+    armButton = std::make_unique<Letter> ("R", pt::rec, ui::recDim);
+    muteButton = std::make_unique<Letter> ("M", pt::mute, ui::muteDim);
     soloButton = std::make_unique<Letter> ("S", ui::solo, ui::soloDim);
 
     for (auto* b : { armButton.get(), muteButton.get(), soloButton.get() })
@@ -593,7 +593,7 @@ void TrackHeader::paint (Graphics& g)
     const auto chosen = list.chosen() == id() && id() != 0;
     const auto* r = row();
 
-    g.fillAll (chosen ? look::stage4::selectedHeader : a.panelTrack != 0 && a.panelTrack == id() ? ui::selRow : ui::bg2);
+    g.fillAll (chosen ? look::stage4::selectedHeader : a.panelTrack != 0 && a.panelTrack == id() ? pt::bg5 : pt::bg3);
 
     if (isFolder())
     {
@@ -607,7 +607,7 @@ void TrackHeader::paint (Graphics& g)
         {
             g.setColour (Colours::black.withAlpha (0.22f));
             g.fillRect (look::stage4::stripe, lane.y, w - look::stage4::stripe, lane.height);
-            g.setColour (ui::lineDark);
+            g.setColour (pt::bg0);
             g.fillRect (look::stage4::stripe, lane.y, w - look::stage4::stripe, 1);
             auto area = Rectangle<int> (8 + indent + 12, lane.y, w - meterColumn - 8 - indent - 12, lane.height);
 
@@ -622,11 +622,11 @@ void TrackHeader::paint (Graphics& g)
                 // [>] "Take 3  best ending"  ...  [Use this take]
                 const auto [play, useAll] = takeButtons (lane);
                 const auto alone = a.audition() == std::make_pair (id(), lane.pass);
-                g.setColour (alone ? ui::monDim : ui::bg4);
-                g.fillRoundedRectangle (play.toFloat().reduced (0.5f), ui::corner);
-                g.setColour (alone ? ui::mon : ui::lineCtl);
-                g.drawRoundedRectangle (play.toFloat().reduced (0.5f), ui::corner, 1.0f);
-                g.setColour (alone ? ui::text1 : ui::text2);
+                g.setColour (alone ? ui::monDim : pt::bg4);
+                g.fillRoundedRectangle (play.toFloat().reduced (0.5f), pt::cornerControl);
+                g.setColour (alone ? pt::ok : pt::line2);
+                g.drawRoundedRectangle (play.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
+                g.setColour (alone ? pt::text1 : pt::text2);
 
                 if (alone)   // heard alone now: a square, to stop
                 {
@@ -641,23 +641,23 @@ void TrackHeader::paint (Graphics& g)
                 }
 
                 area = area.withLeft (play.getRight() + 6).withRight (useAll.getX() - 2);
-                g.setColour (ui::bg4);
-                g.fillRoundedRectangle (useAll.toFloat().reduced (0.5f), ui::corner);
-                g.setColour (ui::lineCtl);
-                g.drawRoundedRectangle (useAll.toFloat().reduced (0.5f), ui::corner, 1.0f);
-                g.setColour (ui::text2);
+                g.setColour (pt::bg4);
+                g.fillRoundedRectangle (useAll.toFloat().reduced (0.5f), pt::cornerControl);
+                g.setColour (pt::line2);
+                g.drawRoundedRectangle (useAll.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
+                g.setColour (pt::text2);
                 g.setFont (ui::strong());
                 g.drawText ("Use this take", useAll, Justification::centred, false);
 
                 const auto title = "Take " + String (take.number);
                 g.setFont (ui::strong());
-                g.setColour (heard ? ui::text1 : ui::text3);
+                g.setColour (heard ? pt::text1 : pt::text3);
                 const auto titleWidth = GlyphArrangement::getStringWidthInt (ui::strong(), title) + 6;
                 g.drawText (title, area.removeFromLeft (titleWidth), Justification::centredLeft, false);
 
                 if (take.name.isNotEmpty())
                 {
-                    g.setColour (ui::text3);
+                    g.setColour (pt::text3);
                     g.setFont (ui::small());
                     g.drawText (take.name, area.withTrimmedRight (4), Justification::centredLeft, true);
                 }
@@ -666,10 +666,10 @@ void TrackHeader::paint (Graphics& g)
             {
                 const auto isPan = lane.kind == SubLane::Kind::pan;
                 const auto now = a.automatedValue (track, isPan, a.daw.position());
-                g.setColour (ui::text2);
+                g.setColour (pt::text2);
                 g.setFont (ui::strong());
                 g.drawText (isPan ? "Pan" : "Level", area, Justification::centredLeft, true);
-                g.setColour (a.hasAutomation (track, isPan) ? ui::text1 : ui::text3);
+                g.setColour (a.hasAutomation (track, isPan) ? pt::text1 : pt::text3);
                 g.setFont (look::stage4::readOut());
                 g.drawText (isPan ? look::panText (now) : look::decibels (now), area, Justification::centredRight, true);
             }
@@ -678,14 +678,14 @@ void TrackHeader::paint (Graphics& g)
     // a track being recorded: the red wash (armed alone is only the red R)
     if (a.daw.isRecording() && flagIn (track, ids::armed))
     {
-        g.setColour (ui::rec.withAlpha (0.12f));
+        g.setColour (pt::rec.withAlpha (0.12f));
         g.fillRect (0, 0, w, jmin (h, mainHeight));
     }
 
     // the colour stripe, at the far left whatever the indent
-    g.setColour ((isFolder() ? (isBandFolder() ? ui::text2 : ui::text3) : colour).withMultipliedAlpha (muted ? 0.45f : 1.0f));
+    g.setColour ((isFolder() ? (isBandFolder() ? pt::text2 : pt::text3) : colour).withMultipliedAlpha (muted ? 0.45f : 1.0f));
     g.fillRect (0, 0, look::stage4::stripe, h - 1);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (0, h - 1, w, 1);
 
     // the name, then the player and kind in grey
@@ -695,14 +695,14 @@ void TrackHeader::paint (Graphics& g)
         const auto nameFont = look::stage4::trackName();
         const auto nameWidth = jmin (nameArea.getWidth(), GlyphArrangement::getStringWidthInt (nameFont, name) + 1);
         const auto notIn = r != nullptr && r->notIn.isNotEmpty();
-        g.setColour (muted || notIn ? ui::text3 : ui::text1);
+        g.setColour (muted || notIn ? pt::text3 : pt::text1);
         g.setFont (nameFont);
         g.drawText (name, nameArea.withWidth (nameWidth), Justification::centredLeft, true);
 
         if (const auto kind = kindLine(); kind.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
         {
             const auto silent = kind.startsWith ("silent");
-            g.setColour (silent ? ui::warn : ui::text3);
+            g.setColour (silent ? pt::warn : pt::text3);
             g.setFont (look::stage4::kindLine());
             g.drawText (kind, nameArea.withTrimmedLeft (nameWidth + 6).translated (0, 1), Justification::centredLeft, true);
         }
@@ -722,7 +722,7 @@ void TrackHeader::paint (Graphics& g)
                 break;
             }
 
-        g.setColour (isMidi() && ! text.startsWith ("Level") ? ui::warn : ui::text3);
+        g.setColour (isMidi() && ! text.startsWith ("Level") ? pt::warn : pt::text3);
         g.setFont (font);
         g.drawText (text, readingArea, Justification::centredLeft, true);
         shownReading = text;
@@ -730,7 +730,7 @@ void TrackHeader::paint (Graphics& g)
 
     if (! throughArea.isEmpty())
     {
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.setFont (look::stage4::kindLine());
         g.drawText (through(), throughArea, Justification::centredLeft, true);
     }
@@ -739,7 +739,7 @@ void TrackHeader::paint (Graphics& g)
     if (! meterArea.isEmpty())
     {
         shownLevel = meterPosition (a.levelOf (id()));
-        ChannelStrip::drawThinMeter (g, meterArea.toFloat(), shownLevel, shownLevel, shownPeak, clipped, true, look::stage4::headerMeter);
+        look::drawThinMeter (g, meterArea.toFloat(), shownLevel, shownPeak, clipped, look::stage4::headerMeter);
     }
 
     if (chosen || dropping)
@@ -1667,7 +1667,7 @@ HeaderList::HeaderList (Arrange& arrange)  : a (arrange)
 
 void HeaderList::paint (Graphics& g)
 {
-    g.fillAll (ui::bg1);
+    g.fillAll (pt::bg2);
 }
 
 void HeaderList::paintOverChildren (Graphics& g)
@@ -1675,7 +1675,7 @@ void HeaderList::paintOverChildren (Graphics& g)
     // the pinned master's top edge: a line and a shade, so the rows scroll under it
     if (master != nullptr && master->isVisible())
     {
-        g.setColour (ui::lineDark);
+        g.setColour (pt::bg0);
         g.fillRect (0, master->getY() - 1, getWidth(), 1);
         g.setGradientFill (ColourGradient (Colours::black.withAlpha (0.0f), 0.0f, (float) master->getY() - 6.0f,
                                            Colours::black.withAlpha (0.25f), 0.0f, (float) master->getY(), false));
@@ -1694,7 +1694,7 @@ void HeaderList::paintOverChildren (Graphics& g)
     if (! inside && a.dropInto && a.dropLine > 0 && a.dropLine <= (int) rows.size())
         inside = rows[(size_t) a.dropLine - 1].depth > 0 || (rows[(size_t) a.dropLine - 1].folder && rows[(size_t) a.dropLine - 1].open);
 
-    g.setColour (ui::sel);
+    g.setColour (pt::text1);
     g.fillRect (inside ? look::stage4::folderIndent : 0, y - 1, getWidth() - (inside ? look::stage4::folderIndent : 0), 3);
 }
 

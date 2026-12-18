@@ -81,7 +81,7 @@ StudioEmpty::StudioEmpty (Arrange& arrange)  : a (arrange)
         b->outlined = true;
     }
 
-    recordButton.tint = ui::rec;
+    recordButton.tint = pt::rec;
     recordButton.iconSize = 12.0f;
     recordButton.onClick = [this]
     {
@@ -223,7 +223,7 @@ void StudioEmpty::resized()
     const auto left = (getWidth() - width) / 2;
 
     // heights first, so the whole block stands in the middle
-    const auto sentenceHeight = (int) std::ceil (layoutOf (sentence, sentenceFont(), ui::text2, width).getHeight());
+    const auto sentenceHeight = (int) std::ceil (layoutOf (sentence, sentenceFont(), pt::text2, width).getHeight());
 
     // "Will record:" and the players, in centred rows
     const auto willWidth = widthOf (rowFont(), "Will record:") + 14;
@@ -325,23 +325,21 @@ void StudioEmpty::paint (Graphics& g)
 {
     g.fillAll (look::lanes);
 
-    g.setColour (ui::text1);
-    g.setFont (titleFont());
-    g.drawText (title, titleArea, Justification::centred, false);
+    pt::drawLabel (g, title, titleArea, pt::text1, Justification::centred, pt::font (16.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));   // (the Stage's titles)
 
-    layoutOf (sentence, sentenceFont(), ui::text2, sentenceArea.getWidth()).draw (g, sentenceArea.toFloat());
+    layoutOf (sentence, sentenceFont(), pt::text2, sentenceArea.getWidth()).draw (g, sentenceArea.toFloat());
 
     if (! willArea.isEmpty())
     {
         g.setFont (rowFont());
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.drawText ("Will record:", willArea, Justification::centredLeft, false);
 
         for (const auto& p : players)
         {
             g.setColour (p.colour);
             g.fillRect (p.area.getX(), p.area.getCentreY() - 8, 3, 16);
-            g.setColour (ui::text2);
+            g.setColour (pt::text2);
             g.drawText (p.label, p.area.withTrimmedLeft (10), Justification::centredLeft, false);
         }
     }
@@ -350,13 +348,13 @@ void StudioEmpty::paint (Graphics& g)
     {
         // the orange sign, as on the toolbar: an outline, a light and the words
         const auto box = signArea.toFloat().reduced (0.5f);
-        g.setColour (ui::warn);
-        g.drawRoundedRectangle (box, ui::corner, 1.0f);
+        g.setColour (pt::warn);
+        g.drawRoundedRectangle (box, pt::cornerControl, 1.0f);
         g.fillEllipse (box.getX() + 10.0f, box.getCentreY() - 3.0f, 6.0f, 6.0f);
         g.setFont (rowFont());
         g.drawText (leftOutSign, signArea.withTrimmedLeft (24), Justification::centredLeft, false);
 
-        g.setColour (ui::text2);
+        g.setColour (pt::text2);
         auto line = reasonArea.withHeight (smallButtonHeight + 4);
 
         for (const auto& reason : reasons)
@@ -368,7 +366,7 @@ void StudioEmpty::paint (Graphics& g)
 
     if (! planArea.isEmpty())
     {
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.setFont (rowFont());
         g.drawText (plan, planArea, Justification::centred, false);
     }
@@ -379,7 +377,7 @@ void StudioEmpty::paintOverChildren (Graphics& g)
     // the record button's key, at its right end, dim (as every menu item shows its key)
     if (! nobody && recordButton.isVisible())
     {
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.setFont (ui::strong());
         g.drawText ("R", recordButton.getBounds().withTrimmedRight (12), Justification::centredRight, false);
     }

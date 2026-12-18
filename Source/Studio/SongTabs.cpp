@@ -157,35 +157,35 @@ void SongTabs::resized()
 
 void SongTabs::paint (Graphics& g)
 {
-    g.fillAll (ui::bg3);
-    g.setColour (ui::lineDark);
+    g.fillAll (pt::bg3);
+    g.setColour (pt::bg0);
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
 
     if (oneMenu)
     {
         // the open song's name in a menu button, with its saved light
         const auto area = menuArea.toFloat().reduced (0.5f);
-        g.setColour (ui::bg4.withMultipliedAlpha (busy ? 0.5f : 1.0f));
-        g.fillRoundedRectangle (area, ui::corner);
+        g.setColour (pt::bg4.withMultipliedAlpha (busy ? 0.5f : 1.0f));
+        g.fillRoundedRectangle (area, pt::cornerControl);
 
         if (hover == 0 && ! busy)
         {
             g.setColour (Colours::white.withAlpha (0.06f));
-            g.fillRoundedRectangle (area, ui::corner);
+            g.fillRoundedRectangle (area, pt::cornerControl);
         }
 
-        g.setColour (ui::lineCtl);
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
+        g.setColour (pt::line2);
+        g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
         auto content = menuArea.reduced (9, 0);
-        g.setColour (ui::text.withAlpha (busy ? 0.45f : 0.8f));
+        g.setColour (pt::text1.withAlpha (busy ? 0.45f : 0.8f));
         icons::draw (g, icons::chevron(), content.removeFromRight (12).toFloat(), 12.0f);
-        g.setColour (daw.project().folder() == File() ? ui::dimText.withAlpha (0.6f) : daw.project().isDirty() ? ui::warn : ui::green.withAlpha (0.85f));
+        g.setColour (daw.project().folder() == File() ? pt::text3.withAlpha (0.6f) : daw.project().isDirty() ? pt::warn : pt::ok.withAlpha (0.85f));
         g.fillEllipse (content.removeFromLeft (6).toFloat().withSizeKeepingCentre (6.0f, 6.0f));
         content.removeFromLeft (7);
 
         if (box == nullptr)
         {
-            g.setColour (ui::text.withMultipliedAlpha (busy ? 0.45f : 1.0f));
+            g.setColour (pt::text1.withMultipliedAlpha (busy ? 0.45f : 1.0f));
             g.setFont (ui::font (12.0f, ui::Weight::bold));
             g.drawText (current.isNotEmpty() ? current : String ("Untitled"), content, Justification::centredLeft, true);
         }
@@ -204,24 +204,24 @@ void SongTabs::paint (Graphics& g)
         {
             // the open song's tab runs into the bar beneath it; the others are only words until pointed at
             Path shape;
-            shape.addRoundedRectangle (area.getX(), area.getY(), area.getWidth(), area.getHeight() + (open ? 1.0f : -3.0f), ui::corner, ui::corner, true, true, ! open, ! open);
-            g.setColour (open ? ui::panel : Colours::white.withAlpha (0.05f));
+            shape.addRoundedRectangle (area.getX(), area.getY(), area.getWidth(), area.getHeight() + (open ? 1.0f : -3.0f), pt::cornerControl, pt::cornerControl, true, true, ! open, ! open);
+            g.setColour (open ? pt::bg3 : Colours::white.withAlpha (0.05f));
             g.fillPath (shape);
         }
 
         if (open)
         {
-            g.setColour (ui::lit);
+            g.setColour (pt::text1);
             g.fillRect (area.getX(), area.getY(), area.getWidth(), 2.0f);
 
             // a light for whether it is saved (it saves itself)
-            g.setColour (daw.project().folder() == File() ? ui::dimText.withAlpha (0.6f) : daw.project().isDirty() ? ui::warn : ui::green.withAlpha (0.85f));
+            g.setColour (daw.project().folder() == File() ? pt::text3.withAlpha (0.6f) : daw.project().isDirty() ? pt::warn : pt::ok.withAlpha (0.85f));
             g.fillEllipse (area.getX() + 10.0f, area.getCentreY() - 3.0f, 6.0f, 6.0f);
         }
 
         if (! (box != nullptr && ! naming && open))
         {
-            g.setColour ((open ? ui::text : ui::dimText.brighter (over ? 0.5f : 0.15f)).withMultipliedAlpha (busy && ! open ? 0.45f : 1.0f));
+            g.setColour ((open ? pt::text1 : pt::text3.brighter (over ? 0.5f : 0.15f)).withMultipliedAlpha (busy && ! open ? 0.45f : 1.0f));
             g.setFont (open ? ui::font (12.0f, ui::Weight::bold) : ui::strong());
             g.drawText (tab.name.isNotEmpty() ? tab.name : String ("Untitled"), tab.area.withTrimmedLeft (open ? 23 : 12).withTrimmedRight (22), Justification::centredLeft, true);
         }
@@ -234,10 +234,10 @@ void SongTabs::paint (Graphics& g)
             if (lit)
             {
                 g.setColour (Colours::white.withAlpha (0.1f));
-                g.fillRoundedRectangle (tab.cross.toFloat(), ui::corner);
+                g.fillRoundedRectangle (tab.cross.toFloat(), pt::cornerControl);
             }
 
-            g.setColour (ui::text.withAlpha (lit ? 1.0f : 0.55f));
+            g.setColour (pt::text1.withAlpha (lit ? 1.0f : 0.55f));
             icons::draw (g, icons::cross(), tab.cross.toFloat(), 11.0f);
         }
     }
@@ -246,7 +246,7 @@ void SongTabs::paint (Graphics& g)
     if (dragging && dropBefore >= 0)
     {
         const auto x = dropBefore < (int) tabs.size() ? tabs[(size_t) dropBefore].area.getX() - 1 : tabs.back().area.getRight() + 1;
-        g.setColour (ui::sel);
+        g.setColour (pt::text1);
         g.fillRect (x - 1, 6, 3, getHeight() - 10);
     }
 }

@@ -123,13 +123,13 @@ void Lanes::paint (Graphics& g)
         // a row being recorded carries the red wash (armed alone shows only in its R)
         if (a.daw.isRecording() && (row.armed || a.liveTakes.count (row.id) != 0))
         {
-            g.setColour (ui::rec.withAlpha (0.08f));
+            g.setColour (pt::rec.withAlpha (0.08f));
             g.fillRect (clip.getX(), y, clip.getWidth(), row.height - 1);
         }
 
         if (row.id == dropRow)
         {
-            g.setColour (ui::sel.withAlpha (0.08f));
+            g.setColour (pt::text1.withAlpha (0.08f));
             g.fillRect (clip.getX(), y, clip.getWidth(), row.height - 1);
         }
 
@@ -162,13 +162,13 @@ void Lanes::paint (Graphics& g)
     };
 
     band2 (a.loopShown(), look::stage4::loopOn, a.loopOn() || a.loopPreview.has_value());
-    band2 (a.punchShown(), ui::red, a.daw.punchOn() || a.punchPreview.has_value());
+    band2 (a.punchShown(), pt::rec, a.daw.punchOn() || a.punchPreview.has_value());
 
     // markers
     for (const auto& marker : a.project.tree)
         if (marker.hasType (ids::MARKER))
         {
-            g.setColour (ui::text3.withAlpha (0.35f));
+            g.setColour (pt::text3.withAlpha (0.35f));
             g.fillRect (roundToInt (a.xOf (numberIn (marker, ids::t))), clip.getY(), 1, clip.getHeight());
         }
 
@@ -244,16 +244,16 @@ void Lanes::paint (Graphics& g)
     // the rubber band
     if (drag == Drag::band && ! band.isEmpty())
     {
-        g.setColour (ui::text.withAlpha (0.07f));
+        g.setColour (pt::text1.withAlpha (0.07f));
         g.fillRect (band);
-        g.setColour (ui::text.withAlpha (0.55f));
+        g.setColour (pt::text1.withAlpha (0.55f));
         g.drawRect (band, 1);
     }
 
     // the split tool's line
     if (a.splitTool && splitLineX >= 0)
     {
-        g.setColour (ui::sel);
+        g.setColour (pt::text1);
         g.fillRect (splitLineX, clip.getY(), 1, clip.getHeight());
     }
 
@@ -328,27 +328,30 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
 
     // Wet clips are solid: that sound is fixed. Dry and MIDI clips are drawn hollow: they are what was played,
     // and still pass through the player's plugin.
+    // (the Stage's look, 2026-12-17: the track's colour only as a tint and a line along the top; the wave and the
+    // notes light grey, the name white)
     const auto hollow = row.dry;
-    auto body = look::lanes.interpolatedWith (colour, hollow ? 0.11f : row.midi ? 0.2f : 0.27f);
-    auto title = hollow ? look::lanes.interpolatedWith (colour, 0.26f) : colour.withMultipliedBrightness (row.midi ? 0.74f : 0.86f);
-    auto titleText = hollow ? colour.interpolatedWith (Colours::white, 0.35f) : ui::bg0;
-    auto ink = hollow ? colour.withAlpha (0.8f) : colour.interpolatedWith (Colours::white, 0.22f);
+    auto body = look::lanes.interpolatedWith (colour, hollow ? 0.08f : row.midi ? 0.16f : 0.2f);
+    auto title = look::lanes.interpolatedWith (colour, hollow ? 0.2f : 0.36f);
+    auto titleText = clip.mute || ! row.audible ? pt::text3 : pt::text1;
+    auto ink = pt::text2.withAlpha (hollow ? 0.55f : 0.8f);
 
     if (shown.selected)
     {
-        body = body.brighter (0.22f);
-        title = title.brighter (0.3f);
+        body = body.brighter (0.12f);
+        title = title.brighter (0.15f);
+        ink = pt::text1.withAlpha (hollow ? 0.7f : 0.92f);
     }
 
     if (missing)
     {
-        body = ui::well;
-        title = ui::red.withMultipliedBrightness (0.7f);
+        body = pt::bg0;
+        title = pt::rec.withMultipliedBrightness (0.7f);
         titleText = Colours::white;
     }
 
     const auto rf = r.toFloat();
-    const auto radius = r.getWidth() >= 8 ? 3.0f : 0.0f;
+    const auto radius = r.getWidth() >= 8 ? 4.0f : 0.0f;
     const auto titleH = titleOf (r);
     auto bodyArea = r.withTrimmedTop (titleH);
 
@@ -373,12 +376,22 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         }
     }
 
+    if (! missing)   // the track's colour: a 2 px line along the top
+    {
+        Graphics::ScopedSaveState save (g);
+        g.reduceClipRegion (r.withHeight (2));
+        g.setColour (colour.withMultipliedAlpha (hollow ? 0.6f : 1.0f));
+
+        if (radius > 0.0f)   g.fillRoundedRectangle (rf.withHeight (2.0f + radius * 2.0f), radius);
+        else                 g.fillRect (r.withHeight (2));
+    }
+
     // what is inside it
     if (missing)
     {
         Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (bodyArea);
-        g.setColour (ui::red.withAlpha (0.2f));
+        g.setColour (pt::rec.withAlpha (0.2f));
 
         const auto from = jmax (bodyArea.getX(), clipBounds.getX()) - bodyArea.getHeight() - 10;
         const auto first = from - ((from - bodyArea.getX()) % 10);
@@ -466,9 +479,9 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
     if (! badge.isEmpty() && (shown.hovered || shown.selected))   // like the fade and gain handles (05 section 5)
     {
         const auto lit = shown.hoverZone == Zone::takes;
-        g.setColour (ui::bg0.withAlpha (lit ? 0.85f : 0.6f));
+        g.setColour (pt::bg0.withAlpha (lit ? 0.85f : 0.6f));
         g.fillRoundedRectangle (badge.toFloat(), 3.0f);
-        g.setColour (ui::text1.withAlpha (lit ? 1.0f : 0.9f));
+        g.setColour (pt::text1.withAlpha (lit ? 1.0f : 0.9f));
         icons::draw (g, icons::layers(), badge.toFloat().withWidth (15.0f).translated (1.0f, 0.0f), 10.0f);
         g.setFont (ui::font (9.5f, ui::Weight::bold));
         g.drawText (String (clip.takes.size()), badge.withTrimmedLeft (14), Justification::centred, false);
@@ -486,13 +499,13 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
                 const auto inside = r.withTrimmedTop (titleH).reduced (0, 2);
                 const auto proportion = jlimit (0.0f, 1.0f, Decibels::decibelsToGain ((float) clip.gainDb) / Decibels::decibelsToGain (12.0f));
                 const auto y = (float) inside.getBottom() - proportion * (float) inside.getHeight();
-                g.setColour ((lit ? ui::sel : Colours::white).withAlpha (0.55f));
+                g.setColour ((lit ? pt::text1 : Colours::white).withAlpha (0.55f));
                 g.fillRect ((float) r.getX() + 1.0f, y, (float) r.getWidth() - 2.0f, 1.0f);
             }
 
-            g.setColour (ui::bg0.withAlpha (lit ? 0.9f : 0.62f));
+            g.setColour (pt::bg0.withAlpha (lit ? 0.9f : 0.62f));
             g.fillRoundedRectangle (pill.toFloat(), 3.0f);
-            g.setColour (lit ? ui::sel : ui::text.withAlpha (0.9f));
+            g.setColour (lit ? pt::text1 : pt::text1.withAlpha (0.9f));
             g.setFont (ui::font (9.5f, ui::Weight::medium));
             g.drawText (look::decibels (clip.gainDb), pill, Justification::centred, false);
         }
@@ -506,24 +519,24 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         {
             const auto x = (float) handleX (r, (double) (in ? clip.fadeIn : clip.fadeOut) / a.samplesPerPixel(), in);
             const auto lit = shown.hoverZone == (in ? Zone::fadeIn : Zone::fadeOut);
-            g.setColour (ui::bg0.withAlpha (0.7f));
+            g.setColour (pt::bg0.withAlpha (0.7f));
             g.fillRect (x - 4.5f, y - 4.5f, 9.0f, 9.0f);
-            g.setColour (lit ? ui::sel : Colours::white);
-            g.fillRect (x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+            g.setColour (Colours::white);   // (lit: a size larger, as the Stage's hover)
+            g.fillRect (lit ? Rectangle<float> (x - 4.0f, y - 4.0f, 8.0f, 8.0f) : Rectangle<float> (x - 3.0f, y - 3.0f, 6.0f, 6.0f));
         }
     }
 
     // its outline: 1 px in the selection colour when selected, a hairline on a hollow clip
     if (shown.selected)
     {
-        g.setColour (ui::sel);
+        g.setColour (pt::text1);
 
         if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
         else                 g.drawRect (r, 1);
     }
     else if (hollow || missing)
     {
-        g.setColour ((missing ? ui::red : colour).withAlpha (0.55f));
+        g.setColour ((missing ? pt::rec : colour).withAlpha (0.4f));
 
         if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
         else                 g.drawRect (r, 1);
@@ -635,12 +648,12 @@ void Lanes::drawLiveTake (Graphics& g, const TrackRow& row, Rectangle<int> clipB
         return;
 
     const auto titleH = titleOf (r.withWidth (100));
-    g.setColour (look::lanes.interpolatedWith (ui::red, 0.3f));
+    g.setColour (look::lanes.interpolatedWith (pt::rec, 0.3f));
     g.fillRect (r);
 
     if (titleH > 0)
     {
-        g.setColour (ui::red);
+        g.setColour (pt::rec);
         g.fillRect (r.withHeight (titleH));
 
         if (clipBounds.getX() < r.getX() + 80 && r.getWidth() > 60)
@@ -682,7 +695,7 @@ void Lanes::drawLiveTake (Graphics& g, const TrackRow& row, Rectangle<int> clipB
         columns.addWithoutMerging ({ (float) x, top, 1.0f, jmax (1.0f, bottom - top) });
     }
 
-    g.setColour (ui::red.interpolatedWith (Colours::white, 0.6f));
+    g.setColour (pt::rec.interpolatedWith (Colours::white, 0.6f));
     g.fillRectList (columns);
 }
 
@@ -708,14 +721,14 @@ void Lanes::drawFolder (Graphics& g, const TrackRow& row, Rectangle<int> clipBou
             return;
 
         const auto titleH = titleOf (r);
-        g.setColour (look::lanes.interpolatedWith (ui::text2, 0.2f));
+        g.setColour (look::lanes.interpolatedWith (pt::text2, 0.2f));
         g.fillRoundedRectangle (r.toFloat(), 3.0f);
 
         if (titleH > 0)
         {
             Path top;
             top.addRoundedRectangle ((float) r.getX(), (float) r.getY(), (float) r.getWidth(), (float) titleH, 3.0f, 3.0f, true, true, false, false);
-            g.setColour (ui::text3);
+            g.setColour (pt::text3);
             g.fillPath (top);
         }
 
@@ -733,7 +746,7 @@ void Lanes::drawFolder (Graphics& g, const TrackRow& row, Rectangle<int> clipBou
         if (r.getWidth() >= 60)
         {
             const auto seconds = (int64) ((double) length / a.rate());
-            g.setColour (ui::bg0);
+            g.setColour (pt::bg0);
             g.setFont (ui::font (10.5f, ui::Weight::bold));
             g.drawText ("Full band" + String::fromUTF8 ("  \xc2\xb7  ") + textIn (chosen, ids::name) + String::fromUTF8 ("  \xc2\xb7  ")
                             + String (seconds / 60) + ":" + String (seconds % 60).paddedLeft ('0', 2),
@@ -860,9 +873,9 @@ void Lanes::drawSubLanes (Graphics& g, const TrackRow& row, Rectangle<int> clipB
             if (drag == Drag::comp && subMoved && subTrack == row.id && subDown.pass == lane.pass)
             {
                 const auto x1 = roundToInt (a.xOf (jmin (compFrom, compTo))), x2 = roundToInt (a.xOf (jmax (compFrom, compTo)));
-                g.setColour (ui::sel.withAlpha (0.28f));
+                g.setColour (pt::text1.withAlpha (0.28f));
                 g.fillRect (x1, area.getY() + 1, x2 - x1, area.getHeight() - 1);
-                g.setColour (ui::sel);
+                g.setColour (pt::text1);
                 g.fillRect (x1, row.y - a.scrollY, 1, area.getBottom() - (row.y - a.scrollY));
                 g.fillRect (x2 - 1, row.y - a.scrollY, 1, area.getBottom() - (row.y - a.scrollY));
             }
@@ -926,16 +939,16 @@ void Lanes::drawSubLanes (Graphics& g, const TrackRow& row, Rectangle<int> clipB
                 {
                     g.setColour (look::lanes);
                     g.fillEllipse (dot.x - 4.5f, dot.y - 4.5f, 9.0f, 9.0f);
-                    g.setColour (dot.lit ? ui::sel : colour);
+                    g.setColour (dot.lit ? pt::text1 : colour);
                     g.fillEllipse (dot.x - 3.0f, dot.y - 3.0f, 6.0f, 6.0f);
 
                     if (dot.lit)   // the value, beside the point being dragged
                     {
                         const auto text = pan ? look::panText (pointValue) : look::decibels (pointValue);
                         const Rectangle<float> label (dot.x + 8.0f, jlimit ((float) area.getY() + 2.0f, (float) area.getBottom() - 17.0f, dot.y - 8.0f), 58.0f, 15.0f);
-                        g.setColour (ui::bg0.withAlpha (0.9f));
+                        g.setColour (pt::bg0.withAlpha (0.9f));
                         g.fillRoundedRectangle (label, 3.0f);
-                        g.setColour (ui::sel);
+                        g.setColour (pt::text1);
                         g.setFont (ui::font (9.5f, ui::Weight::medium));
                         g.drawText (text, label, Justification::centred, false);
                     }
@@ -1853,7 +1866,7 @@ void Lanes::drawRowWords (Graphics& g, const TrackRow& row, Rectangle<int> clipB
         g.fillRoundedRectangle (box.toFloat(), 3.0f);
     }
 
-    g.setColour (a.daw.isRecording() ? ui::warn : ui::text3.withAlpha (0.8f));
+    g.setColour (a.daw.isRecording() ? pt::warn : pt::text3.withAlpha (0.8f));
     g.setFont (font);
     g.drawText (words, box.reduced (8, 0), Justification::centredLeft, true);
 }
@@ -1886,7 +1899,7 @@ void Lanes::drawHandovers (Graphics& g, const TrackRow& row, Rectangle<int> clip
         if (x < (float) clipBounds.getX() - 6.0f || x > (float) clipBounds.getRight() + 6.0f)
             continue;
 
-        g.setColour (ui::bg0.withAlpha (0.7f));
+        g.setColour (pt::bg0.withAlpha (0.7f));
         g.fillEllipse (x - 5.0f, y - 5.0f, 10.0f, 10.0f);
         g.setColour (Colours::white.withAlpha (0.85f));
         g.drawLine (x - 2.5f, y - 2.5f, x + 2.5f, y + 2.5f, 1.2f);
@@ -1916,7 +1929,7 @@ void Lanes::drawMaster (Graphics& g, Rectangle<int> clipBounds)
         return;
 
     const auto area = lane.getIntersection (clipBounds);
-    g.setColour (ui::bg1);
+    g.setColour (pt::bg2);
     g.fillRect (area);
     {
         Graphics::ScopedSaveState save (g);
@@ -1929,7 +1942,7 @@ void Lanes::drawMaster (Graphics& g, Rectangle<int> clipBounds)
 
     g.setColour (Colours::black.withAlpha (0.25f));
     g.fillRect (area.getX(), lane.getY() - 6, area.getWidth(), 5);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (area.getX(), lane.getY() - 1, area.getWidth(), 1);
 }
 

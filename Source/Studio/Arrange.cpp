@@ -402,7 +402,7 @@ void Arrange::layOut()
             if (! state.shown)
                 continue;   // (inside a closed folder)
 
-            row.colour = row.band ? ui::text2 : ui::text3;
+            row.colour = row.band ? pt::text2 : pt::text3;
             row.height = row.open ? (row.band ? 64 : 34) : jmax (row.band ? 64 : 48, row.height);   // (the band's has a second line: which take is heard)
             row.laneHeight = row.height;
             folders[row.id].row = (int) laidOut.size();

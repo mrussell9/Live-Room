@@ -122,15 +122,15 @@ public:
         const auto on = getToggleState();
         const auto alpha = isEnabled() ? 1.0f : 0.4f;
 
-        g.setColour ((on ? ui::rec : ui::bg4).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (area, ui::corner);
-        g.setColour ((warn ? ui::warn.withAlpha (0.7f) : on ? ui::rec : ui::lineCtl).withMultipliedAlpha (alpha));
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
+        g.setColour ((on ? pt::rec : pt::bg4).withMultipliedAlpha (alpha));
+        g.fillRoundedRectangle (area, pt::cornerControl);
+        g.setColour ((warn ? pt::warn.withAlpha (0.7f) : on ? pt::rec : pt::line2).withMultipliedAlpha (alpha));
+        g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
 
         if (isEnabled() && (over || down) && ! on)
         {
             g.setColour (Colours::white.withAlpha (down ? 0.12f : 0.06f));
-            g.fillRoundedRectangle (area, ui::corner);
+            g.fillRoundedRectangle (area, pt::cornerControl);
         }
 
         auto content = getLocalBounds().reduced (10, 0);
@@ -143,7 +143,7 @@ public:
         }
 
         content.removeFromLeft (6);
-        g.setColour ((warn ? ui::warn : on ? Colours::white : ui::text1).withMultipliedAlpha (alpha));
+        g.setColour ((warn ? pt::warn : on ? Colours::white : pt::text1).withMultipliedAlpha (alpha));
         g.setFont (ui::strong());
         g.drawText (label, content, Justification::centredLeft, true);
     }
@@ -190,12 +190,12 @@ void PositionDisplay::resized()
 void PositionDisplay::paint (Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (ui::well);
-    g.fillRoundedRectangle (area, ui::corner);
-    g.setColour (ui::lineCtl);
-    g.drawRoundedRectangle (area, ui::corner, 1.0f);
+    g.setColour (pt::bg0);
+    g.fillRoundedRectangle (area, pt::cornerControl);
+    g.setColour (pt::line2);
+    g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
 
-    const auto digits = state == 2 ? ui::rec : ui::text1;
+    const auto digits = state == 2 ? pt::rec : pt::text1;
     const auto draw = [&] (Rectangle<int> r, const String& value, Font font, Colour colour, const String& unit = {})
     {
         if (r.isEmpty() || ! g.getClipBounds().intersects (r))
@@ -210,7 +210,7 @@ void PositionDisplay::paint (Graphics& g)
 
         if (unit.isNotEmpty())
         {
-            g.setColour (ui::text3);
+            g.setColour (pt::text3);
             g.setFont (ui::small());
             g.drawText (unit, text.withTrimmedLeft (3).translated (0, 1), Justification::centredLeft, false);
         }
@@ -219,10 +219,10 @@ void PositionDisplay::paint (Graphics& g)
     const auto locked = state >= 2;
     draw (barCell, showsTimeInBars() ? timeText : barText, look::stage4::counter(), digits);
     draw (timeCell, timeText, look::stage4::counter(), digits);
-    draw (tempoCell, tempoText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1, showUnit ? "bpm" : "");
-    draw (signatureCell, signatureText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1);
+    draw (tempoCell, tempoText, ui::numbers (14.0f, ui::Weight::medium), locked ? pt::textOff : pt::text1, showUnit ? "bpm" : "");
+    draw (signatureCell, signatureText, ui::numbers (14.0f, ui::Weight::medium), locked ? pt::textOff : pt::text1);
 
-    g.setColour (ui::lineSoft);
+    g.setColour (pt::line);
 
     for (const auto& r : { timeCell, tempoCell, signatureCell })
         if (! r.isEmpty())
@@ -498,8 +498,8 @@ var PositionDisplay::describe (Point<int> offset) const
 //==============================================================================
 TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
 {
-    recordButton = std::make_unique<WordButton> ("Record take", ui::rec, false);
-    leftOutButton = std::make_unique<WordButton> ("Left out", ui::warn, true);
+    recordButton = std::make_unique<WordButton> ("Record take", pt::rec, false);
+    leftOutButton = std::make_unique<WordButton> ("Left out", pt::warn, true);
 
     for (auto* b : { &startButton, &stopButton, &playButton, &loopButton, &punchButton, &clickButton, &countInButton,
                      &pointerButton, &splitButton, &snapButton, &gridButton, &followButton, &zoomOutButton, &zoomFitButton,
@@ -510,13 +510,13 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
     addChildComponent (*leftOutButton);
     addAndMakeVisible (display);
 
-    playButton.lit = ui::mon;
-    playButton.litText = ui::textOnLit;
+    playButton.lit = pt::ok;
+    playButton.litText = pt::bg0;
 
     for (auto* b : { &startButton, &stopButton, &playButton })
         b->iconSize = 15.0f;
 
-    punchButton.lit = ui::rec;
+    punchButton.lit = pt::rec;
     punchButton.litText = Colours::white;
     pointerButton.icon = pointerIcon();
     splitButton.icon = splitIcon();
@@ -1014,13 +1014,13 @@ void TransportBar::resized()
 
 void TransportBar::paint (Graphics& g)
 {
-    g.fillAll (ui::bg3);
-    g.setColour (ui::lineSoft);
+    g.fillAll (pt::bg3);
+    g.setColour (pt::line);
 
     for (const auto x : dividers)
         g.fillRect (x, 8, 1, getHeight() - 16);
 
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
 }
 

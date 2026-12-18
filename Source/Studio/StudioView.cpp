@@ -158,6 +158,7 @@ private:
 //==============================================================================
 StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 {
+    pt::markTree (*this);   // its buttons, menus, fields and sliders in the Stage's look (owner, 2026-12-17)
     setWantsKeyboardFocus (true);
     setOpaque (true);
 
@@ -278,7 +279,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     {
         addAndMakeVisible (s);
         s->setAutoHide (false);
-        s->setColour (ScrollBar::thumbColourId, ui::line.brighter (0.12f));
+        s->setColour (ScrollBar::thumbColourId, pt::line.brighter (0.12f));
         s->addListener (this);
     }
 
@@ -554,15 +555,15 @@ void StudioView::mouseExit (const MouseEvent&)
 
 void StudioView::paint (Graphics& g)
 {
-    g.fillAll (ui::panel);
+    g.fillAll (pt::bg3);
 
     // the corner above the track headers: the count, and the markers' caption when there is room for it
-    g.setColour (ui::text3);
+    g.setColour (pt::text3);
     g.setFont (ui::small());
     g.drawText (countWords(), countArea, Justification::centredLeft, true);
 
-    if (! markersCaption.isEmpty())
-        g.drawText ("Markers", markersCaption, Justification::centredLeft, true);
+    if (! markersCaption.isEmpty())   // (the Stage's labels: upper case, spaced)
+        pt::drawLabel (g, "Markers", markersCaption, pt::text3, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 
     g.setColour (Colours::black.withAlpha (0.55f));
 
@@ -575,16 +576,14 @@ void StudioView::paint (Graphics& g)
         if (panelArea.isEmpty())
             return;
 
-        g.setColour (ui::bg2);
+        g.setColour (pt::bg3);
         g.fillRect (panelArea);
-        g.setColour (ui::bg3);
+        g.setColour (pt::bg3);
         g.fillRect (title);
-        g.setColour (ui::lineDark);
+        g.setColour (pt::bg0);
         g.fillRect (title.getX(), title.getBottom() - 1, title.getWidth(), 1);
         g.fillRect (atRight ? panelArea.getX() : panelArea.getRight() - 1, panelArea.getY(), 1, panelArea.getHeight());
-        g.setColour (ui::text2);
-        g.setFont (ui::strong());
-        g.drawText (name, title.withTrimmedLeft (10), Justification::centredLeft, true);
+        pt::drawLabel (g, name, title.withTrimmedLeft (12), pt::text3, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
     };
 
     drawPanel (inspectorArea, inspectorTitle, "Inspector", false);

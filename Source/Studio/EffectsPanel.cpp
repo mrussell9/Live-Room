@@ -16,12 +16,12 @@ void drawLight (Graphics& g, Point<float> centre, bool off, bool loading, bool b
 
     if (off && ! broken)
     {
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.drawEllipse (r.reduced (0.5f), 1.0f);
         return;
     }
 
-    g.setColour (broken ? ui::bad : loading ? ui::text3 : ui::ok);
+    g.setColour (broken ? pt::rec : loading ? pt::text3 : pt::ok);
     g.fillEllipse (r);
 }
 
@@ -74,15 +74,15 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (isMouseOver() ? ui::bg4 : ui::bg3);
-        g.setColour (ui::lineDark);
+        g.fillAll (isMouseOver() ? pt::bg4 : pt::bg3);
+        g.setColour (pt::bg0);
         g.fillRect (getWidth() - 1, 0, 1, getHeight());
         drawLight (g, lightArea().toFloat().getCentre().translated (-0.5f, 0.0f), off, loading, broken);
 
         // the name runs down the column, from under the light
         Graphics::ScopedSaveState s (g);
         g.addTransform (AffineTransform::rotation (MathConstants<float>::halfPi).translated ((float) getWidth() - 1.0f, 0.0f));
-        g.setColour (off ? ui::text3 : ui::text1);
+        g.setColour (off ? pt::text3 : pt::text1);
         g.setFont (ui::body());
         g.drawText (name, Rectangle<int> (30, 0, getHeight() - 36, getWidth() - 1), Justification::centredLeft, true);
     }
@@ -105,27 +105,27 @@ public:
     void paint (Graphics& g) override
     {
         auto area = getLocalBounds();
-        g.setColour (isMouseOver() ? ui::bg5 : ui::control);
-        g.fillRoundedRectangle (area.toFloat().reduced (0.5f), ui::corner);
-        g.setColour (ui::lineCtl);
-        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), ui::corner, 1.0f);
+        g.setColour (isMouseOver() ? pt::bg5 : pt::bg4);
+        g.fillRoundedRectangle (area.toFloat().reduced (0.5f), pt::cornerControl);
+        g.setColour (pt::line2);
+        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), pt::cornerControl, 1.0f);
         drawLight (g, lightArea().toFloat().getCentre(), off, loading, broken);
         auto text = area.withTrimmedLeft (24).withTrimmedRight (20);
 
         if (off)
         {
-            g.setColour (ui::text3);
+            g.setColour (pt::text3);
             g.setFont (ui::small());
             g.drawText ("off", text.removeFromRight (widthOf ("off", ui::small()) + 2), Justification::centredRight, false);
         }
 
-        g.setColour (off ? ui::text2 : ui::text1);
+        g.setColour (off ? pt::text2 : pt::text1);
         g.setFont (ui::strong());
         g.drawText (name, text, Justification::centredLeft, true);
         Path arrow;
         const auto c = area.removeFromRight (20).toFloat().getCentre();
         arrow.addTriangle (c.x - 3.5f, c.y - 1.5f, c.x + 3.5f, c.y - 1.5f, c.x, c.y + 2.5f);
-        g.setColour (ui::text2);
+        g.setColour (pt::text2);
         g.fillPath (arrow);
     }
 };
@@ -692,42 +692,42 @@ void EffectsPanel::resized()
 
 void EffectsPanel::paint (Graphics& g)
 {
-    g.fillAll (ui::bg1);
+    g.fillAll (pt::bg2);
     const auto bar = Rectangle<int> (0, grip, getWidth(), header);
-    g.setColour (ui::bg3);
+    g.setColour (pt::bg3);
     g.fillRect (bar);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (bar.withTop (bar.getBottom() - 1));
 
     if (const auto t = track(); t.isValid())
     {
         g.setColour (look::colourOf (t));
         g.fillRect (nameArea.withWidth (3).withSizeKeepingCentre (3, 16));
-        g.setColour (ui::text1);
+        g.setColour (pt::text1);
         g.setFont (ui::title());
         g.drawText (textIn (t, ids::name), nameArea.withTrimmedLeft (10), Justification::centredLeft, true);
     }
 
     if (! recordingArea.isEmpty())
     {
-        g.setColour (ui::text2);
+        g.setColour (pt::text2);
         g.setFont (ui::body());
         g.drawText (recordingText, recordingArea, Justification::centredLeft, true);
     }
 
     if (addButton.isVisible())
     {
-        g.setColour (ui::bg2);
+        g.setColour (pt::bg3);
         g.fillRect (addButton.getBounds().expanded (3).withBottom (getHeight()));
     }
 
     if (heading.isNotEmpty())
     {
         auto text = messageArea;
-        g.setColour (ui::text1);
+        g.setColour (pt::text1);
         g.setFont (ui::title());
         g.drawText (heading, text.removeFromTop (20), Justification::centred, true);
-        g.setColour (ui::text2);
+        g.setColour (pt::text2);
         g.setFont (ui::body());
         g.drawText (sentence, text.removeFromTop (20), Justification::centred, true);
     }

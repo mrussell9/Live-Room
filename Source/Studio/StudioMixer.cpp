@@ -56,12 +56,12 @@ MixerPane::~MixerPane() = default;
 
 void MixerPane::paint (Graphics& g)
 {
-    g.fillAll (ui::bg1);
+    g.fillAll (pt::bg2);
 
     // the line between the strips that scroll and those pinned at the right
     if (pinned.getWidth() > 0)
     {
-        g.setColour (ui::lineDark);
+        g.setColour (pt::bg0);
         g.fillRect (pinned.getX() - 1, 0, 1, getHeight());
     }
 
@@ -69,10 +69,10 @@ void MixerPane::paint (Graphics& g)
     if (recordButton.isVisible())
     {
         const auto area = viewport.getBounds().withSizeKeepingCentre (jmin (viewport.getWidth() - 20, 420), 90).translated (0, -24);
-        g.setColour (ui::text1);
+        g.setColour (pt::text1);
         g.setFont (ui::font (15.0f, ui::Weight::medium));
         g.drawText ("No tracks yet", area.withHeight (22), Justification::centred, false);
-        g.setColour (ui::text2);
+        g.setColour (pt::text2);
         g.setFont (ui::font (13.0f));
         g.drawText ("Tracks appear here as channel strips once the song has some.", area.withTrimmedTop (26).withHeight (20), Justification::centred, true);
     }
@@ -173,6 +173,7 @@ void MixerPane::rebuild()
             v.size = w.kind == Strip::Kind::folder ? ChannelStrip::Size::folder
                    : w.kind == Strip::Kind::master ? ChannelStrip::Size::master : ChannelStrip::Size::strip;
             v.signedScale = true;
+            v.ptLook = true;   // the Stage's strips: charcoal, a lit white cap, white meters (owner, 2026-12-17)
             v.readoutCaptions = true;
             v.controlRows = w.kind != Strip::Kind::folder;
             v.noteRow = false;
@@ -361,7 +362,7 @@ void MixerPane::fill (Strip& s)
               : player;
     v.selected = a.selectedTrack == s.id;
     v.quiet = flagIn (track, ids::mute) || (row != nullptr && ! row->audible);
-    v.wash = a.daw.isRecording() && a.liveTakes.count (s.id) != 0 ? ui::rec.withAlpha (0.10f) : Colour();
+    v.wash = a.daw.isRecording() && a.liveTakes.count (s.id) != 0 ? pt::rec.withAlpha (0.10f) : Colour();
     v.groupLine = row != nullptr && row->folderId != 0 ? v.identity.withAlpha (0.8f) : Colour();
     v.folderOpen = row == nullptr || row->open;
 
@@ -447,7 +448,7 @@ void MixerPane::fill (Strip& s)
             ChannelStrip::Row r;
             r.kind = ChannelStrip::Row::Kind::slot;
             r.text = withoutAU (effectName (fxTree));
-            r.colour = on ? ui::ok : ui::text3.withAlpha (0.35f);
+            r.colour = on ? pt::ok : pt::text3.withAlpha (0.35f);
             r.enabled = ! locked;
             r.helpName = r.text;
             r.help = "Effect " + String (i + 1) + " on " + name + (on ? "" : " (off)") + ". Click show it in Effects";
@@ -765,7 +766,7 @@ var MixerPane::describe()
                 r->setProperty ("text", row.text);
                 r->setProperty ("kind", row.kind == ChannelStrip::Row::Kind::send ? "send" : row.kind == ChannelStrip::Row::Kind::text ? "text" : "slot");
                 r->setProperty ("value", row.value);
-                r->setProperty ("on", row.colour == ui::ok);
+                r->setProperty ("on", row.colour == pt::ok);
                 r->setProperty ("enabled", row.enabled);
                 r->setProperty ("rect", Array<var> { at.getX(), at.getY(), at.getWidth(), at.getHeight() });
                 rows.add (var (r));
