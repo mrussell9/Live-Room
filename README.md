@@ -4,13 +4,10 @@
 
 Live Room is a macOS app that runs a whole band through one computer and one audio interface. Every player plugs in and gets their own sound: an amp sim, a vocal chain or a drum sampler. Each player also has their own headphone mix and controls both from their phone. One press records the whole band. The Studio tab is a full multitrack editor for working on takes afterwards.
 
-![The live room: every player and their gear on the Stage](docs/images/desktop-room.png)
-
 ## What it does
 
-- **The Stage.** The band stands in a room drawn like a real studio, each player at their own place with their instruments, amps and pedals. Click a player to open their gear; double-click to open their sound. Drag a player to move them.
-- **The equipment room.** Each player's own instruments, side by side. A player has one live instrument at a time, plus any microphones. Instruments on standby are faded, the selected one is outlined, and "Make live" switches between them, though never during a take.
-- **Real plugins inside Live Room.** Amp sims, effects and drum samplers open on the Stage, next to the player's settings, not in a separate window. Clicking a player's pedals or amp in the room opens their plugin on that page. Kept settings and "Put my edited … back" mean a preset tried by mistake never costs a sound.
+- **The Stage.** One tab per player, plus the Main mix. A player's tab is their signal chain: the instrument's input, its plugins, the player's headphone mix and where it goes out. A player can have several instruments; one is live at a time, plus any microphones, and "Make live" switches between them, though never during a take.
+- **Real plugins inside Live Room.** Amp sims, effects and drum samplers open on the player's tab, not in a separate window. Kept settings and "Put my edited … back" mean a preset tried by mistake never costs a sound. The built-in amp (Neural Amp Modeler) has its own amp, cab and pedal pages.
 - **Mixes.** A Main mix plus one mix per player, each sent to its own headphone outputs, so everyone hears what they want.
 - **Record take.** One press records the whole band. Each instrument is kept both with its sound and dry, and drums and keys played over MIDI also as MIDI, so a take can be re-amped or re-voiced later.
 - **The Studio.** A multitrack timeline for recording, editing, comping, track effects (VST3 and Audio Units) and export.
@@ -20,9 +17,9 @@ Live Room is a macOS app that runs a whole band through one computer and one aud
 - **E-drums.** Choose kits and drums, set levels, map pads to notes, and edit velocity curves and hi-hat positions. Live Room keeps a copy of the curves and hi-hat settings and puts them back when the kit changes.
 - **Other audio.** A second audio device (for example an e-drum module's own sound over USB) and line-in sources such as a tablet or phone, in mono or stereo.
 
-| The equipment room | A player's own mix |
-|---|---|
-| ![A player's equipment room: the live guitar outlined, the one on standby faded](docs/images/desktop-gear.png) | ![A player's own headphone mix](docs/images/desktop-mixer.png) |
+| A player's own mix |
+|---|
+| ![A player's own headphone mix](docs/images/desktop-mixer.png) |
 
 | The Studio |
 |---|
@@ -53,20 +50,18 @@ Plugins are not included. Live Room hosts whichever VST3 plugins (for players) a
 
 | Path | What is there |
 |---|---|
-| `Source/` | The app: audio engine, the Stage and equipment room, mixes, plugin hosting, the server for phones |
+| `Source/` | The app: audio engine, the Stage, mixes, plugin hosting, the server for phones |
 | `Source/Studio/` | The Studio tab: timeline, recording, editing, track effects, export |
-| `Assets/stage/` | The rendered pictures of the live room and the equipment room, which the app assembles for each band |
+| `Assets/amp/` | The rendered pictures of the built-in amp's amp, cab and pedal pages |
 | `Assets/remote.html` | The phone companion's page, served by the app |
 | `Companion/ios/` | The iPhone app; see [Companion/ios/README.md](Companion/ios/README.md) |
-| `art/` | Blender scripts that render the rooms and every piece of gear |
+| `art/` | Blender scripts that render the built-in amp's pictures |
 | `Design/` | The design specs and mockups |
 | `docs/` | Architecture, the phone protocol, real-time rules, glossary and product direction |
 | `Tests/` | Checks that drive a test copy of the app; see [Tests/README.md](Tests/README.md) |
 
 ## Credits
 
-The rooms and gear are rendered from 3D models, textures and a typeface by other people, under CC0, CC BY 4.0 and Apache 2.0 licences. Every author, source and licence is listed in [Assets/stage/credits.json](Assets/stage/credits.json) and in the app's Credits window.
-
-[Assets/models/CREDITS.md](Assets/models/CREDITS.md) lists the nine instrument models in `Assets/models/` that today's pictures of the gear are rendered from, all under CC BY 4.0, and the textures left in `Assets/room/`; everything in them is also credited in `Assets/stage/credits.json`. Two models licensed for non-commercial use only were taken out of the repository on 2026-12-15, with the first room's textures; the app built from this branch holds no picture made from them.
+The built-in amp's pictures are modelled for Live Room; the figures printed on them are set in Roboto (Apache License 2.0). It is listed in [Assets/credits.json](Assets/credits.json) and in the app's Credits window, with the notices of the software built in ([Assets/software_credits.json](Assets/software_credits.json)).
 
 The amp, effect and drum plugins a band uses belong to their makers. Live Room is not affiliated with any of them.

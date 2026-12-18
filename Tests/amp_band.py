@@ -944,7 +944,7 @@ def main():
                   'THE SOFTWARE IS PROVIDED "AS IS"', 'JSON for Modern C++ 3.12.0 by Niels Lohmann', 'Copyright (c) 2013-2025 Niels Lohmann', 'Eigen by the Eigen authors',
                   'Mozilla Public License, v. 2.0', 'https://gitlab.com/libeigen/eigen', 'used unchanged'):
         check('the Credits window\'s text has: %s' % words, words in text)
-    check('and the room\'s credits are still there before them', 'The room and its gear' in text and text.index('The room and its gear') < text.index('The amp') if 'The amp' in text else False)
+    check('and the pictures\' credits (the typeface) are still there before them', 'Roboto Medium' in text and text.index('Roboto Medium') < text.index('The amp') if 'The amp' in text else False)
     check('the copy is alive at the end', bool(rigs()))
 
 try:

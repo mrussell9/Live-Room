@@ -985,41 +985,6 @@ File pageArtFolder()
     return bundled.getChildFile ("page.json").existsAsFile() ? bundled : File();
 }
 
-const Array<Paint>& paints()
-{
-    static const auto all = []
-    {
-        Array<Paint> made;
-        const auto rows = board::table()["paints"];   // (the page's own table: one reading of page.json for both)
-
-        for (int i = 0; i < rows.size(); ++i)
-        {
-            Paint p;
-            p.id = rows[i]["id"].toString();
-            p.name = rows[i]["name"].toString();
-            p.colour = board::hexColour (rows[i]["hex"].toString());
-            p.ink = board::hexColour (rows[i]["ink"].toString());
-            p.sheen = (float) (double) rows[i]["sheen"];   // (read as the page reads it)
-
-            if (p.id.isNotEmpty())
-                made.add (p);
-        }
-
-        return made;
-    }();
-
-    return all;
-}
-
-const Paint* findPaint (const String& id)
-{
-    for (const auto& p : paints())
-        if (p.id == id)
-            return &p;
-
-    return nullptr;
-}
-
 //==============================================================================
 class Page;
 static Array<Page*>& pages()   { static Array<Page*> all; return all; }
@@ -3124,7 +3089,7 @@ public:
         for (auto* r : list)
             h += r->heightWanted();
 
-        h = jmin (h + 30 + 52 + (gearNote().isNotEmpty() ? noteHeight : 0), getHeight() - 40);
+        h = jmin (h + 30 + 52, getHeight() - 40);
         return Rectangle<int> (panelWidth, h).withCentre (getLocalBounds().getCentre());
     }
 
@@ -3140,7 +3105,7 @@ public:
         }
 
         rows.setSize (panelWidth - 40 - 10, y);
-        port.setBounds (b.getX() + 20, b.getY() + 50, panelWidth - 30, b.getHeight() - 50 - 82 - (gearNote().isNotEmpty() ? noteHeight : 0));
+        port.setBounds (b.getX() + 20, b.getY() + 50, panelWidth - 30, b.getHeight() - 50 - 82);
         add.setBounds (b.getRight() - 20 - 150, b.getBottom() - 46, 150, 28);
         cancel.setBounds (add.getX() - 10 - 90, b.getBottom() - 46, 90, 28);
     }
@@ -3160,14 +3125,7 @@ public:
         g.setFont (ui::small());
         g.drawText ("Live Room keeps its own copy, so the sound stays if you move or delete your file.",
                     Rectangle<float> (b.getX() + 20, b.getBottom() - 78, b.getWidth() - 40, 24).toNearestInt(), Justification::centredLeft);
-
-        if (const auto note = gearNote(); note.isNotEmpty())   // (the player chose their own amp picture in Gear: V15)
-            g.drawText (note, Rectangle<float> (b.getX() + 20, b.getBottom() - 82 - (float) noteHeight + 2, b.getWidth() - 40, (float) noteHeight).toNearestInt(), Justification::centredLeft);
     }
-
-    /** "Yash's amp picture is chosen in Gear, so the room shows that.": the room does not show these looks for them. */
-    String gearNote() const   { return pageHost().gearLook != nullptr ? pageHost().gearLook (page.amp) : String(); }
-    static constexpr int noteHeight = 18;
 
     void mouseDown (const MouseEvent&) override {}
 

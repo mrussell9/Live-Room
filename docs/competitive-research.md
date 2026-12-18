@@ -2,6 +2,8 @@
 
 Earlier research (DAW conventions, live and monitor software, the UI audit) is in `Design/research/` and summarised in `Design/01-findings.md` and `docs/product-direction.md`. This file collects later research. Add to it rather than starting over.
 
+Note (2026-12-18): the sections on a photoreal Stage and on room styles were research for the rendered rooms, which the owner dropped that day; the Stage is now the player tabs (`Design/10-player-tabs.md`). Their links to room plans point into git history.
+
 Conventions: **Fact** lines carry a source link. **Assessment** lines are the researcher's judgment. "Users report" means forum or review comments, not vendor statements. Dates are given where something may have changed.
 
 ---

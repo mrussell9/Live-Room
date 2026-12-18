@@ -1476,7 +1476,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdHatPedal,      "Hi-hat pedal...",          "Window", {},                             false, false, "What the kit's hi-hat pedal sends" },
         { cmdDrumNotes,     "Drum notes...",            "Window", {},                             false, false, "Which note each pad of the kit plays, with Learn" },
 
-        { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free models and pictures the room is built from, with their makers and licences" },
+        { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free works and software Live Room is made with, with their makers and licences" },
         { cmdSettings,      "Settings...",              "App", KeyPress (',', cmd, 0),            false, false, "" },
         { cmdAppearance,    "Appearance...",            "App", {},                                false, false, "The colours of the Studio's tracks" },
         { cmdAudioSettings, "Audio settings...",        "App", {},                                false, false, "" },

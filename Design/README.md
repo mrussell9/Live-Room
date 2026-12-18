@@ -11,7 +11,7 @@ Design only. Nothing in the app has been changed. Every mockup is a static page 
 | Part | Mockups | Spec |
 |---|---|---|
 | App frame and shared parts | [mockups/shell.html](mockups/shell.html) | [02-direction.md](02-direction.md) |
-| Stage | [mockups/stage.html](mockups/stage.html) | [03-stage.md](03-stage.md) |
+| Stage | [mockups/player-tabs.html](mockups/player-tabs.html) | [10-player-tabs.md](10-player-tabs.md) |
 | Mixer | [mockups/mixer.html](mockups/mixer.html) | [04-mixer-and-phone.md](04-mixer-and-phone.md) |
 | Phone remote | [mockups/phone.html](mockups/phone.html) | [04-mixer-and-phone.md](04-mixer-and-phone.md) |
 | Phone: Neural Amp Modeler's screen | [mockups/phone-amp.html](mockups/phone-amp.html) | [08-phone-amp.md](08-phone-amp.md) |
@@ -31,14 +31,9 @@ The screens as they are today are in [current/](current/), for comparison. The r
 
 ## Stage
 
-![Stage, Perform mode while recording](previews/stage.png)
+The Stage is a row of tabs: the Main mix, then one tab per player, each a player's signal chain (input, plugins, mix, output). The rendered rooms drawn here before (the first room, then the photoreal live room, the equipment room and the Small and Solo rooms) were dropped on 2026-12-18 (owner); their pictures and mockups were removed. Spec: [10-player-tabs.md](10-player-tabs.md); `03-stage.md` keeps only what still holds of the older Stage.
 
-- The room stays, toned down so the controls read against it.
-- Each player has a marker on the floor with a small strip per instrument: live light, mute, level, meter, clip light, and what it plays through.
-- One Stage (revised 2026-12-07, one home per setting): markers in a lane along the front of the room show status only (live light, M, meter, orange warnings, the Mix link); **Player settings** at the right is the one place a player is set up (input, sound, amp, save, remove). Levels are on the Mixes tab.
-- The drummer gets one kit editor (pads and notes with Learn, velocity curve, hi-hat pedal) in place of three separate windows.
-
-![Stage, drummer selected with the kit editor](previews/stage-drum-kit.png)
+![A player's tab, Plugins](mockups/img/player-tabs-04-plugins.png)
 
 ## Mixer
 
@@ -91,7 +86,7 @@ These were conflicts between the designers; I chose so the designs agree.
 1. **Space plays the song on every tab, and the click moves to K.** Today Space starts the click on Stage and Mixer.
 2. **Main mix and output master.** Today they are the same control. The design draws two; either the engine splits them or the design merges them.
 3. (Settled 2026-12-07: the Stage has no faders and no Perform mode; levels are on the Mixes tab.)
-4. **How dark the room is.** It is drawn at about half brightness.
+4. (Gone 2026-12-18: the Stage has no room picture.)
 5. **Dry and MIDI copies in a band take:** shown as slim rows under each player (as drawn) or folded away until asked for.
 6. **Every song gets a Song master automatically**, or only when you add one (as today).
 7. **Default colours.** Bass blue and drums pink sit close to mute blue and record red; the designers suggest shifting them.

@@ -1,11 +1,11 @@
-"""The shared Blender helpers and gear builders of the Stage art (Cycles, Blender 3.x).
+"""The shared Blender helpers and gear builders of the built-in amp's pictures (Cycles, Blender 3.x).
 
-Not run on its own: art/stage_items.py (for stage_study.py and stage_catalogue.py), amp_page.py (and amp_page_room.py
-through it) and amp_sheet.py execute this file's text up to the "render setup" mark below in a namespace of their own
-(RS), without its scene reset, and build with what it defines:
-the mesh and material helpers, the speaker cabinets, the plugin amps (amps.py replaces most of them in RS), drum_kit,
-and `models` (art/models.py). The first room it once rendered, with a cut-out per instrument, was taken out on
-2026-12-15 (docs/cleanup-old-stage.md 3.5); it is in git under the tag live-room-prototype.
+Not run on its own: art/amp_page.py executes this file's text up to the "render setup" mark below in a namespace of its
+own (RS), without its scene reset, and builds with what it defines: the mesh and material helpers, the speaker cabinets
+and the plugin amps' parts that art/pedals.py uses. The rooms that also used it (the first room, then the rendered live
+room, equipment room and the Small and Solo rooms, with drum_kit and art/models.py's instrument models) were dropped:
+the first on 2026-12-15, the rest on 2026-12-18 (owner: "Lose the rooms code and everything"); they are in git history
+(tag live-room-prototype for the first).
 Imports bpy: a build tool in art/, never part of the app.
 """
 import bpy, bmesh, math, sys
@@ -13,7 +13,6 @@ from math import radians, sin, cos, pi
 from mathutils import Vector, Euler
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import models
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -663,13 +662,6 @@ def tone_king(colour):
             box((0.045, 0.034, 0.014), (sx * 0.115, 0, h + 0.006), m=chrome, bev=0.003)
             for cy in (front + 0.05, d / 2 - 0.05):
                 cyl(0.02, 0.02, (sx * (w / 2 - 0.07), cy, -0.01), m=mat_rubber(), seg=24)
-
-
-# ----------------------------------------------------------------------------- instruments
-def drum_kit(model):
-    with group("kit", (0, 0, 0)) as holder:   # no rug of its own: the room has one where the kit usually stands
-        models.load(model, holder)
-
 
 
 # ----------------------------------------------------------------------------- render setup

@@ -123,7 +123,7 @@ add_custom_command(TARGET LiveRoom POST_BUILD
 juce_add_binary_data(LiveRoomAssets SOURCES
     Assets/appicon.png
     Assets/remote.html
-    Assets/stage/credits.json
+    Assets/credits.json
     Assets/software_credits.json)
 
 # Neural Amp Modeler, built in (docs/nam-plan.md): NeuralAmpModelerCore v0.6.2 (MIT) and the Eigen it pins (MPL-2.0,
