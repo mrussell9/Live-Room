@@ -467,6 +467,10 @@ try:
     check('...choosing one closes the list at once', not d['screen']['list'] and d['screen']['view'] == 'sound', (r, d['screen'].get('view'), d['screen'].get('list')))
     check('...and the plugin\'s window shows it (loading, then the plugin)', d['screen']['state'] in ('loading', 'plugin', 'elsewhere', 'noWindow'), d['screen'].get('state'))
     check('...Sam\'s bass plays through it', (rigs()[SAM].get('plugin') or '').startswith('Neural Amp Modeler'), rigs()[SAM].get('plugin'))
+    do('list', 500)
+    do('screen gear press plugin Neural Amp Modeler', 600)   # (the one in use, chosen again)
+    d = dump()
+    check('...choosing the plugin already in use closes the list too', not d['screen']['list'] and d['screen']['view'] == 'sound', (d['screen'].get('view'), d['screen'].get('list')))
     do('di %d off' % SAM, 600)   # (as the band was: the checks after this one read Sam's amp)
 
     print('== 1240 wide')

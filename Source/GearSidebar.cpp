@@ -392,7 +392,13 @@ void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted)
     const auto gone = c->plugin ? c->plugin->name : String();
 
     if (! engine.choosePlugin (*c, wanted ? &*wanted : nullptr))
+    {
+        // the one in use, chosen again: nothing changes, and the list closes all the same (it stayed open: 2026-12-18)
+        if (wanted && c->plugin && isSamePlugin (*c->plugin, *wanted) && onPluginChosen != nullptr)
+            onPluginChosen (c->id);
+
         return;
+    }
 
     const auto whose = needs::possessive (engine, *c);
 
