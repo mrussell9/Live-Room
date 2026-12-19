@@ -54,9 +54,16 @@ def check(what, ok):
     print(('ok    ' if ok else 'FAIL  ') + what); sys.stdout.flush()
     if not ok: failures.append(what)
 
+def gutters(d, shown):
+    """the 4 px gutters of a mix: one after each group's head in the Main mix; in a player's mix (the compact headphones panel, no
+    heads) one after each player who has strips shown, and one after the playback strip"""
+    if d['heads']: return len(d['heads'])
+    members = lr.get('/state')['members']
+    return sum(1 for m in members if m['rig']) + (1 if any(s['id'] == -2 for s in shown) else 0)
+
 def width_wanted(d):
     shown = [s for s in d['strips'] + d['summaries'] if s['visible']]
-    A = d['viewWidth'] - d['groupGap'] * len(d['heads'])
+    A = d['viewWidth'] - d['groupGap'] * gutters(d, shown)
     return max(64, min(160, A // len(shown))), len(shown), A
 
 def width_check(d, label, n_wanted=None):
@@ -180,7 +187,7 @@ try:
     owner = lr.get('/state')['members'][0]['id']
     run('do mixertab mix %d' % owner, 'wait 600'); shot('mixes-player-mix.png')
     d2 = dump(); sd = sdump()
-    check('the player\'s tab, Mix page (%s, %s)' % (sd['tab'], sd['section']), d2['mix'] == owner and sd['tab'] == owner and sd['section'] == 'mix')
+    check('the player\'s tab, its headphones panel with the mix (%s, %s)' % (sd['tab'], sd['headphones']['visible']), d2['mix'] == owner and sd['tab'] == owner and sd['headphones']['visible'])
     check('...the side panel: More me, Hears the click, Copy mix from (%s)' % d2.get('side'), 'side' in d2 and d2['side']['copy'] == 'Copy mix from...')
     width_check(d2, '1440, a player\'s mix with Keys added')
     run('do mixertab fader %d -20' % some, 'wait 300')
@@ -212,7 +219,7 @@ try:
     check('More me there and back restores every send', all(abs(sends_of(owner)[i] - before[i]) < 0.05 for i in before))
     before = sends_of(owner)
     run('do mixertab copy 0', 'wait 300')
-    check('...Undo copy shows in the side panel after a copy', dump()['side']['undoCopy'])
+    # (the headphones panel has no Copy mix from... or Undo copy button, Design/10 E3: copying is Advanced's; the undo itself is checked below)
     run('do mixertab undocopy', 'wait 300')
     check('Undo copy restores every send', all(abs(sends_of(owner)[i] - before[i]) < 0.05 for i in before))
 
@@ -224,14 +231,15 @@ try:
 
     outs = [o['code'] for o in lr.get('/state')['outputs']]
     lr.cmd(a='mixOutput', owner=owner, code=outs[0], wait=0.4)
-    run('do stagetab section output', 'wait 500'); shot('mixes-player-output.png')
+    run('do stagetab tab %d' % owner, 'do stagetab chain output', 'wait 500'); shot('mixes-player-output.png')
     sd = sdump()
-    check('the player\'s Output page: the rows, their output chosen, Mix level (%s)' % [r['text'] for r in sd['output']['rows'] if r['chosen']],
-          sd['output']['visible'] and any(r['chosen'] and r['code'] == outs[0] for r in sd['output']['rows']) and sd['output']['knobEnabled'])
+    check('the player\'s Output block of the chain: the headphones panel open, their output named, no problem (%r, %r)' % (sd['chain']['outputPair'], sd['chain']['outputProblem']),
+          sd['headphones']['visible'] and sd['chain']['outputPair'] != '' and sd['chain']['outputProblem'] == '' and sd['headphones']['sockets'] >= 1)
     lr.cmd(a='mixOutput', owner=owner, code=-1, wait=0.4)
     run('wait 300'); shot('mixes-no-headphones.png')
     sd = sdump()
-    check('no headphones: OUTPUT reads "No headphones", its warning lit (%r)' % sd['sections'][3]['sub'], sd['sections'][3]['sub'] == 'No headphones' and sd['sections'][3]['warning'])
+    check('no headphones: the Output block reads Off, as a problem (%r, %r), and the tab says so (%r)' % (sd['chain']['outputPair'], sd['chain']['outputProblem'], next(t for t in sd['tabs'] if t['id'] == owner)['warning']),
+          sd['chain']['outputPair'] == '' and sd['chain']['outputProblem'] == 'Off' and next(t for t in sd['tabs'] if t['id'] == owner)['warning'] != '')
     run('do mixertab mix %d' % owner, 'do mixertab fold %d on' % owner, 'wait 400'); shot('mixes-folded.png')
     run('do mixertab fold %d off' % owner)
 finally:

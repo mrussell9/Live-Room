@@ -37,5 +37,14 @@ with AVX2, as the whole app is built there (the plan's 2.5.1): the Windows print
 are never held against a plain one's. `start_check.py` holds the one file that is not built so. Heap calls are not counted on Windows yet (step W5):
 each of these says so where a Mac counts them, and a check that speaks of the heap proves only its other parts there.
 
-Two sessions running checks at once must not share a work folder (one stops the other's copy): give each its own with
-`LIVEROOM_TEST_DIR="$TMPDIR/liveroom-tests-mine"` (and build `wk` into it).
+Two sessions running checks at once (2026-12-18): each run has a work folder of its own, `$TMPDIR/liveroom-tests/run-<process id>`
+(its data folder, pid, port and driver folders; folders older than a day are removed at the next run; the plugin scan stays
+in `$TMPDIR/liveroom-tests/plugin-cache`), and the one place for a test copy is a lock, `$TMPDIR/liveroom-tests/slot.lock`
+(`lr._take_slot`, taken by the first `lr.start`, `lr.once` or `lr.scan_plugins` and held until the run ends, so a check's own
+stop and restart cannot lose its place to another run; a second run says "waiting for the test copy slot" and waits).
+`LIVEROOM_TEST_DIR` still sets the work folder by hand. A run of an older `lr.py` does not take the lock.
+
+`amp_cost.py` and `amp_engine.py` skip (exit 77, `lr.need_full_speed`) while the Mac is in Low Power Mode: their timing windows
+are for full speed. Studio checks that need an Apple effect (AUDelay...) use `lr.fixture_band(..., apple_effects=True)`:
+NO_PLUGINS plus the Apple Audio Units from the tests' own scan (skipped without it). `amp_board_proof.py` is run by `amp_page.py`
+in Blender's Python; by hand with another Python it skips if numpy is missing.

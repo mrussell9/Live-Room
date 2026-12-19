@@ -211,10 +211,10 @@ def main():
     check('the page is named %s' % NAME, p['plugin'] == NAME, p['plugin'])
     check('Levels: Input level, Gate, Gate on, Output level, Transpose, Doubler, Doubler spread', [n for n, _ in groups.get('Levels', [])] == ['Input level', 'Gate', 'Gate on', 'Output level', 'Transpose', 'Doubler', 'Doubler spread'], groups.get('Levels'))
     check('Pedals / Boost: Boost, Drive, Tight (the Boost\'s own group, now that a board holds more pedals; the pool of their parameters is hidden: nothing else under Pedals)',
-          [n for n, _ in groups.get('Pedals / Boost', [])] == ['Boost', 'Drive', 'Tight'] and [g for g in groups if g.startswith('Pedals')] == ['Pedals / Boost'] and len(p['params']) == 17, [g for g in groups if g.startswith('Pedals')])
-    check('Amp: Gain, Bass, Middle, Treble, Presence, Volume', [n for n, _ in groups.get('Amp', [])] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume'], groups.get('Amp'))
+          [n for n, _ in groups.get('Pedals / Boost', [])] == ['Boost', 'Drive', 'Tight'] and [g for g in groups if g.startswith('Pedals')] == ['Pedals / Boost'] and len(p['params']) == 18, [g for g in groups if g.startswith('Pedals')])
+    check('Amp: Gain, Bass, Middle, Treble, Presence, Volume, then the head\'s own on/off switch "Amp" (commit dec03df)', [n for n, _ in groups.get('Amp', [])] == ['Gain', 'Bass', 'Middle', 'Treble', 'Presence', 'Volume', 'Amp'], groups.get('Amp'))
     check('Cab: Cab', [n for n, _ in groups.get('Cab', [])] == ['Cab'], groups.get('Cab'))
-    check('knobs are knobs, switches are switches, and Transpose is a choice', all(k == ('switch' if n in ('Gate on', 'Boost', 'Cab', 'Doubler') else 'choice' if n == 'Transpose' else 'knob') for g in groups.values() for n, k in g), groups)
+    check('knobs are knobs, switches are switches, and Transpose is a choice', all(k == ('switch' if n in ('Gate on', 'Boost', 'Amp', 'Cab', 'Doubler') else 'choice' if n == 'Transpose' else 'knob') for g in groups.values() for n, k in g), groups)
     set_param(G, 'Bass', 0.8); v, t = value_of(G, 'Bass')
     check('`param` sets a knob, and it reads as the knob\'s own number', abs(v - 0.8) < 0.001 and t == '8.0', (v, t))
     set_param(G, 'Bass', 0.5)
@@ -490,8 +490,8 @@ def main():
     lr.cmd(a='volume', id=G, db=0.0, wait=0.5)   # (the take above left the guitar at -1 dB to have the band's file written)
     amp_sound(G, A2); tone(G); plain, finite, _ = level_now(); graph_plain = audio()['graphLatency']
     a = ready(G); shape0 = a['shape']; count0 = len(params(G)['params']); used0 = a['room']['used']
-    check('before any pedal: the board is the Boost alone, the settings hold no <Board>, the phones are shown fifteen parameters and no pedal\'s card',
-          on_board(a) == ['boost'] and '<Board' not in a['settings'] and count0 == 17 and not [q for q in params(G)['params'] if q['group'].startswith('Pedals / ') and q['group'] != 'Pedals / Boost'], (on_board(a), count0))
+    check('before any pedal: the board is the Boost alone, the settings hold no <Board>, the phones are shown eighteen parameters and no pedal\'s card',
+          on_board(a) == ['boost'] and '<Board' not in a['settings'] and count0 == 18 and not [q for q in params(G)['params'] if q['group'].startswith('Pedals / ') and q['group'] != 'Pedals / Boost'], (on_board(a), count0))
     check('the band\'s room counts the guitar\'s amp sound (%.2f of %.0f)' % (a['room']['used'], a['room']['limit']), a['room']['limit'] == LIMIT > 0 and 0 < used0 < 12 and abs(a['roomTaken'] - used0) < 1e-9 and not a['room']['overFull'], a['room'])
     green = add_pedal(pmade['drive_a'], name='Green Drive', knobs='drive,tone', paint='racing-green', knobStyle='black', light='green')
     red = add_pedal(pmade['drive_b'], name='Red Fuzz', knobs='drive,tone', paint='signal-red', knobStyle='cream', light='red')

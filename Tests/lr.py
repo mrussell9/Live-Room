@@ -7,10 +7,14 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WIN = sys.platform == 'win32'   # (Windows: docs/windows-port-plan.md 6.1; every Windows form below is behind this, the Mac's lines are as they were)
 if WIN:
     APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.exe')
-    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(tempfile.gettempdir(), 'liveroom-tests'))
+    ROOT = os.path.join(tempfile.gettempdir(), 'liveroom-tests')
 else:
     APP = os.environ.get('LIVEROOM_TEST_APP', REPO + '/build-drums/LiveRoom_artefacts/Release/Live Room.app/Contents/MacOS/Live Room')
-    WORK = os.environ.get('LIVEROOM_TEST_DIR', os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests'))
+    ROOT = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'liveroom-tests')
+# Each run of a check has a folder of its own (ROOT/run-<process id>): its data folder, pid, port, driver folders. Two checks run
+# by two sessions at once (taking turns on the copy, _take_slot) never write into each other's band. LIVEROOM_TEST_DIR, if set,
+# is used as it is. What is kept between runs (the plugin scan) stays in ROOT.
+WORK = os.environ.get('LIVEROOM_TEST_DIR') or os.path.join(ROOT, 'run-%d' % os.getpid())
 DATA = WORK + '/data'
 _procs = {}   # (Windows) the Popen objects of the copies started here, by process id: a copy is closed and waited for through them
 # The band's own data folder is never read (owner, 2026-12-14). Only this guard names it: anything that opens or copies a
@@ -48,7 +52,7 @@ def fresh_band():
 
 SKIPPED = 77
 
-def _plugin_cache(): return WORK + '/plugin-cache'
+def _plugin_cache(): return ROOT + '/plugin-cache'
 
 def real_plugins_cached(): return os.path.exists(_plugin_cache() + '/plugins.xml')
 
@@ -71,13 +75,25 @@ def plugins_into(path, real=False):
         open(path + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
         open(path + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
 
+def need_full_speed():
+    """for a check that times work against a fixed window (amp_cost, amp_engine: the reference work 5 to 50 us a piece of 64):
+    stops it, exit code 77, with a clear line, while this Mac is in Low Power Mode, which runs every thread but the audio
+    thread's at about half speed (docs/nam-plan.md 5d 15b: it measured 52 us here with it on, 27 us with it off). The window
+    is a sane guard on a Mac at full speed; widening it would hide a slow Mac. Rerun on mains with Low Power Mode off."""
+    if sys.platform != 'darwin': return
+    out = subprocess.run(['pmset', '-g'], capture_output=True, text=True).stdout
+    if re.search(r'lowpowermode\s+1', out):
+        print('SKIPPED: this Mac is in Low Power Mode (about half speed): the timing windows of this check are for full speed. '
+              'Plug in and turn Low Power Mode off (System Settings > Battery), then run it again. Not run.')
+        sys.exit(SKIPPED)
+
 def scan_plugins(timeout=1800):
     """looks for this Mac's plugins once, with a test copy of its own data folder (WORK/plugin-scan), and keeps the list
     in the tests' cache. Slow (it opens every plugin); run by hand, never by a check."""
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     d = WORK + '/plugin-scan'; shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=d)
-    refuse_if_another_copy()
+    _take_slot(); refuse_if_another_copy()
     p = subprocess.Popen([APP], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
     try:
         for _ in range(timeout):
@@ -90,12 +106,27 @@ def scan_plugins(timeout=1800):
     for name in ('plugins.xml', 'audio-units-scanned'): shutil.copy(d + '/' + name, _plugin_cache() + '/' + name)
     print('scanned: %s' % _plugin_cache())
 
-def fixture_band(session_file, real_plugins=False):
+def apple_effects_into(path):
+    """for a check of the Studio's effects (Apple's own Audio Units, AUDelay, AUParametricEQ...): the plugin list in the
+    data folder `path` becomes NO_PLUGINS plus the Apple Audio Units found in the tests' own scan, and nothing else (no
+    third-party plugin is offered). Skips the check (exit 77) without the scan: python3 Tests/lr.py scan-plugins."""
+    need_real_plugins()
+    cached = open(_plugin_cache() + '/plugins.xml', encoding='utf-8').read()
+    apple = [e for e in re.findall(r'<PLUGIN [^>]*/>', cached) if 'format="AudioUnit"' in e and 'manufacturer="Apple"' in e]
+    if not apple:
+        print('needs Apple Audio Units: skipped. None in the tests\' own plugin scan (%s)' % _plugin_cache())
+        sys.exit(SKIPPED)
+    text = open(path + '/plugins.xml', encoding='utf-8').read().replace('</KNOWNPLUGINS>', '\n'.join(apple) + '\n</KNOWNPLUGINS>')
+    open(path + '/plugins.xml', 'w', encoding='utf-8').write(text)
+
+def fixture_band(session_file, real_plugins=False, apple_effects=False):
     """a new data folder holding the given session.xml (a fixture in Tests/fixtures) and the made-up plugin list NO_PLUGINS
     (nothing is scanned), no audio.xml (the copy opens whatever the Mac offers, muted). Nothing of the real band's is read.
-    real_plugins=True: the check needs the Mac's third-party plugins, from the tests' own scan (need_real_plugins)."""
+    real_plugins=True: the check needs the Mac's third-party plugins, from the tests' own scan (need_real_plugins).
+    apple_effects=True: NO_PLUGINS plus Apple's own Audio Units from that scan (the Studio's effects checks; skipped without it)."""
     shutil.rmtree(DATA, ignore_errors=True); os.makedirs(DATA)
     plugins_into(DATA, real=real_plugins)
+    if apple_effects and not real_plugins: apple_effects_into(DATA)
     shutil.copy(session_file, DATA + '/session.xml')
 
 MADE_UP_BAND = REPO + '/Tests/fixtures/made_up_band.xml'
@@ -239,6 +270,24 @@ def running_test_copies(mine=()):
             found.append(int(pid))
     return found
 
+_slot = None
+def _take_slot(wait=3600):
+    """the one place for a test copy, held by this run from its first copy until it ends (a check's own stop and restart in
+    between included: another run cannot start a copy in the gap). Several sessions run checks in this checkout; each waits
+    here for the one before it. Released when the process ends, however it ends. (Windows: not held, as before.)"""
+    global _slot
+    if _slot is not None or WIN: return
+    import fcntl
+    os.makedirs(ROOT, exist_ok=True)
+    f = _open(ROOT + '/slot.lock', 'a'); told = False; end = time.time() + wait
+    while True:
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+        except OSError:
+            if not told: print('waiting for the test copy slot (another run has it)...'); sys.stdout.flush(); told = True
+            if time.time() > end: raise RuntimeError('the test copy slot was not free in %d s' % wait)
+            time.sleep(2)
+    _slot = f
+
 def refuse_if_another_copy(mine=()):
     """only one test copy may run on this Mac (they share the audio interface and this folder's pid, port and data):
     raises, starting nothing, while another is running"""
@@ -255,6 +304,7 @@ def start(wait_for_kit=True, args=(), room=None):
     (a band with no drummer starts once). A start that fails stops every copy it started, by process id, before raising.
     room: accepted and passed over (the rooms and their picker went on 2026-12-17, docs/stage-tabs-plan.md c2)."""
     global BASE, DRUMS
+    _take_slot()
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
@@ -319,7 +369,7 @@ def once(args, timeout=120):
     plugins_into(data)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
     env.pop('LIVEROOM_STUDIO_TEST', None)
-    refuse_if_another_copy()
+    _take_slot(); refuse_if_another_copy()
     p = subprocess.Popen([APP] + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     _procs[p.pid] = p
     try: return p.communicate(timeout=timeout)[0]
@@ -447,5 +497,12 @@ def js_curve(points, velocity):
     return max(1, min(127, w + 1 if v - w >= 0.5 else w))   # Math.round
 
 os.makedirs(WORK, exist_ok=True)
+def _tidy_old_runs(days=1):   # (the folders of runs that ended: kept a day for their pictures, then removed)
+    try:
+        for n in os.listdir(ROOT):
+            p = os.path.join(ROOT, n)
+            if n.startswith('run-') and p != WORK and os.path.isdir(p) and time.time() - os.path.getmtime(p) > days * 86400: shutil.rmtree(p, ignore_errors=True)
+    except OSError: pass
+_tidy_old_runs()
 
 if __name__ == '__main__' and sys.argv[1:] == ['scan-plugins']: scan_plugins()

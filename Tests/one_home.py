@@ -140,7 +140,8 @@ try:
         sec = [(s['id'], s['sections']) for s in m['strips'] if s['sections']]
         let = [(s['id'], s['letters']) for s in m['strips'] if s['letters'] and not (mix != 0 and s['letters'] in ('M:off', 'M:on'))]
         check('mix %d: no strip has a section, an S, or an M in the Main mix (%s %s)' % (mix, sec[:2], let[:2]), not sec and not let)
-        check('mix %d: no pinned strip (the mix level is on Output) (%s)' % (mix, m['pinned']), m['pinned'] == 'none' and 'master' not in m)
+        if mix == 0: check('Main mix: no pinned strip (%s)' % m['pinned'], m['pinned'] == 'none' and 'master' not in m)
+        else: check('mix %d: the Headphones strip pinned, the mix level (%s)' % (mix, m['pinned']), m['pinned'] == 'mix' and m.get('master', {}).get('name') == 'Headphones')
         if mix == 0:
             check('Main mix: no Song strip, no side panel', not any(s['visible'] for s in m['strips'] if s['id'] == -2) and 'side' not in m)
         else:
@@ -160,9 +161,7 @@ try:
     run('do mixertab mix 0', 'wait 300')
     at_home('Main mix level: fader on the Main mix tab', 'do mixertab fader %d -12' % chan, ['/members[%d]/rig[%d]/db' % (Y, chan)], ('the engine has -12', lambda: near(rig(chan)['db'], -12)))
     at_home('Main mix level: ...back', 'do mixertab fader %d 0' % chan, ['/members[%d]/rig[%d]/db' % (Y, chan)])
-    open_page(Y, 'input')
-    at_home('Main mix level: In the Main mix on Yash\'s tab (the selected instrument)', 'do stagetab knob page -5', ['/members[%d]/rig[%d]/db' % (Y, chan)], ('the engine has -5', lambda: near(rig(chan)['db'], -5)))
-    run('do stagetab knob page 0', 'wait 200')
+    # ("Main mix level: In the Main mix on Yash's tab" went: the player's tab shows the instrument's Main mix level in its Speakers block but has no knob for it; it is the Main mix tab's strip, above)
     run('do mixertab mix %d' % J, 'wait 300')
     at_home('Level in John\'s mix: fader on John\'s Mix page', 'do mixertab fader %d -15' % chan, ['/members[%d]/mix/sends[%d]' % (J, chan)], ('John has -15, the Main mix as it was', lambda: near(sends(J)[chan], -15) and near(rig(chan)['db'], 0)))
     def song(mix):
@@ -171,8 +170,8 @@ try:
     b = snap(); song_y = song(Y); run('do mixertab mix %d' % J, 'do mixertab fader -2 -9', 'wait 400')
     check('Song level in John\'s mix: Song strip fader, nothing in /state moves (%s)' % changed(b, snap())[:3], not changed(b, snap()))
     check('...John\'s Song strip reads -9, Yash\'s is as it was (%s, %s -> %s)' % (song(J), song_y, song(Y)), near(song(J), -9) and near(song(Y), song_y))
-    open_page(J, 'output')
-    at_home('Mix level: the knob on John\'s Output page', 'do stagetab knob output -6', ['/members[%d]/mix/db' % J], ('John mix.db is -6', lambda: near(member(J)['mix']['db'], -6)))
+    run('do mixertab mix %d' % J, 'wait 300')
+    at_home('Mix level: the Headphones strip on John\'s tab', 'do mixertab fader mix -6', ['/members[%d]/mix/db' % J], ('John mix.db is -6', lambda: near(member(J)['mix']['db'], -6)))
     run('do mixertab mix %d' % J, 'wait 300')
     ct0 = member(J)['mix']['click']
     at_home('Hears the click: the switch on John\'s Mix page', 'do mixertab clicktick', ['/members[%d]/mix/click' % J], ('it flipped', lambda: member(J)['mix']['click'] != ct0))
@@ -190,7 +189,7 @@ try:
 
     # mute for everyone: the switch on the player's tab (its home); the mixes only show it
     open_page(Y, 'input'); run('do stagetab instrument %d' % chan, 'wait 200')
-    at_home('Mute for everyone: the switch on Yash\'s tab', 'do stagetab switch mute', ['/members[%d]/rig[%d]/muted' % (Y, chan)], ('it is muted', lambda: rig(chan)['muted']))
+    at_home('Mute for everyone: the mute block on Yash\'s tab (Design/10: `mute <id>`)', 'do stagetab mute %d' % chan, ['/members[%d]/rig[%d]/muted' % (Y, chan)], ('it is muted', lambda: rig(chan)['muted']))
     run('do mixertab mix %d' % J, 'wait 300')
     s = next(x for x in mixes()['strips'] if x['id'] == chan)
     check('...and John\'s mix shows it: "Muted for / everyone ›", a link (%r %s)' % (s['note'], s['noteLink']), s['note'] == 'Muted for|everyone ›' and s['noteLink'] and s['quiet'])
@@ -200,7 +199,7 @@ try:
     at_home('...a Main mix fader move on the muted strip', 'do mixertab fader %d -4' % chan, ['/members[%d]/rig[%d]/db' % (Y, chan)], ('and it is still muted', lambda: rig(chan)['muted']))
     run('do mixertab fader %d 0' % chan)
     open_page(Y, 'input')
-    at_home('Mute off: the switch again', 'do stagetab switch mute', ['/members[%d]/rig[%d]/muted' % (Y, chan)], ('it is not muted', lambda: not rig(chan)['muted']))
+    at_home('Mute off: the mute block again', 'do stagetab mute %d' % chan, ['/members[%d]/rig[%d]/muted' % (Y, chan)], ('it is not muted', lambda: not rig(chan)['muted']))
 
     # live / standby: the chips' Make live and the This instrument panel
     b = snap(); run('do stagetab instrument %d' % acoustic, 'wait 300')
@@ -262,10 +261,10 @@ try:
         b = snap(); lr.cmd(wait=0.5, **c); a = snap()
         ch, within = only(b, a, allowed) if allowed else (changed(b, a), True)
         check('phone %s: works, and only its own value changes (%s)' % (label, ch[:4]), ok() and within)
-    open_page(Y, 'output')
+    run('do stagetab tab %d' % Y, 'do stagetab chain output', 'wait 400')
     d = stage()
-    chosen = [r['code'] for r in d['output']['rows'] if r['chosen']]
-    check('the phone\'s mixLevel -5 and mixOutput show on Yash\'s Output page (%s, %s)' % (d['output']['knob'], chosen), near(d['output']['knob'], -5) and chosen == [outs[0]])
+    check('the phone\'s mixLevel -5 and mixOutput show on Yash\'s Output block (%s, %r, %r)' % (d['chain']['outputDb'], d['chain']['outputPair'], d['chain']['outputProblem']),
+          near(d['chain']['outputDb'], -5) and d['chain']['outputPair'] != '' and d['chain']['outputProblem'] == '' and member(Y)['mix']['output'] == outs[0])
     run('do mixertab mix %d' % Y, 'wait 300')
     check('...and mixClick on his Mix page (%s)' % mixes()['side']['click'], mixes()['side']['click'])
     tabname = next(t.get('name') for t in stage()['tabs'] if t['id'] == Y)
@@ -299,12 +298,12 @@ try:
 
     # ---------------------------------------------------------------- 4. scenes
     run('do mixertab mix 0', 'do mixertab fader %d -7' % chan, 'do mixertab mix %d' % J, 'do mixertab fader %d -19' % chan, 'do mixertab fader -2 -11', 'wait 300')
-    open_page(J, 'output'); run('do stagetab knob output -4', 'do stagetab output choose %d' % outs[1], 'wait 300')
+    run('do mixertab mix %d' % J, 'do mixertab fader mix -4'); open_page(J, 'output'); run('do stagetab output choose %d' % outs[1], 'wait 300')
     run('do stagetab scene save', 'wait 500')
     check('a scene saved (%r)' % stage()['scene'], stage()['scene'] not in ('', 'No scenes yet'))
     S = snap()
     run('do mixertab mix 0', 'do mixertab fader %d -1' % chan, 'do mixertab mix %d' % J, 'do mixertab fader %d -40' % chan, 'do mixertab fader -2 -30', 'do mixertab clicktick', 'wait 300')
-    open_page(J, 'output'); run('do stagetab knob output -20', 'do stagetab output choose %d' % outs[0], 'wait 300')
+    run('do mixertab mix %d' % J, 'do mixertab fader mix -20'); open_page(J, 'output'); run('do stagetab output choose %d' % outs[0], 'wait 300')
     check('after the changes the mixes differ from the scene (%s)' % changed(S, snap())[:8], len(changed(S, snap())) >= 5)
     lr.cmd(a='scene', n=0, wait=1.5)
     diff = [k for k in changed(S, snap()) if not re.search(r'plugin|loading', k)]
@@ -316,7 +315,7 @@ try:
     open_page('main', 'output'); run('do stagetab output choose %d' % outs[1], 'wait 300')
     run('do mixertab mix 0', 'do mixertab fader %d -13' % chan)
     run('do mixertab mix %d' % J, 'do mixertab fader %d -26' % chan, 'do mixertab fader -2 -12', 'wait 200')
-    open_page(J, 'output'); run('do stagetab knob output -8', 'do stagetab output choose %d' % outs[2], 'wait 200')
+    run('do mixertab mix %d' % J, 'do mixertab fader mix -8'); open_page(J, 'output'); run('do stagetab output choose %d' % outs[2], 'wait 200')
     if not member(J)['mix']['click']: run('do mixertab mix %d' % J, 'do mixertab clicktick')
     autosaved(t_block)
     t_mute = os.path.getmtime(lr.DATA + '/session.xml')

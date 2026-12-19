@@ -48,7 +48,7 @@ def aligned():
     return z['occupantRect']['x'] + p['gridX'], d['frame']['lanes']['x']
 
 SR = 48000
-lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml', apple_effects=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 viewFile = os.path.join(lr.DATA, 'studio-view.xml')

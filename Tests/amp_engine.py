@@ -42,6 +42,7 @@
 import json, os, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, amp_models
+lr.need_full_speed()   # (a Mac in Low Power Mode times the reference at about twice its figure: not a failure of the code)
 
 FOLDER = lr.WORK + '/amp-engine'
 NAME = 'Neural Amp Modeler'

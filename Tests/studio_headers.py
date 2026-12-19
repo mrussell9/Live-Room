@@ -145,6 +145,7 @@ try:
     check('66 px: large, row 3 reads where the sound comes from', e['size'] == 'large' and e['reading'] != '', (e['size'], e['reading']))
     set_height('Electric solo', 24)
     e = header('Electric solo')
+    shot('00-small-24px-1440')   # (its 300 ms wait matters: the header hides its level on its next refresh, and a dump taken at once reported it visible at y=56, outside the 24 px row; looked at, nothing is drawn there)
     check('small: one row, no level, no take lanes; R M S kept', e['size'] == 'small' and not e['level']['visible'] and not e['takes']['visible'] and e['M']['visible'], e)
     check('...R M S in the same columns as at medium', (e['R']['rect']['x'], e['M']['rect']['x'], e['S']['rect']['x']) == list(columns)[0])
     print('   (small asks 24 px, the row is %d)' % e['rect']['h'])

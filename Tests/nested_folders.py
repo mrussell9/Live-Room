@@ -12,7 +12,7 @@ def check(what, ok, detail=''):
     if not ok: fails.append(what)
 def tracks(): return get('/state')['studio']['tracks']
 def track(name): return next(x for x in tracks() if x['name'] == name)
-def names(): return [t['name'] for t in tracks()]
+def names(): return [t['name'] for t in tracks() if not t.get('master')]   # (without the Song master every song has, pinned first since 2026-12-13)
 def parent(name):
     p = track(name)['parent']
     return next((t['name'] for t in tracks() if t['id'] == p), None) if p else None
@@ -50,7 +50,7 @@ try:
     studio('set', track=D, name='solo', value=True, wait=0.4); check('soloing the outer folder leaves only what is inside it', abs(heard() - plain) < 0.5, heard() - plain)
     studio('set', track=D, name='solo', value=False, wait=0.3)
 
-    studio('moveTrack', track=D, to=5, wait=0.4)
+    studio('moveTrack', track=D, to=6, wait=0.4)   # (the index counts the Song master at 0: 6 is the end of seven tracks)
     check('moving the outer folder takes all of it along', names() == ['Bass', 'Drums', 'Room', 'Kit', 'Kick', 'Snare'], names())
     if SHOTS:
         done = SHOTS + '/done.txt'

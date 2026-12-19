@@ -402,7 +402,7 @@ def main():
         want = 'One output: pan is off and %s can\'t hear the Doubler · choose a pair in Hears through' % WHO
         check('%s\'s mix on one output with the Doubler on: the band says "%s"' % (WHO, want), M.get('panOffLine') == want and M.get('doublerPlain') is True, M.get('panOffLine'))
         check('...its help says why and what to plug in', '%s can\'t hear the Doubler. %s\'s mix plays from one output, so a doubled guitar is heard plain' % (WHO, WHO) in M.get('bandHelp', ''), M.get('bandHelp'))
-        check('...the doubled strip\'s pan reads "off": one output wins', s0.get('panDoubled') is True and s0.get('panShown') == 'off', (s0.get('panDoubled'), s0.get('panShown')))
+        check('...the strip knows it is doubled, and a player\'s headphone strips have no pan to read (pan is Advanced\'s, Design/10 E3; the Main mix\'s strips have, below)', s0.get('panDoubled') is True and s0.get('hasPan') is False and s0.get('panShown') == '', (s0.get('panDoubled'), s0.get('hasPan'), s0.get('panShown')))
         run('shot %s/mixes-doubler-one-output.png' % OUT, 'wait 200'); say('        picture: %s/mixes-doubler-one-output.png' % OUT)
         run('do engine mainoutput off', 'wait 300'); M = mixes(P); fp = M.get('freePair', '')
         named = 'One output: pan is off and %s can\'t hear the Doubler \u00b7 choose %s in Hears through' % (WHO, fp)
@@ -411,10 +411,13 @@ def main():
         run('shot %s/mixes-doubler-one-output-named.png' % OUT, 'wait 200'); say('        picture: %s/mixes-doubler-one-output-named.png' % OUT)
         run('do engine mainoutput %d' % pair, 'wait 300')
         lr.cmd(a='mixOutput', owner=P, code=pair, wait=0.4); M = mixes(P); s0 = strip_of(M, G)
-        check('on a pair: no line in the band; the strip\'s pan reads "doubled", with its help', M.get('panOffLine') == '' and M.get('doublerPlain') is False and s0.get('panShown') == 'doubled' and s0.get('panDoubledHelp', '').startswith('Pan (doubled): ') and ' is doubled: it plays on both sides, the played take left and the copy right' in s0.get('panDoubledHelp', '') and ('turn off the Doubler on %s\'s amp page.' % WHO) in s0.get('panDoubledHelp', ''), (M.get('panOffLine'), s0.get('panShown'), s0.get('panDoubledHelp')))
+        check('on a pair: no line in the band', M.get('panOffLine') == '' and M.get('doublerPlain') is False, (M.get('panOffLine'), M.get('doublerPlain')))
+        Mm = mixes(0); sm = strip_of(Mm, G)   # (the Main mix's strips are the ones with a pan to read, on a pair)
+        check('...the Main mix strip\'s pan reads "doubled", with its help', sm.get('hasPan') is True and sm.get('panShown') == 'doubled' and sm.get('panDoubledHelp', '').startswith('Pan (doubled): ') and ' is doubled: it plays on both sides, the played take left and the copy right' in sm.get('panDoubledHelp', '') and ('turn off the Doubler on %s\'s amp page.' % WHO) in sm.get('panDoubledHelp', ''), (sm.get('hasPan'), sm.get('panShown'), sm.get('panDoubledHelp')))
         run('shot %s/mixes-doubler-pair.png' % OUT, 'wait 200'); say('        picture: %s/mixes-doubler-pair.png' % OUT)
         run('do engine mainoutput %d' % single, 'wait 300'); M = mixes(0)
         check('the Main mix on one output: "One output: pan is off and the room can\'t hear the Doubler · choose a pair in Output"', M.get('panOffLine') == 'One output: pan is off and the room can\'t hear the Doubler · choose a pair in Output', M.get('panOffLine'))
+        check('...and its doubled strip\'s pan reads "off": one output wins', strip_of(M, G).get('panDoubled') is True and strip_of(M, G).get('panShown') == 'off', (strip_of(M, G).get('panDoubled'), strip_of(M, G).get('panShown')))
         back(); D = dd()
         check('...and the switch\'s help adds that the room hears the plain guitar; %s still hears two sides, no line' % WHO, D.get('switchHelp', '').endswith('The Main mix plays from one output, so the room hears the plain guitar.') and D.get('note') == '', (D.get('switchHelp'), D.get('note')))
         run('do engine mainoutput %d' % pair, 'wait 300')
@@ -622,7 +625,7 @@ def main():
         res = json.loads(line[6:]) if line else {}
         say('        %s' % (res or r.stdout[-800:] + r.stderr[-800:]))
         check('the page\'s board is pedal_proof.py\'s, over the pedals\' bodies: at most 3/255 apart, 99.9 %% within 2', res.get('bodyMax', 99) <= 3 and res.get('bodyOver3', 1) == 0, res)
-        check('and over the whole picture (the floor\'s JPEG decoded by another library), within a few /255 on average', res.get('allMean', 99) < 1.5, res)
+        check('and over the whole picture (the reference laid on the page\'s own flat floor colour), within a few /255 on average', res.get('allMean', 99) < 1.5 and res.get('floorCornersApart', 99) < 1.5, res)
         say('        pictures: %s, %s/proof.png, %s/difference_x16.png' % (shot, out, out))
     else:
         say('        (not compared: no Blender, or no build-art/pedal-proof/r)')

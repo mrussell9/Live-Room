@@ -1,5 +1,5 @@
 # The whole way, with the real plugins, on the player tabs (Design/10-player-tabs.md; rewritten in docs/stage-tabs-plan.md
-# c1): the Main mix, a player's tab, their Plugins page with the plugin in Live Room's window, another player's, and back.
+# c1): the Band tab it opens on, the Main mix, a player's tab, their Plugins page with the plugin in Live Room's window, another player's, and back.
 # A silent test copy of a made-up band with its own data folder (Tests/lr.py), never the real app; nothing is recorded and
 # no sound is played. The pieces have tests of their own: Tests/stage_tabs.py (the tabs, with a placeholder),
 # Tests/plugin_screen.py (the plugin's view). This one holds them together. Skipped without the tests' plugin scan.
@@ -68,7 +68,7 @@ try:
         if os.path.exists(f): os.remove(f)
         run('do stagetab dump ' + f); return json.load(open(f))
     d = tabs()
-    check('it begins on the Main mix, no plugin in the window', d['tab'] == 'main' and not d['screen']['plugin'].get('live'), (d['tab'], d['screen']['plugin'])); shot('00-main-mix')
+    check('it begins on the Band tab (the cards of every player), no plugin in the window', d['tab'] == 'band' and not d['screen']['plugin'].get('live'), (d['tab'], d['screen']['plugin'])); shot('00-band')
     for i, (name, r) in enumerate(players):
         print('== %s, %s' % (name, r['plugin']))
         owner = next(m['id'] for m in lr.get('/state')['members'] if m['name'] == name)

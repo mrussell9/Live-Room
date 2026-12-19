@@ -25,6 +25,10 @@ EMPTY = '''<?xml version="1.0" encoding="UTF-8"?>
 '''
 TK, NO, DG = 'Tone King Imperial MKII X', 'Archetype Nolly X', 'Darkglass Ultimate'
 fails = []
+# what stands above the plugin's place in the Effects panel: the chain (88 px) and the bar under it (48), EffectsPanel::header, and 10 more that
+# measured (place 358 of a 504 px panel at 900 high). It was 60 before the Studio restyle (Revision S1 step 4, 2026-12-18).
+PANEL_ABOVE_PLACE = 146
+
 def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ((' | %s' % (detail,)) if detail != '' else '')); sys.stdout.flush()
     if not ok: fails.append(what)
@@ -123,7 +127,7 @@ try:
     check('Nolly, a VST3, opened as a track effect: its real view is in the panel', p['state'] == 'plugin' and pl['live'] and pl['state'] == 'ready' and pl['effects'] and pl['effect'] == 'effect %d' % nolly and pl['hostShowing'], (p['state'], {k: pl[k] for k in ('live', 'state', 'effect', 'hostShowing', 'wanted', 'bounds')}))
     check('...one editor made and kept, inside the panel\'s place', kept(pl) == [nolly] and pl['made'] == 1 and pl['bounds']['w'] > 100 and pl['bounds']['h'] > 100 and pl['bounds']['w'] <= pl['area']['w'] and pl['bounds']['h'] <= pl['area']['h'], (kept(pl), pl['made'], pl['bounds'], pl['area']))
     say('        Nolly in the panel: its own window would be %s, it stands at %s in %s; whole %s' % (pl['wanted'], pl['bounds'], pl['area'], pl['wholeFits']))
-    check('...the panel is as high as the plugin would like, up to 56 %% of the window (the place %d high, the window %d)' % (pl['area']['h'], p['windowHeight']), pl['area']['h'] >= min(int(pl['wanted'].split('x')[1]), int(p['windowHeight'] * 56 / 100) - 60), (pl['area'], pl['wanted'], p['windowHeight']))
+    check('...the panel is as high as the plugin would like, up to 56 %% of the window (the place %d high, the window %d)' % (pl['area']['h'], p['windowHeight']), pl['area']['h'] >= min(int(pl['wanted'].split('x')[1]), int(p['windowHeight'] * 56 / 100) - PANEL_ABOVE_PLACE), (pl['area'], pl['wanted'], p['windowHeight']))
     time.sleep(0.8); same('Nolly showing as an effect')
     os.makedirs(SHOTS, exist_ok=True); fx('place windowshot %s/effect-nolly.png' % SHOTS, 600)
     fx('fold %d' % delay); pl = live(effect=delay)

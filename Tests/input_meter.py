@@ -5,7 +5,7 @@
 #     level; a reading takes it; and metering changes no sample.
 #  2. In a silent test copy of a made-up band (Tests/fixtures/input_pair_band.xml; never the real app): Engine::rewire
 #     switches the stage's meter on for an input pair wired past the feed and for nothing else, and off again when the
-#     pair is unwired; the Input page then shows what comes in, with both Gain knobs named. Nothing is played: no
+#     pair is unwired; the Input page then shows what comes in. Nothing is played: no
 #     signal can be put into a pair from inside the copy (the Studio's made-up signal goes in at the feed), so the level
 #     read from a real pair is not checked here.
 # Every other instrument's input meter is its feed's, before the plugin: Tests/stage_tabs.py ("the input meter").
@@ -55,14 +55,13 @@ try:
     run('do tab stage', 'size 1440 900', 'wait 800')
     do('tab %d' % LOU, 500); do('section input', 500)
     d = dump()['input']
-    check('Lou\'s guitar (Direct, through its feed): the volume stage does not meter its input, the page shows what comes in',
-          d['stageMeter'] is False and d['trueInput'] and d['shows'] == 'input' and 'Gain 3' in d['gainWords'] and 'no gain of its own' in d['gainWords'], d)
+    check('Lou\'s guitar (Direct, through its feed): the volume stage does not meter its input, the page shows what comes in (the words about the interface\'s Gain knobs went with the old Input page, 2026-12-18)',
+          d['stageMeter'] is False and d['trueInput'] and d['shows'] == 'input', d)
     do('instrument %d' % SOURCE, 600)
     d = dump()['input']
     print('        the source comes in on %r' % d['field'])
     check('Lou\'s audio source on a pair of inputs: its volume stage meters what comes in',
-          d['stageMeter'] is True and d['trueInput'] and d['shows'] == 'input' and d['caption'] == 'Loudest', d)
-    check('...and the words name both knobs', 'Gain 1 and Gain 2' in d['gainWords'], d['gainWords'])
+          d['stageMeter'] is True and d['trueInput'] and d['shows'] == 'input', d)
     check('...the level is a figure in dB, the Clip light out (%.1f dB)' % d['level'], -100.0 <= d['level'] <= 0.1 and not d['clipLight'], d)
     do('input choose No input', 600)
     d = dump()['input']

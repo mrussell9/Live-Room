@@ -66,7 +66,7 @@ def regions(label, width, height):
     return f
 
 os.makedirs(SHOTS, exist_ok=True)
-lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')   # (the made-up band: nothing of the real band's session is read)
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml', apple_effects=True)   # (the made-up band: nothing of the real band's session is read)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
@@ -141,7 +141,7 @@ try:
     key('shift + x'); z = zone(); p = effects()
     check('Shift X while Effects is maximised: the mixer, maximised, and no plugin left', z['tab'] == 'Song mixer' and z['maximised'] and not p['open'] and not p['place']['effect'], (z['tab'], z['maximised'], p['place']['effect']))
     f = frame(); z = f['zone']
-    check('...maximised, it takes the whole column under the toolbar', z['bounds']['y'] == 32 and bottom(z['bounds']) == f['size']['h'], z['bounds'])
+    check('...maximised, it takes the whole column under the toolbar (the top bar and the toolbar row, 96 high since Revision S1)', z['bounds']['y'] == 96 and bottom(z['bounds']) == f['size']['h'], z['bounds'])
     shot('06-maximised-1440')
     key('shift + x'); z = zone(); check('Shift X again: back to its height', z['tab'] == 'Song mixer' and not z['maximised'] and z['bounds']['h'] == max(258, 360), z)
     key('shift + x'); key('escape'); z = zone(); check('Escape: first a maximised zone is put back', z['tab'] == 'Song mixer' and not z['maximised'], z)
@@ -180,7 +180,7 @@ try:
     run('size 1240 660', 'wait 700'); f = regions('1240', 1240, 660)
     check('...the inspector still open', f['inspector'] is not None)
     key('b'); f = frame(); check('...B: the browser, and the inspector gives way (one at a time under 1300)', f['browser'] and f['inspector'] is None, (f['inspector'], f['browser']))
-    check('...the zoom buttons give way (keys and pinch still zoom)', not any(b['visible'] for b in f['buttons'] if b['name'] in ('Zoom out', 'Fit', 'Zoom in')))
+    check('...zoom shows in the toolbar, or has gone into its overflow menu, which then shows (as Tests/studio_toolbar.py; keys and pinch still zoom)', f['toolbar']['zoomShown'] or next(c for c in f['toolbar']['controls'] if c['name'] == 'More')['visible'], f['toolbar'].get('zoomShown'))
     key('x'); run('mouse zone double %d 2' % (zone()['bounds']['w'] // 3), 'wait 300'); z = zone(); check('...X, at its usual height: 258 or 40 % of 660', z['bounds']['h'] == max(258, int(660 * 0.4)), z['bounds'])
     f = regions('1240 with the zone', 1240, 660); check('...and the lanes keep room', f['lanes']['h'] >= 100, f['lanes'])
     shot('07-mixer-1240')

@@ -52,6 +52,7 @@ import json, os, shutil, subprocess, sys
 import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr, amp_models
+lr.need_full_speed()   # (a Mac in Low Power Mode times the reference at about twice its figure: not a failure of the code)
 
 FOLDER = lr.WORK + '/amp-cost'
 WIN = sys.platform == 'win32'   # (every Windows form below is behind this; the Mac's lines are as they were)

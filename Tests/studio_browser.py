@@ -53,7 +53,7 @@ def header_point(name):
     f = dump()['frame']; row = next(r for r in f['lanesInfo']['rows'] if r['name'] == name)
     return f['headers']['x'] + 60, f['lanes']['y'] + row['y'] + row['height'] // 2
 
-lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml', apple_effects=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 viewFile = os.path.join(lr.DATA, 'studio-view.xml')

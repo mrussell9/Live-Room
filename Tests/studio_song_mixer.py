@@ -47,7 +47,7 @@ def section(s, title): return next((x for x in s['sections'] if x['title'].split
 def click_at(x, y, mods=''): run('mouse view down %d %d %s' % (x, y, mods), 'mouse view up %d %d %s' % (x, y, mods), 'wait 300')
 def at(m, rect): o = m['origin']; return o['x'] + rect[0] + rect[2] // 2, o['y'] + rect[1] + rect[3] // 2
 
-lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml', apple_effects=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 viewFile = os.path.join(lr.DATA, 'studio-view.xml')

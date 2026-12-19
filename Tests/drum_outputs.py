@@ -10,7 +10,7 @@ def check(what, ok, detail=''):
     print(('  ok    ' if ok else '  FAIL  ') + what + ('' if ok else ' | %s' % (detail,))); sys.stdout.flush()
     if not ok: fails.append(what)
 def st(): return get('/state')['studio']
-def tracks(): return st()['tracks']
+def tracks(): return [t for t in st()['tracks'] if not t.get('master')]   # (not the Song master every song has, pinned first since 2026-12-13)
 def outs(): return [t for t in tracks() if t['pluginOut']]
 def own(): return [t for t in tracks() if t['kind'] != 'folder' and not t['pluginOut']]
 def level(t):

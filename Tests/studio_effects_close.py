@@ -41,7 +41,7 @@ def zone():
     if os.path.exists(f): os.remove(f)
     run('dump ' + f); return json.load(open(f))['frame']['zone']['tab']
 
-lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml', apple_effects=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ.pop('LIVEROOM_PLUGIN_PLACEHOLDER', None)   # (the real place: it is the one that takes pictures)

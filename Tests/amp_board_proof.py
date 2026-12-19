@@ -10,7 +10,10 @@ noprint`): the proof's names come from Blender renders and the page sets its own
 Prints one line, PROOF {...}, with the differences: over the pedals' bodies (where the paint covers fully, so the floor's
 JPEG, decoded by two different libraries, plays no part), and over the whole picture."""
 import sys, os, json, runpy
-import numpy as np
+try: import numpy as np
+except ModuleNotFoundError:   # (run by hand with the system's Python, which has no numpy: it runs in Blender's, which has. Tests/amp_page.py starts it so)
+    print('SKIPPED: needs numpy, which this Python has not (run it in Blender\'s Python, as Tests/amp_page.py does: see the line at the top). Not run.')
+    sys.exit(77)
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 SHIP, REND, SPEC, SHOT, OUT = argv[:5]
@@ -20,8 +23,18 @@ proof = runpy.run_path(os.path.join(os.path.dirname(here), "art", "pedal_proof.p
 
 pedals = json.load(open(SPEC))
 row = [(p["layout"], p["paint"], dict(values=p["values"], on=p["lit"], light=p["light"], cap=p["cap"])) for p in pedals]
-ref = np.clip(np.round(proof["row"](row)), 0, 255)
 page = proof["load"](SHOT)[..., :3].astype(np.float32)
+# The page's floor is one flat charcoal now (the Stage's look, Design/10 section 3: no room, no pictures behind the gear), where
+# the reference's own floor is board_floor.jpg, a blue-grey that is not flat: over the whole picture they differed by 18/255
+# on average with the pedals alike to 1/255. So the reference is laid on a floor of the page's own colour (its four corners,
+# which must agree), shadows and bodies by pedal_proof.py's rules as before.
+corners = [page[2, 2], page[2, -3], page[-3, 2], page[-3, -3]]
+flat_floor = np.round(np.mean(corners, axis=0))
+result_floor = {"floorColour": [float(v) for v in flat_floor], "floorCornersApart": float(np.max(np.abs(np.array(corners) - flat_floor)))}
+rowfn = proof["row"]
+shape = rowfn.__globals__["floor"]().shape
+rowfn.__globals__["floor"] = lambda: np.tile(flat_floor, (shape[0], shape[1], 1)).astype(np.float32)
+ref = np.clip(np.round(rowfn(row)), 0, 255)
 proof["save"]("proof.png", ref)
 
 B = proof["B"]
@@ -36,6 +49,7 @@ for p, x in zip(pedals, places):
 
 d = np.abs(page - ref) if page.shape == ref.shape else None
 result = {"shape": list(page.shape), "refShape": list(ref.shape)}
+result.update(result_floor)
 if d is not None:
     body = d[mask]
     result.update(bodyMax=float(body.max()), bodyMean=float(body.mean()), bodyOver3=float((body > 3).mean()), bodyPixels=int(mask.sum()),

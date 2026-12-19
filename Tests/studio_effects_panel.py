@@ -49,7 +49,7 @@ def header(name):   # scrolled to, and a click on its header
     run('mouse headers down 8 %d' % (r['y'] + 12), 'mouse headers up 8 %d' % (r['y'] + 12), 'wait 400')
 
 os.makedirs(SHOTS, exist_ok=True)
-lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml')
+lr.fixture_band(lr.REPO + '/Tests/fixtures/stage_old_session.xml', apple_effects=True)
 shutil.rmtree(DRIVE, ignore_errors=True); os.makedirs(DRIVE)
 os.environ['LIVEROOM_STUDIO_TEST'] = DRIVE
 os.environ['LIVEROOM_PLUGIN_PLACEHOLDER'] = '1'
@@ -81,12 +81,12 @@ try:
     fx('take off'); check('...and not after it', panel()['recording'] == '')
 
     print('== height')
-    fx('place wants 800 360'); p = panel(); check('as high as the plugin needs (its 32 px header; no grip: the zone\'s divider is the one to drag)', p['bounds']['h'] == 360 + 32, p['bounds'])
+    fx('place wants 800 360'); p = panel(); check('as high as the plugin needs (its 136 px header: the chain, 88, and the bar under it, 48 (EffectsPanel::header, Revision S1 step 4; it was 32); no grip: the zone\'s divider is the one to drag)', p['bounds']['h'] == 360 + 136, p['bounds'])
     fx('place wants 800 900'); p = panel(); check('...up to 56 % of the window', p['bounds']['h'] == int(p['windowHeight'] * 56 / 100), (p['bounds'], p['windowHeight']))
     shot('02-high')
     fx('press Bigger'); p = panel(); check('Bigger: the ruler and the track keep their room', p['bigger'] and p['viewHeight'] >= min(p['rowHeight'], 160) and p['rowTop'] >= 0 and 'Smaller' in buttons(p), (p['viewHeight'], p['rowHeight'], p['rowTop']))
     shot('03-bigger'); fx('press Smaller'); fx('height 300'); check('dragged to a height, it stays', panel()['bounds']['h'] == 300)
-    fx('height 10'); check('...never too low to use', panel()['bounds']['h'] == 200, panel()['bounds']); fx('height 0')
+    fx('height 10'); check('...never too low to use (EffectsPanel::smallest, 280; it was 200)', panel()['bounds']['h'] == 280, panel()['bounds']); fx('height 0')
 
     print('== following the track')
     header(last); p = panel()
