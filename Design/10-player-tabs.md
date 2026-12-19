@@ -533,3 +533,14 @@ The owner: "clicking the + for another plugin make a plugin list in a very stran
 - **Cancel:** Escape, Cancel, or a click on another block (or tab, or instrument) brings back what was shown.
 - **Unchanged rules:** not while recording (the chooser closes if a take starts, "Not while recording: effects are added and changed between takes."), at most four, "No effect plugins are installed" (with **Look for new plugins**, `Engine::startScan`) when there are none, "No effect by that name" for a search with no match. Only `Engine::effectChoicesFor` is offered.
 - For the beginner-advocate: are the kind headings (Drive, Compressor, EQ and filter...) the words a beginner looks for? Is "IN THE CHAIN" clear on a tile? Is "Change *Reverb* to" clear as a title?
+
+## Revision G1: the Band card's bottom section in a short window (2026-12-18)
+
+The owner: "the 'more me' knobs on the cards aren't resizing enough causing more me to get covered by the knob when making the window smaller". At the window's smallest (1240 x 660) the section under Mute was about 134 pt: the More me knob got no height (only "0.0 dB" under the words) and the fader's scale printed over itself. Built in `StageTabs::BandPage`'s card (`resized`, `paint`, `Fader`), no mock-up:
+
+- **Stacked form** (unchanged look) when the section has room for a knob of at least 60 pt: OUTPUT with the headphones and pair over the fader | the More me icon, MORE ME, the knob with its dB, the click.
+- **Compact form** below that: the More me icon sits beside MORE ME on OUTPUT's row, the knob and its dB fill the space, the click button is 34 pt; the headphones row is 24 pt and the fader's dB read-out smaller. The knob is larger than a squeezed stacked one would be (about 65 pt across at 1240 x 700, 50 at 1240 x 660).
+- **Tight card:** when even the stacked section would be short, the card gives it 20 pt: head 64 (was 72), Mute 36 (was 42), gaps 8 (were 10). Every card is the same height, so Mute buttons and faders still line up across the band.
+- **Fader scale:** 0 and -40 always, then -20, +6 and -10 only where each has room; a short fader drops the middle figures instead of overprinting them.
+- Pictures (made-up band, all looked at): 1240 x 660 and 1240 x 700 compact; 1240 x 760, 1440 x 900 and 1920 x 1080 stacked. Not handled: a player with three or more live instruments at 1240 x 660 still leaves the section too little room (the tiles take it).
+- For the beginner-advocate: is MORE ME beside its icon (rather than under it) still read as the knob's name?

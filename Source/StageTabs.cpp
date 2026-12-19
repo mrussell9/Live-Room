@@ -3383,8 +3383,9 @@ public:
         void resized() override
         {
             auto r = getLocalBounds();
-            readout = r.removeFromBottom (34);
-            r.removeFromBottom (6);
+            const auto short_ = getHeight() < 130;   // (the Band card's compact section: a smaller read-out)
+            readout = r.removeFromBottom (short_ ? 26 : 34);
+            r.removeFromBottom (short_ ? 2 : 6);
             auto column = r.withSizeKeepingCentre (jmin (r.getWidth(), 92), r.getHeight());
             scale = column.removeFromLeft (28);
             slot = column.removeFromLeft (28).reduced (0, 6);
@@ -3399,10 +3400,24 @@ public:
             const auto enabled = isEnabled();
             g.setFont (pt::numbers (11.0f));
 
-            for (const auto db : { 6, 0, -10, -20, -40 })
+            // the scale: 0 and -40 always, then -20, +6 and -10 where each has room (a short fader drops the middle ones
+            // rather than print them over each other)
+            Array<Rectangle<float>> drawn;
+            g.setColour (pt::text3);
+
+            for (const auto db : { 0, -40, -20, 6, -10 })
             {
-                g.setColour (pt::text3);
-                g.drawText (db > 0 ? "+" + String (db) : String (db), Rectangle<float> ((float) scale.getX(), yOf ((float) db) - 7.0f, (float) scale.getWidth() - 4.0f, 14.0f), Justification::centredRight, false);
+                const auto at = Rectangle<float> ((float) scale.getX(), yOf ((float) db) - 7.0f, (float) scale.getWidth() - 4.0f, 14.0f);
+                auto clear = true;
+
+                for (const auto& d : drawn)
+                    clear = clear && ! at.expanded (0.0f, 1.0f).intersects (d);
+
+                if (! clear)
+                    continue;
+
+                drawn.add (at);
+                g.drawText (db > 0 ? "+" + String (db) : String (db), at, Justification::centredRight, false);
             }
 
             g.setColour (pt::faderSlot);
@@ -3537,13 +3552,18 @@ public:
         {
             auto r = getLocalBounds();
             const auto small = getHeight() < 600;
-            header = r.removeFromTop (small ? 72 : 96);
-            nameArea = header.reduced (12, 10);
-            auto body = r.reduced (small ? 10 : 14, 0).withTrimmedBottom (small ? 10 : 14);
+            // tight: the section under Mute would be too short for the knob over the click, so the head, Mute and the gaps
+            // give it 20 pt (the whole band's cards are the same height, so they still line up; owner, 2026-12-18)
+            const auto regularSection = getHeight() - (small ? 72 : 96) - tilesHeight - 3 * (small ? 10 : 14) - (small ? 42 : 54);
+            const auto tight = small && regularSection < sectionNeeded;
+            const auto gap = tight ? 8 : small ? 10 : 14;
+            header = r.removeFromTop (tight ? 64 : small ? 72 : 96);
+            nameArea = header.reduced (12, tight ? 6 : 10);
+            auto body = r.reduced (small ? 10 : 14, 0).withTrimmedBottom (gap);
             tilesArea = body.removeFromTop (tilesHeight);
-            body.removeFromTop (small ? 10 : 14);
-            muteButton = body.removeFromTop (small ? 42 : 54);
-            body.removeFromTop (small ? 10 : 14);
+            body.removeFromTop (gap);
+            muteButton = body.removeFromTop (tight ? 36 : small ? 42 : 54);
+            body.removeFromTop (gap);
             section = body;
             tiles.clear();
             auto t = tilesArea;
@@ -3571,22 +3591,48 @@ public:
                 }
             }
 
+            // the section: OUTPUT | MORE ME. Stacked (the icon, MORE ME, the knob and its value, the click) when there is room
+            // for a knob of at least 60 pt; else compact: the icon beside MORE ME on OUTPUT's row, a lower click (Design/10, G1)
             auto s = section.reduced (small ? 6 : 10, small ? 8 : 12);
+            compact = s.getHeight() < 16 + 24 + 16 + 4 + knobNeeded + 24 + (small ? 8 + 40 : 16 + 52);
             outputHalf = s.removeFromLeft (s.getWidth() / 2);
             moreHalf = s;
             auto o = outputHalf;
             o.removeFromTop (16);   // OUTPUT
-            pairArea = o.removeFromTop (28);
-            o.removeFromTop (4);
+            pairArea = o.removeFromTop (compact ? 24 : 28);
+            o.removeFromTop (compact ? 2 : 4);
             fader.setBounds (o);
             auto mh = moreHalf.reduced (6, 0);
-            mh.removeFromTop (16);
-            const auto clickHeight = small ? 40 : 52;
-            clickButton = mh.removeFromBottom (clickHeight);
-            mh.removeFromBottom (small ? 8 : 16);
-            mh.removeFromTop (28);   // the icon and MORE ME
+
+            if (compact)
+            {
+                moreLabel = mh.removeFromTop (16);
+                const auto w = jmin (moreLabel.getWidth(), 18 + 6 + 64);
+                moreIcon = moreLabel.withSizeKeepingCentre (w, 16).removeFromLeft (18);
+                moreLabel = moreLabel.withSizeKeepingCentre (w, 16).withTrimmedLeft (18 + 6);
+                mh.removeFromTop (4);
+                clickButton = mh.removeFromBottom (34);
+                mh.removeFromBottom (6);
+            }
+            else
+            {
+                mh.removeFromTop (16);
+                moreIcon = mh.removeFromTop (24);
+                moreLabel = mh.removeFromTop (16);
+                mh.removeFromTop (4);
+                clickButton = mh.removeFromBottom (small ? 40 : 52);
+                mh.removeFromBottom (small ? 8 : 16);
+            }
+
             moreMe.setBounds (mh.withSizeKeepingCentre (jmin (mh.getWidth(), 110), jmin (mh.getHeight(), small ? 96 : 140)));
         }
+
+        // the section's height for the stacked form: 16 + 24 + 16 + 4 (the head of More me), a knob of 60 and its value (24),
+        // 8 and the click (40), and the section's own margins (2 x 8). Below it the compact form, whose knob is larger.
+        static constexpr int knobNeeded = 60;
+        static constexpr int sectionNeeded = 16 + 24 + 16 + 4 + knobNeeded + 24 + 8 + 40 + 2 * 8;
+        bool compact = false;
+        Rectangle<int> moreIcon, moreLabel;
 
         void fill()
         {
@@ -3764,11 +3810,10 @@ public:
                 }
             }
 
-            auto mh = moreHalf.reduced (6, 0);
-            mh.removeFromTop (16);
             const auto offAlpha = off ? 0.45f : 1.0f;
-            pt::drawIcon (g, pt::Icon::moreMe, mh.removeFromTop (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), pt::text1.withMultipliedAlpha (offAlpha), 1.6f);
-            drawSmallLabel (g, "More me", mh.removeFromTop (16), pt::text3.withMultipliedAlpha (offAlpha), Justification::centred);
+            const auto iconSize = compact ? 16.0f : 22.0f;
+            pt::drawIcon (g, pt::Icon::moreMe, moreIcon.toFloat().withSizeKeepingCentre (iconSize, iconSize), pt::text1.withMultipliedAlpha (offAlpha), compact ? 1.4f : 1.6f);
+            drawSmallLabel (g, "More me", moreLabel, pt::text3.withMultipliedAlpha (offAlpha), compact ? Justification::centredLeft : Justification::centred);
 
             // the click
             {
