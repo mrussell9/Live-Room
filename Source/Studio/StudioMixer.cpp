@@ -1,4 +1,5 @@
 #include "StudioMixer.h"
+#include "TrackInput.h"
 #include "TrackHeader.h"
 #include "StudioEmpty.h"
 #include "../ChannelStrip.h"
@@ -362,7 +363,7 @@ void MixerPane::fill (Strip& s)
                 who = m;
 
         v.icon = s.kind == Strip::Kind::master ? pt::Icon::mix : s.kind == Strip::Kind::bus ? pt::Icon::module
-               : who != nullptr ? pt::iconFor (*who) : pt::Icon::wave;
+               : who != nullptr ? pt::iconFor (*who) : a.project.takesInput (track) ? pt::Icon::socket : pt::Icon::wave;
         const auto into = a.project.outputOf (track);
         v.outputIcon = s.kind == Strip::Kind::master ? pt::Icon::speaker : into.isValid() && a.project.isBus (into) && ! a.project.isMaster (into) ? pt::Icon::module : pt::Icon::mix;
     }
@@ -425,7 +426,9 @@ void MixerPane::fill (Strip& s)
         const auto pair = a.project.pluginOutOf (track);
         source.title = s.kind == Strip::Kind::master ? String ("All") : s.kind == Strip::Kind::bus ? String ("In")
                      : pair > 0 ? "out " + String (pair * 2 - 1) + "/" + String (pair * 2)
-                     : textIn (track, ids::source) == "dry" ? String ("Dry") : player.isNotEmpty() ? String ("Wet") : String ("Audio");
+                     : textIn (track, ids::source) == "dry" ? String ("Dry") : player.isNotEmpty() ? String ("Wet")
+                     : a.project.takesInput (track) ? trackinput::chainWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track))   // (T8: Input 1, or Files)
+                     : String ("Audio");
         source.canClose = false;
         source.role = ChannelStrip::Section::Role::source;
         source.helpName = source.title;
@@ -434,6 +437,9 @@ void MixerPane::fill (Strip& s)
                     : s.kind == Strip::Kind::bus ? "What tracks play into it or send to it. It plays into the Song master."
                     : source.title == "Dry" ? player + "'s instrument as it came in, before the amp and effects."
                     : source.title == "Wet" ? player + "'s sound as it was heard in the room."
+                    : a.project.takesInput (track) ? (a.project.inputOf (track) < 0 ? String ("No input: it plays its files. Choose an input in its chain (D) to record on it.")
+                                                                                      : "It records " + trackinput::inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track))
+                                                                                            + " as it comes in. Arm it and choose Hear it on its header.")
                     : "Where this track's sound comes from.";
         add (Sec::source, source);
     }

@@ -1,6 +1,7 @@
 #include "StudioView.h"
 #include "StudioSheets.h"
 #include "StudioEmpty.h"
+#include "TrackInput.h"
 
 namespace studio
 {
@@ -222,6 +223,10 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     headers.onShowMixer = inspector.onShowMixer;
     headers.onOpenOnStage = inspector.onOpenOnStage;
     headers.onShowEffects = inspector.onShowEffects;
+
+    if (effects.available())
+        headers.onShowInput = inspector.onShowInput = [this] (int id) { lastTrack = id; effects.showInput (id); showEffects (true); trackClicked (id); };
+
     headerEdge = std::make_unique<HeaderEdge> (*this);
     addAndMakeVisible (*headerEdge);
 
@@ -295,6 +300,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 
     emptyState = std::make_unique<StudioEmpty> (arrange);
     emptyState->onAddEmptyTrack = [this] { showAddMenu(); };
+    emptyState->onNewAudioTrack = [this] { addAudioTrack (Studio::firstFree, -1, true); };
     addChildComponent (*emptyState);
 
     bar.onExport = [this] { showExport(); };
@@ -1165,7 +1171,9 @@ void StudioView::showAddMenu()
     if (arrange.locked())
         return;
 
-    enum { audioTrack = 5000, midiTrack, newFolder, newBus, newMaster };
+    // Design/05-studio.md T2: Record a player; New track: Audio track (on the first input no live player uses, armed),
+    // Audio track on (every input, with who plays it), MIDI track, Folder; Mixing
+    enum { audioTrack = 5000, midiTrack, newFolder, newBus, newMaster, inputChoice = 6000 };
     PopupMenu menu;
     menu.addSectionHeader ("Record a player");
 
@@ -1173,13 +1181,22 @@ void StudioView::showAddMenu()
         menu.addItem (m->id + 1, memberLabel (engine, *m), ! arrange.daw.isRecording(), isArmed (arrange.project, *m));
 
     if (engine.members.isEmpty())
-        menu.addItem (-1, "No one is in the room: add them on the Stage tab", false);
+        menu.addItem (-1, "Nobody in the band yet: add them on the Stage", false);
 
     menu.addSeparator();
-    menu.addSectionHeader ("Empty track");
-    menu.addItem (audioTrack, "Audio track");
-    menu.addItem (midiTrack, "MIDI track");
-    menu.addItem (newFolder, "New folder");
+    menu.addSectionHeader ("New track");
+    const auto free = arrange.daw.firstFreeInput();
+    PopupMenu::Item audio ("Audio track" + String::fromUTF8 (" \xc2\xb7 ") + (free >= 0 ? trackinput::inputWords (engine, free, -1) + ", armed" : String ("no free input")));
+    audio.itemID = audioTrack;
+    audio.shortcutKeyDescription = String::fromUTF8 ("\xe2\x87\xa7\xe2\x8c\x98T");
+    menu.addItem (audio);
+    auto choices = std::make_shared<std::vector<std::pair<int, int>>>();
+    menu.addSubMenu ("Audio track on", trackinput::inputMenu (arrange, 0, inputChoice, *choices));
+    PopupMenu::Item midi ("MIDI track");
+    midi.itemID = midiTrack;
+    midi.shortcutKeyDescription = String::fromUTF8 ("\xe2\x8c\xa5\xe2\x8c\x98T");
+    menu.addItem (midi);
+    menu.addItem (newFolder, "Folder");
     menu.addSeparator();
     menu.addSectionHeader ("Mixing");
     menu.addItem (newBus, "Bus (tracks play into it, or send to it)");
@@ -1187,17 +1204,64 @@ void StudioView::showAddMenu()
     const auto hasMaster = arrange.project.masterTrack().isValid();
     menu.addItem (newMaster, hasMaster ? String ("Song master (in this song)") : String ("Song master (everything passes through it)"), ! hasMaster, false);
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this] (int result)
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this, choices] (int result)
     {
         if (result == newFolder)        addTrack ("folder");
         else if (result == newBus)      addTrack ("bus");
         else if (result == newMaster)   addTrack ("master");
         else if (result == audioTrack)  addTrack ("audio");
         else if (result == midiTrack)   addTrack ("midi");
+        else if (isPositiveAndBelow (result - inputChoice, (int) choices->size()))
+            addAudioTrack ((*choices)[(size_t) (result - inputChoice)].first, (*choices)[(size_t) (result - inputChoice)].second, false);
         else if (auto* m = engine.find (result - 1); m != nullptr && result > 0)
         {
             arrange.daw.armMember (m->id, ! isArmed (arrange.project, *m));   // (makes their tracks, the first time)
         }
+    });
+}
+
+void StudioView::addAudioTrack (int left, int right, bool openInput)
+{
+    if (arrange.locked())
+        return;
+
+    // an audio track of no one: on the input given, or the first no live player uses (armed when it can record), one
+    // undo step (Studio::addAudioTrack)
+    const auto id = arrange.daw.addAudioTrack ({}, left, right);
+
+    if (id == 0)
+    {
+        arrange.say (arrange.daw.message().isNotEmpty() ? arrange.daw.message() : String ("No track was added: not while recording or exporting."));
+        return;
+    }
+
+    // (the rows are laid out again on the change message: the new header is chosen once it is there)
+    MessageManager::callAsync ([safe = SafePointer<StudioView> (this), id, openInput]
+    {
+        if (safe == nullptr || ! safe->arrange.project.trackWithId (id).isValid())
+            return;
+
+        auto& v = *safe;
+        const auto track = v.arrange.project.trackWithId (id);
+        const auto name = textIn (track, ids::name);
+
+        if (openInput)   // only from the empty song's New track (T1): the first thing seen is its input, its meter and its sockets
+        {
+            v.lastTrack = id;
+            v.effects.showInput (id);
+            v.showEffects (true);
+        }
+
+        v.trackClicked (id);
+
+        if (flagIn (track, ids::armed))
+            v.arrange.say (name + " is armed on " + trackinput::inputWords (v.engine, v.arrange.project.inputOf (track), v.arrange.project.inputRightOf (track))
+                           + ". Play: its meter moves. Not moving? The socket whose meter moves is where you are plugged in: click it. Record take (R) records "
+                           + name + ".");
+        else if (v.arrange.project.inputOf (track) < 0)
+            v.arrange.say (name + " has no input: it plays the files put on it. Choose an input in its chain (D) to record on it.");
+        else
+            v.arrange.say (name + ": " + v.arrange.daw.trackInputProblem (id) + ".");
     });
 }
 
@@ -1220,11 +1284,14 @@ void StudioView::addTrack (const String& kind)
         arrange.project.beginEdit (isMaster ? "Add master track" : "Add bus");
         arrange.project.addBus (isMaster ? "Master" : "Bus " + String (arrange.project.buses().size() + 1), isMaster);
     }
-    else if (kind == "audio" || kind == "midi")
+    else if (kind == "audio")
     {
-        const auto midi = kind == "midi";
+        addAudioTrack (Studio::firstFree, -1, false);
+    }
+    else if (kind == "midi")
+    {
         arrange.project.beginEdit ("Add track");
-        arrange.project.addTrack (midi ? "MIDI" : "Audio", midi ? "midi" : "audio", {}, midi ? "" : "wet");
+        arrange.project.addTrack ("MIDI", "midi", {}, "");
     }
 }
 

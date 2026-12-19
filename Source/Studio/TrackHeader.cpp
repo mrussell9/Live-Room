@@ -1,4 +1,5 @@
 #include "TrackHeader.h"
+#include "TrackInput.h"
 #include "Lanes.h"
 
 namespace studio
@@ -201,6 +202,7 @@ public:
 
     Colour lit, dim;
     bool implied = false;
+    int hear = 0;                        // Hear it: 0 not heard, 1 heard now, 2 never
     std::function<void (const ModifierKeys&)> onPress;
 
     void clicked (const ModifierKeys& mods) override
@@ -222,7 +224,20 @@ public:
                             : implied ? lit.brighter (0.7f) : ! enabled ? pt::textOff : over ? pt::text1 : pt::text2;
 
         // (Revision S1: arm a round light, grey until armed; mute the speaker, as the Stage's mute; solo its letter)
-        if (getName() == "R")
+        if (getName() == "H")   // Hear it: headphones, green while heard; crossed on a darker outlined button when Never
+        {
+            if (hear == 2)
+            {
+                g.setColour (pt::bg1);
+                g.fillRoundedRectangle (area, 4.0f);
+                g.setColour (over && enabled ? pt::text2 : pt::text3);
+                g.drawRoundedRectangle (area, 4.0f, 1.0f);
+            }
+
+            pt::drawIcon (g, hear == 2 ? pt::Icon::headphonesOff : pt::Icon::headphones, area.withSizeKeepingCentre (14.0f, 14.0f),
+                          hear == 1 ? pt::bg0 : hear == 2 ? pt::text2 : ! enabled ? pt::textOff : over ? pt::text1 : pt::text2, 1.6f);
+        }
+        else if (getName() == "R")
         {
             g.setColour (on ? Colours::white : ! enabled ? pt::textOff : over ? pt::text2 : pt::text3);
             g.fillEllipse (area.withSizeKeepingCentre (9.0f, 9.0f));
@@ -246,9 +261,14 @@ TrackHeader::TrackHeader (Arrange& arrange, HeaderList& owner, const ValueTree& 
     armButton = std::make_unique<Letter> ("R", pt::rec, ui::recDim);
     muteButton = std::make_unique<Letter> ("M", pt::mute, ui::muteDim);
     soloButton = std::make_unique<Letter> ("S", ui::solo, ui::soloDim);
+    hearButton = std::make_unique<Letter> ("H", pt::ok, ui::monDim);
 
     for (auto* b : { armButton.get(), muteButton.get(), soloButton.get() })
         addAndMakeVisible (b);
+
+    addChildComponent (*hearButton);
+    hearButton->setTitle ("Hear it");
+    hearButton->onPress = [this] (const ModifierKeys&) { trackinput::hearItClicked (a, id()); };
 
     ui::setHelp (*armButton, "Record this track", "Lit red: this track is recorded when Record take is pressed");
     ui::setHelp (*muteButton, "Mute", "M · Opt-click all");
@@ -262,8 +282,24 @@ TrackHeader::TrackHeader (Arrange& arrange, HeaderList& owner, const ValueTree& 
         if (auto* m = member())
             a.daw.armMember (m->id, ! flagIn (track, ids::armed),   // a player's tracks are recorded together
                              a.project.folderOf (track).isValid() && a.project.folderOf (track) == a.daw.bandFolder (false));
+        else if (isAudioTrack())   // an audio track of no one: by itself, when its input can be recorded (Studio::canRecord)
+        {
+            const auto on = ! flagIn (track, ids::armed);
+
+            if (a.daw.armTrack (id(), on))
+            {
+                if (on)
+                    trackinput::sayArmed (a, id());
+            }
+            else
+            {
+                a.say (a.daw.trackInputProblem (id()).isNotEmpty() ? textIn (track, ids::name) + " cannot record: " + a.daw.trackInputProblem (id()).toLowerCase()
+                                                                       + ". Choose an input in its chain (D)."
+                                                                   : String ("Not while recording."));
+            }
+        }
         else
-            a.say ("This track's player is not in the room: add them on the Stage to record them");
+            a.say ("This track's player is not in the band: add them on the Stage to record them");
     };
 
     muteButton->onPress = [this] (const ModifierKeys& mods)
@@ -320,6 +356,14 @@ TrackHeader::~TrackHeader() = default;
 bool TrackHeader::isBandFolder() const
 {
     return isFolder() && a.daw.bandFolder (false) == track;
+}
+
+bool TrackHeader::isAudioTrack() const   { return trackinput::isAudioTrack (a, track); }
+
+float TrackHeader::meterGain() const
+{
+    // (T3: what comes in, before the effects, while armed; the track's playback otherwise)
+    return isAudioTrack() && flagIn (track, ids::armed) ? a.daw.trackInputLevel (id()) : a.levelOf (id());
 }
 
 bool TrackHeader::hasEffects() const
@@ -516,11 +560,39 @@ void TrackHeader::refresh()
     muteButton->implied = ! muted && ((r != nullptr && ! r->audible && ! isFolder()) || insideMuted);
     soloButton->implied = ! flagIn (track, ids::solo) && insideSoloed;
 
-    // R: only for a track with a player in the room; locked through a take (05 section 12)
+    // R: a player's track while the player is in the band; an audio track of no one while its input can be recorded
+    // (Studio::canRecord, Design/05-studio.md T3); locked through a take (05 section 12)
+    const auto audioTrack = isAudioTrack();
     armButton->setVisible (canArm() && ! isMaster());
-    armButton->setEnabled (! lockedShown && member() != nullptr);
-    ui::setHelp (*armButton, "Arm", member() == nullptr ? String ("This track's player is not in the room: add them on the Stage")
-                                                       : String ("Record this track when Record take is pressed. Shift R"));
+    armButton->setEnabled (! lockedShown && (audioTrack ? a.daw.canRecord (track) || flagIn (track, ids::armed) : member() != nullptr));
+
+    if (audioTrack)
+    {
+        const auto left = a.project.inputOf (track);
+        ui::setHelp (*armButton, "Arm", left < 0 ? String ("This track has no input, so it cannot record. Choose an input in its chain (D)")
+                                        : a.daw.trackInputProblem (id()).isNotEmpty() ? a.daw.trackInputProblem (id()) + ". Choose another input in its chain (D)"
+                                        : flagIn (track, ids::armed) ? "Armed: Record take records " + trackinput::inputWords (a.engine, left, a.project.inputRightOf (track)) + " on this track. Click: off"
+                                        : "Record " + trackinput::inputWords (a.engine, left, a.project.inputRightOf (track)) + " on this track when Record take is pressed");
+    }
+    else
+    {
+        ui::setHelp (*armButton, "Arm", member() == nullptr ? String ("This track's player is not in the band: add them on the Stage")
+                                                           : String ("Record this track when Record take is pressed. Shift R"));
+    }
+
+    // Hear it: an audio track with an input (T3); left of R, so R, M and S keep their columns
+    const auto hearShown = audioTrack && a.project.inputOf (track) >= 0 && ! isMaster();
+    hearButton->setVisible (hearShown);
+
+    if (hearShown)
+    {
+        const auto state = trackinput::hearState (a, id());
+        hearButton->hear = state == trackinput::Hear::heard ? 1 : state == trackinput::Hear::never ? 2 : 0;
+        hearButton->setToggleState (state == trackinput::Hear::heard, dontSendNotification);
+        hearButton->setEnabled (a.daw.trackInputProblem (id()).isEmpty());
+        ui::setHelp (*hearButton, "Hear it", trackinput::hearItTip (a, id()));
+        hearButton->repaint();
+    }
     soloButton->setVisible (! isMaster());
 
     // a folder: its triangle and, on the band's, which take is heard
@@ -570,7 +642,8 @@ void TrackHeader::refresh()
 
     const auto found = a.automationOpen.find (id());
     autoButton.setToggleState (found != a.automationOpen.end() && found->second != 0, dontSendNotification);
-    autoButton.setVisible (! folder && size() != Size::small && (handy || autoButton.getToggleState()));
+    // (an audio track's NOT CONNECTED or ALSO LEE'S needs the row: automation only while it is on, T3)
+    autoButton.setVisible (! folder && size() != Size::small && ((handy && (! isAudioTrack() || statusWord().isEmpty())) || autoButton.getToggleState()));
     autoButton.setEnabled (! lockedShown);
 
     fader.setVisible (hasLevel() && size() != Size::small);
@@ -615,7 +688,8 @@ void TrackHeader::resized()
     soloButton->setBounds (sX, rowY, letterWidth, letterHeight);
     muteButton->setBounds (sX - letterWidth - letterGap, rowY, letterWidth, letterHeight);
     armButton->setBounds (sX - 2 * (letterWidth + letterGap), rowY, letterWidth, letterHeight);
-    const auto lettersX = (armButton->isVisible() ? armButton->getX() : soloButton->isVisible() ? muteButton->getX() : muteButton->getX()) - 6;
+    hearButton->setBounds (sX - 3 * (letterWidth + letterGap), rowY, letterWidth, letterHeight);
+    const auto lettersX = (hearButton->isVisible() ? hearButton->getX() : armButton->isVisible() ? armButton->getX() : soloButton->isVisible() ? muteButton->getX() : muteButton->getX()) - 6;
 
     auto x = 8 + indent;
     iconArea = {};
@@ -687,6 +761,20 @@ void TrackHeader::resized()
 
 String TrackHeader::statusWord() const
 {
+    if (isAudioTrack())   // T3: NOT CONNECTED (its input is not on this interface), ALSO LEE'S (a live player plays it too)
+    {
+        if (a.project.inputOf (track) >= 0 && a.daw.trackInputProblem (id()).isNotEmpty())
+            return "Not connected";
+
+        if (const auto players = trackinput::livePlayersOn (a, track); ! players.isEmpty())
+        {
+            const auto* holder = players[0]->ownerId != 0 ? a.engine.find (players[0]->ownerId) : players[0];
+            return "Also " + (holder != nullptr ? holder->name : players[0]->name) + "'s";
+        }
+
+        return {};
+    }
+
     if (! isMidi())
         return {};
 
@@ -706,6 +794,11 @@ void TrackHeader::chainClicked()
 
         return;
     }
+
+    // an audio track with no effects, or whose input needs choosing: its INPUT block (T4)
+    if (isAudioTrack() && list.onShowInput != nullptr
+        && (a.project.effectsOf (track).isEmpty() || a.daw.trackInputProblem (id()).isNotEmpty()))
+        return list.onShowInput (id());
 
     if (list.onShowEffects != nullptr)
         list.onShowEffects (id());
@@ -820,7 +913,8 @@ void TrackHeader::paint (Graphics& g)
         g.setColour (pt::bg1);
         g.fillEllipse (iconArea.toFloat());
         const auto* m = member();
-        const auto icon = isMaster() ? pt::Icon::mix : isBus() ? pt::Icon::module : m != nullptr ? pt::iconFor (*m) : isMidi() ? pt::Icon::keys : pt::Icon::wave;
+        const auto icon = isMaster() ? pt::Icon::mix : isBus() ? pt::Icon::module : m != nullptr ? pt::iconFor (*m) : isMidi() ? pt::Icon::keys
+                        : isAudioTrack() ? pt::Icon::socket : pt::Icon::wave;   // (an audio track: the input socket, T3)
         pt::drawIcon (g, icon, iconArea.toFloat().reduced (iconArea.getWidth() * 0.24f), colour.withMultipliedAlpha (muted ? 0.5f : 1.0f), 1.7f);
     }
 
@@ -873,16 +967,55 @@ void TrackHeader::paint (Graphics& g)
         }
 
         const auto sends = ! isMidi() && ! a.project.sendsOf (track).isEmpty();
-        chainHit = drawMiniChain (g, chainArea, source, effects, on, sends, isMaster() && effects == 0 ? String ("Main mix") : String(), missing, muted);
+        const auto words = pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f);
         statusArea = {};
+
+        if (isAudioTrack())
+        {
+            // an audio track (T3): the socket and INPUT 1 (or FILES) where a player's track says WET; its input not on
+            // this interface: INPUT 9 in orange and the rest of the chain left out, for NOT CONNECTED
+            const auto left = a.project.inputOf (track), right = a.project.inputRightOf (track);
+            const auto notConnected = left >= 0 && a.daw.trackInputProblem (id()).isNotEmpty();
+            const auto inputWords = trackinput::chainWords (a.engine, left, right);
+            auto area = chainArea;
+
+            if (left >= 0)
+            {
+                pt::drawIcon (g, pt::Icon::socket, area.removeFromLeft (12).toFloat().withSizeKeepingCentre (11.0f, 11.0f), notConnected ? pt::warn : muted ? pt::textOff : pt::text3, 1.4f);
+                area.removeFromLeft (3);
+            }
+
+            if (notConnected)
+            {
+                const auto w = pt::width (words, inputWords.toUpperCase()) + 1;
+                pt::drawLabel (g, inputWords, area.withWidth (w), pt::warn, Justification::centredLeft, words);
+                chainHit = chainArea.withWidth (area.getX() + w - chainArea.getX());
+            }
+            else
+            {
+                chainHit = drawMiniChain (g, area, inputWords, effects, on, sends, {}, false, muted).getUnion (chainArea.withWidth (1));
+            }
+        }
+        else
+        {
+            chainHit = drawMiniChain (g, chainArea, source, effects, on, sends, isMaster() && effects == 0 ? String ("Main mix") : String(), missing, muted);
+        }
 
         if (const auto word = statusWord(); word.isNotEmpty())
         {
+            // orange for what is wrong (SILENT, NOT CONNECTED); grey for ALSO LEE'S, which is not a fault
+            const auto fault = ! word.startsWith ("Also");
             const auto font = pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f);
-            statusArea = Rectangle<int> (chainHit.getRight() + 8, chainArea.getY(), 12 + pt::width (font, word.toUpperCase()), chainArea.getHeight());
-            g.setColour (pt::warn);
-            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) statusArea.getX() + 3.0f, (float) statusArea.getCentreY() }));
-            pt::drawLabel (g, word, statusArea.withTrimmedLeft (11), pt::warn, Justification::centredLeft, font);
+            const auto dotW = fault ? 11 : 0;
+            statusArea = Rectangle<int> (chainHit.getRight() + 8, chainArea.getY(), dotW + 1 + pt::width (font, word.toUpperCase()), chainArea.getHeight());
+
+            if (fault)
+            {
+                g.setColour (pt::warn);
+                g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) statusArea.getX() + 3.0f, (float) statusArea.getCentreY() }));
+            }
+
+            pt::drawLabel (g, word, statusArea.withTrimmedLeft (dotW), fault ? pt::warn : pt::text3, Justification::centredLeft, font);
         }
 
         // while the level is dragged, its value at the row's right
@@ -928,7 +1061,7 @@ void TrackHeader::paint (Graphics& g)
     // the meter: two thin bars and the clip light at their top
     if (! meterArea.isEmpty())
     {
-        shownLevel = meterPosition (a.levelOf (id()));
+        shownLevel = meterPosition (meterGain());
         look::drawThinMeter (g, meterArea.toFloat(), shownLevel, shownPeak, clipped, look::stage4::headerMeter);
     }
 
@@ -951,7 +1084,7 @@ void TrackHeader::tick()
     if (meterArea.isEmpty())
         return;
 
-    const auto gain = a.levelOf (id());
+    const auto gain = meterGain();
     const auto position = meterPosition (gain);
     const auto held = peak.update (position);
 
@@ -1016,7 +1149,28 @@ void TrackHeader::mouseMove (const MouseEvent& e)
     {
         part = 5;
         name = statusWord();
-        text = reading() + ". Open the player on the Stage to choose a plugin";
+
+        if (isAudioTrack())
+        {
+            const auto input = trackinput::inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track));
+
+            if (name == "Not connected")
+            {
+                name = a.daw.trackInputProblem (id());
+                text = "Its takes still play. Choose another input to record on it, or connect the interface it was on";
+            }
+            else
+            {
+                const auto players = trackinput::livePlayersOn (a, track);
+                const auto* m = players.isEmpty() ? nullptr : players[0];
+                name = input + " is also " + (m != nullptr ? a.daw.trackInputSharedWith (id()) : String());
+                text = "Both are recorded; it is heard once, through " + a.daw.trackInputSharedWith (id());
+            }
+        }
+        else
+        {
+            text = reading() + ". Open the player on the Stage to choose a plugin";
+        }
     }
     else if (chainHit.expanded (2).contains (e.getPosition()))
     {
@@ -1026,6 +1180,13 @@ void TrackHeader::mouseMove (const MouseEvent& e)
         {
             name = "Sound";
             text = (through().isNotEmpty() ? through() : reading()) + ". Click to open the player on the Stage";
+        }
+        else if (isAudioTrack())
+        {
+            const auto left = a.project.inputOf (track);
+            name = textIn (track, ids::name);
+            text = left < 0 ? String ("No input: it plays its files. Choose an input in its chain to record on it. Click open its chain (D)")
+                            : "Records " + trackinput::inputWords (a.engine, left, a.project.inputRightOf (track)) + " as it comes in; its effects play on it. Click open its chain (D)";
         }
         else
         {
@@ -1498,6 +1659,7 @@ var TrackHeader::describe() const
     o->setProperty ("R", button (*armButton, "R"));
     o->setProperty ("M", button (*muteButton, "M"));
     o->setProperty ("S", button (*soloButton, "S"));
+    o->setProperty ("hear", button (*hearButton, hearButton->hear == 1 ? "heard" : hearButton->hear == 2 ? "never" : "not heard"));
     o->setProperty ("Mimplied", muteButton->implied);
     o->setProperty ("takes", button (takesButton, takesButton.label));
     o->setProperty ("copy", button (copyButton, copyButton.label));

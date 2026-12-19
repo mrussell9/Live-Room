@@ -4,6 +4,7 @@
 #include "PluginScreen.h"
 #include "Studio/StudioView.h"
 #include "Studio/StudioSheets.h"
+#include "Studio/TrackInput.h"
 #include "MixerPanel.h"
 #include "StageTabs.h"
 #include "StageControls.h"
@@ -1381,7 +1382,7 @@ enum Commands : CommandID
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
-    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance,
+    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdHearInput,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1448,6 +1449,7 @@ const std::vector<CommandRow>& commandRows()
 
         { cmdMuteTrack,     "Mute track",               "Track", KeyPress ('m'),                  true,  false, "Silence the track you clicked last, or let it sound again. Changes what you hear, not what is recorded" },
         { cmdSoloTrack,     "Solo track",               "Track", KeyPress ('s'),                  true,  false, "Hear only the track you clicked last (and any other soloed track), or everything again" },
+        { cmdHearInput,     "Hear the input",           "Track", KeyPress ('i', shift, 0),        true,  false, "An audio track's Hear it, as its headphones button: heard now, never; not heard, always" },
         { cmdAudioTrack,    "New audio track",          "Track", KeyPress ('t', cmd | shift, 0),  true,  false, "" },
         { cmdMidiTrack,     "New MIDI track",           "Track", KeyPress ('t', cmd | alt, 0),    true,  false, "" },
         { cmdBus,           "New bus",                  "Track", {},                              true,  false, "A track that other tracks play into, or send to" },
@@ -2996,6 +2998,22 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdMidiTrack:
         case cmdBus:
         case cmdFolder:         active = active && ! recording; break;
+        case cmdHearInput:
+        {
+            // (an audio track clicked last, with an input: ticked while its input is heard)
+            active = false;
+
+            if (studioShown && studioView != nullptr)
+                if (const auto track = song.project().trackWithId (studioView->arrange.selectedTrack);
+                    track.isValid() && song.project().takesInput (track) && song.project().inputOf (track) >= 0)
+                {
+                    active = true;
+                    ticked = engine.studio().trackInputHeard (studioView->arrange.selectedTrack);
+                    name << ": " << track.getProperty (studio::ids::name).toString();
+                }
+
+            break;
+        }
         case cmdPrevScene:      active = engine.currentScene > 0; break;
         case cmdNextScene:      active = ! engine.scenes.isEmpty() && engine.currentScene < engine.scenes.size() - 1; break;
         case cmdUpdateScene:    active = isPositiveAndBelow (engine.currentScene, engine.scenes.size()); break;
@@ -3109,7 +3127,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Track")
     {
-        add ({ cmdMuteTrack, cmdSoloTrack, 0, cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
+        add ({ cmdMuteTrack, cmdSoloTrack, cmdHearInput, 0, cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
     }
     else if (name == "Transport")
     {
@@ -3263,6 +3281,18 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
 
         case cmdAudioTrack:     studioTab_().addTrack ("audio"); break;
+        case cmdHearInput:
+        {
+            auto& a = studioTab_().arrange;
+            const auto track = song.project().trackWithId (a.selectedTrack);
+
+            if (track.isValid() && song.project().takesInput (track) && song.project().inputOf (track) >= 0)
+                studio::trackinput::hearItClicked (a, a.selectedTrack);
+            else
+                a.say ("Click an audio track with an input first: Shift I then switches what you hear of it.");
+
+            break;
+        }
         case cmdMidiTrack:      studioTab_().addTrack ("midi"); break;
         case cmdBus:            studioTab_().addTrack ("bus"); break;
         case cmdFolder:         studioTab_().addTrack ("folder"); break;

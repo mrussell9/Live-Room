@@ -2,6 +2,7 @@
 
 #include "Arrange.h"
 #include "../PluginPlace.h"
+#include "TrackInput.h"
 
 /** A track's effects, at the bottom of the Studio under the tracks (Design/03-stage.md T10): the ones the sound passes
     through from left to right, one of them open with its plugin's own view, the others folded to a column with their
@@ -29,6 +30,10 @@ public:
 
     void showTrack (int id);                      // another track: the effect that was open on it, or its first
     void showEffect (int id, int effectId);
+    /** An audio track's INPUT block chosen (Design/05-studio.md T4): its panel in place of an effect's. An audio track
+        with no effects shows it from the start; with effects, until another block is clicked, its first effect. */
+    void showInput (int id);
+    bool inputShown() const;
     void refresh();                               // the project changed
     void songChanged();                           // another song: ids begin again, so nothing is remembered
     void setOpen (bool);                          // the panel is shown or put away
@@ -58,7 +63,7 @@ public:
     String test (const StringArray& words);       // a test copy: "do effects <words>"
 
 private:
-    enum class State { noTrack, folder, midi, none, loading, failed, ownWindow, plugin };
+    enum class State { noTrack, folder, midi, none, loading, failed, ownWindow, plugin, input };
     class Fold;
     class Title;
 
@@ -84,6 +89,9 @@ private:
     std::unique_ptr<PluginPlace> place;
     int trackId = 0, told = 0;                    // (told: the effect the place was given last)
     std::map<int, int> openOn;                    // by track: the effect that was open on it last
+    std::map<int, bool> inputOn;                  // by track (audio tracks): the INPUT block was chosen last (true) or an effect (false)
+    std::unique_ptr<InputPanel> inputPanel;
+    float sourceLevel = 0.0f;                     // the INPUT block's small meter, as drawn
     bool pretendTake = false;                     // (a test copy: as while a take is recorded)
     bool isOpen = false, onScreen = true, covered = false, dragging = false, bigger = false;
     int dragged = 0;                              // a height it was given (a test copy's "height"); 0: as the plugin needs

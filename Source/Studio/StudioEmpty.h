@@ -31,7 +31,9 @@ inline String notSavedYetWords()   { return "Not saved yet: your first take save
         [● 1 left out]  Mason's vocals: no input chosen  [Choose on the Stage]
         Click on · 1 bar count-in · 120 bpm · Space stops
         [New track...]                       only once a take has been recorded into the song
-    With nobody in the room: "There is no one in the room yet", and the one button is Go to Stage.
+    With nobody in the band (Design/05-studio.md T1): NOBODY IN THE BAND YET, two cards side by side, ON YOUR OWN (New
+    track: an audio track on the first input no live player uses, armed, its INPUT open below) and WITH THE BAND (Go to
+    Stage), then the click, count-in and tempo a first take uses.
     Choose on the Stage and Go to Stage call the view's onOpenOnStage with no player: the Stage, whole room, where the
     player's own orange sign says what to choose. It looks itself again four times a second while it is showing
     (who is in the room, their inputs, the click and count-in change elsewhere). */
@@ -47,6 +49,7 @@ public:
     void describe (DynamicObject&) const;   // what it shows, for a test copy's driver
 
     std::function<void()> onAddEmptyTrack;   // "New track...": the view opens its add menu
+    std::function<void()> onNewAudioTrack;   // nobody in the band: ON YOUR OWN's New track
 
     void resized() override;
     void paint (Graphics&) override;
@@ -82,6 +85,8 @@ private:
 
     Arrange& a;
     RoundRecord recordButton;
+    IconButton ownTrackButton { "New track", {} }, goStageButton { "Go to Stage", {} };
+    Rectangle<int> ownCard, bandCard;   // nobody in the band: the two ways in
     IconButton stageButton { "Choose on the Stage", {} },
                newTrackButton { "New track", {} },
                clickButton { "Click", icons::metronome(), "The click while recording. K" },

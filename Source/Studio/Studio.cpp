@@ -1163,6 +1163,16 @@ struct Studio::Impl final : private ValueTree::Listener,
         return armed && playersOn (track).isEmpty();
     }
 
+    int interfaceInputs() const
+    {
+        auto inputs = 0;
+
+        while (inputs < StudioMix::mostDeviceInputs && channelOf (inputs) >= 0)
+            ++inputs;
+
+        return inputs;
+    }
+
     /** The first interface input no player in use plays, or -1 (every input taken, or no device). */
     int firstFreeInput() const
     {
@@ -2899,6 +2909,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (! m->standby && (recording != nullptr && recording->band ? ! inThisTake (*m) : ! playsInBandTake (*m)))
                 target.leftOut.push_back ({ m->uid, whose (*m), notChosen (*m) });
 
+        target.nobody = target.band && recording == nullptr && engine.members.isEmpty();
         return target;
     }
 
@@ -2916,13 +2927,32 @@ struct Studio::Impl final : private ValueTree::Listener,
             // (docs/track-inputs-plan.md section 4; the words are Design/05-studio.md T1's.)
             if (engine.members.isEmpty())
             {
-                auto couldArm = false;
+                // (the next step names what is there: a track that could be armed, else the first whose input is the
+                //  trouble, in trackInputProblem's words; with neither, T1's words. Studio features, step 5)
+                StringArray couldArm;
+                ValueTree troubled;
 
                 for (const auto& track : project.tree)
-                    couldArm = couldArm || (track.hasType (ids::TRACK) && textOf (track, ids::member).isEmpty() && canRecord (track));
+                    if (track.hasType (ids::TRACK) && textOf (track, ids::member).isEmpty() && project.takesInput (track))
+                    {
+                        if (canRecord (track))
+                            couldArm.add (textOf (track, ids::name));
+                        else if (! troubled.isValid())
+                            troubled = track;
+                    }
 
-                tell (couldArm ? "Nothing to record yet: turn on a track's red button, or add the band on the Stage."
-                               : "Nothing to record yet: add a track (+ Track) or add the band on the Stage.");
+                if (couldArm.size() == 1)
+                    tell ("Nothing to record yet: turn on " + couldArm[0] + "'s record button (R), or add the band on the Stage.");
+                else if (couldArm.size() > 1)
+                    tell ("Nothing to record yet: turn on a track's record button (R), or add the band on the Stage.");
+                else if (troubled.isValid() && project.inputOf (troubled) >= 0)
+                    tell ("Nothing to record yet: " + trackInputProblem (troubled) + ". Open "
+                          + textOf (troubled, ids::name) + "'s Effects (D) and choose another input, or add the band on the Stage.");
+                else if (troubled.isValid())
+                    tell ("Nothing to record yet: " + textOf (troubled, ids::name) + " has no input. Open its Effects (D) and choose one, or add the band on the Stage.");
+                else
+                    tell ("Nothing to record yet: add a track (+ Track) or add the band on the Stage.");
+
                 return false;
             }
 
@@ -4213,12 +4243,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         // the interface's inputs as the tracks have them, and the Main mix's way out (it must play with nobody in the band)
         {
-            auto inputs = 0;
-
-            while (inputs < StudioMix::mostDeviceInputs && channelOf (inputs) >= 0)
-                ++inputs;
-
-            set (root, "trackInputs", inputs);
+            set (root, "trackInputs", interfaceInputs());
             set (root, "firstFreeInput", firstFreeInput());
             set (root, "inputTaps", mixer().inputTapsInUse());
             set (root, "trackInput", trackInputAnswer);
@@ -4885,6 +4910,7 @@ bool Studio::canRecord (const ValueTree& track) const           { return impl->c
 bool Studio::armTrack (int trackId, bool armed)                 { return impl->armTrack (trackId, armed); }
 int Studio::addAudioTrack (const String& name, int left, int right)   { return impl->addAudioTrack (name, left, right); }
 int Studio::firstFreeInput() const                              { return impl->firstFreeInput(); }
+int Studio::interfaceInputs() const                             { return impl->interfaceInputs(); }
 String Studio::trackInputProblem (int trackId) const            { return impl->trackInputProblem (impl->project.trackWithId (trackId)); }
 String Studio::trackInputSharedWith (int trackId) const         { return impl->trackInputSharedWith (impl->project.trackWithId (trackId)); }
 bool Studio::trackInputHeard (int trackId) const                { return impl->inputHeard (impl->project.trackWithId (trackId)); }

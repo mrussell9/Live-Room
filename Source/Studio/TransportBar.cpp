@@ -870,6 +870,12 @@ void TransportBar::showOverflow()
 
 String TransportBar::recordHelp (const Studio::RecordTarget& target) const
 {
+    if (target.nobody)
+        return "Nothing to record yet: add a track (+ Track) or add the band on the Stage";
+
+    if (! target.band && a.engine.members.isEmpty())
+        return "Records " + listed (target.tracks) + ". R";
+
     if (! target.band)
         return "Records only " + listed (target.tracks) + ". Turn " + (target.tracks.size() == 1 ? "its" : "their") + " R off to record the whole band. R";
 
@@ -927,6 +933,13 @@ void TransportBar::refresh()
     const auto words = target.words();
     recordButton->label = recordTakeWords (target, ! given.longRecord);   // (the empty song's words: StudioEmpty.h)
     ui::setHelp (*recordButton, recordTakeWords (target), recording ? String ("Recording. Space or R stops") : recordHelp (target));
+
+    // (nobody in the band and nothing armed: a grey dot, nothing to record yet; Design/05-studio.md T1)
+    if (const auto dotColour = target.nobody ? pt::text3 : pt::rec; recordButton->dot != dotColour)
+    {
+        recordButton->dot = dotColour;
+        recordButton->repaint();
+    }
 
     const auto signWords = leftOutWords (target);   // (empty when no one is left out, or when armed tracks are the target)
     // (short of room, with Record take's short words, the sign is its number alone: "2 not recorded" in its help)

@@ -59,6 +59,10 @@ String memberLabel (Engine& engine, const Member& m)
 String recordTakeWords (const Studio::RecordTarget& target, bool narrow)
 {
     // (narrow, the top bar short of room: the whole band needs no naming; armed tracks are named, as they are the change)
+    // (nobody in the band and nothing armed: no target to name, "Record take" alone: Design/05-studio.md T1)
+    if (target.words().isEmpty())
+        return "Record take";
+
     return narrow ? (target.band ? String ("Record take") : target.words()) : "Record take" + dot + target.words();
 }
 
@@ -123,6 +127,23 @@ StudioEmpty::StudioEmpty (Arrange& arrange)  : a (arrange)
 
     stageButton.onClick = [this] { openStage(); };
 
+    // nobody in the band: the two ways in (T1)
+    for (auto* b : { &ownTrackButton, &goStageButton })
+        addChildComponent (b);
+
+    ownTrackButton.label = "New track";
+    ownTrackButton.icon = icons::plus();
+    ownTrackButton.iconSize = 14.0f;
+    ownTrackButton.setToggleState (true, dontSendNotification);   // (the default: lit white)
+    ownTrackButton.onClick = [this] { if (onNewAudioTrack != nullptr) onNewAudioTrack(); };
+    ui::setHelp (ownTrackButton, "New track", "An audio track on Input 1, armed and heard. Its input opens below, to change it");
+    goStageButton.label = "Go to Stage";
+    goStageButton.outlined = true;
+    goStageButton.icon = icons::chevronRight();
+    goStageButton.iconSize = 12.0f;
+    goStageButton.onClick = [this] { openStage(); };
+    ui::setHelp (goStageButton, "Go to Stage", "Where the band is added: each player, their instrument, input and headphones");
+
     newTrackButton.label = "New track...";
     newTrackButton.chevron = true;
     newTrackButton.onClick = [this] { if (onAddEmptyTrack != nullptr) onAddEmptyTrack(); };
@@ -168,7 +189,7 @@ String StudioEmpty::signature() const
     String s;
     s << (int) a.engine.transport.clickOn.load() << "|" << a.daw.countInBars() << "|" << a.project.bpm() << "|"
       << (a.project.folder() != File() ? 1 : 0) << (hasRecorded() ? 1 : 0) << "|" << recordTakeWords (target) << "|" << (int) a.engine.studioColourBy
-      << "|" << a.engine.studioColourScheme << "|";
+      << "|" << a.engine.studioColourScheme << "|" << a.daw.firstFreeInput() << "|";
 
     for (auto* m : a.engine.members)
         s << m->id << ":" << m->uid << ":" << m->name << ":" << a.engine.instrumentName (*m) << ":" << (int) m->standby << (int) m->plugin.has_value() << ";";
@@ -208,13 +229,21 @@ void StudioEmpty::refresh()
     saved = a.project.folder() != File();
     recorded = hasRecorded();
 
-    title = nobody ? "There is no one in the room yet" : target.band ? String ("Record take") : recordTakeWords (target);
-    sentence = nobody ? "Add the band on the Stage: each player, their instrument and the input it comes in on. Then come back here to record them."
+    title = nobody ? "Nobody in the band yet" : target.band ? String ("Record take") : recordTakeWords (target);
+    sentence = nobody ? "Record on a track of your own now, or add the band first."
                       : target.band ? String ("The whole band, in one press.") : String ("The armed tracks, in one press.");
 
     recordButton.label = nobody ? String ("Go to Stage") : recordTakeWords (target);
     recordButton.nobodyShown = nobody;
-    recordButton.setVisible (true);
+    recordButton.setVisible (! nobody);
+    ownTrackButton.setVisible (nobody);
+    goStageButton.setVisible (nobody);
+    {
+        const auto free = a.daw.firstFreeInput();
+        ui::setHelp (ownTrackButton, "New track", free >= 0 ? "An audio track on Input " + String (free + 1) + ", armed and heard. Its input opens below, to change it"
+                                                            : String ("An audio track with no input: the audio interface has none free. Choose one in its chain"));
+    }
+    ui::setHelp (*this, nobody ? "Nobody in the band yet" : String(), nobody ? "New track records one input on its own; Go to Stage adds the band" : String());
     recordButton.repaint();
     ui::setHelp (recordButton, nobody ? "Go to Stage" : recordTakeWords (target),
                  nobody ? "The Stage, where the band is added"
@@ -258,8 +287,8 @@ void StudioEmpty::refresh()
         cards.push_back (c);
     }
 
-    clickButton.setVisible (! nobody);
-    countInButton.setVisible (! nobody);
+    clickButton.setVisible (true);   // (nobody in the band too: they are what a first take uses, T1)
+    countInButton.setVisible (true);
     clickButton.setToggleState (a.engine.transport.clickOn.load(), dontSendNotification);
     clickButton.setTooltip (a.engine.transport.clickOn.load() ? "The click is on while recording. K" : "The click is off. K");
 
@@ -279,7 +308,7 @@ void StudioEmpty::refresh()
          + String (roundToInt (a.project.bpm())) + " bpm" + dot + "Space stops";
 
     countInButton.label = bars == 0 ? String ("No count-in") : bars == 1 ? String ("1 bar") : String (bars) + " bars";
-    newTrackButton.setVisible (! nobody);   // (Revision S1: "+ Track" at the lower right from the start: an empty track is a way in too)
+    newTrackButton.setVisible (! nobody);   // (Revision S1: "+ Track" at the lower right from the start; nobody in the band: the card's New track, T1)
     newTrackButton.label = "Track";
     newTrackButton.icon = icons::plus();
     newTrackButton.chevron = false;
@@ -306,14 +335,34 @@ void StudioEmpty::resized()
     const auto across = cards.empty() ? 1 : jmax (1, jmin ((int) cards.size(), (width + gap) / (cardWidth + gap)));
     const auto rows = cards.empty() ? 0 : ((int) cards.size() + across - 1) / across;
     const auto cardsHeight = rows * cardHeight + jmax (0, rows - 1) * gap;
-    const auto controls = nobody ? 0 : 34;
+    const auto controls = 34;
+    const auto twoHeight = nobody ? (getHeight() < 560 ? 200 : 232) : 0;   // nobody in the band: the two cards
 
-    const auto total = circle + 20 + 26 + 6 + sentenceHeight + (rows > 0 ? 28 + cardsHeight : 0) + (controls > 0 ? 28 + controls : 0);
+    const auto total = (nobody ? 0 : circle + 20) + 26 + 6 + sentenceHeight + (rows > 0 ? 28 + cardsHeight : 0) + (nobody ? 28 + twoHeight : 0) + (controls > 0 ? 28 + controls : 0);
     auto y = jmax (12, (getHeight() - total) / 2 - 10);
 
-    recordButton.setBounds ((getWidth() - circle) / 2, y, circle, circle);   y += circle + 20;
+    if (! nobody)
+    {
+        recordButton.setBounds ((getWidth() - circle) / 2, y, circle, circle);
+        y += circle + 20;
+    }
     titleArea = { left, y, width, 26 };                                       y += 26 + 6;
     sentenceArea = { (getWidth() - jmin (width, widest)) / 2, y, jmin (width, widest), sentenceHeight };   y += sentenceHeight;
+    ownCard = bandCard = {};
+
+    if (nobody)
+    {
+        y += 28;
+        const auto cardW = jmin (300, (width - 16) / 2);
+        const auto x0 = (getWidth() - (cardW * 2 + 16)) / 2;
+        ownCard = { x0, y, cardW, twoHeight };
+        bandCard = { x0 + cardW + 16, y, cardW, twoHeight };
+        const auto buttonY = y + twoHeight - (twoHeight < 200 ? 62 : 70);
+        const auto w1 = widthOf (ui::strong(), ownTrackButton.label.toUpperCase()) + 62, w2 = widthOf (ui::strong(), goStageButton.label.toUpperCase()) + 62;
+        ownTrackButton.setBounds (ownCard.getCentreX() - w1 / 2, buttonY, w1, 34);
+        goStageButton.setBounds (bandCard.getCentreX() - w2 / 2, buttonY, w2, 34);
+        y += twoHeight;
+    }
 
     if (rows > 0)
     {
@@ -394,6 +443,46 @@ void StudioEmpty::paint (Graphics& g)
     g.fillAll (look::lanes);
 
     pt::drawLabel (g, title, titleArea, pt::text1, Justification::centred, pt::font (24.0f, ui::Weight::bold).withExtraKerningFactor (0.14f));
+
+    // nobody in the band: ON YOUR OWN and WITH THE BAND, each with its icon, title, sentence, button and a grey line under it
+    const auto way = [&] (Rectangle<int> card, pt::Icon icon, const String& heading, const String& words, const String& under, const Component& button)
+    {
+        if (card.isEmpty())
+            return;
+
+        g.setColour (pt::bg3);
+        g.fillRoundedRectangle (card.toFloat(), pt::cornerCard);
+        const auto small = card.getHeight() < 200;
+        const auto circle = Rectangle<float> (40.0f, 40.0f).withCentre ({ (float) card.getCentreX(), (float) card.getY() + (small ? 30.0f : 36.0f) });
+        g.setColour (pt::bg1);
+        g.fillEllipse (circle);
+        if (icon == pt::Icon::band)   // two people (the band's own icon is the Band tab's grid)
+        {
+            const auto inner = circle.reduced (10.0f);
+            pt::drawIcon (g, pt::Icon::person, inner.withWidth (inner.getWidth() * 0.62f).translated (-1.0f, 1.0f), pt::text1, 1.7f);
+            pt::drawIcon (g, pt::Icon::person, inner.withTrimmedLeft (inner.getWidth() * 0.38f).translated (1.0f, 1.0f), pt::text1, 1.7f);
+        }
+        else
+        {
+            pt::drawIcon (g, icon, circle.reduced (10.0f), pt::text1, 1.7f);
+        }
+
+        auto r = card.reduced (18, 0).withTrimmedTop ((int) circle.getBottom() - card.getY() + (small ? 8 : 12));
+        pt::drawLabel (g, heading, r.removeFromTop (20), pt::text1, Justification::centred, pt::font (14.0f, ui::Weight::bold).withExtraKerningFactor (0.12f));
+        r.removeFromTop (6);
+        const auto text = layoutOf (words, rowFont(), pt::text2, r.getWidth());
+        text.draw (g, r.toFloat().withHeight (text.getHeight()));
+        const auto below = Rectangle<int> (card.getX() + 14, button.getBottom() + 6, card.getWidth() - 28, card.getBottom() - button.getBottom() - 8);
+        const auto grey = layoutOf (under, ui::font (12.0f), pt::text3, below.getWidth());
+        grey.draw (g, below.toFloat().withHeight (grey.getHeight()));
+    };
+
+    {
+        const auto free = a.daw.firstFreeInput();
+        way (ownCard, pt::Icon::socket, "On your own", "Plug into the audio interface, add a track and press Record take.",
+             free >= 0 ? "Starts on socket " + String (free + 1) + ". Another? Choose it next." : String ("No socket is free now: choose one next."), ownTrackButton);
+        way (bandCard, pt::Icon::band, "With the band", "Add each player on the Stage. Then one press records everyone.", "Each player gets a mix and a phone.", goStageButton);
+    }
     layoutOf (sentence, sentenceFont(), pt::text2, sentenceArea.getWidth()).draw (g, sentenceArea.toFloat());
 
     for (int i = 0; i < (int) cards.size(); ++i)
@@ -553,5 +642,8 @@ void StudioEmpty::describe (DynamicObject& into) const
     into.setProperty ("clickRect", inView (clickButton));
     into.setProperty ("countInRect", inView (countInButton));
     into.setProperty ("countIn", countInButton.label);
+    into.setProperty ("newAudioTrackRect", inView (ownTrackButton));
+    into.setProperty ("goStageRect", inView (goStageButton));
+    into.setProperty ("ways", nobody ? var (Array<var> { "On your own", "With the band" }) : var());
 }
 }

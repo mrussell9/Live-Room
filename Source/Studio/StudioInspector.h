@@ -41,6 +41,7 @@ public:
     // --- the links (each drawn only when given)
     std::function<void()> onShowMixer;                   // Song mixer X
     std::function<void (int trackId)> onShowEffects;     // Effects D, on this track
+    std::function<void (int trackId)> onShowInput;       // Choose input: an audio track's INPUT block (Design/05-studio.md T6)
     std::function<void (int memberId)> onOpenOnStage;    // Open on the Stage, on this player
 
     void paint (Graphics&) override;

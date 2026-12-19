@@ -1,4 +1,5 @@
 #include "StudioInspector.h"
+#include "TrackInput.h"
 #include "../ChannelStrip.h"
 #include <deque>
 
@@ -235,14 +236,25 @@ struct StudioInspector::Content final : public Component
 
             const auto canArm = ! folder && ! bus && ! master;
 
+            const auto audioTrack = trackinput::isAudioTrack (a, track);
+
             if (canArm)
-                letter (plate, "R", pt::rec, ui::recDim, flagIn (track, ids::armed), m != nullptr,
-                        "Record", m != nullptr ? "Record this track when Record take is pressed. Shift R" : "Its player is not in the room: add them on the Stage to record them",
-                        [this, track] (const ModifierKeys&)
+                letter (plate, "R", pt::rec, ui::recDim, flagIn (track, ids::armed), audioTrack ? a.daw.canRecord (track) || flagIn (track, ids::armed) : m != nullptr,
+                        "Record", audioTrack ? (a.daw.canRecord (track) ? String ("Record its input when Record take is pressed") : a.daw.trackInputProblem (id) + ". Choose an input in its chain (D)")
+                                  : m != nullptr ? "Record this track when Record take is pressed. Shift R" : "Its player is not in the band: add them on the Stage to record them",
+                        [this, track, audioTrack] (const ModifierKeys&)
                         {
                             if (auto* who = memberOf (track))
                                 a.daw.armMember (who->id, ! flagIn (track, ids::armed),
                                                  a.project.folderOf (track).isValid() && a.project.folderOf (track) == a.daw.bandFolder (false));
+                            else if (audioTrack)
+                            {
+                                const auto trackId = (int) numberIn (track, ids::id);
+                                const auto on = ! flagIn (track, ids::armed);
+
+                                if (a.daw.armTrack (trackId, on) && on)
+                                    trackinput::sayArmed (a, trackId);
+                            }
                         });
 
             letter (plate, "M", pt::mute, ui::muteDim, flagIn (track, ids::mute), true, "Mute", "Silences this track in the song. M",
@@ -260,6 +272,9 @@ struct StudioInspector::Content final : public Component
             else if (folder && track == bandFolder)
                 what = "The band's takes: every instrument recorded at once, one row each.";
             else if (folder)            what = "A folder of " + String (a.project.tracksIn (track).size()) + " tracks. Its M and S act on all of them.";
+            else if (uid.isEmpty() && audioTrack)
+                what = a.project.inputOf (track) < 0 ? String ("An audio track of its own, for files.")
+                                                     : "An audio track of its own. It records " + trackinput::inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track)) + ".";
             else if (uid.isEmpty())     what = midi ? "A MIDI track of its own." : "An audio track of its own.";
             else if (m == nullptr)      what = "Its player is not in the room now.";
             else if (midi)              what = "The notes " + player + " played. They play through " + (soundName.isNotEmpty() ? soundName : String ("the plugin")) + " as it is set now.";
@@ -308,7 +323,7 @@ struct StudioInspector::Content final : public Component
             if (title.isEmpty())
                 title = count == 0 ? String ("Recorded") : String ("Take");
 
-            if ((! folder && ! uid.isEmpty()) || inBand)
+            if ((! folder && (! uid.isEmpty() || trackinput::isAudioTrack (a, track)) && (count > 0 || ! uid.isEmpty())) || inBand)
             {
                 auto& t = add (Line::Kind::title, "take", title, right);
                 t.helpName = "Take";
@@ -380,6 +395,47 @@ struct StudioInspector::Content final : public Component
                     button (row, "Open on the Stage", "", [this, memberId] { if (owner.onOpenOnStage != nullptr) owner.onOpenOnStage (memberId); },
                             "Open on the Stage", "Shows " + player + " on the Stage, where the input and the sound are changed");
                 }
+            }
+        }
+
+        // --- an audio track's input: readings, and a link to its INPUT block, where it is chosen (Design/05-studio.md T6)
+        if (trackinput::isAudioTrack (a, track))
+        {
+            add (Line::Kind::title, "from", "Where it comes from").help = "The input this track records and how you hear it. Chosen in its INPUT block (D)";
+            const auto left = a.project.inputOf (track), right = a.project.inputRightOf (track);
+            const auto problem = a.daw.trackInputProblem (id);
+            const auto players = trackinput::livePlayersOn (a, track);
+            const auto input = trackinput::inputWords (a.engine, left, right);
+            String inputText, hearText;
+
+            if (left < 0)                                   inputText = "none: for files";
+            else if (problem.isNotEmpty())                  inputText = input + dot + "not on this interface";
+            else if (! players.isEmpty())                   inputText = input + dot + (right >= 0 ? "stereo pair" : "mono") + ", with " + a.daw.trackInputSharedWith (id);
+            else                                            inputText = input + dot + (right >= 0 ? "stereo pair" : "mono");
+
+            const auto monitor = a.project.monitorOf (track);
+            const auto heardNow = a.daw.trackInputHeard (id);
+            hearText = (monitor == Monitor::on ? String ("Always") : monitor == Monitor::off ? String ("Never") : String ("When armed"));
+
+            if (left >= 0 && monitor != Monitor::off)
+                hearText << dot << (heardNow ? String ("heard") : ! players.isEmpty() ? "not heard: " + a.daw.trackInputSharedWith (id) + " plays it" : String ("not heard now"));
+
+            auto& inputRow = add (Line::Kind::row, "from", "Input", inputText);
+            inputRow.helpName = "Input";
+            inputRow.help = problem.isNotEmpty() && left >= 0 ? problem + ". Its takes still play. Choose another input to record on it, or connect the interface it was on"
+                                                              : String ("The socket on the interface this track records");
+            auto& hearRow = add (Line::Kind::row, "from", "Hear it", hearText);
+            hearRow.helpName = "Hear it";
+            hearRow.help = "When armed: you hear the input while its record button is lit. Always: even when it is not armed. Never: not heard";
+            auto& keptRow = add (Line::Kind::row, "from", "Kept", "As it comes in");
+            keptRow.helpName = "Kept as it comes in";
+            keptRow.help = "One file a take, before the effects, so they can still be changed. Export makes a copy with them";
+
+            if (owner.onShowInput != nullptr)
+            {
+                auto& row = add (Line::Kind::buttons, "from");
+                button (row, "Choose input", "D", [this, id] { if (owner.onShowInput != nullptr) owner.onShowInput (id); },
+                        "Choose input", "Opens the Effects tab on this track's INPUT block, where its input and Hear it are chosen");
             }
         }
 

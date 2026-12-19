@@ -162,6 +162,8 @@ EffectsPanel::EffectsPanel (Arrange& arrange)  : a (arrange), place (PluginPlace
 {
     setTitle ("Effects");
     title = std::make_unique<Title> (*this);
+    inputPanel = std::make_unique<InputPanel> (a);
+    addChildComponent (*inputPanel);
 
     if (place != nullptr)
     {
@@ -293,8 +295,22 @@ Array<ValueTree> EffectsPanel::effects() const
     return t.isValid() && textIn (t, ids::kind) == "audio" ? a.project.effectsOf (t) : Array<ValueTree>();
 }
 
+bool EffectsPanel::inputShown() const
+{
+    const auto t = track();
+
+    if (! trackinput::isAudioTrack (a, t))
+        return false;
+
+    const auto chosen = inputOn.find (trackId);
+    return chosen != inputOn.end() && chosen->second;   // (only when chosen: New track, a click on INPUT, Choose input; T1, T4)
+}
+
 int EffectsPanel::openId() const
 {
+    if (inputShown())
+        return 0;
+
     const auto all = effects();
     const auto kept = openOn.find (trackId);
 
@@ -329,6 +345,7 @@ EffectsPanel::State EffectsPanel::stateNow() const
 
     if (kind == "midi")     return State::midi;
     if (kind != "audio")    return State::folder;
+    if (inputShown())       return State::input;
 
     const auto id = openId();
 
@@ -350,6 +367,11 @@ String EffectsPanel::signature() const
     if (auto* m = player())
         s << "|" << m->name << (m->plugin ? m->plugin->name : String());
 
+    if (const auto t = track(); trackinput::isAudioTrack (a, t))
+        s << "|in" << (int) inputShown() << a.project.inputOf (t) << "," << a.project.inputRightOf (t) << "," << (int) a.project.monitorOf (t)
+          << (int) flagIn (t, ids::armed) << (int) a.daw.trackInputHeard (trackId) << a.daw.trackInputProblem (trackId) << a.daw.interfaceInputs()
+          << "|" << a.daw.trackInputDelay (trackId) << "|" << (int) a.daw.isRecording() << "|" << a.engine.members.size();
+
     return s;
 }
 
@@ -370,7 +392,10 @@ void EffectsPanel::showEffect (int id, int effectId)
     trackId = id;
 
     if (effectId != 0)
+    {
         openOn[id] = effectId;
+        inputOn[id] = false;
+    }
 
     refresh();
 
@@ -380,9 +405,20 @@ void EffectsPanel::showEffect (int id, int effectId)
 
 void EffectsPanel::open (int effectId)            { showEffect (trackId, effectId); }
 
+void EffectsPanel::showInput (int id)
+{
+    trackId = id;
+    inputOn[id] = true;
+    refresh();
+
+    if (isOpen && onHeight != nullptr)
+        onHeight();
+}
+
 void EffectsPanel::songChanged()
 {
     openOn.clear();
+    inputOn.clear();
     trackId = 0;
     refresh();
 }
@@ -420,6 +456,20 @@ void EffectsPanel::tick()
 {
     if (isOpen && signature() != shownSignature)
         refresh();
+
+    if (isOpen && inputPanel->isVisible())
+        inputPanel->tick();
+
+    if (isOpen && ! sourceCard.isEmpty() && trackinput::isAudioTrack (a, track()))
+    {
+        const auto now = ui::meterPosition (a.daw.trackInputLevel (trackId));
+
+        if (std::abs (now - sourceLevel) > 0.004f)
+        {
+            sourceLevel = now;
+            repaint (sourceCard);
+        }
+    }
 }
 
 void EffectsPanel::tellPlace()
@@ -462,7 +512,7 @@ void EffectsPanel::refresh()
     shownSignature = signature();
 
     // the folded ones are kept from one time to the next: this may be called from a click on one of them
-    const auto wanted = jmax (0, all.size() - 1);
+    const auto wanted = openNow == 0 ? all.size() : jmax (0, all.size() - 1);
 
     while (folds.size() > wanted)
         folds.removeLast();
@@ -555,6 +605,7 @@ void EffectsPanel::refresh()
             break;
 
         case State::plugin:
+        case State::input:
             break;
     }
 
@@ -572,7 +623,7 @@ void EffectsPanel::refresh()
     biggerButton.setTitle (biggerButton.getName());
     biggerButton.setToggleState (bigger, dontSendNotification);
     biggerButton.setTooltip (bigger ? "Back to the height the effect needs" : "As much room as there is, with this track still in sight");
-    biggerButton.setVisible (true);
+    biggerButton.setVisible (state != State::input);
     windowButton.setVisible (state == State::plugin);
     previousButton.setVisible (openNow != 0 && all.size() > 1);
     nextButton.setVisible (openNow != 0 && all.size() > 1);
@@ -580,6 +631,14 @@ void EffectsPanel::refresh()
     nextButton.setEnabled (all.size() > 1 && idOf (all.getLast()) != openNow);
     addButton.setVisible (t.isValid() && textIn (t, ids::kind) == "audio");
     addButton.setEnabled (editable);
+    inputPanel->setVisible (isOpen && state == State::input);
+
+    if (state == State::input)
+    {
+        inputPanel->pretendTake = pretendTake;
+        inputPanel->setTrack (trackId);
+    }
+
     tellPlace();
     resized();
     repaint();
@@ -654,7 +713,9 @@ int EffectsPanel::heightIn (int windowHeight, int most) const
     if (place != nullptr && stateNow() == State::plugin && place->wantedSize().y > 0)
         needed = place->wantedSize().y + (place->mostScroll().x > 0 ? barWidth : 0);
 
-    const auto usual = jlimit (smallest, jmax (smallest, windowHeight * 56 / 100), grip + header + (needed > 0 ? needed : 340));
+    // the INPUT panel: its four cards (Design/05-studio.md T4), whatever an effect needed before
+    const auto wants = stateNow() == State::input ? chainHeight + 10 + 262 - header : needed > 0 ? needed : 340;
+    const auto usual = jlimit (smallest, jmax (smallest, windowHeight * 56 / 100), grip + header + wants);
     return jmax (jmin (smallest, most), jmin (most, bigger ? most : dragged > 0 ? dragged : usual));
 }
 
@@ -731,7 +792,7 @@ void EffectsPanel::layChain()
 
     if (inChain)
     {
-        items.push_back ({ source, 150, 96, nullptr });
+        items.push_back ({ source, trackinput::isAudioTrack (a, t) ? 200 : 150, 96, nullptr });
 
         for (auto* c : effectCards)
             items.push_back ({ effect, static_cast<Fold*> (c)->idealWidth(), 96, c });
@@ -827,6 +888,7 @@ void EffectsPanel::resized()
     body = frame;
 
     layPlace();
+    inputPanel->setBounds (frameArea);
 
     // a message stands in the middle, its buttons under it
     const auto lines = 20 + (sentence.isNotEmpty() ? 20 : 0);
@@ -874,15 +936,18 @@ void EffectsPanel::paint (Graphics& g)
             whoName = holder != nullptr ? holder->name : who->name;
         }
 
+        const auto audioTrack = trackinput::isAudioTrack (a, t);
         const auto sourceWord = master ? String ("All") : bus ? String ("In") : midi ? String ("MIDI") : dry ? String ("Dry")
-                              : who != nullptr ? String ("Wet") : String ("Audio");
+                              : who != nullptr ? String ("Wet")
+                              : audioTrack ? trackinput::chainWords (a.engine, a.project.inputOf (t), a.project.inputRightOf (t))
+                              : String ("Audio");
 
         if (! headArea.isEmpty())   // the track: its icon, NAME, player and what it is
         {
             const auto circle = headArea.withWidth (36).withSizeKeepingCentre (36, 36).toFloat();
             g.setColour (pt::bg1);
             g.fillEllipse (circle);
-            pt::drawIcon (g, master ? pt::Icon::mix : bus ? pt::Icon::module : who != nullptr ? pt::iconFor (*who) : pt::Icon::wave,
+            pt::drawIcon (g, master ? pt::Icon::mix : bus ? pt::Icon::module : who != nullptr ? pt::iconFor (*who) : audioTrack ? pt::Icon::socket : pt::Icon::wave,
                           circle.reduced (9.0f), look::colourOf (t), 1.7f);
             auto words = headArea.withTrimmedLeft (46).reduced (0, 10);
             g.setColour (pt::text1);
@@ -893,7 +958,50 @@ void EffectsPanel::paint (Graphics& g)
             g.drawText (whoName.isNotEmpty() ? whoName + " " + String::fromUTF8 ("\xc2\xb7") + " " + sourceWord.toLowerCase() : sourceWord, words, Justification::centredLeft, true);
         }
 
-        if (! sourceCard.isEmpty())
+        if (! sourceCard.isEmpty() && trackinput::isAudioTrack (a, t))
+        {
+            // the INPUT block (Design/05-studio.md T4): the socket, INPUT with headphones while heard, the input, a meter
+            const auto chosen = inputShown();
+            const auto left = a.project.inputOf (t), right = a.project.inputRightOf (t);
+            const auto problem = a.daw.trackInputProblem (trackId);
+            const auto missing = left >= 0 && problem.isNotEmpty();
+            drawCard (g, sourceCard, hovered == Card::source, false);
+
+            if (chosen)
+            {
+                g.setColour (pt::bg3);
+                g.fillRoundedRectangle (sourceCard.toFloat(), pt::cornerCard);
+                g.setColour (pt::text2);
+                g.fillRoundedRectangle (sourceCard.toFloat().withHeight (2.0f).reduced (6.0f, 0.0f), 1.0f);
+            }
+
+            pt::drawIcon (g, pt::Icon::socket, Rectangle<float> ((float) sourceCard.getX() + 12.0f, (float) sourceCard.getCentreY() - 11.0f, 22.0f, 22.0f), pt::text2, 1.5f);
+            auto words = sourceCard.withTrimmedLeft (44).withTrimmedRight (10).reduced (0, 10);
+            const auto meter = words.removeFromRight (jmin (64, words.getWidth() / 3)).withSizeKeepingCentre (jmin (64, words.getWidth() / 3), 8);
+            const auto label = String ("Input");
+            const auto value = left < 0 ? String ("No input") : trackinput::chainWords (a.engine, left, right);
+            drawCardWords (g, words, label, value, missing ? pt::warn : left < 0 ? pt::text2 : pt::text1);
+
+            if (a.daw.trackInputHeard (trackId))
+            {
+                const auto lw = pt::width (cardLabel(), label.toUpperCase());
+                pt::drawIcon (g, pt::Icon::headphones, Rectangle<float> ((float) words.getX() + (float) lw + 6.0f, (float) words.getCentreY() - 15.0f, 13.0f, 13.0f), pt::ok, 1.6f);
+            }
+
+            if (! meter.isEmpty())   // two thin bars: what comes in, before the effects
+            {
+                const auto bar = meter.toFloat();
+                for (int i = 0; i < 2; ++i)
+                {
+                    const auto r = Rectangle<float> (bar.getX(), bar.getY() + (float) i * 5.0f, bar.getWidth(), 3.0f);
+                    g.setColour (pt::meterWell);
+                    g.fillRect (r);
+                    g.setColour (pt::meter);
+                    g.fillRect (r.withWidth (r.getWidth() * (left < 0 || missing ? 0.0f : sourceLevel)));
+                }
+            }
+        }
+        else if (! sourceCard.isEmpty())
         {
             drawCard (g, sourceCard, hovered == Card::source && midi);
             pt::drawIcon (g, midi ? pt::Icon::midi : bus || master ? pt::Icon::input : pt::Icon::wave,
@@ -942,6 +1050,13 @@ void EffectsPanel::paint (Graphics& g)
                            master ? String ("Main mix") : into.isValid() ? textIn (into, ids::name) : a.project.masterTrack().isValid() ? String ("Song master") : String ("Main mix"),
                            pt::text1);
         }
+    }
+
+    if (stateNow() == State::input)   // the INPUT panel draws its own frame: only the join to the chosen block
+    {
+        g.setColour (pt::bg3);
+        g.fillRect (Rectangle<int> (sourceCard.getX(), sourceCard.getBottom() - 8, sourceCard.getWidth(), frameArea.getY() - sourceCard.getBottom() + 10));
+        return;
     }
 
     // the window: its bar joined to the chosen card above, then the place for the plugin
@@ -1022,7 +1137,7 @@ void EffectsPanel::mouseMove (const MouseEvent& e)
 {
     const auto now = cardAt (e.getPosition());
     const auto routable = textIn (track(), ids::kind) == "audio" && ! a.project.isBus (track());
-    const auto clickable = now == Card::onOff || (now == Card::source && stateNow() == State::midi)
+    const auto clickable = now == Card::onOff || (now == Card::source && (stateNow() == State::midi || trackinput::isAudioTrack (a, track())))
                         || ((now == Card::send || now == Card::output) && routable);
     setMouseCursor (clickable ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
 
@@ -1048,6 +1163,10 @@ void EffectsPanel::mouseUp (const MouseEvent& e)
     {
         toggle (title->id);
     }
+    else if (card == Card::source && trackinput::isAudioTrack (a, t))
+    {
+        showInput (trackId);
+    }
     else if (card == Card::source && stateNow() == State::midi)
     {
         if (auto* m = player(); m != nullptr && onOpenOnStage != nullptr)
@@ -1069,7 +1188,9 @@ String EffectsPanel::getTooltip()
     {
         case Card::onOff:    return title->name + (title->off ? " is off. Click to turn it on" : " is on. Click to turn it off");
         case Card::head:     return name + ": the track whose effects these are. Click another track to see its own";
-        case Card::source:   return stateNow() == State::midi ? "What plays " + name + ": its player's plugin. Click to open it on the Stage"
+        case Card::source:   if (trackinput::isAudioTrack (a, t))
+                                 return "Input. What " + name + " records and how you hear it. Click choose";
+                             return stateNow() == State::midi ? "What plays " + name + ": its player's plugin. Click to open it on the Stage"
                                                               : "What comes into " + name + "'s effects, from the left";
         case Card::send:     return "What " + name + " also sends to a bus. Click to change it";
         case Card::level:    return name + "'s level and pan. Change them on its header or in the Song mixer";
@@ -1083,7 +1204,7 @@ String EffectsPanel::getTooltip()
 //==============================================================================
 var EffectsPanel::describe() const
 {
-    static const char* const states[] = { "noTrack", "folder", "midi", "none", "loading", "failed", "ownWindow", "plugin" };
+    static const char* const states[] = { "noTrack", "folder", "midi", "none", "loading", "failed", "ownWindow", "plugin", "input" };
     auto* o = new DynamicObject();
     o->setProperty ("available", available());
     o->setProperty ("open", isOpen);
@@ -1136,6 +1257,8 @@ var EffectsPanel::describe() const
     o->setProperty ("place", place != nullptr ? place->describe() : var());
     o->setProperty ("bars", String (down.isVisible() ? "down" : "") + (across.isVisible() ? " across" : ""));
     o->setProperty ("placeShown", place != nullptr && place->isVisible());
+    o->setProperty ("inputShown", inputShown());
+    o->setProperty ("input", inputPanel->isVisible() ? inputPanel->describe() : var());
     return var (o);
 }
 
@@ -1159,6 +1282,8 @@ String EffectsPanel::test (const StringArray& w)
     }
 
     if (w[0] == "fold")     { open (w[1].getIntValue()); return {}; }
+    if (w[0] == "inputblock")   { showInput (trackId); return {}; }
+    if (w[0] == "input")    { StringArray r (w); r.remove (0); return inputPanel->test (r); }
     if (w[0] == "take")     { pretendTake = w[1] == "on"; refresh(); return {}; }
     if (w[0] == "light")    { toggle (w[1].getIntValue()); return {}; }
     if (w[0] == "height")   { dragged = w[1].getIntValue(); bigger = false; refresh(); if (onHeight != nullptr) onHeight(); return {}; }

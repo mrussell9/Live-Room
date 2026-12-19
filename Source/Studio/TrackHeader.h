@@ -113,7 +113,9 @@ private:
 
     Arrange& a;
     HeaderList& list;
-    std::unique_ptr<Letter> armButton, muteButton, soloButton;
+    std::unique_ptr<Letter> armButton, muteButton, soloButton, hearButton;   // (hear: Hear it, on audio tracks with an input; Design/05-studio.md T3)
+    bool isAudioTrack() const;           // a track of no one that records an input of its own (Project::takesInput)
+    float meterGain() const;             // what the meter shows: the input while an audio track is armed, else its playback
     IconButton openButton { "Folder", icons::chevron(), "Shows or hides the tracks inside" },
                previousTake { "Previous take", icons::chevronLeft(), "The band take before this one" },
                nextTake { "Next take", icons::chevronRight(), "The band take after this one" },
@@ -166,6 +168,7 @@ public:
     std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
     std::function<void()> onShowMixer;                   // the track menu's "In the Song mixer"
     std::function<void (int trackId)> onShowEffects;     // ... "Effects"
+    std::function<void (int trackId)> onShowInput;       // an audio track's chain: its INPUT block (Design/05-studio.md T4)
     std::function<void (int memberId)> onOpenOnStage;    // ... "Open on the Stage"
 
 private:

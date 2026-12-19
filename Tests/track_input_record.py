@@ -211,8 +211,9 @@ try:
     lr.studio('recordTake', wait=0.4)
     st = state()
     check('Record take refuses with the next step, not "nobody in the band": %r' % st['notice'], not st['recording']
-          and st['notice'] in ('Nothing to record yet: add a track (+ Track) or add the band on the Stage.',
-                               'Nothing to record yet: turn on a track\'s red button, or add the band on the Stage.'), st['notice'])
+          and st['notice'] in ("Nothing to record yet: turn on Pair's record button (R), or add the band on the Stage.",
+                               "Nothing to record yet: turn on a track's record button (R), or add the band on the Stage."), st['notice'])
+    # (step 5: a track that can record is named first)
     lr.studio('locate', pos=0); lr.studio('play'); time.sleep(0.6); lr.studio('stop', wait=0.4)
     check('the song plays with it, the copy is alive', state()['project'] == song)
     lr.studio('trackInput', track=T, left=-1, wait=0.3)

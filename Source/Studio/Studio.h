@@ -106,10 +106,11 @@ public:
     struct RecordTarget
     {
         bool band = true;
+        bool nobody = false;                     // the band, and nobody is in it: nothing to name (Design/05-studio.md T1)
         StringArray tracks;                      // empty for the band
         struct LeftOut { String uid, name, why; };   // name: "Mason's vocals"; why: "No input chosen"
         std::vector<LeftOut> leftOut;
-        String words() const   { return band ? String ("Band") : tracks.size() == 1 ? String ("1 track") : String (tracks.size()) + " tracks"; }
+        String words() const   { return nobody ? String() : band ? String ("Band") : tracks.size() == 1 ? String ("1 track") : String (tracks.size()) + " tracks"; }
     };
 
     RecordTarget recordTarget() const;
@@ -203,6 +204,7 @@ public:
     static constexpr int firstFree = -2;
     int addAudioTrack (const String& name = {}, int left = firstFree, int right = -1);
     int firstFreeInput() const;                                  // what addAudioTrack would take now, or -1
+    int interfaceInputs() const;                                 // how many of the interface's inputs a track can take now: inputs 0 to n-1
     String trackInputProblem (int trackId) const;                // "", "No input chosen", "Input 9 is not on this interface" (a pair: "Input 9 and Input 10 are..."; the second device's: "... is not connected")
     String trackInputSharedWith (int trackId) const;             // the players in use who play its input: "Yash's electric", or empty
     bool trackInputHeard (int trackId) const;                    // its input is in what is heard now (the rule of setTrackMonitor)
