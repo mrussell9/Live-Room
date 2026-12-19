@@ -898,3 +898,183 @@ The owner, after the Studio's restyle: "Should the Studio's layout get the same 
 **Glossary proposals** (not yet in `docs/glossary.md`): **Silent** (a track's one-word status when its MIDI plays through no plugin); **Send** as a block label (the glossary has "send" only in Studio help); **ALL** / **IN** as the source words on the Song master and a bus.
 
 **For the beginner-advocate**: (1) Is the header's mini chain read as "what happens to this track", and found as clickable? (2) Mute as a speaker icon next to a lettered S: clear, or should solo get an icon too? (3) Is the thin level line under the header found without a number? (4) The empty song: does a first-time musician press the big button, and is "Fix on the Stage" enough for Ana?
+
+---
+
+## Revision T (2026-12-18): tracks that record an input, with no player
+
+The owner, 2026-12-18: "when no one is in the room we should still be able to record by adding a track in the studio"; the plan, `docs/track-inputs-plan.md`, answered "Yes, start the build" (all six as recommended: Stage and phone Record take stay the band's; a track of no one keeps its take dry only, as it comes in; heard while armed by default; a new track is made armed on the first free input; MIDI tracks with an instrument of their own after phase 1; the built-in amp as a track effect decided after phase 1). This revision is step 1 of that plan: the screens. Phase 1 only (audio). Nothing here is built.
+
+Mock-up: `Design/mockups/studio-track-inputs.html` (review bar: seven screens, two window sizes; hover anything for its tip). It is Revision S1's `studio-simple.html` with this revision's parts added; S1's look, words and layout are unchanged where this does not touch them. Pictures, all looked at (redrawn after the review, T13): `Design/mockups/img/track-inputs-nobody.png`, `-added.png`, `-recording.png`, `-menu.png`, `-mixed.png`, `-shared.png`, `-missing.png` (1440 x 900, 2x) and `-nobody-1240x760.png`, `-added-1240x760.png`, `-mixed-1240x760.png`.
+
+Words: an **audio track** here is a track with no player (`member` empty) that is not a bus, folder or the Song master. Players' tracks are unchanged by everything below.
+
+### T1. The empty song with nobody in the band (screen "nobody")
+
+Replaces section 14 step 2 ("There is no one in the room yet" and one button, Go to Stage). Two ways in, side by side, as two cards; no big record button (there is nothing to record yet).
+
+- Title **NOBODY IN THE BAND YET**, under it "Record on a track of your own now, or add the band first."
+- Card **ON YOUR OWN** (the input socket icon): "Plug into the audio interface, add a track and press Record take." Button **+ New track** (the default, lit white). Under it, grey: "It starts on socket 1. Plugged in elsewhere? Choose it next."
+- Card **WITH THE BAND** (two people): "Add each player on the Stage. Then one press records everyone." Button **Go to Stage**. Under it: "Each player gets a mix and a phone."
+- Under the cards: click, count-in and tempo, as in the empty song with a band (S1): they are what a first take uses.
+- Help line: "**Nobody in the band yet.** New track records one input on its own; Go to Stage adds the band."
+- **New track** here makes the same track as **+ Track > Audio track** (T2): named Audio 1, on the first input no live player uses (with nobody in the band: Input 1), armed, Hear it on its automatic setting. Then, only from this button, the lower zone opens on the Effects tab with the new track's **INPUT** block chosen (screen "added"), so the first thing seen is its input, its meter moving and its sockets. From the + menu nothing opens: someone using the menu knows where to look.
+- The words "room" go from this screen (the rooms were removed, owner 2026-12-18).
+- The top bar's Record take, with nobody in the band and nothing armed, reads **RECORD TAKE** with no target and a grey dot. Pressed (or R): nothing starts, and the help line says "Nothing to record yet: add a track (+ Track) or add the band on the Stage." (`docs/track-inputs-plan.md` section 4: refuse with the next step, not "There is nobody in the band to record.")
+- The empty song **with** a band is unchanged (S1): the big Record take, a card per player, **+ Track** at the lower right.
+
+### T2. + Track menu (screen "menu")
+
+Section 8's menu, with **Empty track** renamed **New track** and its audio row split in two:
+
+| Row | Does | Key |
+|---|---|---|
+| **Audio track** · Input 1, armed | An audio track on the first input no live player uses, armed. The grey words name that input; with every input in use by a live player: "· no free input", and the track is made with no input, not armed | Shift Cmd T |
+| **Audio track on ›** | A submenu of every input, each followed by who plays it: "Input 1 · free", "Input 3 · Yash's electric" (a player on standby: "Input 3 · Yash's acoustic, standby"); **Stereo pair**: "Inputs 5-6 · free", "Inputs 1-2 · John's bass on 2"; **Inputs of the second device ›** when there is one; then **No input** · for files. Choosing one makes the track there; armed if it has an input | |
+| MIDI track, Folder | Unchanged (a MIDI track of no one stays silent and says so until phase 2) | Opt Cmd T |
+
+Inputs another audio track uses are named with that track: "Input 4 · Vox double". Choosing an input someone already uses is allowed (plan 2.4); the menu only says who.
+
+The direction's Track menu row "Monitor input (Shift I)" becomes **Hear the input (Shift I)** (T5).
+
+### T3. The track header (screens "mixed", "shared", "missing")
+
+An audio track's header is the S1 header with three changes. Everything else (stripe, icon, name, M, S, meter, level line, the chain opening the Effects tab) is as for any track.
+
+1. **Where the player's name was: nothing; the input moves into the mini chain.** Row 2 begins with the socket icon and **INPUT 1** (or **INPUT 1-2** for a pair) where a player's track says WET, DRY or MIDI; a track with no input begins with **FILES**. The name line carries only the track's name, so the header does not get crowded. Icon: the input socket, colour: the "No player" colour (Settings > Appearance), the track's own if chosen.
+2. **A Hear it button (headphones) to the left of R**, only on audio tracks with an input (direction 6.1's fixed order, I R M S; R, M and S stay in their columns on every row, so nothing else moves and players' rows have no gap). Lit green while the input is heard now; unlit when it is not; crossed headphones when it is set to Never. A click flips what you hear: heard now → **Never** (silent at once: the fast way out of a howl); not heard → **Always**. On an input a live player also plays (shared), a click switches only between **When armed** and **Never**: Always would play it twice (review point 3). Never is drawn as crossed headphones on a darker, outlined button, so it is not taken for "not heard now" (review point 11). **When armed**, the automatic setting, is chosen in the INPUT panel (T4). Shift I does the same as a click, on the selected tracks. Tips: "Hear it: you hear Input 1 now, because it is armed. Click: never (silences it at once)"; "Hear it: not heard here. Input 4 is Lee's vocals too, already in every mix. Click: never. Always would play it twice"; "Hear it: never. Click: hear it always. The input panel (D) has When armed".
+3. **R follows `canRecord`.** Live on a track whose input the interface has; greyed on a track with no input ("Arm: this track has no input, so it cannot record. Choose an input in its chain (D)") or a missing one ("Arm: Input 9 is not on this interface. Choose another input in its chain (D)"). A new audio track is made armed (owner's answer 4).
+
+Status words after the chain (S1's place for **SILENT**):
+- **NOT CONNECTED** (orange, the Stage's word for a device that has gone), with **INPUT 9** in orange and the rest of the mini chain left out to make room: the input is not on this interface (`trackInputProblem`). Tip: "Input 9 is not on this interface. The track is kept and plays its takes; choose another input to record on it, or connect the interface it was on." It is left out of a take and not heard.
+- **ALSO LEE'S** (grey, not a warning): the input is also a live player's (`trackInputSharedWith`). Tip: "Input 4 is also Lee's vocals. Both are recorded; it is heard once, through Lee's vocals."
+- No input (FILES) is not a fault: no status word, R greyed.
+- **No feedback warning on the header.** The app cannot know that an input is a microphone or that the Main mix plays through speakers in the same room, so a warning would be a guess. The caution is in the Hear it card (T4) and in the help line the first time a track is armed in a session ("Armed: you hear Input 1 now. A microphone near speakers can howl: click the headphones to silence it."). Hear it's header button is the one-click way out.
+
+The meter shows what comes in (before the effects) while the track is armed, and the track's playback otherwise. The header's tip says which.
+
+At 1240 px (header 240 wide) a long name is cut, as names already are, with the whole name in the tip: "VOX DOUB". **Open for studio-features:** if that reads badly, the Hear it button can drop to 20 px wide below 1400.
+
+### T4. Choosing the input: the INPUT block of the track's chain (screens "added", "shared", "missing")
+
+**This is the one home of an audio track's input and of Hear it.** It is the first block of the track's chain in the Effects tab (D), where a player's track has its recording block (S1, "Wet · take 3"). Its block reads **INPUT** with a small green headphones while heard, **Input 1** (orange when missing), and a thin two-bar meter. A click on the header's mini chain opens it, as for every track.
+
+Why here and not in the inspector (the plan's section 5 proposed the inspector): the inspector is closed by default and explains rather than holds controls (section 9, Revision 2 item 5); S1 made the chain in the Effects tab the track's own panel, left to right like the Stage; and the Stage already teaches this exact block, INPUT with its sockets, its meter against AIM and its CLIP light, so a player who has set up their guitar on the Stage recognises it at once. The inspector reads it and links to it (T6).
+
+The block's panel, four cards left to right (three below 1400 px wide: Take goes, its reading stays in the inspector):
+
+| Card | Contents | Backed by |
+|---|---|---|
+| **COMES IN ON** | A menu of the inputs, as in T2 ("Input 3 · Yash's electric"...), and **MONO \| STEREO PAIR**. "The socket on the interface you are plugged into." A row of the interface's sockets, as on the Stage, each labelled with who plays it (**FREE**, **YASH**, another track's name such as **IDEA**, this track's in white with a tick, **+ LEE** when shared); a click on a socket records that input. Stereo pair: the sockets go in pairs, drawn as one plate. Missing input: the orange line "**Input 9 is not on this interface.** The track keeps its takes and plays them. Choose another input to record on it, or connect the interface it was on." and no socket ticked | `setTrackInput (id, left, right)`; who plays which input from the band and the song; the interface's input count and names as the Stage uses them; `trackInputProblem` |
+| **LEVEL** | **LOUDEST −13.6 dB** (the highest of the last few seconds), the bar against **AIM** (−18 to −6 dB) and the **CLIP** light, latched until clicked, as on the Stage's INPUT window. The Stage's words: "Turn the gain knob on the interface while playing your loudest, until the loudest notes land in AIM." and "Guitar or bass straight in? Press INST on the interface, by its socket." (1400 px and wider). Missing: "Nothing can come in." | `trackInputLevel` (polled; the view holds the loudest and latches clip at full scale) |
+| **HEAR IT** | **WHEN ARMED \| ALWAYS \| NEVER**. Under it one line of what is true now: green "You hear it now: it is armed." · grey "Not heard here: Input 4 is Lee's vocals too, and they are already in every mix. **Always** would play it twice." · grey "Not heard: Input 9 is not on this interface." Then, at 1440, where it is heard: "Played from Outputs 1-2, the interface's main outputs." (nobody in the band: no "Main mix", a word a person alone has not met) or "In the Main mix, and in each player's headphones at their Song level." Only while it is heard: "A microphone near speakers can howl. Choose Never, or listen on headphones." (not on shared or missing inputs, where it is not heard; review point 5) | `setTrackMonitor`; heard now worked out as the plan's 2.2 rule; `trackInputSharedWith` |
+| **TAKE** | "Take 2 of 2 · bars 5 to 14" and **Take lanes**, or "No takes yet."; "Each take is kept as it comes in, before the effects, so they can still be changed." | Built (as the recording block of a player's track) |
+
+During a take the input menu, MONO / STEREO PAIR and the sockets lock ("Not while recording: press Space or Stop first", section 12); Hear it stays live (it changes what is heard, not what is recorded).
+
+**Not drawn, no call behind it:** a meter on every socket, and with it "Sound is coming in on Input 3. Record that instead?" (the beginner-advocate's first point: "which socket am I in?" is the question most likely to stop someone alone; it needs a level per interface input, which the plan's calls do not give; T12 question 3 asks for it in phase 1). Until it exists the help line after New track says "Play: the bar moves. Not moving? Click each socket until it does."; the plan's 2.3 note that monitoring through effects with a delay is late (no call gives a track's effect delay; when one exists, the Hear it card says "You hear it 12 ms late: Reverb delays it. The take is not late.").
+
+### T5. Why the Studio now has an I, for audio tracks only
+
+Revision 2 item 4 said "No I (input monitor) anywhere in the Studio", for two reasons: players already hear themselves through their own chain and mixes, so a second way would be a second home and twice the sound; and the engine had nothing behind it. For a track with no player neither is true: nothing else plays its input to anyone, so without Hear it the person recording would hear nothing; and the engine now backs it (`setTrackMonitor`, `StudioMix` playing the input before the track's effects, plan 2.1 and 2.2). Players' tracks still have no I, for the first reason, which stands.
+
+It is drawn as headphones, not a letter I: the S1 headers use icons (mute is a speaker), and "Hear it" is the word (T8). The direction's green ("input monitor, signal present") is its lit colour.
+
+**One value, two controls (header button and the HEAR IT card).** This is a second exception to one home, like the track level (open question 1). Why: a howling microphone must be silenced from where the eye is, the header, in one click, and every DAW has input monitoring on the track header; the third setting, When armed, needs the card. See T10, question 1.
+
+### T6. Inspector (screen "mixed")
+
+For an audio track, the plate's sentence is "An audio track of its own. It records Input 1." (no input: "An audio track of its own, for files."). **Where it comes from** becomes readings and a link, like a player's track:
+
+- **Input** Input 1 · mono (or "Inputs 5-6 · stereo pair", "none: for files", orange "Input 9 · not on this interface", "Input 4 · mono, with Lee's vocals")
+- **Hear it** When armed · heard (green), or Always, Never, "When armed · not heard: Lee's vocals play it"
+- **Kept** As it comes in
+- Button **Choose input**: opens the Effects tab on the INPUT block (D).
+
+Take, In the song, Colour and Clip as for any track. No "Recorded at ... Main mix level" row (it has no player).
+
+### T7. Recording, and what Record take says (screen "recording")
+
+- Record take names its target as now (Revision 2b): "Record take · 1 track" with Audio 1 armed. With a band and audio tracks armed, the armed tracks of both sorts: "Record take · 3 tracks". The first R lit, the help line: "Record take now records only Audio 1. Turn its red button off to record the whole band." (with nobody in the band: "Record take now records Audio 1."). The first time in a session a track with an input is armed, the help line also says "Armed: you hear Input 1 now. A microphone near speakers can howl: click the headphones to silence it."
+- During the take: the top bar's button turns red with "Audio 1 · take 1" (two or more: "3 tracks · take 2"), the counter red, the row's red wash, the clip growing red, as for any track (section 12). Count-in, punch and loop as now.
+- **Record take on the Stage and the phone stays the band's** (owner's answer 1): it records the band only, disarming audio tracks for its pass and arming them again after (plan section 4). Nothing on the Stage or the phone changes. Not drawn.
+- At 1240 px the button keeps its target, "● 1 track" (glossary, Record take · 2 tracks); the mock-up of S1 dropped it, this one keeps it.
+- After the take the help line: "Take 1 recorded on Audio 1. Space plays it back. R records another."
+- Ending the take: as now.
+
+### T8. Song mixer strip
+
+An audio track's strip is a track strip (S1): its drawn chain begins with the socket icon and the input number (**1**) where a player's says WET, or **FILES**. No R and no Hear it on the strip (arming and hearing are the header's, as Revision 2 section 6 of `06-studio-lower.md`). Not drawn in the mock-up: it is the S1 strip with that one word changed.
+
+### T9. Status of every new control
+
+| Where | Control | Status |
+|---|---|---|
+| Empty song, nobody | Two cards, New track, Go to Stage | Needs work: studio-features (`StudioEmpty`; `newTrackButton` always shown, plan 5). New track: `Project::addTrack` + `setTrackInput` + arm |
+| Top bar | Record take with no target and its refusal | Needs work: studio-features + audio-engine (the refusal's words, plan 4) |
+| + Track | Audio track · Input n, armed; Audio track on › | Needs work: studio-features (`setTrackInput`; the first free input worked out from the band and the song) |
+| Header | INPUT n / FILES in the chain; NOT CONNECTED, ALSO NAME'S | Needs work: studio-features (`trackInputProblem`, `trackInputSharedWith`) |
+| Header | Hear it button, Shift I | Needs work: studio-features (`setTrackMonitor`) |
+| Header | R by `canRecord` | Needs work: audio-engine (`canRecord`), studio-features |
+| Header | Meter shows the input while armed | Needs work: studio-features (`trackInputLevel`) |
+| Effects tab | INPUT block and its panel: menu, mono / stereo pair, sockets, Loudest, AIM, CLIP, Hear it, Take | Needs work: studio-features (all on the calls above; the socket row and meter drawing reused from the Stage's INPUT page) |
+| Inspector | Where it comes from readings, Choose input | Needs work: studio-features |
+| Song mixer | INPUT number / FILES in the strip's chain | Needs work: studio-features |
+| Track menu | Hear the input (Shift I) | Needs work: studio-features |
+| Not drawn | A meter per socket; the late-monitoring note; a feedback warning; MIDI tracks with an instrument (phase 2) | No call behind them |
+
+Note for studio-features: the "heard now" reading follows the plan's rule (on: yes; off: no; automatic: while armed, unless a live player not on standby uses the same input). `trackInputSharedWith` should name only such a player, so the reading and the engine agree; a player on standby on that input does not silence it.
+
+### T10. Words (hover help)
+
+| Under the pointer | Help line |
+|---|---|
+| New track (empty song) | **New track**. An audio track on Input 1, armed and heard. Its input opens below, to change it |
+| Go to Stage (empty song) | **Go to Stage**. Where the band is added: each player, their instrument, input and headphones |
+| Record take, nobody, nothing armed | **Record take**. Nothing to record yet: add a track (+ Track) or add the band on the Stage |
+| Audio track · Input 1 (menu) | **Audio track on Input 1**. An empty track that records Input 1 (free), armed. Shift Cmd T |
+| A row of Audio track on › | **Input 3**. Yash's electric plays it too. Both are recorded; you hear it once, through Yash |
+| No input (menu) | **No input**. A track for files: drag a song file onto it. It cannot record |
+| INPUT 1 (header chain) | **Audio 1**. Records Input 1 as it comes in; its effects play on it. Click open its chain (D) |
+| FILES (header chain) | **Loops**. No input: it plays its files. Choose an input in its chain to record on it |
+| Hear it (header) | as T3 |
+| NOT CONNECTED | **Input 9 is not on this interface**. Its takes still play. Choose another input to record on it, or connect the interface it was on |
+| ALSO LEE'S | **Input 4 is also Lee's vocals**. Both are recorded; it is heard once, through Lee's vocals |
+| INPUT block | **Input**. What this track records and how you hear it. Click choose |
+| A socket | **Input 5**. Free. Click: record Input 5 on this track |
+| MONO / STEREO PAIR | **Mono**: one input. **Stereo pair**: two inputs, left and right (a keyboard, a pair of microphones) |
+| Loudest / bar | **Loudest**. −13.6 dB. Aim for AIM with the gain knob on the interface. If CLIP lights, turn it back a little and click the light |
+| When armed / Always / Never | **Hear it**. When armed: you hear the input while R is lit. Always: even when it is not armed. Never: not heard (a microphone near speakers) |
+| Kept as it comes in (Take card, inspector) | **Kept as it comes in**. One file a take, before the effects, so they can still be changed. Export makes a copy with them |
+
+### T11. Glossary (added to `docs/glossary.md`)
+
+**Audio track** (no player), **Armed**, **INPUT** in a track's chain, **Comes in on** (the card's title, as the Stage's input field is named in its help), **Mono** / **Stereo pair**, **Hear it** (When armed, Always, Never, and the headphones button), **No input** (for files), **FILES**, **NOT CONNECTED** (a track's input), **Input 9 is not on this interface**, **ALSO** *NAME'S*, **Kept as it comes in**, **Nobody in the band yet**, **On your own** / **With the band**, **Audio track on**, **Hear the input** (menu). "Monitor", "input monitoring", "direct monitoring", "aux", "input track" are not used.
+
+### T12. Open questions
+
+1. **Hear it in two places** (header button and the HEAR IT card), a second exception to one home. **Recommended:** yes: the header button silences a howl in one click where the eye is; the card holds When armed. The alternative, the header as a reading only, leaves a howling microphone two clicks and a panel away.
+2. **The lower zone opening on the new track's INPUT** after New track in the empty song (T1). **Recommended:** yes, from the empty song only, so a first-timer sees the meter move and the sockets before pressing Record.
+3. **A level for every interface input, in phase 1** (not among the plan's section 11 calls): `float inputLevel (int input) const`, read from the inputs `StudioMix` already has wired (plan 2.1). It would put a meter on each socket and let the panel say "Sound is coming in on Input 3. Record that instead?". **Recommended:** yes, for audio-engine in step 3 if the architect agrees it costs nothing on the audio thread beyond meters like the ones already taken; the screens then add the socket meters and that line.
+
+### T13. The beginner-advocate's review (2026-12-18), and what was done
+
+A read-only review of this revision and of every picture. What works, in its words: the empty song is clear and New track is the obvious button; opening on the INPUT panel with a moving meter is "the right first sight"; recording, the not-connected panel and Record take's refusal say what happened and what to do; INPUT 1 and FILES are not mixed up with WET, DRY or MIDI. Its points, and what was done:
+
+| # | Point | Done |
+|---|---|---|
+| 1 | "Which socket am I in?" has no answer but clicking each one | **Taken in part.** A meter per socket needs a call the plan does not have: asked as T12 question 3. Until then the help line says "Click each socket until it does." |
+| 2 | A guitar straight in: no INST hint, no amp | **Taken.** The Stage's INST sentence is in LEVEL; the + block's tip says "For an amp sound, add an amp plugin here, or add yourself as a player on the Stage". The built-in amp on a track is the owner's question 6, after phase 1 |
+| 3 | On a shared input the header click goes to Always, the doubled sound the card warns of | **Taken.** On a shared input the click switches When armed / Never only (T3) |
+| 4 | "Armed" is jargon | **Not taken; glossed instead.** Arm and armed are already the Studio's words (the arm button, Shift R, "Record take · 1 track", its help) and every DAW's; renaming them is an app-wide change for the owner to ask for. The word is added to the glossary with its plain meaning, and "R records" became "Record take (R) records" |
+| 5 | The howl caution shown everywhere gets ignored | **Taken in part.** Shown only while the input is heard, and once in the help line at the first arm. Not orange: orange means something to fix (direction 3.1), and nothing is wrong yet |
+| 6 | "Main mix, Outputs 1-2" means nothing to someone alone | **Taken.** With nobody in the band: "Played from Outputs 1-2, the interface's main outputs." It does not promise the interface's headphone socket, which not every interface feeds from 1-2 |
+| 7 | Socket 1 read FREE while Idea records it | **Taken.** Redrawn: IDEA |
+| 8 | Glossary clash: "Comes in on"; AIM / AIM HERE | **Taken.** AIM, as the Stage says now. "Comes in on" stays the card's title: the Stage's input field uses it as its help name today; the glossary row is brought in line |
+| 9 | "press Record" should name the button; the line under New track | **Taken**: "press Record take"; "It starts on socket 1. Plugged in elsewhere? Choose it next." |
+| 10 | MISSING read as "the recording is missing"; WITH LEE as "recorded with Lee" | **Taken**: **NOT CONNECTED** (the Stage's word), **ALSO LEE'S** |
+| 11 | Unlit and Never headphones look alike | **Taken**: Never is crossed on a darker, outlined button (Talkback in `track-inputs-mixed.png`) |
+| 12 | At 1240 the target left Record take | **Taken**: "· 1 track" kept at every width |
+| 13 | The phone: someone alone reaches for it | **Not taken.** A phone belongs to a player (plan section 6): with nobody in the band no phone is paired, and with a band the phone's Record take is the band's, as decided. There is nothing true to say on the phone to that person |
+
+Its answer to T12 questions 1 and 2: yes to both, with point 3's limit on shared inputs. Question 3 came from its first point.
