@@ -2,8 +2,8 @@
  *
  * A library put into a test copy with DYLD_INSERT_LIBRARIES. It sets `malloc_logger` (every malloc, realloc and free in the process
  * passes it; the hook the system's own allocation logging uses, as Tests/amp_heap.cpp does) and counts the calls made on the device's
- * own thread (a thread named "com.apple.audio.IOThread..."). The first distinct places (the callers, eight frames deep) are kept with
- * how often each was met. Every 200 ms the count and those places are written to the file named by LIVEROOM_HEAP_REPORT with the process id added (a new file
+ * own thread (a thread named "com.apple.audio.IOThread..."). The first distinct places (the callers, ten frames deep, from the one that
+ * called malloc or free; with the bytes asked for, 0 for a free) are kept with how often each was met. Every 200 ms the count and those places are written to the file named by LIVEROOM_HEAP_REPORT with the process id added (a new file
  * each time, renamed over the old), so a copy that is stopped or killed leaves its last figures.
  * Nothing here runs on the audio thread but the counting itself: a thread-local flag keeps the hook from calling itself.
  */
@@ -23,7 +23,7 @@ extern malloc_logger_t* malloc_logger;
 #define MAX_SITES 64
 #define DEPTH 10
 
-static struct { void* frames[DEPTH]; int depth; atomic_long count; } sites[MAX_SITES];
+static struct { void* frames[DEPTH]; int depth; uintptr_t size; atomic_long count; } sites[MAX_SITES];
 static atomic_int siteCount;
 static atomic_long total;
 static atomic_long threadsSeen;
@@ -54,19 +54,25 @@ static int classOf (uintptr_t self)
 
 static void count (uint32_t type, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t result, uint32_t skip)
 {
-    (void) type; (void) a1; (void) a2; (void) a3; (void) result; (void) skip;
+    (void) a1; (void) result; (void) skip;
     const uintptr_t self = (uintptr_t) pthread_self();
     if (atomic_load (&busyThread) == self || classOf (self) != 1) return;
     atomic_store (&busyThread, self);
-    void* frames[DEPTH + 3]; int depth = backtrace (frames, DEPTH + 3);
-    void** mine = frames + 3; depth = depth > 3 ? depth - 3 : 0; if (depth > DEPTH) depth = DEPTH;
+    /* The first two frames are this function and the system's own (malloc, calloc, realloc or free, which calls the logger); the
+       third is the caller, the place wanted. (Three were passed over until 2026-12-19, which named the caller's caller: a malloc in
+       JUCE's NodeOp::process read as one in GraphRenderSequence::perform.) */
+    void* frames[DEPTH + 2]; int depth = backtrace (frames, DEPTH + 2);
+    void** mine = frames + 2; depth = depth > 2 ? depth - 2 : 0; if (depth > DEPTH) depth = DEPTH;
+    /* How many bytes were asked for (0 for a free): type has 2 for an allocation and 4 for a free, both for a realloc, whose size is
+       the third argument. A place that asks for two sizes is listed once for each. */
+    const uintptr_t size = (type & 2) == 0 ? 0 : (type & 4) != 0 ? a3 : a2;
     atomic_fetch_add (&total, 1);
     int found = -1, n = atomic_load (&siteCount);
     for (int i = 0; i < n && found < 0; ++i)
-        if (sites[i].depth == depth && memcmp (sites[i].frames, mine, sizeof (void*) * (size_t) depth) == 0) found = i;
+        if (sites[i].depth == depth && sites[i].size == size && memcmp (sites[i].frames, mine, sizeof (void*) * (size_t) depth) == 0) found = i;
     if (found < 0 && n < MAX_SITES)
     {
-        found = n; memcpy (sites[n].frames, mine, sizeof (void*) * (size_t) depth); sites[n].depth = depth;
+        found = n; memcpy (sites[n].frames, mine, sizeof (void*) * (size_t) depth); sites[n].depth = depth; sites[n].size = size;
         atomic_store (&siteCount, n + 1);
     }
     if (found >= 0) atomic_fetch_add (&sites[found].count, 1);
@@ -86,7 +92,7 @@ static void* writer (void* unused)
         fprintf (f, "total %ld\naudio threads seen %ld\nsites %d\n", atomic_load (&total), atomic_load (&threadsSeen), atomic_load (&siteCount));
         for (int i = 0; i < atomic_load (&siteCount); ++i)
         {
-            fprintf (f, "site %d count %ld\n", i, atomic_load (&sites[i].count));
+            fprintf (f, "site %d count %ld bytes %lu\n", i, atomic_load (&sites[i].count), (unsigned long) sites[i].size);
             for (int d = 0; d < sites[i].depth; ++d)
             {
                 Dl_info info; const char* name = "?"; const char* image = "";
