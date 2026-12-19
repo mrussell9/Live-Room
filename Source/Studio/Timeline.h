@@ -183,6 +183,13 @@ struct TrackState   // lives as long as the track does, across snapshots
 
     // the audio thread's own
     float gate = 1.0f;             // fades an armed track out while it is being recorded over
+    float clipGate = 1.0f;         // a track with an input of its own: that fade on its clips alone, before its effects, so the input is heard through the take
+    float monitorGain = 0.0f;      // how much of its input is heard now, 0..1: moved by time, StudioMix::monitorSeconds for the whole way
+    int heardL = -1, heardR = -1;  // the StudioMix channels being heard; another input is taken from the plan only at rest at nothing
+    bool met = false;              // the audio thread has played this track before
+    int sinceHeard = 1 << 30;      // samples since its input was last in what its effects were given,
+    int owed = 0;                  // and how long they hold it: the most their delay was while it was heard (the inputs' hold waits for it)
+    uint32 chunk = 0;              // the chunk it was last played in (StudioMix::chunkNow)
     float gainL = 1.0f, gainR = 1.0f;
     bool primed = false;
     bool ringing = false;          // its effects may still be sounding (a reverb, a delay): they are run on after the timeline stops
@@ -230,6 +237,15 @@ struct TrackPlan
         notes its plugin is holding only when it changed them, not when a level was moved somewhere in the song.
     */
     uint64 notesMark = 0;
+
+    /** A track of no one with an input of its own (docs/track-inputs-plan.md): the StudioMix channels it comes in on
+        (-1: none; inR -1 with an inL: one input, heard on both sides) and whether it is heard in this snapshot
+        (the rule is the message thread's: Studio::Impl::rebuild). Checked against this device on the message thread
+        and again against the block's own channels on the audio thread. What a take records of it is NOT read from
+        here (docs/realtime-rules.md 3.6): the recording taps hang from the node, StudioMix::inputTaps.
+    */
+    int inL = -1, inR = -1;
+    bool monitor = false;
     std::shared_ptr<TrackState> state;
 };
 
@@ -456,11 +472,80 @@ private:
 //==============================================================================
 /** Plays the audio tracks, wet and dry alike: straight into the main mix, and into the Studio's slot of the
     monitor mixer. (A dry track is the bare input as it was recorded: nothing is put on it but its own effects.)
+
+    It is also where a track of no one gets its own input (docs/track-inputs-plan.md): every input of the interface
+    (the first `mostDeviceInputs`) and of the second device arrives here on a channel of its own, wired once by
+    Engine::wireStudioInputs when the device starts. A track's input is metered, recorded (inputTaps) and, while it is
+    heard, added to the track's sound BEFORE its effects, so the track's effects, level, pan, bus and the Song master
+    act on the live input as on its clips. Channels 0 and 1 are also this node's outputs; channels from 2 on are the
+    graph's own buffers, shared with whoever else reads those inputs: they are read and NEVER written.
 */
 class StudioMix final : public AudioProcessor
 {
 public:
     explicit StudioMix (Timeline&);
+
+    //==========================================================================
+    // INTERFACE INPUTS
+    static constexpr int mostDeviceInputs = 32, mostSecondInputs = 8;
+    static constexpr int inputChannels = mostDeviceInputs + mostSecondInputs;   // (the second device's from mostDeviceInputs)
+    static constexpr double monitorSeconds = 0.01;   // an input fading in or out of what is heard, and the most a heard input's level moves by, in this time
+
+    /** Recording taps for tracks' inputs: the samples as they come in, before anything of the track's. A tap is not
+        in the snapshot: once attached it takes its channels in every block until it is detached, whatever is done to
+        the song meanwhile (docs/realtime-rules.md 3.6). Message thread: attach (its channels are stored before its
+        sink is published), detach, then Timeline::waitForAudioThread before the sinks are freed (section 4).
+        A channel this block does not have is recorded as silence, so the file keeps its time.
+    */
+    struct InputTap
+    {
+        std::atomic<CaptureSink*> sink { nullptr };
+        std::atomic<int> left { -1 }, right { -1 };   // StudioMix channels; right -1: one channel
+    };
+
+    static constexpr int mostInputTaps = 64;
+    bool attachInputTap (CaptureSink&, int left, int right);   // false: every tap is in use
+    void detachInputTaps();
+    int inputTapsInUse() const                             { return tapsInUse.load (std::memory_order_acquire); }
+
+    /** Blocks of a heard input that were silenced because one of its track's effects was passed over (its lock held,
+        suspended, a block too large): the inputs' hold should have been there first, so 0 is expected. For a test
+        copy's state. Audio thread adds, message thread reads and clears. */
+    std::atomic<int> heardInputsCut { 0 };
+
+    /** The input meters: the largest sample of a channel since it was last read, as it comes in (a made-up signal is
+        metered as the input it stands for). Only the channels of the mask are looked at; with none, nothing is run.
+        One reader: Studio::Impl::inputPeakNow, on the message thread (docs/realtime-rules.md 3.1).
+    */
+    void setMeteredInputs (uint64 channels)                { meteredInputs.store (channels, std::memory_order_relaxed); }
+    float readInputPeak (int channel)                      { return isPositiveAndBelow (channel, inputChannels) ? inputPeaks[(size_t) channel].exchange (0.0f, std::memory_order_relaxed) : 0.0f; }
+
+    /** The inputs' hold: while the effects a heard input passes through are changed (Studio::Impl::holdInputs), every
+        heard input is faded to nothing over monitorSeconds, kept at nothing, and faded in again when it is let go:
+        the change is not heard as a jump from one sound to another. The numbered handshake of the chain's hold
+        (GainProcessor::holdChainNow, docs/realtime-rules.md 3.9): the audio thread reads the number first and "open
+        or closed" second, and stores the number once it saw "closed" and no input is heard any more.
+        Message thread: these four. Clips are not touched by it.
+    */
+    void holdInputsNow()              { inputsOpen.store (0, std::memory_order_release); inputHoldSerial.fetch_add (1); }
+    void letInputsGoNow()             { inputsOpen.store (1, std::memory_order_release); }
+    bool inputsAreHeld() const        { return inputsOpen.load (std::memory_order_acquire) == 0; }
+    bool inputsAreSilent() const      { return inputsSilentSerial.load (std::memory_order_acquire) == inputHoldSerial.load (std::memory_order_acquire); }
+
+    /** Test aid, for a copy of the app run with LIVEROOM_DATA_DIR (`studio do=inputSignal`, the only code that sets
+        one): a made-up signal in place of an interface input, as MemberFeed::test is in place of a player's. Impulses
+        stand at the same timeline positions as a player's with the same period and delay. In the installed app none
+        is ever on, and it costs one relaxed load a block (docs/realtime-rules.md 3.1, a test-only tap).
+    */
+    static constexpr int mostTestInputs = 8;
+    struct TestInput
+    {
+        std::atomic<int> channel { -1 };   // the StudioMix channel it stands in for; -1: not in use
+        TestSignal signal;
+        double phase = 0.0;                // the audio thread's own
+    };
+    TestInput testInputs[mostTestInputs];
+    std::atomic<int> testInputsOn { 0 };   // how many are in use (message thread counts)
 
     const String getName() const override                 { return "Studio"; }
     void prepareToPlay (double, int blockSize) override;
@@ -481,12 +566,31 @@ public:
 
 private:
     Timeline& timeline;
-    bool renderTrack (const TrackPlan&, const Timeline::Block&, int numSamples, const float* inL, const float* inR, float gateMove);
+    void mix (AudioBuffer<float>&);
+    bool takeInputs (AudioBuffer<float>&, const Timeline::Block&, int numSamples, bool wanted);
+    bool renderTrack (const TrackPlan&, const Timeline::Block&, int numSamples, const float* inL, const float* inR, float gateMove,
+                      const float* const* inputs);
     AudioBuffer<float> scratch;   // 0-1: one track; 2-3: one clip
     AudioBuffer<float> busScratch;   // two channels for each bus slot, then two for the master: what plays into them in this block
     AudioBuffer<float> effectScratch;   // what an effect plugin is given: as many channels as it asks for, up to these
+    AudioBuffer<float> inputScratch;    // 0-1: inputs 1 and 2 as they came in (their channels are the outputs too); 2: silence; then one for each test input
     MidiBuffer noMidi;
     static constexpr int mostEffectChannels = 16;
+
+    InputTap inputTaps[mostInputTaps];
+    std::atomic<int> tapsInUse { 0 };              // taps [0, tapsInUse) are looked at
+    std::atomic<uint64> meteredInputs { 0 };
+    std::atomic<float> inputPeaks[inputChannels] {};   // audio thread: load, compare, store; message thread: exchange
+    std::atomic<int> inputsOpen { 1 };             // 1 or 0: holdInputsNow, letInputsGoNow
+    std::atomic<uint32> inputHoldSerial { 1 };     // message thread: the number of the latest hold
+    std::atomic<uint32> inputsSilentSerial { 0 };  // audio thread: the hold after whose fade nothing is heard (never the number of a hold not yet taken)
+
+    // the audio thread's own, for the block being made
+    const float* inputNow[inputChannels] {};       // each channel's samples in this block, or null: not there
+    bool openNow = true;                           // the hold, as read at the top of this block
+    bool anyInputHeard = false;                    // some track's input is still in what is heard
+    uint32 chunkNow = 0;                           // counts the chunks made (mix)
+    float monitorStep = 1.0f / 480.0f;             // one sample's share of monitorSeconds
 
 public:
     static constexpr int mostBuses = 16;

@@ -159,6 +159,13 @@ String trackInputSharedWith (int trackId) const;                // "Yash's elect
 float  trackInputLevel (int trackId) const;                     // 0..1 peak since last asked, before the effects
 ```
 
+**Step 3 as built (audio-engine, 2026-12-19).** `docs/architecture.md` section 7, "A track's own input", is the description. Where it differs from the sections above:
+- The recording taps are on the node (`StudioMix::inputTaps`, attached by `Impl::record`), not `TrackState::inputSink`: `docs/realtime-rules.md` 3.6 forbids anything that decides what a tap writes from being read from the snapshot. The meters are per input channel on the node too (`inputPeaks`), which is what `inputLevel` (section 12, answer 3) needs anyway.
+- Risk 8.4 was not left to be heard and judged: the inputs' hold is built (`holdInputs`), and an effect passed over silences that block of a heard track.
+- More calls than listed, for step 5: `armTrack (trackId, armed)` (R on a track of no one), `addAudioTrack (name, left = firstFree, right)` (the new track of answer 4, one undo step), `firstFreeInput()` (the first input no player in use plays; inputs other tracks have are not counted), `trackInputHeard (trackId)`, `inputLevel (input)`, `inputClipped (input)` with `clearInputClips()` (a Clip latch), `trackInputDelay (trackId)` (2.3's figure, in samples). The levels are read by one timer and kept: any number of views may ask (the architect's condition for drawing a meter, `docs/realtime-rules.md` 3.12).
+- `recordTake` with nothing armed and nobody in the band says "Nothing to record yet: add a track (+ Track) or add the band on the Stage." (T1's words), or, when a track could be armed, "Nothing to record yet: turn on a track's red button, or add the band on the Stage." (not in the design: for the ux-designer to settle).
+- No screen was changed: `StudioView::addTrack` and the header's R still do what they did. Step 5 moves them to `addAudioTrack`, `armTrack` and `canRecord`.
+
 Deploying the result is the owner's yes, as always.
 
 ## 12. Open questions for the owner

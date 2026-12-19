@@ -741,6 +741,14 @@ public:
     static constexpr int studioChannelId = -2;        // its "member id" in a monitor mix's send levels
     AudioProcessorGraph& audioGraph()    { return graph; }
     MasterProcessor& masterStage()       { return *static_cast<MasterProcessor*> (master->getProcessor()); }
+    /** The node that plays the Studio's tracks, and the interface's inputs as its channels (docs/track-inputs-plan.md
+        2.1): input n of the interface on channel n (the first StudioMix::mostDeviceInputs), the second device's
+        after them. Wired once for each device by wireStudioInputs; choosing a track's input changes no wiring.
+        studioChannelOf: the channel an input number (as Member::inputChannel: the second device's from
+        secondInputBase) arrives on now, or -1 if this device does not have it. Message thread. */
+    studio::StudioMix& studioMixer();
+    int studioChannelOf (int input) const;
+    bool mainMixIsWired() const;         // the Main mix has its way to the interface's outputs (with nobody in the band too). For the tests' state
     /** Called just before a member's plugin or the member itself is taken out of the graph, a scene is
         recalled or the audio device changes (member id 0 = anything might), so a recording can be finished first.
     */
@@ -1274,6 +1282,7 @@ private:
     AudioProcessorGraph graph;
     AudioProcessorPlayer player;
     AudioProcessorGraph::Node::Ptr audioIn, audioOut, midiIn, master, studioMix;
+    void wireStudioInputs();             // every interface input into studioMix: at the start and whenever the device changes (rewireAll)
     std::unique_ptr<studio::Studio> studioPtr;
     std::unique_ptr<LiveProbe> probe;    // test copies only: measures the audio path (Studio/Probe.h)
     AudioProcessorGraph::Node::Ptr makeFeed (Member&);

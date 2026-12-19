@@ -175,6 +175,48 @@ public:
 
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
 
+    // ---- a track's own input (docs/track-inputs-plan.md): an audio track with no player records an interface input
+    //      of its own and plays it through its own effects, level, pan and bus, as Pro Tools and Logic do. Inputs are
+    //      numbered as Member::inputChannel (from 0; the second device's from Engine::secondInputBase), so
+    //      Engine::inputName names them. Message thread only. Phase 1: audio tracks; a MIDI track of no one is silent.
+    /** Chooses a track's input: one (`left`), a pair (`left`, `right`), or none (-1). One undo step. False, nothing
+        changed: a track with a player, a bus, a folder, a MIDI track; while a take is recorded or an export runs;
+        a number out of range. A number the interface lacks is kept (trackInputProblem says so). An armed track
+        left with nothing it could record is disarmed. */
+    bool setTrackInput (int trackId, int left, int right = -1);
+    /** Hear it: when armed (automatic), always (on), never (off). One undo step. Allowed during a take, like a
+        mute: it changes what is heard, never what is recorded. Left to itself, an input a player in use also plays
+        is not heard here (it is heard through that player): trackInputHeard is the answer as it stands. */
+    bool setTrackMonitor (int trackId, Monitor);
+    /** The one rule behind R, the armed tracks Record take records, and recordTarget: a player's track while its
+        player is in the band (an output pair's while the plugin has that pair); a track of no one while its input
+        is chosen and the interface has it. */
+    bool canRecord (const ValueTree& track) const;
+    /** R on a track of no one (a player's tracks are armed together: armMember). Not an edit. False: during a
+        take, a track with a player, or arming one that cannot be recorded. */
+    bool armTrack (int trackId, bool armed);
+    /** A new audio track of no one, in one undo step, and its id (0: refused, during a take or an export). With
+        `firstFree` it is on the first interface input no player in use plays and is armed, so Record take records it
+        at once and it is heard (Hear it left to itself); with every input taken it has no input and is not armed.
+        Otherwise on the input or pair given (-1: none, a track for files), armed if it can be recorded. An empty
+        name: "Audio 1", the first number no track has. */
+    static constexpr int firstFree = -2;
+    int addAudioTrack (const String& name = {}, int left = firstFree, int right = -1);
+    int firstFreeInput() const;                                  // what addAudioTrack would take now, or -1
+    String trackInputProblem (int trackId) const;                // "", "No input chosen", "Input 9 is not on this interface" (a pair: "Input 9 and Input 10 are..."; the second device's: "... is not connected")
+    String trackInputSharedWith (int trackId) const;             // the players in use who play its input: "Yash's electric", or empty
+    bool trackInputHeard (int trackId) const;                    // its input is in what is heard now (the rule of setTrackMonitor)
+    float trackInputLevel (int trackId) const;                   // 0..1, the loudest sample that came in over the last reading (about 50 ms), before the effects
+    /** The same for any interface input, for a meter at each socket. Asking switches every input's meter on, and
+        they go off two seconds after the last asking (a track's own inputs are metered for as long as the song has
+        them). One timer reads them all from the audio thread; any number of views may ask, as often as they like,
+        and each is given the same figure. inputClipped: the input has reached full scale since clearInputClips
+        (a latch, for a Clip light a click puts out). */
+    float inputLevel (int input) const;
+    bool inputClipped (int input) const;
+    void clearInputClips();
+    int trackInputDelay (int trackId) const;                     // how late its input is heard through its effects, its bus's and the Song master's, in samples (0: none). A take is not late.
+
     /** One take heard alone (Option-click a take lane): this track is heard as if it were soloed, whatever its mute,
         playing these clips (one take's pieces, muted or not) in place of what it plays. Not an edit, not saved,
         nothing to undo: it reaches the audio thread as a new snapshot. It ends with endAudition(), at Stop, at any

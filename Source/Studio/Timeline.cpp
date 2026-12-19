@@ -1191,23 +1191,158 @@ void Timeline::run()
 
 //==============================================================================
 StudioMix::StudioMix (Timeline& t)
-    : AudioProcessor (BusesProperties().withOutput ("Out", AudioChannelSet::stereo())),
+    : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::discreteChannels (inputChannels), true)
+                                       .withOutput ("Out", AudioChannelSet::stereo())),
       timeline (t)
 {
 }
 
-void StudioMix::prepareToPlay (double, int blockSize)
+void StudioMix::prepareToPlay (double rate, int blockSize)
 {
     scratch.setSize (4, jmax (8192, blockSize));
     effectScratch.setSize (mostEffectChannels, jmax (8192, blockSize));
     busScratch.setSize ((mostBuses + 1) * 2, jmax (8192, blockSize));
+    inputScratch.setSize (3 + mostTestInputs, jmax (8192, blockSize));
+    inputScratch.clear();   // (channel 2 is the silence a tap is given for a channel that is not there: never written)
     noMidi.ensureSize (256);
+    monitorStep = (float) (1.0 / jmax (1.0, rate * monitorSeconds));
 }
 
-/*  One track (or bus) into scratch 0-1: its clips, what was played into it (a bus), its effects, its volume and pan.
+bool StudioMix::attachInputTap (CaptureSink& sink, int left, int right)
+{
+    for (int i = 0; i < mostInputTaps; ++i)
+        if (auto& tap = inputTaps[i]; tap.sink.load (std::memory_order_acquire) == nullptr)
+        {
+            tap.left.store (left, std::memory_order_relaxed);     // (its channels first: the audio thread reads them only
+            tap.right.store (right, std::memory_order_relaxed);   //  after it has seen the sink)
+            tap.sink.store (&sink, std::memory_order_release);
+            tapsInUse.store (jmax (i + 1, tapsInUse.load (std::memory_order_relaxed)), std::memory_order_release);
+            return true;
+        }
+
+    return false;
+}
+
+void StudioMix::detachInputTaps()
+{
+    for (auto& tap : inputTaps)
+        tap.sink.store (nullptr, std::memory_order_release);
+
+    tapsInUse.store (0, std::memory_order_release);
+}
+
+/*  The interface's inputs for this block, before anything is played: where each channel's samples are (inputNow),
+    a test copy's made-up signals in their place, the meters and the recording taps. It runs before the two outputs
+    are cleared, because channels 0 and 1 are inputs 1 and 2 on the way in; with `wanted` (a track may hear its
+    input in this block) those two are then kept in a buffer of our own. Returns whether inputNow may be used by
+    the tracks. Nothing is read, heard or captured while a file is rendered (Block::offline).
+
+    Nothing here writes to the block's channels: from channel 2 on they are the graph's own buffers, which the
+    players' feeds read too.
+*/
+bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b, int n, bool wanted)
+{
+    const auto taps = jmin (mostInputTaps, tapsInUse.load (std::memory_order_acquire));
+    const auto metered = meteredInputs.load (std::memory_order_relaxed);
+
+    if (b.offline || n <= 0 || ! (wanted || taps > 0 || metered != 0))
+        return false;
+
+    const auto channels = buffer.getNumChannels();
+    const auto fits = n <= inputScratch.getNumSamples();   // (a block larger than was made ready for: nothing is allocated here)
+
+    for (int ch = 0; ch < inputChannels; ++ch)
+        inputNow[ch] = ch < channels ? buffer.getReadPointer (ch) : nullptr;
+
+    if (fits && testInputsOn.load (std::memory_order_relaxed) > 0)
+        for (int i = 0; i < mostTestInputs; ++i)
+        {
+            auto& test = testInputs[i];
+            const auto channel = test.channel.load (std::memory_order_relaxed);
+            const auto mode = test.signal.mode.load (std::memory_order_relaxed);
+
+            if (! isPositiveAndBelow (channel, inputChannels) || mode == TestSignal::off)
+                continue;
+
+            auto* made = inputScratch.getWritePointer (3 + i);
+            FloatVectorOperations::clear (made, n);
+            const auto level = test.signal.level.load();
+
+            if (mode == TestSignal::impulses && b.rolling)   // (as MemberFeed's: the same samples for the same period and delay)
+            {
+                const auto period = jmax ((int64) 1, test.signal.period.load());
+                const auto first = b.pos - test.signal.delay.load();
+
+                for (auto t = ((first + period - 1) / period) * period; t < first + n; t += period)
+                    if (t >= first && t >= 0)
+                        made[(int) (t - first)] = level;
+            }
+            else if (mode == TestSignal::sine)
+            {
+                const auto step = MathConstants<double>::twoPi * (double) test.signal.frequency.load() / getSampleRate();
+
+                for (int k = 0; k < n; ++k, test.phase += step)
+                    made[k] = level * (float) std::sin (test.phase);
+
+                test.phase = std::fmod (test.phase, MathConstants<double>::twoPi);
+            }
+
+            inputNow[channel] = made;
+        }
+
+    if (metered != 0)
+        for (int ch = 0; ch < inputChannels; ++ch)
+            if (const auto* in = inputNow[ch]; in != nullptr && ((metered >> ch) & 1) != 0)
+            {
+                const auto range = FloatVectorOperations::findMinAndMax (in, n);
+                const auto loudest = jmax (-range.getStart(), range.getEnd());
+
+                if (loudest > inputPeaks[(size_t) ch].load (std::memory_order_relaxed))
+                    inputPeaks[(size_t) ch].store (loudest, std::memory_order_relaxed);
+            }
+
+    // The recording taps: every block, whatever the snapshot holds (docs/realtime-rules.md 3.6).
+    for (int i = 0; i < taps; ++i)
+        if (auto* sink = inputTaps[i].sink.load (std::memory_order_acquire))
+        {
+            const auto left = inputTaps[i].left.load (std::memory_order_relaxed);
+            const auto right = inputTaps[i].right.load (std::memory_order_relaxed);
+            const auto* silence = fits ? inputScratch.getReadPointer (2) : nullptr;
+            const auto at = [this, silence] (int channel)
+            {
+                const auto* in = isPositiveAndBelow (channel, inputChannels) ? inputNow[channel] : nullptr;
+                return in != nullptr ? in : silence;   // (a channel that is not there is silence: the file keeps its time)
+            };
+            const float* both[2] = { at (left), right >= 0 ? at (right) : nullptr };
+
+            if (both[0] != nullptr && (right < 0 || both[1] != nullptr))
+                sink->push (both, right >= 0 ? 2 : 1, n);
+        }
+
+    // Inputs 1 and 2 arrive on the channels this node plays out of: what a track is to hear of them is kept.
+    for (int ch = 0; ch < 2; ++ch)
+        if (ch < channels && inputNow[ch] == buffer.getReadPointer (ch))
+        {
+            if (wanted && fits)
+            {
+                FloatVectorOperations::copy (inputScratch.getWritePointer (ch), inputNow[ch], n);
+                inputNow[ch] = inputScratch.getReadPointer (ch);
+            }
+            else
+            {
+                inputNow[ch] = nullptr;
+            }
+        }
+
+    return wanted && fits;
+}
+
+/*  One track (or bus) into scratch 0-1: its clips, what was played into it (a bus), its own input while that is
+    heard (`inputs`: the block's input channels, or none), its effects, its volume and pan.
     Returns false if it gives nothing in this block.
 */
-bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, int n, const float* inL, const float* inR, float gateMove)
+bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, int n, const float* inL, const float* inR, float gateMove,
+                             const float* const* inputs)
 {
     auto* left = scratch.getWritePointer (0);
     auto* right = scratch.getWritePointer (1);
@@ -1215,10 +1350,85 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
     const auto hasEffects = ! track.effects.empty();
     const auto fed = inL != nullptr && inR != nullptr;   // a bus that something played into in this block
 
+    // The track's own input (docs/track-inputs-plan.md 2.1, 2.2): which channels are heard, and how much of them at
+    // each end of this block. The way between nothing and all of it takes monitorSeconds, counted in samples, so
+    // it is as long however the block was cut. Another input is taken up only once the one before is heard no more.
+    const float* liveL = nullptr;
+    const float* liveR = nullptr;
+    auto liveFrom = 0.0f, liveTo = 0.0f;
+
+    // (A track that was not played in the chunk before this one, taken away and brought back by an undo, say,
+    //  begins with its input at nothing whatever it was left at.)
+    if (st.chunk != chunkNow - 1)
+        st.monitorGain = 0.0f;
+
+    st.chunk = chunkNow;
+
+    if (inputs == nullptr)   // (a file being rendered, or nothing to hear anywhere)
+    {
+        st.monitorGain = 0.0f;
+        st.heardL = st.heardR = -1;
+    }
+    else if (track.inL >= 0 || st.monitorGain > 0.0f)
+    {
+        if (st.monitorGain <= 0.0f)
+        {
+            st.heardL = track.inL;
+            st.heardR = track.inR;
+        }
+
+        const auto at = [inputs] (int channel) { return isPositiveAndBelow (channel, inputChannels) ? inputs[channel] : nullptr; };
+        liveL = at (st.heardL);
+        liveR = st.heardR >= 0 ? at (st.heardR) : liveL;   // (one input: both sides)
+
+        if (liveL == nullptr || liveR == nullptr)   // not among this block's channels: the device changed under the snapshot
+        {
+            liveL = liveR = nullptr;
+            st.monitorGain = 0.0f;
+        }
+        else
+        {
+            const auto wanted = track.monitor && openNow && st.heardL == track.inL && st.heardR == track.inR;
+            liveFrom = st.monitorGain;
+            liveTo = st.monitorGain = towards (liveFrom, wanted ? 1.0f : 0.0f, (float) n * monitorStep);
+
+            // For the inputs' hold an input is heard until what its effects still hold of it has come out too:
+            // an effect that delays its sound gives the end of the fade that much later.
+            // (`latency` is written by the message thread as it makes the next snapshot, before that is handed over:
+            //  the most it was while the input was heard is what the effects in use may still hold.)
+            if (liveFrom > 0.0f || liveTo > 0.0f)
+            {
+                const auto late = jmax (0, st.latency.load (std::memory_order_relaxed));
+                st.owed = liveFrom > 0.0f ? jmax (st.owed, late) : late;
+                st.sinceHeard = 0;
+            }
+            else
+            {
+                st.sinceHeard = jmin (1 << 30, st.sinceHeard + n);
+            }
+
+            anyInputHeard = anyInputHeard || liveTo > 0.0f || st.sinceHeard < st.owed;
+        }
+    }
+
+    const auto live = liveL != nullptr && (liveFrom > 0.0f || liveTo > 0.0f);   // its input is in this block's sound
+    const auto ownInput = track.inL >= 0 || live;
+
+    // Its gate is set where mute and solo want it, not moved there, when the track is first seen and whenever nothing
+    // of it is sounding as the block begins: a gate left open from the last time it played would let a muted
+    // track's input through for the moment it takes to close.
+    const auto idle = ! b.rolling && liveFrom <= 0.0f && ! (st.ringing && hasEffects);
+
+    if (ownInput && (! st.met || idle))
+        st.gate = track.audible ? 1.0f : 0.0f;
+
+    st.met = true;
+
     if (! b.rolling)
     {
-        // Stopped: nothing plays, except what effects are still sounding (a reverb's tail, a delay's echoes).
-        if (! ((st.ringing && hasEffects) || fed))
+        // Stopped: nothing plays, except what effects are still sounding (a reverb's tail, a delay's echoes),
+        // and a track's own input, which is heard stopped or rolling.
+        if (! ((st.ringing && hasEffects) || fed || live))
         {
             st.ringing = false;
             return false;
@@ -1228,9 +1438,31 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
         FloatVectorOperations::clear (right, n);
     }
 
-    const auto heard = track.audible && ! silencedByRecording (track, b);
+    // Effects deliver the sound late by their own delay (and those of the bus and the master it passes
+    // through after), so the clips are read that much ahead: what comes out at the end is in time.
+    const auto ahead = b.rolling ? (int64) jmax (0, st.latency.load (std::memory_order_relaxed)) : (int64) 0;
+
+    // An armed track is silent while it is recorded over. On a track with an input of its own that is for its clips
+    // alone, and before its effects (clipGate): the input goes on being heard through the take. Its gate, after the
+    // effects, is then mute and solo only, and moves while the timeline is stopped too.
+    const auto over = silencedByRecording (track, b);
+    auto clipFrom = 1.0f, clipTo = 1.0f;
+
+    if (ownInput && b.rolling)
+    {
+        const auto at = b.pos + ahead;   // (the place the clips are read from)
+        const auto clipsOver = (track.armed || (track.inBandFolder && b.bandPass)) && b.recordPass && at >= b.muteFrom && at < b.muteTo;
+
+        if (b.flush || ! st.primed)   // (a start or a jump: the timeline's own fade covers it)
+            st.clipGate = clipsOver ? 0.0f : 1.0f;
+
+        clipFrom = st.clipGate;
+        clipTo = st.clipGate = towards (clipFrom, clipsOver ? 0.0f : 1.0f, gateMove);
+    }
+
+    const auto heard = track.audible && (ownInput || ! over);
     const auto gateStart = st.gate;
-    const auto gateEnd = b.rolling ? towards (gateStart, heard ? 1.0f : 0.0f, gateMove) : gateStart;
+    const auto gateEnd = (b.rolling || ownInput) ? towards (gateStart, heard ? 1.0f : 0.0f, gateMove) : gateStart;
     st.gate = gateEnd;
 
     if (gateStart == 0.0f && gateEnd == 0.0f)
@@ -1242,24 +1474,25 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
 
     // The fade every timeline sound is given at a start, a stop or a jump goes on what effects are fed, not on
     // what they give: a tail then rings through a stop instead of being cut by it. (What a bus is fed has had it.)
-    const auto fadeFirst = hasEffects || track.bus;
+    // On a track with an input of its own it goes on the clips too, so that it never touches the input.
+    const auto fadeFirst = hasEffects || track.bus || ownInput;
 
     if (b.rolling)
     {
-        // Effects deliver the sound late by their own delay (and those of the bus and the master it passes
-        // through after), so the clips are read that much ahead: what comes out at the end is in time.
-        const auto ahead = (int64) jmax (0, st.latency.load (std::memory_order_relaxed));
-
         if (! renderClips (track, b.pos + ahead, n, left, right, scratch.getWritePointer (2), scratch.getWritePointer (3)))
             timeline.underruns.fetch_add (1, std::memory_order_relaxed);
 
         if (fadeFirst)
+        {
+            const auto clipStep = (clipTo - clipFrom) / (float) n;
+
             for (int i = 0; i < n; ++i)
             {
-                const auto fade = b.fade + (float) i * b.fadeStep;
+                const auto fade = (b.fade + (float) i * b.fadeStep) * (clipFrom + (float) i * clipStep);   // (the second is exactly 1 on any other track)
                 left[i] *= fade;
                 right[i] *= fade;
             }
+        }
     }
 
     if (fed)
@@ -1268,7 +1501,19 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
         FloatVectorOperations::add (right, inR, n);
     }
 
-    if (hasEffects && (b.rolling || fed))
+    if (live)   // the input as it comes in, before the effects
+    {
+        const auto step = (liveTo - liveFrom) / (float) n;
+
+        for (int i = 0; i < n; ++i)
+        {
+            const auto gain = liveFrom + (float) i * step;
+            left[i] += liveL[i] * gain;
+            right[i] += liveR[i] * gain;
+        }
+    }
+
+    if (hasEffects && (b.rolling || fed || live))
     {
         st.ringing = true;
         st.quietFor = st.rungFor = 0;
@@ -1276,17 +1521,28 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
 
     // The track's effects, in order, before its volume: each plugin is handed the track's sound in a buffer
     // of the shape it asks for (a mono plugin gets both sides summed, and its one output goes to both).
+    auto passedOver = false;
+
     for (const auto& effect : track.effects)
     {
         auto& plugin = *effect.plugin;
 
-        if (n > effect.blockSize || effect.channels > mostEffectChannels || n > effectScratch.getNumSamples())
+        if (effect.channels > mostEffectChannels)   // (never run: not part of the track's sound at all)
             continue;
+
+        if (n > effect.blockSize || n > effectScratch.getNumSamples())
+        {
+            passedOver = true;
+            continue;
+        }
 
         const ScopedTryLock lock (plugin.getCallbackLock());   // (held while it is being set up again: it is passed over)
 
         if (! lock.isLocked() || plugin.isSuspended())
+        {
+            passedOver = true;
             continue;
+        }
 
         AudioBuffer<float> io (effectScratch.getArrayOfWritePointers(), effect.channels, n);
         io.clear();
@@ -1310,6 +1566,17 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
         FloatVectorOperations::copy (right, io.getReadPointer (effect.outs == 1 ? 0 : 1), n);
     }
 
+    // An effect passed over is a blip on a recording. On an input being played it would be the bare input in place
+    // of the effect's sound for as long as the effect is busy, and back: this block is silence instead, and the
+    // input comes back by its own fade once every effect is run again (docs/track-inputs-plan.md 8.4).
+    if (passedOver && live)
+    {
+        FloatVectorOperations::clear (left, n);
+        FloatVectorOperations::clear (right, n);
+        st.monitorGain = 0.0f;
+        heardInputsCut.fetch_add (1, std::memory_order_relaxed);   // (counted: the inputs' hold should have been there first)
+    }
+
     // The track's own volume and pan, and nothing else. (What was recorded was taken before the player's volume
     // and pan in the main mix; a wet track is given those as its own when it is recorded, on the message thread,
     // and does not follow the live mix afterwards. A MIDI track still does: it plays through the player's own
@@ -1326,16 +1593,38 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
             st.primed = true;
         }
 
-        endL = st.gainL;   // (a tail keeps the volume and pan the track had when the timeline stopped)
-        endR = st.gainR;
+        if (! live)   // (a tail keeps the volume and pan the track had when the timeline stopped; an input being heard follows its fader)
+        {
+            endL = st.gainL;
+            endR = st.gainR;
+        }
     }
-    else if (! st.primed || b.flush)
+    else if (! st.primed || (b.flush && ! live))
     {
         sideGains (track, b.pos, st.gainL, st.gainR);
         st.primed = true;
     }
 
-    const auto stepL = (endL - st.gainL) / (float) n, stepR = (endR - st.gainR) / (float) n;
+    auto stepL = (endL - st.gainL) / (float) n, stepR = (endR - st.gainR) / (float) n;
+
+    if (live)
+    {
+        // Under an input being played a level never moves faster than monitorSeconds for the whole of unity,
+        // however short this block was cut: what is left of the way is gone in the blocks that follow.
+        // (docs/realtime-rules.md section 6: any other track's level is ramped across one chunk.)
+        if (std::abs (stepL) > monitorStep)
+        {
+            stepL = stepL > 0.0f ? monitorStep : -monitorStep;
+            endL = st.gainL + stepL * (float) n;
+        }
+
+        if (std::abs (stepR) > monitorStep)
+        {
+            stepR = stepR > 0.0f ? monitorStep : -monitorStep;
+            endR = st.gainR + stepR * (float) n;
+        }
+    }
+
     const auto gateStep = (gateEnd - gateStart) / (float) n;
     auto loudest = 0.0f;
 
@@ -1374,29 +1663,58 @@ bool StudioMix::renderTrack (const TrackPlan& track, const Timeline::Block& b, i
 void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 {
     const Timeline::Stopwatch watch (timeline);
+
+    // The inputs' hold: its number first, "open or closed" second (docs/realtime-rules.md 3.9), and the number is
+    // stored back only by a block that saw it closed and leaves no input in what is heard.
+    const auto holdNumber = inputHoldSerial.load (std::memory_order_acquire);
+    openNow = inputsOpen.load (std::memory_order_acquire) != 0;
+    anyInputHeard = false;
+
+    mix (buffer);
+
+    if (! openNow && ! anyInputHeard)
+        inputsSilentSerial.store (holdNumber, std::memory_order_release);
+}
+
+void StudioMix::mix (AudioBuffer<float>& buffer)
+{
     const auto n = buffer.getNumSamples();
-    buffer.clear();
     const auto& b = timeline.now;
-
-    if (b.snapshot == nullptr || n > scratch.getNumSamples() || buffer.getNumChannels() < 2)
-        return;
-
-    const auto& tracks = b.snapshot->tracks;
+    const auto usable = b.snapshot != nullptr && n <= scratch.getNumSamples() && buffer.getNumChannels() >= 2;
     const TrackPlan* master = nullptr;
-    auto anyBus = false, anyRinging = false;
+    auto anyBus = false, anyRinging = false, anyInput = false;
+    ++chunkNow;
 
-    for (const auto& track : tracks)
+    if (usable)
+        for (const auto& track : b.snapshot->tracks)
+        {
+            anyBus = anyBus || track.slot >= 0;
+            anyRinging = anyRinging || (track.state->ringing && ! track.effects.empty());
+            anyInput = anyInput || (track.inL >= 0 && track.monitor) || track.state->monitorGain > 0.0f;
+
+            if (track.master && master == nullptr)
+                master = &track;
+        }
+
+    // The inputs first: channels 0 and 1 carry inputs 1 and 2 until they are cleared to be this node's outputs.
+    const auto haveInputs = takeInputs (buffer, b, n, usable && anyInput);
+
+    // (Only the two outputs are cleared. Every channel after them is one of the graph's own buffers, an input that
+    //  the players' feeds read as well: nothing may ever be written there.)
+    for (int channel = 0; channel < jmin (2, buffer.getNumChannels()); ++channel)
+        buffer.clear (channel, 0, n);
+
+    if (! usable)
     {
-        anyBus = anyBus || track.slot >= 0;
-        anyRinging = anyRinging || (track.state->ringing && ! track.effects.empty());
-
-        if (track.master && master == nullptr)
-            master = &track;
+        anyInputHeard = b.snapshot != nullptr;   // (a block that could not be played says nothing about the hold)
+        return;
     }
 
-    if (! b.rolling && ! anyRinging)
-        return;   // stopped, and no effect still sounding
+    if (! b.rolling && ! anyRinging && ! haveInputs)
+        return;   // stopped, no effect still sounding, and no track's input to hear
 
+    const auto& tracks = b.snapshot->tracks;
+    const auto* const* inputs = haveInputs ? inputNow : nullptr;
     auto* outL = buffer.getWritePointer (0);
     auto* outR = buffer.getWritePointer (1);
     const auto* left = scratch.getReadPointer (0);
@@ -1439,7 +1757,7 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         if (track.kind == TrackPlan::Kind::midi || track.slot >= 0 || track.master)   // (a midi track plays through its member's plugin: MemberFeed)
             continue;
 
-        if (! renderTrack (track, b, n, nullptr, nullptr, gateMove))
+        if (! renderTrack (track, b, n, nullptr, nullptr, gateMove, inputs))
             continue;
 
         if (isPositiveAndBelow (track.outputSlot, mostBuses))   into (track.outputSlot, 1.0f);
@@ -1454,12 +1772,12 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     for (const auto& track : tracks)
         if (track.slot >= 0 && ! track.master && track.kind != TrackPlan::Kind::midi)
             if (renderTrack (track, b, n, fed[track.slot] ? busScratch.getReadPointer (track.slot * 2) : nullptr,
-                             fed[track.slot] ? busScratch.getReadPointer (track.slot * 2 + 1) : nullptr, gateMove))
+                             fed[track.slot] ? busScratch.getReadPointer (track.slot * 2 + 1) : nullptr, gateMove, nullptr))
                 toMainMix();
 
     // The master last: everything passes through it.
     if (master != nullptr)
-        if (renderTrack (*master, b, n, fed[masterSlot] ? masterL : nullptr, fed[masterSlot] ? masterR : nullptr, gateMove))
+        if (renderTrack (*master, b, n, fed[masterSlot] ? masterL : nullptr, fed[masterSlot] ? masterR : nullptr, gateMove, nullptr))
         {
             FloatVectorOperations::add (outL, left, n);
             FloatVectorOperations::add (outR, right, n);
