@@ -350,6 +350,11 @@ public:
     explicit Processor (Library&);
     ~Processor() override;
 
+    /** Out of the band, though not destroyed yet (Engine::clearPlugin: a plugin that leaves is kept a moment,
+        LeavingPlugins.h): the library no longer counts it in the band's room, lists it among a pedal's users or tells
+        it of changes. Message thread. The destructor does the same. */
+    void left();
+
     //==============================================================================
     // Message thread.
 

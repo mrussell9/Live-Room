@@ -1,5 +1,6 @@
 #include "PluginEditors.h"
 #include "Engine.h"
+#include "PluginTrace.h"
 
 namespace
 {
@@ -13,10 +14,15 @@ struct OwnWindow final : public DocumentWindow
 
         // (the caller has made sure the plugin has no editor anywhere else. hasEditor is not asked first: for a
         //  VST3 JUCE answers it by making a second view of the plugin and throwing it away)
+        const LeavingPlugins::Pause pause;   // (no other plugin is destroyed under this one's editor being made)
+        of = &p;
+        pluginTrace ([&] { return "editor making (own window) of " + tracePtr (of) + " " + p.getName(); });
         AudioProcessorEditor* editor = p.createEditorAndMakeActive();
 
         if (editor == nullptr)
             editor = new GenericAudioProcessorEditor (p);   // a plugin with no window of its own: its parameters as sliders
+
+        pluginTrace ([&] { return "editor made " + tracePtr (editor); });
 
         setContentOwned (editor, true);
         setResizable (editor->isResizable(), false);
@@ -24,7 +30,15 @@ struct OwnWindow final : public DocumentWindow
         setVisible (true);
     }
 
-    ~OwnWindow() override   { clearContentComponent(); }
+    ~OwnWindow() override
+    {
+        const LeavingPlugins::Pause pause;
+        pluginTrace ([&] { return "editor going (own window) " + tracePtr (getContentComponent()) + " of " + tracePtr (of); });
+        clearContentComponent();
+        pluginTrace ([] { return "editor gone"; });
+    }
+
+    const void* of = nullptr;   // (the plugin shown, for the trace: never used)
 
     void closeButtonPressed() override
     {
@@ -47,10 +61,14 @@ struct PluginEditors::ChainWindow final : public DocumentWindow
         setUsingNativeTitleBar (true);
 
         // (the caller has let the Stage's editor go first: one editor to a plugin)
+        const LeavingPlugins::Pause pause;   // (no other plugin is destroyed under this one's editor being made)
+        pluginTrace ([&] { return "editor making (effect's own window) of " + tracePtr (alive.get()) + " " + alive->getName(); });
         AudioProcessorEditor* editor = alive->createEditorAndMakeActive();
 
         if (editor == nullptr)
             editor = new GenericAudioProcessorEditor (*alive);
+
+        pluginTrace ([&] { return "editor made " + tracePtr (editor); });
 
         if (dynamic_cast<GenericAudioProcessorEditor*> (editor) != nullptr)
             editor->setSize (jmax (420, editor->getWidth()), jmax (160, editor->getHeight()));
@@ -61,7 +79,13 @@ struct PluginEditors::ChainWindow final : public DocumentWindow
         setVisible (true);
     }
 
-    ~ChainWindow() override   { clearContentComponent(); }   // (the editor goes first, its plugin after: `alive` is let go last)
+    ~ChainWindow() override   // (the editor goes first, its plugin after: `alive` is let go last)
+    {
+        const LeavingPlugins::Pause pause;
+        pluginTrace ([&] { return "editor going (effect's own window) " + tracePtr (getContentComponent()) + " of " + tracePtr (alive.get()); });
+        clearContentComponent();
+        pluginTrace ([] { return "editor gone"; });
+    }
 
     void closeButtonPressed() override
     {
@@ -190,7 +214,15 @@ AudioProcessorEditor* PluginEditors::takeForStage (Member& m)
 
     const auto id = m.id;
     const AudioProcessorGraph::Node::Ptr holding = m.pluginNode;   // (as in openOwnWindow: the plugin lives until this function ends)
-    auto* editor = p->createEditorAndMakeActive();
+    pluginTrace ([&] { return "editor making (player " + String (m.id) + ") of " + tracePtr (p) + " " + p->getName(); });
+    AudioProcessorEditor* editor = nullptr;
+
+    {
+        const LeavingPlugins::Pause pause;   // (no other plugin is destroyed under this one's editor being made)
+        editor = p->createEditorAndMakeActive();
+    }
+
+    pluginTrace ([&] { return "editor made " + tracePtr (editor); });
 
     if (editor == nullptr)
         return nullptr;
@@ -239,7 +271,15 @@ AudioProcessorEditor* PluginEditors::takeEffect (Key key, const std::shared_ptr<
     // if the effect was released meanwhile (its owner always releases before it lets a plugin go), the editor is
     // deleted here, first, and the plugin goes when this function ends, on the message thread.
     making[key] = false;
-    auto* editor = p.createEditorAndMakeActive();
+    pluginTrace ([&] { return "editor making (effect, kind " + String (key.kind) + " id " + String (key.id) + ") of " + tracePtr (&p) + " " + p.getName(); });
+    AudioProcessorEditor* editor = nullptr;
+
+    {
+        const LeavingPlugins::Pause pause;   // (no other plugin is destroyed under this one's editor being made)
+        editor = p.createEditorAndMakeActive();
+    }
+
+    pluginTrace ([&] { return "editor made " + tracePtr (editor); });
 
     if (editor == nullptr)
         editor = new GenericAudioProcessorEditor (p);   // a plugin with no window of its own: its parameters as sliders
@@ -409,7 +449,14 @@ void PluginEditors::letGo (Key key, bool tellPlace, bool sync)
         if (giveSizeBack && h.resizable && h.editor->getLocalBounds() != h.arrived)
             h.editor->setSize (h.arrived.getWidth(), h.arrived.getHeight());
 
-        delete h.editor.getComponent();
+        pluginTrace ([&] { return "editor going (kind " + String (key.kind) + " id " + String (key.id) + ") " + tracePtr (h.editor.getComponent()) + " of " + tracePtr (h.of); });
+
+        {
+            const LeavingPlugins::Pause pause;   // (nor under its editor being deleted)
+            delete h.editor.getComponent();
+        }
+
+        pluginTrace ([] { return "editor gone"; });
     }
 
     if (sync && key.kind == memberKind)   // (Superior Drummer's editor-side settings: a member's plugin only)

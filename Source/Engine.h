@@ -6,6 +6,7 @@
 #include "SecondInput.h"
 #include "PanLaw.h"
 #include "PluginEditors.h"
+#include "LeavingPlugins.h"
 #include "Platform.h"   // (what only the system can say or do: captureNativeView, systemReducesMotion, clickNativeView...)
 
 namespace studio { class Studio; }
@@ -990,6 +991,11 @@ public:
     /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
         pictures, presses or closes one goes through here (PluginEditors.h). */
     PluginEditors editors { *this };
+
+    /** Plugins on their way out, the instruments', their effects' and the Studio's: each is kept a moment and destroyed
+        from the run loop (LeavingPlugins.h). Shared, so that the Studio's effects can find it from wherever their
+        last holder lets go, and find nothing once the engine is gone. */
+    const std::shared_ptr<LeavingPlugins> leaving = std::make_shared<LeavingPlugins>();
     void openEditor (Member&);           // the plugin's own window (editors.openOwnWindow)
     bool capturePicture (Member&);       // grabs the open plugin editor as the member's picture
     void clickEditor (Member&, float xFraction, float yFraction);   // developer aid: clicks in the open plugin window

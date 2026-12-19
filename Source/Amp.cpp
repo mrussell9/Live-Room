@@ -2147,7 +2147,11 @@ Processor::Processor (Library& l)
 Processor::~Processor()
 {
     impl->doublerOn->removeListener (impl.get());
+    left();
+}
 
+void Processor::left()
+{
     if (libraryAlive != nullptr)
         library.gone (*this);
 }

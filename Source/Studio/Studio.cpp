@@ -649,10 +649,14 @@ struct Studio::Impl final : private ValueTree::Listener,
         {
             auto& p = *keptAlive;
             setUsingNativeTitleBar (true);
+            const LeavingPlugins::Pause pause;   // (no other plugin is destroyed under this one's editor being made)
+            pluginTrace ([&] { return "editor making (Studio effect's own window) of " + tracePtr (&p) + " " + p.getName(); });
             AudioProcessorEditor* editor = p.hasEditor() ? p.createEditorIfNeeded() : nullptr;
 
             if (editor == nullptr)
                 editor = new GenericAudioProcessorEditor (p);
+
+            pluginTrace ([&] { return "editor made " + tracePtr (editor); });
 
             setContentOwned (editor, true);
             setResizable (editor->isResizable(), false);
@@ -660,7 +664,13 @@ struct Studio::Impl final : private ValueTree::Listener,
             setVisible (true);
         }
 
-        ~EffectWindow() override   { clearContentComponent(); }
+        ~EffectWindow() override
+        {
+            const LeavingPlugins::Pause pause;
+            pluginTrace ([&] { return "editor going (Studio effect's own window) " + tracePtr (getContentComponent()) + " of " + tracePtr (keptAlive.get()); });
+            clearContentComponent();
+            pluginTrace ([] { return "editor gone"; });
+        }
 
         void closeButtonPressed() override
         {
@@ -684,17 +694,25 @@ struct Studio::Impl final : private ValueTree::Listener,
         std::unique_ptr<DocumentWindow> window;        // (declared last: it goes before the plugin it shows)
     };
 
-    /** A plugin is deleted on the message thread, whichever thread lets go of it last (an old snapshot is let
-        go of by the timeline's own thread).
-    */
-    static std::shared_ptr<AudioPluginInstance> sharedPlugin (std::unique_ptr<AudioPluginInstance> plugin)
+    /*  A plugin the snapshots share. Its last holder may be the loader thread, retiring an old snapshot, or this
+        thread; either way the plugin is handed, on the message thread, to the engine's LeavingPlugins, which keeps it
+        a moment and destroys it from the run loop (LeavingPlugins.h). With the engine gone it is deleted here. */
+    std::shared_ptr<AudioPluginInstance> sharedPlugin (std::unique_ptr<AudioPluginInstance> plugin)
     {
-        return { plugin.release(), [] (AudioPluginInstance* gone)
+        return { plugin.release(), [leaving = std::weak_ptr<LeavingPlugins> (engine.leaving)] (AudioPluginInstance* gone)
                                    {
+                                       auto hand = [leaving, gone]
+                                       {
+                                           std::unique_ptr<AudioPluginInstance> plugin (gone);
+
+                                           if (const auto l = leaving.lock())
+                                               l->keep (std::move (plugin));
+                                       };
+
                                        if (MessageManager::existsAndIsCurrentThread())
-                                           delete gone;
+                                           hand();
                                        else
-                                           MessageManager::callAsync ([gone] { delete gone; });
+                                           MessageManager::callAsync (hand);
                                    } };
     }
 
@@ -756,7 +774,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             const auto loaded = weak.lock();
 
             if (loaded == nullptr)
-                return;   // taken off the track (or another song opened) while it was loading
+            {
+                engine.leaving->keep (std::move (instance));   // taken off the track (or another song opened) while it was loading: not destroyed inside its own creation
+                return;
+            }
 
             loaded->loading = false;
 

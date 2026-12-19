@@ -19,6 +19,7 @@
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
       stats <file.json> [reset]     how long drawing has been taking
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
+      do quit                       the app's own Quit (the windows close, the engine ends in order); no done.txt follows
       do zone <mixer|editor|effects|close> [max]    the lower zone, as X, E, D (Shift: max) and closing do
       do panel <inspector|browser> <on|off>         a side panel
       do browser <tab effects|files | search <words> | select <row> | return | drop <x> <y>>
@@ -506,6 +507,7 @@ private:
             else if (verb == "folder")       a.setFolderOpen ((int) number (2), words[3] != "closed");
             else if (verb == "newfolder")    a.addFolder();
             else if (verb == "close")        view.closeSheet();
+            else if (verb == "quit")         { if (auto* app = JUCEApplication::getInstance()) app->systemRequestedQuit(); }   // as the app's own Quit: the engine ends in order (a signal ends the copy where it stands)
             else if (verb == "selectall")    a.selectAll();
             else if (verb == "deselect")     a.select ({});
             else if (verb == "zoom")         a.setZoom (number (2), 0.0);

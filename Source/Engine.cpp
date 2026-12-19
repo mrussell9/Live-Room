@@ -1011,6 +1011,9 @@ Engine::~Engine()
         dropEffects (*m);
 
     graph.clear();
+    // The plugins that were on their way out are destroyed now. (Seldom the Studio's effects: the timeline's last
+    // snapshot still holds those, and they go with it, after `leaving`, deleted where their deleter finds it gone.)
+    leaving->close();
 }
 
 void Engine::enableMidiInputs()
@@ -1912,7 +1915,10 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
                 auto* member = weak->find (id);
 
                 if (member == nullptr || member->loadSerial != serial)
-                    return;   // removed or re-assigned while loading
+                {
+                    weak->leaving->keep (std::move (instance));   // removed or re-assigned while loading: not destroyed inside its own creation
+                    return;
+                }
 
                 member->loading = false;
 
@@ -2117,7 +2123,7 @@ void Engine::startEffectLoad (Member& m, int effectId, bool byHand)
     fx->loading = true;
     fx->error.clear();
     fx->failure = LoadFailure::none;
-    fx->arrived.reset();
+    leaving->keep (std::move (fx->arrived));
     const auto serial = ++fx->loadSerial;
 
     // (the answer always comes in a later turn of the message thread, never inside this call: JUCE posts it. By
@@ -2156,7 +2162,10 @@ void Engine::effectLoaded (int memberId, int effectId, int serial, std::unique_p
     auto* fx = m != nullptr ? m->effect (effectId) : nullptr;
 
     if (fx == nullptr || fx->loadSerial != serial)
-        return;   // removed, or asked for again, while it loaded (the plugin goes here, on the message thread)
+    {
+        leaving->keep (std::move (instance));   // removed, or asked for again, while it loaded: not destroyed inside its own creation
+        return;
+    }
 
     if (instance == nullptr)
     {
@@ -2238,7 +2247,7 @@ void Engine::wireArrivedEffects()
 void Engine::effectGoing (Member& m, Member::Effect& fx)
 {
     ++fx.loadSerial;   // (a load on its way is no longer this effect's)
-    fx.arrived.reset();
+    leaving->keep (std::move (fx.arrived));
 
     if (fx.node == nullptr)
         return;
@@ -2256,15 +2265,20 @@ void Engine::effectGoing (Member& m, Member::Effect& fx)
         }
 }
 
-/*  Out of the graph. The node is handed back for the caller to keep until its hold is let go: with the last hold on
-    it let go inside the hold, the plugin's destructor could run there (in rewire, when JUCE drops an older render
-    sequence). */
+/*  Out of the graph, and handed to LeavingPlugins, whose hold is what keeps the plugin's destructor out of a hold on
+    the chain: with the last hold on the node let go inside one, the destructor could run there (in rewire, when JUCE
+    drops an older render sequence), and LeavingPlugins lets go only from its timer, which needs a turn of the run
+    loop that a hold never gives. The node is handed back as well, and the callers that keep it past their hold
+    (removeEffect, readEffects) are a second net, as they were the only one before. */
 AudioProcessorGraph::Node::Ptr Engine::takeOut (Member::Effect& fx)
 {
     const auto node = std::exchange (fx.node, nullptr);
 
     if (node != nullptr)
+    {
         graph.removeNode (node.get());
+        leaving->keep (node);   // (the plugin itself goes later, from the run loop: LeavingPlugins.h)
+    }
 
     return node;
 }
@@ -2622,8 +2636,13 @@ void Engine::clearPlugin (Member& m)
         if (onBandChanging != nullptr)
             onBandChanging (m.id);   // the Studio stops recording through it first
 
+        // The built-in amp leaves the band's count now: kept a moment like any plugin, it must not hold the room
+        // its successor's pedals ask for (amp::Library::room; architect's review, 2026-12-18).
+        if (auto* builtIn = dynamic_cast<amp::Processor*> (m.pluginNode->getProcessor()))
+            builtIn->left();
+
         graph.removeNode (m.pluginNode.get());
-        m.pluginNode = nullptr;
+        leaving->keep (std::exchange (m.pluginNode, nullptr));   // (the plugin itself goes later, from the run loop: LeavingPlugins.h)
     }
 
     if (m.tapNode != nullptr)   // (the Studio has let go of it: it stopped recording above)
