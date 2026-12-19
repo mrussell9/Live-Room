@@ -33,11 +33,11 @@ The band rehearses with the installed app. These are not negotiable.
 ## Working rules
 - Other sessions edit this repo. Run `git status` before committing and commit only your own files.
 - Commit with `git -c user.name="Live Room" -c user.email="liveroom@localhost" commit`. Push only when the owner asks: `git push origin devel` (SSH).
-- Branches (owner, 2026-12-14): all work lives on `devel` (the local branch `devel`, tracking `origin/devel`; the old local `redesign` branch is stale, do not use it). `main` holds only what is needed to build and run Live Room, as its own history: `Source`, `CMakeLists.txt`, `cmake`, `Companion`, `Assets` without `Assets/models` and `Assets/room`, `docs/images`, `.gitignore`, and a README for people downloading it. Never merge `devel` into `main`. `main` changes only at a release the owner asks for: one new commit carrying those paths from `devel`, built from scratch before it is pushed, tagged, and the built app attached to a GitHub Release. The old `main` is kept as the tag `main-before-devel`.
+- Branches (owner, 2026-12-14): all work lives on `devel` (the local branch `devel`, tracking `origin/devel`; the old local `redesign` branch is stale, do not use it). `main` holds only what is needed to build and run Live Room, as its own history: `Source`, `CMakeLists.txt`, `cmake`, `Companion`, `Assets`, `docs/images`, `.gitignore`, and a README for people downloading it. Never merge `devel` into `main`. `main` changes only at a release the owner asks for: one new commit carrying those paths from `devel`, built from scratch before it is pushed, tagged, and the built app attached to a GitHub Release. The old `main` is kept as the tag `main-before-devel`.
 - Visible text uses the words in `docs/glossary.md` ("player", "Record take", "song"); code identifiers keep their old names (`Member`, `Project`).
 - Do not draw a control the engine cannot back. Build the engine part first or leave it out.
 - Report what was checked and what was not. A screenshot you did not look at is not a check.
-- Out of scope, do not propose: control from outside the room's Wi-Fi, player accounts, more than one band on one computer or one band over several rehearsal spaces (the Big/Small/Solo room picker is in scope), automatic tone setting.
+- Out of scope, do not propose: control from outside the room's Wi-Fi, player accounts, more than one band on one computer or one band over several rehearsal spaces, automatic tone setting.
 
 ## Team and routing
 Delegate work to these agents in `.claude/agents/`:

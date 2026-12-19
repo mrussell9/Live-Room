@@ -57,7 +57,7 @@ Where every professional program agrees, we agree. Layout, transport, lettered b
 These are ours. No traditional program has them, and they are why Live Room exists. Protect and extend them; do not sand them down to look like everyone else.
 
 - **The band is the unit, not the track.** Players and their instruments are first-class. Adding a player sets up their input, sound, channels, headphone mix and recording tracks in one step.
-- **The room.** The Stage shows the band as a room you can see and click. It is the app's identity and its perform surface.
+- **The Stage is the band.** One tab per player, each showing that player's signal chain (input, amp or DI, effects, headphones) in the style of a dedicated amp-sim plugin, with the real plugin window filling the screen. It is the app's identity and its perform surface. (The rendered rooms were dropped: owner, 2026-12-18.)
 - **Playing and recording are one program.** The live rig (amp sims, Superior Drummer, headphone mixes) and the recording program are the same thing, so there is no setup between rehearsing and recording.
 - **One press records everyone.** Record take captures the whole band into the current song as a new take.
 - **Every take is kept three ways.** As heard (wet), the raw input (dry) and the notes (MIDI), so a sound can be changed after the fact. Separate drum outputs can be recorded as their own tracks.
@@ -73,7 +73,7 @@ These are ours. No traditional program has them, and they are why Live Room exis
 
 ## The redesign in one paragraph
 
-A real menu bar. A slim shared strip with only global things (tabs, recording state, engine health, phones, one output level, settings). Each tab owns the rest: the Stage keeps the room with the band's status on it and one panel, Player settings, where each player is set up; the Mixes tab shows one mix at a time with "more me" and is the only place levels are set (every setting has exactly one home); the Studio is a classic recording layout with an inspector, a browser and a lower zone for the mixer, editor and effects. One channel strip, one record idea, one tempo, one output master. The full rules are in `Design/02-direction.md`; the screens are in `Design/mockups/`.
+A real menu bar. A slim shared strip with only global things (tabs, recording state, engine health, phones, one output level, settings). Each tab owns the rest: the Stage has one tab per player, where that player's chain, sounds and headphone output are set up (`Design/10-player-tabs.md`); the Mixes tab shows one mix at a time with "more me" and is the only place levels are set (every setting has exactly one home); the Studio is a classic recording layout with an inspector, a browser and a lower zone for the mixer, editor and effects. One channel strip, one record idea, one tempo, one output master. The full rules are in `Design/02-direction.md`; the screens are in `Design/mockups/`.
 
 ## Out of scope
 
@@ -81,6 +81,6 @@ The owner has parked or ruled these out. Do not propose or build them.
 
 - Remote control from outside the room's Wi-Fi (parked until other phone features are done).
 - Player accounts.
-- More than one band on one computer, or one band spread over several rehearsal spaces or computers. (Choosing which room picture the band plays in, Big, Small or Solo room, is not this: owner, 2026-12-15, `docs/rooms-plan.md`.)
+- More than one band on one computer, or one band spread over several rehearsal spaces or computers.
 - Automatic tone setting ("dial in a song"). It was built, ruled out and removed.
 - Recording each kit piece as its own MIDI track (judged not worth it).
