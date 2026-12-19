@@ -49,7 +49,11 @@ Hear hearState (Arrange&, int trackId);
 
 /** The help line after an audio track is armed: what Record take now records, and the first time in a session that
     an input is heard, the howl caution (T7). */
-void sayArmed (Arrange&, int trackId);
+/** After R turned on: what Record take now records, and the first time in a session a heard input is armed, the howl
+    caution. `lead` (New track's own words) takes the place of the first sentence. */
+void sayArmed (Arrange&, int trackId, const String& lead = {});
+/** After R turned off: "Audio 1's record button is off: Record take leaves it out, and Input 1 is not heard now." */
+void sayDisarmed (Arrange&, int trackId);
 }
 
 //==============================================================================

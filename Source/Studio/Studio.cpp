@@ -2343,6 +2343,13 @@ struct Studio::Impl final : private ValueTree::Listener,
             e->setAttribute ("source", take->trackSource);
             e->setAttribute ("member", take->memberUid);
 
+            if (take->ownInput)   // (a track of no one made again after a crash comes back on its socket, unarmed)
+                if (const auto track = project.trackWithId (take->trackId); project.inputOf (track) >= 0)
+                {
+                    e->setAttribute ("input", project.inputOf (track));
+                    e->setAttribute ("inputRight", project.inputRightOf (track));
+                }
+
             if (take->kind == TrackPlan::Kind::wet)   // (what takeLevelFor needs if this take is put back after a crash)
             {
                 e->setAttribute ("mainDb", take->mainDb);
@@ -2401,6 +2408,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         const ScopedValueSetter<bool> asBand (layingBand, band);
         const ScopedValueSetter<bool> preparing (preparingBand, true);   // (all one edit)
         laidForBand.clear();
+        StringArray ownTakes;   // tracks of no one whose take was put back, unarmed: said once it is saved
 
         // The take's track, made again if it isn't in the project (it was added after the project was last saved).
         const auto trackOf = [this] (const XmlElement& e, bool& madeAgain)
@@ -2418,6 +2426,9 @@ struct Studio::Impl final : private ValueTree::Listener,
                     track = project.addTrack (e.getStringAttribute ("name"), e.getStringAttribute ("kind"),
                                               e.getStringAttribute ("member"), e.getStringAttribute ("source"));
                     madeAgain = track.isValid();
+
+                    if (madeAgain && e.hasAttribute ("input") && project.takesInput (track))
+                        project.setInput (track, e.getIntAttribute ("input"), e.getIntAttribute ("inputRight", -1));
                 }
             }
 
@@ -2463,6 +2474,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
                 if (laid.isValid() && e->getBoolAttribute ("doubled"))
                     project.markDoubled (laid);
+
+                if (laid.isValid() && ! band && project.takesInput (track) && ! flagOf (track, ids::armed))
+                    ownTakes.addIfNotAlreadyThere (textOf (track, ids::name));
             }
         }
 
@@ -2512,6 +2526,11 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         journalDone = true;
         saveNow();   // (the journal and its MIDI files go only once this has succeeded)
+
+        if (ownTakes.size() == 1)
+            tell ("Your take on " + ownTakes[0] + " was saved when Live Room closed unexpectedly. Turn its record button on to go again.");
+        else if (ownTakes.size() > 1)
+            tell ("Your takes on " + ownTakes.joinIntoString (", ") + " were saved when Live Room closed unexpectedly. Turn their record buttons on to go again.");
     }
 
     //==========================================================================

@@ -290,10 +290,12 @@ TrackHeader::TrackHeader (Arrange& arrange, HeaderList& owner, const ValueTree& 
             {
                 if (on)
                     trackinput::sayArmed (a, id());
+                else
+                    trackinput::sayDisarmed (a, id());
             }
             else
             {
-                a.say (a.daw.trackInputProblem (id()).isNotEmpty() ? textIn (track, ids::name) + " cannot record: " + a.daw.trackInputProblem (id()).toLowerCase()
+                a.say (a.daw.trackInputProblem (id()).isNotEmpty() ? textIn (track, ids::name) + " cannot record: " + a.daw.trackInputProblem (id()).substring (0, 1).toLowerCase() + a.daw.trackInputProblem (id()).substring (1)
                                                                        + ". Choose an input in its chain (D)."
                                                                    : String ("Not while recording."));
             }
@@ -571,7 +573,7 @@ void TrackHeader::refresh()
         const auto left = a.project.inputOf (track);
         ui::setHelp (*armButton, "Arm", left < 0 ? String ("This track has no input, so it cannot record. Choose an input in its chain (D)")
                                         : a.daw.trackInputProblem (id()).isNotEmpty() ? a.daw.trackInputProblem (id()) + ". Choose another input in its chain (D)"
-                                        : flagIn (track, ids::armed) ? "Armed: Record take records " + trackinput::inputWords (a.engine, left, a.project.inputRightOf (track)) + " on this track. Click: off"
+                                        : flagIn (track, ids::armed) ? "Its record button is lit: Record take records " + trackinput::inputWords (a.engine, left, a.project.inputRightOf (track)) + " on this track. Click: off"
                                         : "Record " + trackinput::inputWords (a.engine, left, a.project.inputRightOf (track)) + " on this track when Record take is pressed");
     }
     else

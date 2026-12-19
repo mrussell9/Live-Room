@@ -166,6 +166,17 @@ float  trackInputLevel (int trackId) const;                     // 0..1 peak sin
 - `recordTake` with nothing armed and nobody in the band says "Nothing to record yet: add a track (+ Track) or add the band on the Stage." (T1's words), or, when a track could be armed, "Nothing to record yet: turn on a track's red button, or add the band on the Stage." (not in the design: for the ux-designer to settle).
 - No screen was changed: `StudioView::addTrack` and the header's R still do what they did. Step 5 moves them to `addAudioTrack`, `armTrack` and `canRecord`.
 
+**Step 5 as built (studio-features, 2026-12-19).** The screens of `Design/05-studio.md` Revision T on the calls above; the INPUT block and its panel are `Source/Studio/TrackInput.cpp`, with the shared words (`inputWords`, `chainWords`, `inputMenu`, Hear it's states and tips, `sayArmed`, `sayDisarmed`). Where it differs from the design or adds to it:
+- `recordTake`'s refusal with nobody in the band names what to do: one track that can be armed, "Nothing to record yet: turn on Audio 1's record button (R), or add the band on the Stage."; several, "...turn on a track's record button (R)..."; none, but a track whose input is missing or not chosen, that track's problem and "Open Idea's Effects (D) and choose another input" (or "choose one"); otherwise T1's "add a track (+ Track)". `Studio::recordTarget` has `nobody` (no words to name), and `Studio::interfaceInputs()` how many inputs there are.
+- One phrasing for armed in what is said: "its record button is lit" (the glossary's Armed); the WHEN ARMED / ALWAYS / NEVER labels stay.
+- After New track: "Audio 1 records Input 1: its record button is lit. Play: its meter moves. Not moving? Click the socket whose meter moves. Record take (R) records Audio 1.", with the first-time howl caution (`sayArmed`). R off on the header or the inspector: "Audio 1's record button is off: Record take leaves it out, and Input 1 is not heard now." A choice of input says where it comes in now.
+- After a take of armed tracks (not the band's): T7's "Take 1 recorded on Audio 1. Space plays it back. R records another." in the help line (`StudioView::sayAfterTake`); the band's take keeps its "Take 4 kept. Play it back" note.
+- The INPUT panel opens only from New track, a click on the INPUT block, a click on a header's chain or Choose input (D): a track with no effects otherwise shows "No effects on Guitar." as before.
+- The TAKE card is shown from 1300 px of panel width; at 1240 the panel has three cards. The INST line stays at every width.
+- Crash recovery: the journal keeps a track of no one's input (`input`, `inputRight`), so a track made again comes back on its socket, unarmed, and after the recovery the notice says "Your take on Audio 1 was saved when Live Room closed unexpectedly. Turn its record button on to go again." Message thread only.
+- The Track menu has Hear the input (Shift I); an audio track's icon is the socket (header, chain, mixer strip).
+- Tests: `studio_track_inputs.py` (the screens, pictures in `Design/build/track-inputs/`).
+
 Deploying the result is the owner's yes, as always.
 
 ## 12. Open questions for the owner

@@ -276,7 +276,7 @@ void hearItClicked (Arrange& a, int trackId)
     const auto name = textIn (track, ids::name);
     const auto input = inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track));
     a.say (next == Monitor::off ? "Hear it: never. " + input + " is not played to you on " + name + "."
-         : next == Monitor::on ? "Hear it: always. You hear " + input + " on " + name + ", armed or not."
+         : next == Monitor::on ? "Hear it: always. You hear " + input + " on " + name + ", its record button lit or not."
          : "Hear it: when armed. " + input + " plays through " + livePlayersOn (a, track)[0]->name + " already.");
 }
 
@@ -290,7 +290,7 @@ String hearItTip (Arrange& a, int trackId)
     switch (hearState (a, trackId))
     {
         case Hear::heard:
-            return "You hear " + input + " now" + (a.project.monitorOf (track) == Monitor::on ? String (", always") : armed ? String (", because its record button is on") : String())
+            return "You hear " + input + " now" + (a.project.monitorOf (track) == Monitor::on ? String (", always") : armed ? String (", because its record button is lit") : String())
                  + ". Click: never (silences it at once). Shift I";
         case Hear::never:
             return players.isEmpty() ? "Never. Click: hear it always. Its INPUT panel (D) has When armed. Shift I"
@@ -309,31 +309,43 @@ String hearItTip (Arrange& a, int trackId)
     if (a.daw.trackInputProblem (trackId).isNotEmpty())
         return "Not heard: " + a.daw.trackInputProblem (trackId) + ". Shift I";
 
-    return "Not heard now: it is heard while its record button is on. Click: hear it always. Shift I";
+    return "Not heard now: it is heard while its record button is lit. Click: hear it always. Shift I";
 }
 
-void sayArmed (Arrange& a, int trackId)
+void sayArmed (Arrange& a, int trackId, const String& lead)
 {
     static bool howlTold = false;   // (once in a session: T3, review point 5)
     const auto target = a.daw.recordTarget();
-    String text;
+    String text = lead;
 
-    if (! target.band)
+    if (lead.isEmpty() && ! target.band)
         text = a.engine.members.isEmpty() ? "Record take now records " + listed (target.tracks) + "."
                                           : "Record take now records only " + listed (target.tracks) + ". Turn "
-                                                + (target.tracks.size() == 1 ? "its" : "their") + " red button off to record the whole band.";
+                                                + (target.tracks.size() == 1 ? "its" : "their") + " record button off to record the whole band.";
 
     const auto track = a.project.trackWithId (trackId);
 
     if (! howlTold && a.daw.trackInputHeard (trackId))
     {
         howlTold = true;
-        text << (text.isNotEmpty() ? " " : "") << "Armed: you hear " << inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track))
-             << " now. A microphone near speakers can howl: click the headphones to silence it.";
+        if (lead.isNotEmpty())   // (New track's line has said it is lit and heard: the caution alone, short enough for 1240 px)
+            text << " A microphone near speakers can howl: click the headphones.";
+        else
+            text << (text.isNotEmpty() ? " " : "") << "Its record button is lit, so you hear " << inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track))
+                 << " now. A microphone near speakers can howl: click the headphones to silence it.";
     }
 
     if (text.isNotEmpty())
         a.say (text);
+}
+
+void sayDisarmed (Arrange& a, int trackId)
+{
+    const auto track = a.project.trackWithId (trackId);
+    const auto input = inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track));
+    const auto heard = a.daw.trackInputHeard (trackId);
+    a.say (textIn (track, ids::name) + "'s record button is off: Record take leaves it out, and "
+           + (heard ? "you still hear " + input + " (Hear it: always)." : input + " is not heard now."));
 }
 }
 
@@ -394,7 +406,7 @@ void InputPanel::refresh()
     else if (missing)
         hearLine = "Not heard: " + problem + ".";
     else if (heard)
-        hearLine = monitor == Monitor::on ? String ("You hear it now: always, armed or not.") : String ("You hear it now: its record button is on.");
+        hearLine = monitor == Monitor::on ? String ("You hear it now: always, its record button lit or not.") : String ("You hear it now: its record button is lit.");
     else if (monitor == Monitor::off)
         hearLine = "Not heard: Never is chosen.";
     else if (shared)
@@ -404,7 +416,7 @@ void InputPanel::refresh()
                  + " too, and they are already in every mix. Always would play it twice.";
     }
     else if (! armed)
-        hearLine = "Not heard now: it is heard while its record button is on.";
+        hearLine = "Not heard now: it is heard while its record button is lit.";
 
     if (heard)
     {
@@ -741,8 +753,22 @@ void InputPanel::paint (Graphics& g)
             g.setFont (pt::numbers (13.0f, ui::Weight::medium));
             g.drawText (String (s.input + 1), Rectangle<float> (box.getX(), ring.getBottom() + 2.0f, box.getWidth(), 16.0f), Justification::centred, false);
             g.setColour (s.free || s.dim ? pt::text3 : pt::text1);
-            g.setFont (pt::font (s.label.length() > 7 ? 9.0f : 10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
-            g.drawFittedText (s.label.toUpperCase(), Rectangle<int> (s.area.getX() + 2, (int) ring.getBottom() + 18, s.area.getWidth() - 4, 13), Justification::centred, 1, 0.6f);
+            {
+                // the plate: spaced capitals when they fit, else smaller, else cut with a dot
+                const auto room = s.area.getWidth() - 4;
+                auto text = s.label.toUpperCase();
+                auto font = pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f);
+
+                for (auto size : { 9.0f, 8.0f })
+                    if (pt::width (font, text) > room)
+                        font = pt::font (size, ui::Weight::bold);
+
+                while (text.length() > 2 && pt::width (font, text) > room)
+                    text = text.dropLastCharacters (text.endsWithChar ('.') ? 2 : 1).trimEnd() + ".";
+
+                g.setFont (font);
+                g.drawText (text, Rectangle<int> (s.area.getX() + 2, (int) ring.getBottom() + 18, room, 13), Justification::centred, false);
+            }
 
             const auto well = Rectangle<float> (box.getX() + 7.0f, box.getBottom() - 7.0f, box.getWidth() - 14.0f, 3.0f);
             g.setColour (pt::meterWell);
@@ -1054,7 +1080,7 @@ void InputPanel::click (Spot spot, int socket)
                        + trackinput::livePlayersOn (a, t)[0]->name + " and through " + name + ".");
             else   // (the header's headphones say the same: the help line never keeps an old choice)
                 a.say (wanted == Monitor::off ? "Hear it: never. " + words + " is not played to you on " + name + "."
-                     : wanted == Monitor::on ? "Hear it: always. You hear " + words + " on " + name + ", armed or not."
+                     : wanted == Monitor::on ? "Hear it: always. You hear " + words + " on " + name + ", its record button lit or not."
                      : "Hear it: when armed. You hear " + words + " on " + name + " while its record button is lit.");
 
             refresh();
@@ -1089,7 +1115,7 @@ String InputPanel::tipAt (Point<int> p, String& name) const
         case Spot::clip:        name = "Clip"; return "Lit when what came in was too loud for the interface and distorted. Turn the gain knob back a little, then click to put it out";
         case Spot::whenArmed:
         case Spot::always:
-        case Spot::never:       name = "Hear it"; return "When armed: you hear the input while its record button is lit. Always: even when it is not armed. Never: not heard (a microphone near speakers)";
+        case Spot::never:       name = "Hear it"; return "When armed: you hear the input while its record button is lit. Always: even when it is off. Never: not heard (a microphone near speakers)";
         case Spot::takeLanes:   name = "Take lanes"; return "Shows every take of this track under it, to choose which part of which is heard. Shift A";
         case Spot::instead:     name = "Input " + String (instead + 1); return "Click: record Input " + String (instead + 1) + " on this track in place of " + input;
         case Spot::socket:

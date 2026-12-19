@@ -168,6 +168,10 @@ private:
     void mouseExit (const MouseEvent&) override;
     std::pair<int, int> auditionShown;
     bool recordingSeen = false;
+    // a take of armed tracks (not the band's): its tracks and the newest clip before it, for T7's line after it
+    std::vector<int> takeTracks;
+    int clipBeforeTake = 0, afterTakeTicks = 0;
+    void sayAfterTake();
     int redoneAtSay = 0;                 // how many steps could be redone when the status line last spoke          // recording at the last tick   // the take heard alone when the headers were last painted
     bool songEmpty();                    // no track but the Song master
     String shownFolder;

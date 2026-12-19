@@ -104,12 +104,13 @@ try:
     check('eight sockets, Input 1 its own (AUDIO 1), the others FREE', len(socks) == 8 and socks[0]['mine'] and socks[0]['label'] == 'Audio 1'
           and all(s['label'] == 'Free' for s in socks[1:]), [(s['input'], s['label'], s['mine']) for s in socks])
     check('COMES IN ON reads Input 1, mono', i.get('chooser') == 'Input 1' and not i.get('stereo'))
-    check('HEAR IT: When armed, "You hear it now: its record button is on."', i.get('hear') == 'whenArmed' and i.get('hearLine') == 'You hear it now: its record button is on.', i.get('hearLine'))
+    check('HEAR IT: When armed, "You hear it now: its record button is lit."', i.get('hear') == 'whenArmed' and i.get('hearLine') == 'You hear it now: its record button is lit.', i.get('hearLine'))
     check('nobody in the band: played from Outputs 1-2, and the howl caution', i.get('outputLine') == "Played from Outputs 1-2, the interface's main outputs."
           and i.get('howlLine', '').startswith('A microphone near speakers can howl'), (i.get('outputLine'), i.get('howlLine')))
     check('TAKE at 1440: "No takes yet."', i.get('takeShown') and i.get('takeLine') == 'No takes yet.', (i.get('takeShown'), i.get('takeLine')))
     status = view().get('status', '')
-    check('the help line says what to do next: %r' % status, status.startswith('Audio 1 is armed on Input 1.'), status)
+    check('the help line says what to do next: %r' % status, status.startswith('Audio 1 records Input 1: its record button is lit.'), status)
+    check('...with the first-time howl caution', 'A microphone near speakers can howl' in status, status)
     h = header('Audio 1')
     check('its header: Hear it lit (heard), R lit', h and h['hear']['visible'] and h['hear']['label'] == 'heard' and h['R']['on'] and h['R']['enabled'], h and (h['hear'], h['R']))
     check('Record take now names it: "1 track"', studio()['recordTarget']['words'] == '1 track', studio()['recordTarget'])
@@ -193,6 +194,25 @@ try:
     check('Input, Hear it and Kept readings', ('Input', 'Input 1 · mono') in words and any(l == 'Hear it' for l, _ in words) and ('Kept', 'As it comes in') in words, words)
     shot('inspector', 1440, 900)
     shot('inspector', 1240, 760)
+    run('do panel inspector off', 'size 1440 900', 'wait 600')
+
+    say('== 8. R on and off on the header; a take of Audio 1 and what Stop says (T7)')
+    press_box(header('Audio 1')['R']['rect'])
+    check('R on: armed', track('Audio 1')['armed'])
+    press_box(header('Audio 1')['R']['rect'])
+    status = view().get('status', '')
+    check('R off says so: %r' % status, not track('Audio 1')['armed']
+          and status == "Audio 1's record button is off: Record take leaves it out, and Input 1 is not heard now.", status)
+    shot('r-off', 1440, 900)
+    press_box(header('Audio 1')['R']['rect'])
+    lr.studio('inputSignal', input=0, mode='sine', level=0.2, frequency=220, wait=0.3)
+    lr.studio('recordTake', wait=2.5)
+    check('a take of Audio 1 is recording', studio()['recording'], studio().get('notice'))
+    lr.studio('stop', wait=1.5)
+    status = view().get('status', '')
+    check('after Stop: %r' % status, status == 'Take 1 recorded on Audio 1. Space plays it back. R records another.', status)
+    shot('after-take', 1440, 900)
+    lr.studio('inputSignal', input=0, mode='off', wait=0.2)
 finally:
     lr.stop()
 

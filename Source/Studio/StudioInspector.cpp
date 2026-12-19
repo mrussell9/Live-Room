@@ -252,8 +252,11 @@ struct StudioInspector::Content final : public Component
                                 const auto trackId = (int) numberIn (track, ids::id);
                                 const auto on = ! flagIn (track, ids::armed);
 
-                                if (a.daw.armTrack (trackId, on) && on)
-                                    trackinput::sayArmed (a, trackId);
+                                if (a.daw.armTrack (trackId, on))
+                                {
+                                    if (on)   trackinput::sayArmed (a, trackId);
+                                    else      trackinput::sayDisarmed (a, trackId);
+                                }
                             }
                         });
 
@@ -426,7 +429,7 @@ struct StudioInspector::Content final : public Component
                                                               : String ("The socket on the interface this track records");
             auto& hearRow = add (Line::Kind::row, "from", "Hear it", hearText);
             hearRow.helpName = "Hear it";
-            hearRow.help = "When armed: you hear the input while its record button is lit. Always: even when it is not armed. Never: not heard";
+            hearRow.help = "When armed: you hear the input while its record button is lit. Always: even when it is off. Never: not heard";
             auto& keptRow = add (Line::Kind::row, "from", "Kept", "As it comes in");
             keptRow.helpName = "Kept as it comes in";
             keptRow.help = "One file a take, before the effects, so they can still be changed. Export makes a copy with them";

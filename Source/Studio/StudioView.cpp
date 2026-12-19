@@ -818,8 +818,36 @@ void StudioView::timerCallback()
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
-    if (const auto recording = arrange.daw.isRecording(); std::exchange (recordingSeen, recording) && ! recording)
-        arrange.statusText.clear();   // recording stopped: "Not while recording" and the like are over
+    if (const auto recording = arrange.daw.isRecording(); recording != recordingSeen)
+    {
+        recordingSeen = recording;
+
+        if (recording)
+        {
+            // a take of armed tracks: which, and the newest clip before it (the band's take has its own note)
+            takeTracks.clear();
+            clipBeforeTake = 0;
+            afterTakeTicks = 0;
+
+            for (const auto& row : arrange.rows())
+            {
+                for (const auto* list : { &row.clips, &row.beneath })
+                    for (const auto& clip : *list)
+                        clipBeforeTake = jmax (clipBeforeTake, clip.id);
+
+                if (row.armed && ! arrange.daw.isRecordingBand())
+                    takeTracks.push_back (row.id);
+            }
+        }
+        else
+        {
+            arrange.statusText.clear();   // recording stopped: "Not while recording" and the like are over
+            afterTakeTicks = takeTracks.empty() ? 0 : 40;   // (the new clip is in the rows within a tick or two)
+        }
+    }
+
+    if (afterTakeTicks > 0)
+        sayAfterTake();
 
     // an undo by any way (the Edit menu, a phone) that said nothing: what was said before it ("Chorus at 5.1") is
     // about what was undone
@@ -1254,15 +1282,52 @@ void StudioView::addAudioTrack (int left, int right, bool openInput)
 
         v.trackClicked (id);
 
-        if (flagIn (track, ids::armed))
-            v.arrange.say (name + " is armed on " + trackinput::inputWords (v.engine, v.arrange.project.inputOf (track), v.arrange.project.inputRightOf (track))
-                           + ". Play: its meter moves. Not moving? The socket whose meter moves is where you are plugged in: click it. Record take (R) records "
-                           + name + ".");
+        if (flagIn (track, ids::armed))   // (and the first time in a session, the howl caution: sayArmed)
+            trackinput::sayArmed (v.arrange, id, name + " records " + trackinput::inputWords (v.engine, v.arrange.project.inputOf (track), v.arrange.project.inputRightOf (track))
+                                                 + ": its record button is lit. Meter still? Click the socket whose meter moves.");
         else if (v.arrange.project.inputOf (track) < 0)
             v.arrange.say (name + " has no input: it plays the files put on it. Choose an input in its chain (D) to record on it.");
         else
             v.arrange.say (name + ": " + v.arrange.daw.trackInputProblem (id) + ".");
     });
+}
+
+void StudioView::sayAfterTake()
+{
+    // Design/05-studio.md T7: "Take 1 recorded on Audio 1. Space plays it back. R records another." (Stop put the
+    // playhead back where the take began, so Space plays it.)
+    --afterTakeTicks;
+    const TrackRow* first = nullptr;
+    const ClipBox* made = nullptr;
+    StringArray names;
+
+    for (const auto& row : arrange.rows())
+        if (std::find (takeTracks.begin(), takeTracks.end(), row.id) != takeTracks.end())
+        {
+            names.add (textIn (arrange.project.trackWithId (row.id), ids::name));
+
+            if (first == nullptr)
+                first = &row;
+        }
+
+    if (first != nullptr)
+        for (const auto& clip : first->clips)
+            if (clip.id > clipBeforeTake && (made == nullptr || clip.id > made->id))
+                made = &clip;
+
+    if (made == nullptr)
+    {
+        if (afterTakeTicks == 0)
+            takeTracks.clear();   // (stopped in the count-in, or nothing was kept: nothing to say)
+
+        return;
+    }
+
+    afterTakeTicks = 0;
+    takeTracks.clear();
+    const auto number = jmax (1, made->pass);
+    const auto who = names.size() == 1 ? names[0] : names.size() == 2 ? names[0] + " and " + names[1] : String (names.size()) + " tracks";
+    arrange.say ("Take " + String (number) + " recorded on " + who + ". Space plays it back. R records another.");
 }
 
 void StudioView::addTrack (const String& kind)
