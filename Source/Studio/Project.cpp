@@ -90,6 +90,32 @@ bool isKind (const String& kind)                                    { return kin
 bool isFolder (const ValueTree& track)                              { return textOf (track, ids::kind) == "folder"; }
 bool isMidiTrack (const ValueTree& track)                           { return textOf (track, ids::kind) == "midi"; }
 bool isTimed (const ValueTree& v)                                   { return v.hasType (ids::NOTE) || v.hasType (ids::CC) || v.hasType (ids::EVENT); }
+
+// A track of no one that may record an input of its own, and one whose input may be heard (docs/track-inputs-plan.md 1).
+bool mayHaveInput (const ValueTree& t)    { return textOf (t, ids::kind) == "audio" && textOf (t, ids::member).isEmpty() && ! boolOf (t, ids::bus); }
+bool mayMonitor (const ValueTree& t)      { return (textOf (t, ids::kind) == "audio" || isMidiTrack (t)) && textOf (t, ids::member).isEmpty() && ! boolOf (t, ids::bus); }
+
+// An input number as stored (input, inputRight): -1 if absent, not a whole number or out of range.
+int inputNumber (const ValueTree& t, const Identifier& property)
+{
+    const auto n = numberOf (t, property, -1.0);
+    return n >= 0.0 && n <= (double) Project::highestInput && exactlyEqual (n, std::floor (n)) ? (int) n : -1;
+}
+
+/*  Drops from a track what it may not have of input, inputRight and monitor, or holds nonsense in (a song from a later
+    version, or edited by hand). What is kept stays where it was among the track's properties, so a song reads back as
+    it was written. undoManager: nullptr when mending a song being opened. */
+void tidyInput (ValueTree& track, UndoManager* undoManager)
+{
+    if (! mayHaveInput (track) || inputNumber (track, ids::input) < 0)
+        track.removeProperty (ids::input, undoManager);
+
+    if (const auto left = inputNumber (track, ids::input), right = inputNumber (track, ids::inputRight); left < 0 || right < 0 || right == left)
+        track.removeProperty (ids::inputRight, undoManager);
+
+    if (const auto monitor = textOf (track, ids::monitor); ! mayMonitor (track) || (monitor != "on" && monitor != "off"))
+        track.removeProperty (ids::monitor, undoManager);
+}
 bool isStatus (const String& status)                                { return status == "polyAftertouch" || status == "aftertouch" || status == "pitchBend" || status == "program"; }
 
 double sensibleBpm (double bpm)                                     { return std::isfinite (bpm) ? jlimit (minBpm, maxBpm, bpm) : 120.0; }
@@ -510,6 +536,7 @@ struct Mender
                               boolOf (in, ids::mute), boolOf (in, ids::solo), boolOf (in, ids::armed),
                               in.hasProperty (ids::height) ? jlimit (minTrackHeight, maxTrackHeight, smallIntOf (in, ids::height)) : defaultTrackHeight);
         carryOverUnknown (in, out);
+        tidyInput (out, nullptr);
         noteIfNeedsId (out);
 
         StringArray parametersSeen;
@@ -1123,7 +1150,33 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
         if (property == ids::member && value.isString())
         {
             node.setProperty (property, value.toString(), &undo);
+            tidyInput (node, &undo);   // (a track given a player records through the player: its own input goes, in this step)
             return true;
+        }
+
+        // A track's own input (setInput, setMonitor): a whole number, -1 for none.
+        if (property == ids::input || property == ids::inputRight)
+        {
+            if (! isNumber (value) || ! exactlyEqual ((double) value, std::floor ((double) value)) || (double) value < -1.0 || (double) value > (double) highestInput)
+                return false;
+
+            const auto n = (int) value;
+
+            if (property == ids::input)
+                return setInput (node, n, n >= 0 && inputRightOf (node) != n ? inputRightOf (node) : -1);
+
+            return n < 0 ? setInput (node, inputOf (node), -1)
+                         : inputOf (node) >= 0 && setInput (node, inputOf (node), n);
+        }
+
+        if (property == ids::monitor && value.isString())
+        {
+            const auto text = value.toString();
+
+            if (text != "on" && text != "off" && text != "automatic")
+                return false;
+
+            return setMonitor (node, text == "on" ? Monitor::on : text == "off" ? Monitor::off : Monitor::automatic);
         }
 
         // (recordedDb and recordedPan are not set here, and gainDb and pan above leave them alone: see takeLevel)
@@ -1912,6 +1965,63 @@ Array<ValueTree> Project::outputTracksFor (const String& memberUid) const
             found.add (child);
 
     return found;
+}
+
+//==============================================================================
+// A track's own input (see Project.h, docs/track-inputs-plan.md section 1).
+bool Project::takesInput (const ValueTree& track) const     { return isTrackOf (tree, track) && mayHaveInput (track); }
+bool Project::takesMonitor (const ValueTree& track) const   { return isTrackOf (tree, track) && mayMonitor (track); }
+
+bool Project::setInput (const ValueTree& trackToChange, int left, int right)
+{
+    auto track = trackToChange;
+
+    if (! takesInput (track) || left > highestInput || right > highestInput || (left >= 0 && right == left))
+        return false;
+
+    if (left < 0)
+    {
+        track.removeProperty (ids::input, &undo);
+        track.removeProperty (ids::inputRight, &undo);
+        return true;
+    }
+
+    track.setProperty (ids::input, left, &undo);
+
+    if (right >= 0)  track.setProperty (ids::inputRight, right, &undo);
+    else             track.removeProperty (ids::inputRight, &undo);
+
+    return true;
+}
+
+int Project::inputOf (const ValueTree& track) const          { return takesInput (track) ? inputNumber (track, ids::input) : -1; }
+
+int Project::inputRightOf (const ValueTree& track) const
+{
+    const auto left = inputOf (track), right = left >= 0 ? inputNumber (track, ids::inputRight) : -1;
+    return right != left ? right : -1;
+}
+
+bool Project::setMonitor (const ValueTree& trackToChange, Monitor monitor)
+{
+    auto track = trackToChange;
+
+    if (! takesMonitor (track))
+        return false;
+
+    if (monitor == Monitor::automatic)   track.removeProperty (ids::monitor, &undo);
+    else                                 track.setProperty (ids::monitor, monitor == Monitor::on ? "on" : "off", &undo);
+
+    return true;
+}
+
+Monitor Project::monitorOf (const ValueTree& track) const
+{
+    if (! takesMonitor (track))
+        return Monitor::automatic;
+
+    const auto text = textOf (track, ids::monitor);
+    return text == "on" ? Monitor::on : text == "off" ? Monitor::off : Monitor::automatic;
 }
 
 //==============================================================================

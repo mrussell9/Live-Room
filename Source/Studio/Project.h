@@ -23,6 +23,13 @@
                  height, `open` (shown expanded), and mute and solo, which act on every track inside it. Its
                  tracks are the ones whose `parent` is its id; they always come straight after it in the tree.
                  member        the uid of the band member's instrument this track belongs to (Member::uid), or ""
+                 input         a track of no one (member ""), audio, not a bus: the interface input it records, numbered
+                               as Member::inputChannel is (from 0; the second device's from Engine::secondInputBase, 1000).
+                               Absent: none (a track for files)
+                 inputRight    with input: a stereo pair, `input` its left side. Absent: mono
+                 monitor       a track of no one, audio or MIDI, not a bus: "on" or "off" (hearing its input); absent:
+                               automatic (heard while armed). input, inputRight and monitor are ignored on every other
+                               track and never written there (docs/track-inputs-plan.md section 1)
                  source        "wet"  recorded after the instrument's plugin: plays straight into the mix
                                "dry"  recorded before it (the bare input from the interface): plays straight
                                       into the mix too, as it was recorded, to be built on with effects
@@ -84,8 +91,12 @@ namespace ids
     STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
     STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan) STUDIO_ID (doubled)
     STUDIO_ID (showCopy) STUDIO_ID (LEFTOUT) STUDIO_ID (why)
+    STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
     #undef STUDIO_ID
 }
+
+/** When a track of no one plays the input it records (its `monitor`): automatic is while it is armed. */
+enum class Monitor { automatic, on, off };
 
 //==============================================================================
 class Project final
@@ -132,7 +143,8 @@ public:
     void beginEdit (const String& whatItIs);
 
     /** Sets one property of a track, clip, note, point or marker, undoably and checked: a track's name, gainDb,
-        pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only); a clip's name, gainDb
+        pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only), input, inputRight or
+        monitor (see setInput); a clip's name, gainDb
         or mute; a marker's name or t. Anything
         that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
         any property the node doesn't have. Returns false if refused.
@@ -199,6 +211,24 @@ public:
     ValueTree addOutputTrack (const String& name, const String& memberUid, int pair, int atIndex = -1);
     Array<ValueTree> outputTracksFor (const String& memberUid) const;
     Array<ValueTree> foldersAbove (const ValueTree& track) const;            // the folder it is in, the one that is in, ... outermost last
+
+    // ---- a track's own input (docs/track-inputs-plan.md). A track of no one (member "") records an interface input of
+    //      its own, as in Pro Tools or Logic: `input` (and `inputRight` for a pair) on an audio track that is not a bus,
+    //      `monitor` on an audio or MIDI track that is not a bus. On any other track they are refused, read as none and
+    //      dropped when a song is opened; set() giving a track a player drops them too, in the same step. Numbers are
+    //      inputs as Member::inputChannel counts them (0..; the second device's from 1000). Whether the interface has the
+    //      input is not asked here: a number it lacks is kept (a song opened on another interface), the engine leaves
+    //      it out. Each is one undoable change (the caller's beginEdit), and set() takes the three properties as well:
+    //      input (-1: none, and no pair), inputRight (-1: mono; needs an input and another number), monitor ("on",
+    //      "off", "automatic").
+    static constexpr int highestInput = 1999;
+    bool takesInput (const ValueTree& track) const;                          // an audio track of no one, not a bus
+    bool takesMonitor (const ValueTree& track) const;                        // an audio or MIDI track of no one, not a bus
+    bool setInput (const ValueTree& track, int left, int right = -1);        // left -1: none. False if refused (right == left, out of range, not such a track)
+    int inputOf (const ValueTree& track) const;                              // -1: none
+    int inputRightOf (const ValueTree& track) const;                         // -1: mono or none
+    bool setMonitor (const ValueTree& track, Monitor);                       // automatic removes the property
+    Monitor monitorOf (const ValueTree& track) const;                        // automatic on a track that takes none
 
     // ---- the level a recording took. What is recorded is taken before the player's Main mix level and pan, so a
     //      wet track (and a track of one output pair) is given them as its OWN level and pan when it is made, and
