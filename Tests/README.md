@@ -26,6 +26,10 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     python3 Tests/no_amp_stays.py             # "No amp" on a player's second guitar or bass stays through a save, a restart and a scene recall in a band with stageRoom; an old band and an old scene (no stageRoom) read as they always did (no kit needed)
     python3 Tests/denormal_blocks.py          # denormals on the audio thread (docs/windows-port-plan.md 2.5): a song of its own whose clips are numbers below a float's ordinary form; what a device block costs with them against ordinary clips, and on Windows the Main mix holds nothing but 0 (the whole block runs with them off there); a band of its own, muted (no kit needed)
 
+    python3 Tests/track_input_target.py       # what Record take says and does with tracks of no one (the refusal's words, "1 track", `recordBand` leaves them out and puts arming back), and a take put back after the copy is killed mid-take (journal, the track once, the track gone from the saved song, a count-in that wrote nothing); one copy, nobody in the band at first
+    python3 Tests/track_input_heap.py         # heap calls on the device's own thread of a whole test copy while a track's input is heard and recorded (Tests/heap_audio_thread.c put into the copy by LIVEROOM_TEST_INSERT, which lr.start passes on as DYLD_INSERT_LIBRARIES to the copy alone); runs the track_input_* checks; exit 1 on any call. Known: 4 calls a block in GraphRenderSequence::perform with or without a track (docs/realtime-rules.md 3.12 round)
+    python3 Tests/export_same.py run <folder>  # a fixture song of ordinary tracks exported (mix and stems) by the copy LIVEROOM_TEST_APP names; `compare <a> <b>` compares two folders sample for sample (the track-inputs step: ordinary playback unchanged against the build before it)
+
 Don't rebuild while a copy is running: relinking the app stops the copy.
 
 On Windows (docs/windows-port-plan.md section 6; `python Tests\<name>.py`, the work folder is `%TEMP%\liveroom-tests`): the

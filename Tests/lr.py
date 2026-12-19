@@ -309,6 +309,7 @@ def start(wait_for_kit=True, args=(), room=None):
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')
     env.pop('LIVEROOM_TEST_ROOM', None)
+    if os.environ.get('LIVEROOM_TEST_INSERT'): env['DYLD_INSERT_LIBRARIES'] = os.environ['LIVEROOM_TEST_INSERT']   # (a library for the copy alone: Tests/track_input_heap.py)
     started = []
     def drummer_of(state, loaded):
         for m in state['members']:
