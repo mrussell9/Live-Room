@@ -165,6 +165,8 @@ Deploying the result is the owner's yes, as always.
 
 **Answered (owner, 2026-12-18): all six as recommended** ("Yes, start the build"): 1 no, 2 yes, 3 yes, 4 yes, 5 after phase 1, 6 decide after phase 1. Step 0 is done.
 
+**Added by the design (Design/05-studio.md Revision T, answered yes by the owner 2026-12-18):** the input is chosen in the track's INPUT block in the Effects tab (the inspector only links to it), not in the inspector as section 5 said; Hear it lives on the header and in the INPUT card; the lower zone opens on INPUT after New track; and step 3 adds `float inputLevel (int input) const;` (0..1 peak since last asked, per interface input, for the socket meters).
+
 1. **Does Record take on the Stage and the phones also record armed tracks with no player?** Recommended: **no**. One press means "the band", everywhere, and a band take stays a set of players that change take together. Someone alone uses the Studio's Record take.
 2. **Kept dry only?** Recommended: **yes**. The effects are in the song, so nothing is lost; one file per take, half the disk.
 3. **Hearing yourself: while armed, by default?** Recommended: **yes**, with "always" and "never" in the inspector. The cost is the feedback risk with a microphone and speakers (section 8.5).

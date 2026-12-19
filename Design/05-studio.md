@@ -1053,6 +1053,8 @@ Note for studio-features: the "heard now" reading follows the plan's rule (on: y
 
 ### T12. Open questions
 
+**Answered (owner, 2026-12-18, "Yes, all three"):** 1 yes (Hear it on the header and in the INPUT card), 2 yes (the lower zone opens on INPUT after New track), 3 yes (a level per interface input in phase 1, `float inputLevel (int input) const`, for the socket meters).
+
 1. **Hear it in two places** (header button and the HEAR IT card), a second exception to one home. **Recommended:** yes: the header button silences a howl in one click where the eye is; the card holds When armed. The alternative, the header as a reading only, leaves a howling microphone two clicks and a panel away.
 2. **The lower zone opening on the new track's INPUT** after New track in the empty song (T1). **Recommended:** yes, from the empty song only, so a first-timer sees the meter move and the sockets before pressing Record.
 3. **A level for every interface input, in phase 1** (not among the plan's section 11 calls): `float inputLevel (int input) const`, read from the inputs `StudioMix` already has wired (plan 2.1). It would put a meter on each socket and let the panel say "Sound is coming in on Input 3. Record that instead?". **Recommended:** yes, for audio-engine in step 3 if the architect agrees it costs nothing on the audio thread beyond meters like the ones already taken; the screens then add the socket meters and that line.
