@@ -20,7 +20,7 @@
 typedef void (malloc_logger_t) (uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 extern malloc_logger_t* malloc_logger;
 
-#define MAX_SITES 64
+#define MAX_SITES 128   /* (MOST_SITES in track_input_heap.py) */
 #define DEPTH 10
 
 static struct { void* frames[DEPTH]; int depth; uintptr_t size; atomic_long count; } sites[MAX_SITES];

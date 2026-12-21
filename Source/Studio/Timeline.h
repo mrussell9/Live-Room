@@ -30,6 +30,16 @@ class GainProcessor;
       the project changes) and atomics. It never locks, allocates or reads a file. Audio comes from Source,
       which a background thread (Loader) keeps filled ahead of the playhead.
 */
+/** The widest a node of the graph may be: the larger of its inputs and its outputs. JUCE's graph builds an AudioBuffer over
+    a node's channels in every block, and one with more channels than the buffer keeps a list for inside itself asks the
+    heap for that list, on the audio thread (docs/realtime-rules.md 3.13). 63 with the change cmake/juce_changes.cmake
+    makes to JUCE (31 without it). The wide nodes say so where their widths are set: MasterProcessor and OutputTap in
+    Engine.h, StudioMix below. The second line does not compile against a JUCE that lacks the change.
+*/
+constexpr int widestGraphNode = 63;
+static_assert (sizeof (juce::AudioBuffer<float>) > (size_t) widestGraphNode * sizeof (float*),
+               "third_party/JUCE does not carry Live Room's changes (cmake/juce_changes.cmake): configure the build folder again");
+
 namespace studio
 {
 constexpr double jumpFadeSeconds = 0.005;    // how long the timeline's sound takes to fade when it stops or jumps
@@ -489,6 +499,7 @@ public:
     // INTERFACE INPUTS
     static constexpr int mostDeviceInputs = 32, mostSecondInputs = 8;
     static constexpr int inputChannels = mostDeviceInputs + mostSecondInputs;   // (the second device's from mostDeviceInputs)
+    static_assert (inputChannels <= widestGraphNode, "StudioMix is wider than the graph plays without the heap (docs/realtime-rules.md 3.13)");
     static constexpr double monitorSeconds = 0.01;   // an input fading in or out of what is heard, and the most a heard input's level moves by, in this time
 
     /** Recording taps for tracks' inputs: the samples as they come in, before anything of the track's. A tap is not

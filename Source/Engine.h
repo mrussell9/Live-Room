@@ -17,6 +17,8 @@ constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
 constexpr int guitarModels = 4, acousticModel = 3;   // the acoustic is the last guitar model, and plays without an amp
 constexpr int maxSlots = 24;   // how many instruments and microphones the mixer can carry at once
 constexpr int maxMixes = 8;    // how many band members can have a personal monitor mix
+static_assert (2 + maxSlots * 2 <= widestGraphNode && 2 + maxMixes * 2 <= widestGraphNode,   // (MasterProcessor: Main and the sends in, Main and the mixes out)
+               "the master stage is wider than the graph plays without the heap (docs/realtime-rules.md 3.13)");
 
 inline const Array<InstrumentType>& allInstrumentTypes()
 {
@@ -157,6 +159,7 @@ class OutputTap final : public AudioProcessor
 {
 public:
     static constexpr int mostPairs = 16;
+    static_assert (mostPairs * 2 <= widestGraphNode, "OutputTap is wider than the graph plays without the heap (docs/realtime-rules.md 3.13)");
 
     OutputTap() : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::discreteChannels (mostPairs * 2))) {}
 

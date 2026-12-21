@@ -42,6 +42,8 @@ cmake --build build
 open "build/LiveRoom_artefacts/Release/Live Room.app"
 ```
 
+Configuring changes three lines of JUCE in `third_party/JUCE` the first time it runs (`cmake/juce_changes.cmake`), so that JUCE's audio graph never asks for memory while sound is playing. It says so when it does, changes nothing after that, and stops with an explanation if the JUCE in that folder is not 9.0.5 as fetched above.
+
 `deploy.sh` builds, installs a signed copy into `dist/` and starts it. It expects a local signing keychain and falls back to an unsigned copy if there is none.
 
 Plugins are not included. Live Room hosts whichever VST3 plugins (for players) and VST3 or Audio Unit plugins (for Studio track effects) are installed on the Mac.

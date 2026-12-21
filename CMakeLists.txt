@@ -22,6 +22,10 @@ if(MSVC)   # (Microsoft's compiler, and Clang with Microsoft's libraries: clang-
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
+# Three lines of JUCE 9.0.5 are changed in third_party/JUCE before it is built, where they are not changed yet, so that its
+# graph asks nothing of the heap on the audio thread (docs/realtime-rules.md 3.13). Nothing is written once they are made; a
+# JUCE whose lines are neither the old nor the new ones stops the configure here.
+include(cmake/juce_changes.cmake)
 add_subdirectory(third_party/JUCE)
 
 juce_add_gui_app(LiveRoom
