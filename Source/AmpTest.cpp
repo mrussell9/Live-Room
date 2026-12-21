@@ -399,6 +399,38 @@ static String measureFiles (const File& folder, const File& report, const String
     return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
 }
 
+/*  Whether files are read, and nothing else (docs/nam-plan.md 10, "Count the weights before building";
+    Tests/amp_weights.py): asked for with the environment's LIVEROOM_AMP_WEIGHTS. Every .nam in `folder`/made, in
+    the order of their names, is added as a player adds it, at the full size (what the loader says is written with
+    the sentence), and then read once more as a pedal reads it: a file that holds two sizes at its smaller. The bar
+    on what a sound may cost is taken away for this run: only the reading is judged. The library is made in
+    `folder`. */
+static String weightFiles (const File& folder, const File& report)
+{
+    auto root = new DynamicObject();
+    const var keep (root);
+    Library library (folder.getChildFile ("library"));
+    Library::setHeaviestForTest (1.0e9);
+    auto files = folder.getChildFile ("made").findChildFiles (File::findFiles, false, "*.nam");
+    files.sort();
+    Array<var> list;
+
+    for (const auto& file : files)
+    {
+        auto o = new DynamicObject();
+        o->setProperty ("file", file.getFileName());
+        const auto added = library.addNow (file, {});
+        o->setProperty ("added", added.ok);
+        o->setProperty ("error", added.error);
+        o->setProperty ("detail", added.detail);
+        o->setProperty ("smaller", library.measureNow (file, true).ok);
+        list.add (var (o));
+    }
+
+    root->setProperty ("files", list);
+    return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
+}
+
 /*  The switch on the head, `ampOn` (the owner, 2026-12-17; docs/realtime-rules.md 3.10; Tests/amp_power.py), and
     nothing else: asked for with the environment's LIVEROOM_AMP_POWER. The library is made in `folder` from the
     script's files in `folder`/made (a2.nam, a2b.nam, cab.wav). As everywhere here, numbers are written and the Python
@@ -747,6 +779,9 @@ String runOfflineTests (const File& folder, const File& report)
 {
     if (const auto list = SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_MEASURE", {}); list.isNotEmpty())
         return measureFiles (folder, report, StringArray::fromTokens (list, "|", ""));
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_WEIGHTS", {}).isNotEmpty())
+        return weightFiles (folder, report);
 
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_AMP_POWER", {}).isNotEmpty())
         return powerTests (folder, report);

@@ -107,6 +107,113 @@ def sequential(models, name='Script chain'):
     """a "Sequential" amp sound: models one after another"""
     return { 'version': '0.7.0', 'architecture': 'Sequential', 'config': {'models': models}, 'weights': [], 'sample_rate': 48000, 'metadata': {'name': name} }
 
+# WaveNets in the shapes the published ones do not use (docs/nam-plan.md 10, Tests/amp_weights.py): grouped and
+# depthwise convolutions, gated and blended layers, a bottleneck, FiLM, layer1x1 off, head1x1, a head of several
+# taps, a head after the last array, a conditioner, sizes of its own. Random numbers, as everything here.
+def _conv_weights(inputs, outputs, taps, bias, groups=1):
+    return (inputs // groups) * (outputs // groups) * groups * taps + (outputs if bias else 0)
+
+def wavenet_weights(config):
+    """how many weights a WaveNet's settings call for, in the order NeuralAmpModelerCore v0.6.2 reads them: for each
+    layer array the way in, each layer (its convolution, the conditioning's way in, layer1x1, head1x1, then its FiLMs),
+    and the way out; then the head after the last array if there is one; then the head's scale"""
+    count = 0
+    for a in config['layers']:
+        c, cond = a['channels'], a['condition_size']
+        b = a.get('bottleneck', c)
+        taps = a['kernel_sizes'] if 'kernel_sizes' in a else [a['kernel_size']] * len(a['dilations'])
+        gates = a.get('gating_mode', 'gated' if a.get('gated') else 'none')
+        gates = gates if isinstance(gates, list) else [gates] * len(a['dilations'])
+        layer1x1, head1x1 = a.get('layer1x1', {'active': True, 'groups': 1}), a.get('head1x1', {'active': False})
+        out = a['head'] if a.get('head') else {'out_channels': a['head_size'], 'kernel_size': 1, 'bias': a['head_bias']}
+        def film(key, size):
+            f = a.get(key)
+            if not f or not f.get('active', True): return 0
+            return _conv_weights(cond, (2 if f.get('shift', True) else 1) * size, 1, True, f.get('groups', 1))
+        count += _conv_weights(a['input_size'], c, 1, False)
+        for k, gate in zip(taps, gates):
+            wide = b if gate == 'none' else 2 * b
+            count += _conv_weights(c, wide, k, True, a.get('groups_input', 1)) + _conv_weights(cond, wide, 1, False, a.get('groups_input_mixin', 1))
+            if layer1x1['active']: count += _conv_weights(b, c, 1, True, layer1x1['groups'])
+            if head1x1['active']: count += _conv_weights(b, head1x1['out_channels'], 1, True, head1x1['groups'])
+            count += film('conv_pre_film', c) + film('conv_post_film', wide) + film('input_mixin_pre_film', cond)
+            count += film('input_mixin_post_film', wide) + film('activation_pre_film', wide) + film('activation_post_film', b)
+            if layer1x1['active']: count += film('layer1x1_post_film', c)
+            if head1x1['active']: count += film('head1x1_post_film', head1x1['out_channels'])
+        count += _conv_weights(head1x1['out_channels'] if head1x1['active'] else b, out['out_channels'], out['kernel_size'], out['bias'])
+    if config.get('head'):
+        inputs, sizes = config['layers'][-1].get('head_size', (config['layers'][-1].get('head') or {}).get('out_channels')), config['head']['kernel_sizes']
+        for i, k in enumerate(sizes):
+            outputs = config['head']['out_channels'] if i + 1 == len(sizes) else config['head']['channels']
+            count += _conv_weights(inputs, outputs, k, True); inputs = outputs
+    return count + 1
+
+def wavenet_of(layers, seed=1, head=None, condition_dsp=None, name='Script WaveNet', spread=0.25):
+    """a WaveNet with the layer arrays given as they stand in a file, and as many random weights as they call for"""
+    config = {'layers': layers, 'head': head, 'head_scale': HEAD_SCALE}
+    if condition_dsp is not None: config['condition_dsp'] = condition_dsp
+    w = _weights(random.Random(seed), wavenet_weights(config) - 1, spread) + [HEAD_SCALE]
+    return { 'version': '0.7.0', 'architecture': 'WaveNet', 'config': config, 'weights': w, 'sample_rate': 48000,
+             'metadata': {'name': name, 'gear_type': 'amp', 'loudness': -20.0, 'gain': 0.5} }
+
+def _film(active=True, shift=True, groups=1): return {'active': active, 'shift': shift, 'groups': groups}
+
+def wavenet_shapes():
+    """one WaveNet for each thing a layer array can be set to, each small enough to cost next to nothing"""
+    shapes = {}
+    # groups that are not the channels (two blocks side by side), groups that are (depthwise: one weight a channel
+    # and tap), a tap count of its own for every layer, a way out of four taps with a bias
+    shapes['wn_groups'] = wavenet_of([
+        {'input_size': 1, 'condition_size': 1, 'channels': 4, 'bottleneck': 4, 'kernel_sizes': [3, 2, 5], 'dilations': [1, 2, 4], 'activation': 'Tanh',
+         'gating_mode': 'none', 'groups_input': 2, 'groups_input_mixin': 1, 'layer1x1': {'active': True, 'groups': 2}, 'head': {'out_channels': 6, 'kernel_size': 4, 'bias': True}},
+        {'input_size': 4, 'condition_size': 1, 'channels': 6, 'bottleneck': 6, 'kernel_size': 3, 'dilations': [1, 3], 'activation': 'ReLU',
+         'gating_mode': 'none', 'groups_input': 6, 'groups_input_mixin': 1, 'layer1x1': {'active': True, 'groups': 6}, 'head': {'out_channels': 1, 'kernel_size': 1, 'bias': False}}],
+        seed=101, name='Script grouped')
+    # gated, blended and plain layers in one array, a bottleneck narrower than the channels, every FiLM there is
+    # (some with a shift, some without)
+    shapes['wn_gates_films'] = wavenet_of([
+        {'input_size': 1, 'condition_size': 1, 'channels': 4, 'bottleneck': 2, 'kernel_size': 3, 'dilations': [1, 2, 4], 'activation': {'type': 'SiLU'},
+         'gating_mode': ['gated', 'blended', 'none'], 'secondary_activation': ['Sigmoid', 'Hardswish', None], 'head_size': 1, 'head_bias': True,
+         'layer1x1': {'active': True, 'groups': 1}, 'head1x1': {'active': True, 'out_channels': 3, 'groups': 1},
+         'conv_pre_film': _film(), 'conv_post_film': _film(shift=False), 'input_mixin_pre_film': _film(), 'input_mixin_post_film': _film(shift=False),
+         'activation_pre_film': _film(), 'activation_post_film': _film(shift=False), 'layer1x1_post_film': _film(), 'head1x1_post_film': _film(shift=False)}],
+        seed=102, name='Script gates and FiLMs', spread=0.15)
+    # layer1x1 off (the bottleneck is then the channels), head1x1 in groups, FiLMs named and switched off, and a
+    # head of three convolutions after the last array
+    shapes['wn_heads'] = wavenet_of([
+        {'input_size': 1, 'condition_size': 1, 'channels': 4, 'bottleneck': 4, 'kernel_size': 2, 'dilations': [1, 2], 'activation': 'Tanh',
+         'gating_mode': 'none', 'head_size': 3, 'head_bias': False, 'layer1x1': {'active': False, 'groups': 1}, 'head1x1': {'active': True, 'out_channels': 6, 'groups': 2},
+         'conv_pre_film': _film(False), 'layer1x1_post_film': False, 'head1x1_post_film': _film()}],
+        seed=103, head={'channels': 5, 'out_channels': 1, 'kernel_sizes': [3, 1, 2], 'activation': 'Tanh'}, name='Script heads')
+    # a conditioner (a model inside the model, with weights of its own) that gives two channels, so that the
+    # conditioning's way in and the FiLMs can be grouped
+    conditioner = wavenet_of([{'input_size': 1, 'condition_size': 1, 'head_size': 2, 'channels': 3, 'kernel_size': 3, 'dilations': [1, 2], 'activation': 'Tanh', 'gated': False, 'head_bias': True}],
+                             seed=104, name='Script conditioner')
+    shapes['wn_conditioned'] = wavenet_of([
+        {'input_size': 1, 'condition_size': 2, 'channels': 4, 'bottleneck': 4, 'kernel_size': 3, 'dilations': [1, 2], 'activation': 'Tanh',
+         'gating_mode': 'none', 'head_size': 1, 'head_bias': True, 'groups_input_mixin': 2, 'layer1x1': {'active': True, 'groups': 1},
+         'conv_pre_film': _film(groups=2), 'activation_post_film': _film(shift=False, groups=2), 'input_mixin_pre_film': _film(groups=2)}],
+        seed=105, condition_dsp=conditioner, name='Script conditioned')
+    # one that holds its own sizes (cut down to fewer channels when the amps play at their smaller size): two
+    # arrays, a bottleneck, head1x1, FiLMs, and the same with a conditioner
+    def sizes(conditioner=None, seed=106):
+        cond = 1 if conditioner is None else 2
+        return wavenet_of([
+            {'input_size': 1, 'condition_size': cond, 'channels': 6, 'bottleneck': 3, 'kernel_size': 3, 'dilations': [1, 2, 4], 'activation': 'Tanh', 'gated': False,
+             'head_size': 4, 'head_bias': False, 'head1x1': {'active': True, 'out_channels': 2, 'groups': 1}, 'conv_pre_film': _film(), 'activation_post_film': _film(shift=False),
+             'slimmable': {'method': 'slice_channels_uniform', 'kwargs': {'allowed_channels': [2, 4, 6]}}},
+            {'input_size': 6, 'condition_size': cond, 'channels': 4, 'kernel_size': 3, 'dilations': [1, 2], 'activation': 'Tanh', 'gated': False,
+             'head_size': 1, 'head_bias': True, 'slimmable': {'method': 'slice_channels_uniform', 'kwargs': {'allowed_channels': [2, 4]}}}],
+            seed=seed, condition_dsp=conditioner, name='Script own sizes')
+    shapes['wn_sizes'] = sizes()
+    shapes['wn_sizes_conditioned'] = sizes(conditioner, seed=107)
+    return shapes
+
+def container(sizes, name='Script sizes'):
+    """a "SlimmableContainer" of any models: [(up to which setting, model), ...], the last up to 1.0"""
+    return { 'version': '0.7.0', 'architecture': 'SlimmableContainer', 'config': {'submodels': [{'max_value': v, 'model': m} for v, m in sizes]},
+             'weights': [], 'sample_rate': 48000, 'metadata': {'name': name, 'gear_type': 'amp', 'loudness': -20.0} }
+
 def write_nam(path, model):
     with open(path, 'w') as f: json.dump(model, f)
     return path

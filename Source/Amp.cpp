@@ -25,6 +25,9 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 #include "NAM/activations.h"
+#include "NAM/lstm.h"                // (what Core makes of a file's settings, to count its weights by: checkWeights)
+#include "NAM/wavenet/model.h"
+#include "NAM/wavenet/slimmable.h"
 
 #if JUCE_WINDOWS
  // Eigen lays its types out by what the compiler is told: lined up to 32 bytes with AVX2, as Core's objects are built
@@ -215,9 +218,196 @@ bool everyKindPlaysLive (const nlohmann::json& j, std::string& kind, int depth =
     return true;
 }
 
-/*  Builds a model and sizes it for pieces of pieceSize at 48 kHz, warmed up. `get (data, options)` is Core's
-    get_dsp on a file (loadNam) or on numbers made in the code (the reference work, below): everything after it is
-    one path. Loader thread (or a test's own thread): it allocates and takes milliseconds. */
+/*  HOW MANY WEIGHTS A FILE MUST HOLD, counted before Core builds anything (docs/nam-plan.md 10, "Count the weights
+    before building"). Core v0.6.2 reads a model's weights one after another and does not look where they end
+    until it has read them: of a file that holds too few it reads past the end (a WaveNet of the older kind, one
+    that holds its own sizes, an LSTM, a ConvNet; seen under the address sanitizer), and an LSTM takes any number
+    too many without a word. Only "Linear" and A2's quick path count first.
+
+    So every model in the file, and every model inside one (a container's sizes, a chain's links, a WaveNet's
+    conditioner), is counted here, and a file that does not hold exactly what its settings call for is refused as
+    unreadable. The settings are read by Core itself (its parse_config_json, and the structures that gives); what
+    is our own is the adding up, in the order Core's set_weights_ walks: WHEN CORE'S PIN MOVES IT IS READ AGAIN
+    beside NAM/wavenet/model.cpp and detail.h (Layer, LayerArray, Head), conv1d.cpp, dsp.cpp (Conv1x1), film.h and
+    lstm.cpp, and Tests/amp_weights.py is run. */
+struct WeightsNeeded
+{
+    uint64 count = 0;
+    bool sane = true;   // false: a size that is none (zero, negative, groups that do not divide it), beyond any amp sound,
+                        //   or one that does not fit another (checkWeights)
+
+    static constexpr int64 largest = 1 << 16;   // (channels or taps. No amp sound comes near, and no count can overflow)
+
+    // One convolution as Conv1D and Conv1x1 keep it (grouped and depthwise ones count the same): for each group,
+    // out/groups by in/groups for each tap, then a bias for each output if it has them.
+    void conv (int64 in, int64 out, int64 taps, bool bias, int64 groups = 1)
+    {
+        if (in < 1 || out < 1 || taps < 1 || groups < 1 || in > largest || out > largest || taps > largest || in % groups != 0 || out % groups != 0)
+            sane = false;
+        else
+            count += (uint64) ((in / groups) * (out / groups) * groups * taps + (bias ? out : 0));
+    }
+};
+
+/*  Throws what loadNamWith turns into "unreadable". Called after everyKindPlaysLive, which has refused a file whose
+    models nest too deep and every kind not counted here. */
+void checkWeights (const nlohmann::json& model)
+{
+    const auto kind = model.at ("architecture").get<std::string>();
+    const auto& config = model.at ("config");
+    const auto rate = nam::get_sample_rate_from_nam_file (model);
+    WeightsNeeded needs;
+
+    if (kind == "Linear")   // (Core counts this kind itself before it reads: linear.cpp)
+        return;
+
+    if (kind == "SlimmableContainer")   // (its own weights are never read)
+    {
+        for (const auto& size : config.at ("submodels"))
+            checkWeights (size.at ("model"));
+
+        return;
+    }
+
+    const auto held = (uint64) model.at ("weights").size();
+
+    if (kind == "Sequential")   // (it may hold none of its own: 0 is what it needs)
+    {
+        for (const auto& link : config.at ("models"))
+            checkWeights (link);
+    }
+    else if (kind == "LSTM")
+    {
+        const auto c = nam::lstm::parse_config_json (config);
+        // (in_channels samples are written into input_size places: more channels than places, and Core writes past them)
+        needs.sane = c.num_layers >= 0 && c.num_layers <= WeightsNeeded::largest && c.in_channels >= 1 && c.in_channels <= c.input_size;
+
+        // (a cell: four gates of hidden_size, each from the input and the hidden state, with a bias; then the hidden
+        //  and the cell state it starts from)
+        for (int i = 0; i < c.num_layers && needs.sane; ++i)
+        {
+            needs.conv ((int64) (i == 0 ? c.input_size : c.hidden_size) + c.hidden_size, 4 * (int64) c.hidden_size, 1, true);
+            needs.count += 2 * (uint64) c.hidden_size;
+        }
+
+        needs.conv (c.hidden_size, c.out_channels, 1, true);   // (the head)
+    }
+    else if (kind == "WaveNet")
+    {
+        // Core builds a WaveNet's conditioner (a model of its own, inside) while it reads the settings. So they are
+        // read here without it, and it is counted as any model is: nothing is built that has not been counted.
+        const auto without = [] (const nlohmann::json& all)
+        {
+            if (! all.is_object())
+                throw std::runtime_error ("weights: no settings");
+
+            auto rest = nlohmann::json::object();
+
+            for (const auto& [setting, value] : all.items())
+                if (setting != "condition_dsp")
+                    rest[setting] = value;
+
+            return rest;
+        };
+
+        // Core's own choice among its three WaveNets says whether this is the one that holds its own sizes, whose
+        // settings may stand one level in (as SlimmableWavenetConfig::create looks). All three are laid out alike.
+        const auto holdsSizes = dynamic_cast<const nam::slimmable_wavenet::SlimmableWavenetConfig*> (nam::parse_model_config_json (kind, without (config), rate).get()) != nullptr;
+        const auto& settings = holdsSizes && config.contains ("model") ? config["model"] : config;
+
+        const auto inside = settings.find ("condition_dsp");
+        const auto conditioned = inside != settings.end() && ! inside->is_null();
+
+        if (conditioned)
+            checkWeights (*inside);
+
+        const auto net = nam::wavenet::parse_config_json (without (settings), rate);
+        int64 fed = net.in_channels;   // (the first array is fed the instrument, each later one the array before it)
+
+        for (const auto& a : net.layer_array_params)
+        {
+            // (an array that takes more channels than it is fed, or more conditioning than there is, has Core read
+            //  past its own buffers while it plays; a dilation below 1 has it write past one. Seen under the address
+            //  sanitizer. With a conditioner, Core itself holds its channels against condition_size)
+            if (a.input_size > fed || (! conditioned && a.condition_size > net.in_channels) || a.head_dilation < 1)
+                needs.sane = false;
+
+            fed = a.channels;
+
+            const auto film = [&needs, &a, holdsSizes] (const nam::wavenet::_FiLMParams& f, int64 size)
+            {
+                if (f.active)
+                    needs.conv (a.condition_size, (f.shift ? 2 : 1) * size, 1, true, f.groups);
+
+                // (cut down to a smaller size, its weights are walked as if no FiLM had groups: slimmable.cpp. With
+                //  groups that walk leaves the file's end, however many the file holds)
+                if (f.active && holdsSizes && f.groups != 1)
+                    needs.sane = false;
+            };
+
+            needs.conv (a.input_size, a.channels, 1, false);   // (the way in)
+
+            for (size_t i = 0; i < a.dilations.size(); ++i)
+            {
+                const auto wide = (a.gating_modes[i] != nam::wavenet::GatingMode::NONE ? 2 : 1) * (int64) a.bottleneck;   // (gated or blended: twice)
+                needs.sane = needs.sane && a.dilations[i] >= 1;
+                needs.conv (a.channels, wide, a.kernel_sizes[i], true, a.groups_input);
+                needs.conv (a.condition_size, wide, 1, false, a.groups_input_mixin);
+
+                if (a.layer1x1_params.active)
+                    needs.conv (a.bottleneck, a.channels, 1, true, a.layer1x1_params.groups);
+
+                if (a.head1x1_params.active)
+                    needs.conv (a.bottleneck, a.head1x1_params.out_channels, 1, true, a.head1x1_params.groups);
+
+                film (a.conv_pre_film_params, a.channels);
+                film (a.conv_post_film_params, wide);
+                film (a.input_mixin_pre_film_params, a.condition_size);
+                film (a.input_mixin_post_film_params, wide);
+                film (a.activation_pre_film_params, wide);
+                film (a.activation_post_film_params, a.bottleneck);
+
+                if (a.layer1x1_params.active)
+                    film (a._layer1x1_post_film_params, a.channels);
+
+                if (a.head1x1_params.active)
+                    film (a.head1x1_post_film_params, a.head1x1_params.out_channels);
+            }
+
+            needs.conv (a.head1x1_params.active ? a.head1x1_params.out_channels : a.bottleneck, a.head_size, a.head_kernel_size, a.head_bias);   // (the way out)
+        }
+
+        if (net.with_head && net.head_params.has_value())   // (the head after the last array: a row of convolutions)
+        {
+            const auto& head = *net.head_params;
+            int64 in = head.in_channels;
+
+            for (size_t i = 0; i < head.kernel_sizes.size(); ++i)
+            {
+                const int64 out = i + 1 == head.kernel_sizes.size() ? head.out_channels : head.channels;
+                needs.conv (in, out, head.kernel_sizes[i], true);
+                in = out;
+            }
+        }
+
+        needs.count += 1;   // (the head's scale, the last weight of every WaveNet)
+    }
+    else
+    {
+        throw std::runtime_error ("weights: a kind that is not counted (" + kind + ")");
+    }
+
+    if (! needs.sane)
+        throw std::runtime_error ("weights: a size in the settings is not one that can be");
+
+    if (! model.at ("weights").is_array() || needs.count != held)
+        throw std::runtime_error ("weights: needs " + std::to_string (needs.count) + ", holds " + std::to_string (held));
+}
+
+/*  Builds a model and sizes it for pieces of pieceSize at 48 kHz, warmed up. `get()` gives the file as Core read it
+    (loadNam) or numbers made in the code (the reference work, below): everything after it is one path. Nothing is
+    built before the file's kinds and its weights have been looked at. Loader thread (or a test's own thread): it
+    allocates and takes milliseconds. */
 template <typename Get>
 Loaded loadNamWith (Get&& get, bool lite)
 {
@@ -225,10 +415,23 @@ Loaded loadNamWith (Get&& get, bool lite)
 
     try
     {
+        const nlohmann::json& file = get();
+
+        // (a kind that would touch the heap on the audio thread is never built, whether the file is being added or
+        //  was put in the folder by hand. Before the building, not after it: Core's ConvNet reads past the end of a
+        //  file that holds too few weights too, and is not counted below)
+        if (std::string kind = file.at ("architecture").get<std::string>(); ! kindPlaysLive (kind) || ! everyKindPlaysLive (file.at ("config"), kind))
+        {
+            result.error = "kind: " + String (kind);
+            return result;
+        }
+
+        checkWeights (file);
+
         nam::dspData data;
         nam::DspLoadOptions options;
         options.prewarm = false;   // (warmed once, below, at the size it will run at)
-        auto dsp = get (data, options);
+        auto dsp = nam::get_dsp (file, data, options);
 
         if (dsp == nullptr)
         {
@@ -239,14 +442,6 @@ Loaded loadNamWith (Get&& get, bool lite)
         if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)
         {
             result.error = "channels";
-            return result;
-        }
-
-        // (a kind that would touch the heap on the audio thread is never built into something playable, whether the
-        //  file is being added or was put in the folder by hand)
-        if (std::string kind = data.architecture; ! kindPlaysLive (kind) || ! everyKindPlaysLive (data.config, kind))
-        {
-            result.error = "kind: " + String (kind);
             return result;
         }
 
@@ -288,18 +483,17 @@ Loaded loadNamWith (Get&& get, bool lite)
     return result;
 }
 
-/*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. */
+/*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. Core's validate_nam_file is what its
+    get_dsp reads a .nam with (a .wav, which get_dsp would make a "Linear" of, is never brought here). */
 Loaded loadNam (const File& file, bool lite)
 {
    #if JUCE_WINDOWS
     // (the path in Windows' own wide letters: narrow text is read there in the PC's code page, and a data folder
     //  under a user name with an accent, or with letters that page has not, would load none of its sounds.
     //  Tests/amp_wide_path.py)
-    return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
-                        { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toWideCharPointer()), data, options); }, lite);
+    return loadNamWith ([&file] { return nam::validate_nam_file (std::filesystem::path (file.getFullPathName().toWideCharPointer())); }, lite);
    #else
-    return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
-                        { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options); }, lite);
+    return loadNamWith ([&file] { return nam::validate_nam_file (std::filesystem::path (file.getFullPathName().toStdString())); }, lite);
    #endif
 }
 
@@ -363,7 +557,7 @@ struct ReferenceWork
         const auto build = [] (int first, int second, uint32 seed)
         {
             const auto shape = referenceShape (first, second, seed);
-            return loadNamWith ([&shape] (nam::dspData& data, const nam::DspLoadOptions& options) { return nam::get_dsp (shape, data, options); }, false).dsp;
+            return loadNamWith ([&shape] () -> const nlohmann::json& { return shape; }, false).dsp;
         };
 
         small = build (4, 2, 0x51ed270bu);
