@@ -49,14 +49,14 @@ def run(folder):
         if R <= 0: print('SKIPPED: no audio device rate'); sys.exit(lr.SKIPPED)
         say('copy: %s' % lr.APP); say('device %d Hz, block %s, Apple effects %s' % (R, st.get('deviceBlock'), 'yes' if apple else 'no'))
         lengths = int(R * 2.5)
-        names = ['Tone', 'Noise', 'Loud', 'Bussed']
+        names = ['Tone', 'Noise', 'Loud', 'Bussed', 'Plain']   # (Plain: Loud's twin with no effect, to show that the effects act)
         for k, name in enumerate(names):
-            f = lr.WORK + '/fixture-%d.wav' % k; clip_file(f, R, 2.5, 100 + k, [0, 1, 2, 0][k])
+            f = lr.WORK + '/fixture-%d.wav' % k; clip_file(f, R, 2.5, 100 + k, [0, 1, 2, 0, 2][k])
             lr.studio('addTrack', name=name, kind='audio', member=0, source='wet', wait=0.3)
             tid = next(t['id'] for t in state()['tracks'] if t['name'] == name)
             lr.studio('addClip', track=tid, file=f, start=int(R * 0.1 * k), length=lengths, offset=0, wait=0.6)
         ids = {t['name']: t['id'] for t in state()['tracks']}
-        for name, gain, pan in (('Tone', -3.0, -0.6), ('Noise', -9.0, 0.5), ('Loud', -1.0, 0.0), ('Bussed', -6.0, 0.2)):
+        for name, gain, pan in (('Tone', -3.0, -0.6), ('Noise', -9.0, 0.5), ('Loud', 6.0, 0.0), ('Bussed', -6.0, 0.2), ('Plain', 6.0, 0.0)):
             lr.studio('set', track=ids[name], name='gainDb', value=gain, wait=0.1); lr.studio('set', track=ids[name], name='pan', value=pan, wait=0.1)
         lr.studio('addBus', name='Send bus', master=False, wait=0.4)
         bus = next(t['id'] for t in state()['tracks'] if t['name'] == 'Send bus')
@@ -65,11 +65,12 @@ def run(folder):
         clips = next(t for t in state()['tracks'] if t['id'] == ids['Tone'])['clips']
         lr.studio('fades', clip=clips[0]['id'], **{'in': int(R * 0.2), 'out': int(R * 0.3)}); time.sleep(0.2)
         if apple:
-            lr.studio('addEffect', track=ids['Loud'], plugin='AUPeakLimiter', wait=1.5)
+            lr.studio('addEffect', track=ids['Loud'], plugin='AUPeakLimiter', wait=1.5)   # (Loud and Plain are +6 dB: 1.7 on the peaks, over the limiter's ceiling)
             for _ in range(40):
                 eff = next(t for t in state()['tracks'] if t['id'] == ids['Loud'])['effects']
-                if eff: break
+                if len(eff) == 1: break
                 time.sleep(0.25)
+            say('Loud has effects: %s' % [e.get('name', e) for e in eff])
         lr.studio('addTrack', name='Muted', kind='audio', member=0, source='wet', wait=0.3)
         m = next(t['id'] for t in state()['tracks'] if t['name'] == 'Muted')
         lr.studio('addClip', track=m, file=lr.WORK + '/fixture-1.wav', start=0, length=lengths, offset=0, wait=0.6)
@@ -83,6 +84,15 @@ def run(folder):
                 time.sleep(0.1)
             say('exported %s: %s' % ('stems' if stems else 'the mix', sorted(os.listdir(out)) if os.path.isdir(out) else 'NOTHING'))
         st = state(); say('last export said: %r' % st['exported'])
+        if apple:
+            ca, wa, ra, da = samples(folder + '/stems/Same export - Loud.wav'); cb, wb, rb, db = samples(folder + '/stems/Same export - Plain.wav')
+            n = min(len(da), len(db)) // wa; diff = 0; peak = 0
+            for i in range(0, n * wa, wa):
+                x = int.from_bytes(da[i:i + wa], 'little', signed=True); y = int.from_bytes(db[i:i + wa], 'little', signed=True)
+                if x != y: diff += 1; peak = max(peak, abs(x - y))
+            top = lambda d: max(abs(int.from_bytes(d[i:i + wa], 'little', signed=True)) for i in range(0, len(d) - wa + 1, wa)) / float(1 << (8 * wa - 1))
+            say('the limiter acts: Loud against its twin Plain differ in %d of %d samples, by up to %.4f; their peaks %.4f and %.4f' % (diff, n, peak / float(1 << (8 * wa - 1)), top(da), top(db)))
+            if diff == 0: say('FAIL the effects did nothing'); sys.exit(1)
     finally:
         lr.stop()
 

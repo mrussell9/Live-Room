@@ -1,6 +1,6 @@
 # Neural Amp Modeler, built in, under the thread sanitizer (docs/nam-plan.md 5d 11, docs/realtime-rules.md): builds
 # Tests/amp_tsan.cpp with Source/Amp.cpp and Source/AmpTest.cpp as the sanitizer build compiles them, links them with
-# Core's and JUCE's objects from build-studio-tsan (which is only read: nothing is built in it), and runs it twice:
+# Core's and JUCE's objects from build-tsan/build-drums (which is only read: nothing is built in it), and runs it twice:
 #
 #   threads   a thread inside processBlock without a pause while another changes boards, knobs, amp sounds, settings
 #             and the saved pedals (the message thread against the audio thread, and both against the loader)
@@ -8,7 +8,7 @@
 #             JUCE's convolution thread)
 #
 # The rule is: the sanitizer reports nothing. No test copy is started, no device is opened, nothing makes a sound.
-# The sanitizer build must have been configured and built once (cmake --build build-studio-tsan): its compile and
+# The sanitizer build must have been configured and built once (cmake --build build-tsan/build-drums): its compile and
 # link lines are read from it, and its objects of Core and JUCE are used as they are.
 #
 #   python3 Tests/amp_tsan.py [--threads-only] [--seconds 40]
@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import amp_models
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUILD = ROOT + '/build-studio-tsan'
+BUILD = os.environ.get('LIVEROOM_TSAN_BUILD') or ROOT + '/build-tsan/build-drums'   # (named build-drums inside, as the app's asset step requires; docs/realtime-rules.md 3.13)
 WORK = os.path.join(tempfile.gettempdir(), 'liveroom-tests', 'amp-tsan')
 
 fails = []
@@ -31,11 +31,11 @@ def ninja_command(target):
     return out[-1] if out else ''
 
 def build():
-    """the program, in WORK; build-studio-tsan is read and not written"""
+    """the program, in WORK; build-tsan/build-drums is read and not written"""
     compile_line = ninja_command('CMakeFiles/LiveRoom.dir/Source/Amp.cpp.o')
     app = next((l.split(':')[0][len('build '):].replace('$ ', ' ') for l in open(BUILD + '/build.ninja') if l.startswith('build LiveRoom_artefacts') and 'MacOS/Live$ Room:' in l), '')
     link_line = ninja_command(app)
-    if '-fsanitize=thread' not in compile_line or not link_line: return None, 'build-studio-tsan is not a thread-sanitizer build that has been configured'
+    if '-fsanitize=thread' not in compile_line or not link_line: return None, 'build-tsan/build-drums is not a thread-sanitizer build that has been configured'
     words = shlex.split(compile_line.split(' && ')[-1])
     objects = []
     for source in ('Source/Amp.cpp', 'Source/AmpTest.cpp', 'Tests/amp_tsan.cpp'):
@@ -50,7 +50,7 @@ def build():
     program = WORK + '/amp_tsan'
     kept = [w for w in words if not re.match(r'CMakeFiles/LiveRoom\.dir/Source/', w)]
     missing = [w for w in kept if w.endswith('.o') and not os.path.exists(BUILD + '/' + w)]
-    if missing: return None, 'build-studio-tsan has not been built: %d objects are not there (%s ...)' % (len(missing), missing[0])
+    if missing: return None, 'build-tsan/build-drums has not been built: %d objects are not there (%s ...)' % (len(missing), missing[0])
     kept[kept.index('-o') + 1] = program
     done = subprocess.run(kept + objects, cwd=BUILD, capture_output=True, text=True)
     if done.returncode != 0: return None, 'link:\n' + done.stderr[-3000:]
