@@ -2052,3 +2052,94 @@ Not checked, and said so where used:
 - That `juce::dsp::Convolution` never allocates on the audio thread when a response is changed: expected from its design, to be confirmed in the sanitizer builds.
 - Whether Core's "variable sample rate support" lets a 48 kHz model run at another rate without a resampler.
 - The licence the band's Neural DSP plugins come with, as to capturing them. The plan does not depend on it: it does not capture them.
+
+## 10. Parametric captures: a trial (audio-engine, 2026-12-21)
+
+The owner asked whether the built-in amp can play a capture in which one model covers every setting of the amp's own knobs, and said "Start the trial" (2026-12-21). **Nothing is built into the app and no product code was changed.** A program of its own was built against `third_party/NeuralAmpModelerCore` (v0.6.2) and Eigen as they are, with no Live Room, no audio device and no sound. It is in the scratch folder of the session that ran it, which a restart may clear (`/private/tmp/claude-501/s/031819990123/scratchpad/parametric/`: `trial` the program and its scripts, `src` the downloads, `results` the figures, `listen` the listening files); a build puts what is worth keeping into `Tests/`.
+
+**The format** is ParametricWaveNet, github.com/jojopas/parametric-nam: MIT ("Copyright (c) 2026 Murphy Research, LLC"), one maker's and new (its `SPEC.md` is at version 1.1, dated 2026-11-22). A file is an ordinary NAM WaveNet whose conditioning is widened from the audio alone to the audio and up to 8 knob rows, each 0 to 1; `config.knobs` names them. An optional `knob_scale` also multiplies each layer by the knobs. Fetched at commit `c84acdb6e045e279df565a29cd593d462c89823b` (2026-12-09), and nothing else: `LICENSE`, `NOTICE.md`, `SPEC.md`, `cpp/ParametricWaveNet.h` and `.cpp` (its reference loader), `configs/model_wide.json`, `fixtures/`, `parametric_nam/format.py`. The C++ was read before it was compiled: no file, network or system call in it. Nothing was installed.
+
+**This Mac while it ran:** 5a's Mac (Apple M5), on battery, in Low Power Mode, the whole time. Everything timed here is therefore nearly twice what the Mac gives unslowed: the two reference shapes of `Amp.cpp` took 21.0 and 30.8 microseconds a piece where its note says about 10 and 17 (1.92 times), and A2 Full took 64 where 5a has 35 to 37 (about 1.75 times). Both figures are given below: as timed, and "counted", which is the timed figure divided by 1.92 and by 1.75, as `countedOf` would count it. Timed runs were made while no test copy was alive, but for one repeat (it agreed with the first run to half a percent). **The cost wants measuring once more with the Mac plugged in and Low Power Mode off.**
+
+### 1. Does it play what the file says
+
+- **The reference loader compiles and runs against v0.6.2 unchanged.** It subclasses `nam::wavenet::WaveNet` and overrides `_get_condition_dim` and `_set_condition_array`, both of which v0.6.2 has as protected virtual hooks. It does not go through `nam::get_dsp`: the file is read and handed to its own `fromJson`.
+- **The file's own null test** (`panama_demo.nam` on `panama_demo_in.wav` with knobs 0.5, 0.2, 0.5, 0.7, 0.5, 0.8, against `panama_demo_out.wav`, one second, loaded as `loadNam` loads: sized for 64, warmed, pieces of 64 and of every length from 1 to 64): with the exact tanh the largest difference is 2.8e-7 (-131 dBFS) and the RMS difference 5.0e-8, 125 dB below the signal. **With the fast tanh the amp switches on** (`enable_fast_tanh`, as for every amp sound of the older kind) the largest is 8.7e-4 (-61 dBFS) and the RMS 1.7e-4, 54 dB below the signal: that is the fast tanh, not the loader. Not warmed, the first samples differ by up to 0.10: the file's reference starts from a model at rest.
+- `widened_zero.nam` against `plain.nam`, at three knob settings: **the same samples, bit for bit.** `widened_rand.nam` differs from `plain.nam`, as it should.
+- **Against the SPEC's own arithmetic:** a plain WaveNet worked out from a parametric file at one knob setting ("Plain files" in `SPEC.md`; written here from its words, not with the repo's script) and played by Core alone gives what the loader gives, to 7.5e-8 for `widened_rand.nam` and 2.9e-7 for the demo. **No fixture has a `knob_scale`**, so one was made up and added to two of them: the loader's folding and the SPEC's formula agree to 2.6e-7.
+- A class of our own on the same two hooks (about forty lines, in the trial's program) gives the same figures as the reference loader in each of these, but those with `knob_scale`, which it does not do.
+
+### 2. What it costs
+
+The demo is small (16 and 8 channels: A1 Standard's size), so files were made with random weights in the shape of `configs/model_wide.json` (32 and 16 channels, twice A1 Standard's width; about 56 000 weights), with 4, 6 and 8 knobs. Measured as 5a measures: pieces of 64 at 48 kHz, the median piece of the quietest of five one-second runs, flat out on one thread, A2 Full and A1 Standard in the same program. A piece lasts 1333 microseconds.
+
+| | One, as timed | One, counted | Six, as timed | Six, counted |
+|---|---|---|---|---|
+| A2 Full | 64 us, 4.8 % | 2.5 to 2.8 % | 388 us, 29 % | 15 to 17 % |
+| A1 Standard | 73 us, 5.5 % | 2.9 to 3.1 % | 446 us, 33 % | 17 to 19 % |
+| The demo (A1 Standard's size, 6 knobs) | 78 us, 5.8 % | 3.0 to 3.3 % | 476 us, 36 % | 19 to 20 % |
+| Wide, no knobs | 193 us, 14.5 % | 7.5 to 8.3 % | 1160 us, 87 % | 45 to 50 % |
+| **Wide, 4 knobs** | 196 us, 14.7 % | **7.7 to 8.4 %** | 1186 us, 89 % | **46 to 51 %** |
+| **Wide, 6 knobs** | 199 us, 15.0 % | **7.8 to 8.5 %** | 1205 us, 90 % | **47 to 52 %** |
+| **Wide, 8 knobs** | 201 us, 15.1 % | **7.9 to 8.6 %** | 1215 us, 91 % | **47 to 52 %** |
+
+- **One wide amp passes the 12 % limit** as the app counts it (about 8 %). As timed on this slowed Mac it read 15 %, which is over; `countedOf` exists for exactly that.
+- **Six do not fit.** One wide amp is three A2 Full amps (3.0 to 3.1 times) and 2.7 times A1 Standard, whatever the Mac's state. Six would take about half of the block before the cabs, Superior Drummer and the mixes, where six A2 Full take a sixth. Against the band's room (`bandRoom`, 22 until P7): **two wide amps and one A2 fit (18 to 20); three wide amps do not.**
+- **The knobs cost next to nothing:** 6 knobs add 6 to 7 % to A1 Standard's size, 8 knobs 4 % to the wide shape.
+- **The largest that stays under 12 %** (two layer arrays of ten, 6 knobs, counted): 36 and 18 channels (9.5 to 10.4 %). 40 and 20 is at the bar (11.0 to 12.1 %). 48 and 24 is over (14.5 to 15.9 %; 5a refused that width at 14 to 24 %). 28 and 14 is 6.8 to 7.5 %, 24 and 12 is 5.2 to 5.7 %.
+- **Paced as a device paces it** (the audio thread's scheduling, as timed, slowed): six A2 Full took a median of 915 us with 11 pieces of 1500 over the block's time, six A1 Standard 950 us with 37 over; six wide took 1183 to 1236 us, nine tenths of the block, with 9 to 774 over. On a slowed Mac this harness runs late even with what the band plays today, so it settles nothing by itself; it agrees with the flat-out figures that six wide leave no room.
+
+### 3. Turning a knob while playing
+
+One knob of the demo moved at a time, the others at 0.5, under a 220 Hz tone, a made-up guitar and silence. The figure is the largest step from one sample to the next around the move, against the largest step of the same sound with the knob still (the amp holds its own parameters to 1.2 times; 2 is the coarse guard).
+
+| How the knob moves | Tone | Made-up guitar | In silence, against the tone's level |
+|---|---|---|---|
+| **Set at once** (all the reference loader does: `setKnob` is heard whole in the next `process`) | up to 6.9 times | up to 6.8 times | a step 6 dB under the tone's level |
+| A new value for each piece of 64, along 30 ms | up to 1.43 | up to 1.33 | steps 17 dB under, one each piece: a buzz |
+| The same along 100 ms | up to 1.11 | up to 1.02 | 27 dB under |
+| **Glided from sample to sample along 30 ms** (the class of our own: the knob's row is a line, not a constant) | **up to 1.08** | **up to 1.04** | **42 dB under** |
+| The same along 100 ms | up to 1.02 | up to 1.00 | 52 dB under |
+
+- **Set at once is a click**, and under silence a thump, on every knob that does much. The model's rest moves by less than 0.001 with a knob; the thump is the whole network being pushed at once.
+- **Gliding is free.** The rows are written for every sample anyway. A file without `knob_scale` costs the same with a knob moving as with it still (201.8 against 201.9 us, the wide shape).
+- **`knob_scale`'s folding** runs inside `process()`, so on the audio thread, in the first piece after a knob has moved: every scaled weight is worked out again from a kept copy and all of the model's weights are written back into Core's matrices. **It does not touch the heap** (0 calls with a knob moved before every one of 3000 pieces), takes no lock and is bounded by the size of the file. **It costs 48 to 49 us for the wide shape as timed (3.6 to 3.7 % of a block; about 2 % counted) and 13 us for the demo's size, in every piece in which a knob moved**; the worst single piece was 677 us on the slowed Mac. It cannot be glided: the knobs are in the weights, so a move is a step each piece (up to 1.43 times at 30 ms, with the made-up scale). By the rules it is allowed (rule 1, 2, 6); it is a lump of the Transposer's kind, larger, and six amps' folds can fall in one piece.
+- **A knob given something that is not a number** is kept as it is by the reference loader (`std::clamp` passes it) and every sample out is then not a number until the knob is put right; out-of-range values are held to 0 and 1.
+
+### 4. The heap
+
+Counted as `Tests/amp_heap.cpp` counts (`malloc_logger`, on the thread inside `process()`, from the first piece after `Reset (48000, 64)` with warming and four pieces of silence; 3000 pieces of 64, 3000 of every length from 1 to 64, half of each with a knob given another value before every piece): **0** for the demo, both widened fixtures, the wide shape with 4, 6 and 8 knobs, and the files with a made-up `knob_scale`, with the reference loader and with the class of our own. The counter was checked on a ConvNet: 22 in the first piece, 137 898 in all. Under the address and undefined-behaviour sanitizers the null test, the files against files, the folding, the moves and the heap run report nothing.
+
+### 5. The listening files, and what the demo is
+
+In `parametric/listen` of the scratch folder, written and never played: the demo on a made-up guitar phrase (plucked strings by arithmetic, three seconds), each knob at 0, 25, 50, 75 and 100 % with the others at 50 %, one file a knob; the defaults and the fixture's own setting; every knob in turn glided from 0 to 100 % while playing. Each twice: as the model gives it, and through three plain filters made up to take the fizz off (**not a cab**: the repository has no cab's sound of our own, only pictures). Positions are evened in loudness, none turned up more than 12 dB beyond the loudest; the highest peak is -3.5 dBFS.
+
+**What the demo is, said plainly.** `NOTICE.md`: "converted from PANAMA's demo checkpoint" (PANAMA is ETH Zurich's training method). It is a trained model and it behaves like an amp. Measured: K0 and K4 each take the level from next to nothing to heavy overdrive (60 dB of travel), K1 moves the bass, K2 the middle, K3 the treble, K5 the top; it rolls off above 5 kHz as a speaker does. **But it names no amp, its knobs are called K0 to K5, it has no loudness figure and no input level, and it is one demonstration of a research method.** It shows that knobs in a model behave like knobs. It is not fit to judge how good a parametric capture of a real amp sounds, and no other file of the format was looked for.
+
+### The ruling: go, with limits
+
+The engine can play these files. The loader's two hooks are in the Core we pin, the file's own null test passes, nothing touches the heap, and a knob can be turned without a click. The limits:
+
+1. **Size.** A capture of the demo's size costs what A1 Standard costs, and six fit as six of those do. The wide shape is three A2 Full amps each: one passes the 12 % bar, two fit the band's room, six do not. Today "amp sounds are always played, never refused" (5d 3.3); with files of this weight that rule needs the architect again.
+2. **Never the reference loader's way of moving a knob.** Our own class, gliding each knob over 30 ms.
+3. **No `knob_scale` at first.** The SPEC lets a host refuse a file that has it. No trained file with one was found to hear or to measure, the folding is a lump on the audio thread and cannot be glided.
+4. **There is nothing to play yet** but one anonymous demo. Where players would get such captures was not looked into.
+
+### What a build would need
+
+- **The loader:** a class of our own in `Amp.cpp` on Core's two hooks (the trial's `Ramped` is the sketch), reached from `loadNamWith` before `get_dsp` for "ParametricWaveNet" (and "CoroParametricWaveNet", the name older files carry). It checks what the SPEC's "Constraints" list, refuses `knob_scale`, holds each knob to 0 to 1 and makes what is not a number the knob's default. Knob targets are atomics read once a piece; the gliding is the audio thread's own. The knobs are set before the model is warmed on the loader thread, so it comes in at rest at its own settings. `kindPlaysLive` gains the name only with `Tests/amp_heap.py` running made-up files of 1 and 8 knobs; the null tests of part 1 go into `Tests/` (they need no downloaded file but the demo's three, MIT). If any of the repository's code or fixtures enters ours, its notice goes into `Assets/software_credits.json`. **When Core's pin moves, all of it runs again:** the hooks are Core's protected members, not a promise.
+- **Count the weights before building.** Found on the way: Core v0.6.2 reads past the end of the weights of a WaveNet file that holds too few (`Conv1D::set_weights_`, seen under the address sanitizer). **This is so today for a plain file of the older kind loaded as `loadNam` loads it**, not only for parametric ones; A2's fast path refuses such a file properly. For the architect.
+- **The file's knobs in place of Gain, Bass, Middle, Treble, Presence.** A plugin's parameters are fixed when it is made, so: eight parameters `knob1` to `knob8`, 0 to 1, named by the file that is loaded (`name`, `default`, and `labels` for a switch). With such a sound chosen the page draws the file's knobs where ours are and ours rest (Gain multiplying by exactly 1, the tone controls flat, as with no knob turned today); Input level, the gate, the pedals, the cab, Volume and Output level stay. Never both sets at once. A change of amp sound follows the pedal board's rule (`readBoard`, `docs/realtime-rules.md` 3.4): the new file's knob values are never heard on the old model. ux-designer and beginner-advocate before plugin-host.
+- **Settings, presets, scenes:** `<LiveRoomAmp>` gains the knob values, written only with a parametric sound, with fixed figures. They belong to that sound (its fingerprint): on another sound they mean nothing. A value that is missing is the file's own default, which the settings alone do not know: the four conditions of `docs/realtime-rules.md` 3.4 for "left out means the starting value" are answered again for these.
+- **Phones:** the eight are ordinary parameters, so `param` works as it is; `/params` names them from the loaded file and leaves out the ones it has not, and a phone reads `/params` again after `ampSound`. `docs/protocol.md`, companion-sync, mobile-app.
+- **Levels:** a file's `input_level_dbu` is kept with the sound and still not acted on (3.1: no calibration settings); with a gain knob in the model it matters more than for a snapshot, since "gain at 5" is only the amp's 5 at the level the capture was made at. The demo has none, and no `loudness` either: such a file is not evened to -18 dB, and no one figure could even a sound whose own knobs move it by 60 dB. Volume does it by hand.
+- **Measured again before anyone relies on it:** the cost plugged in with Low Power Mode off, and two wide amps at 64 samples on the band's interface with Superior Drummer (P7's measurement).
+
+### Not checked
+
+- Any trained file but the one demo; any file with a real `knob_scale`; any file with stepped knobs (`labels`), a `panel`, a loudness or an input level. Whether such captures can be had anywhere.
+- By ear: nothing was played. The owner has the files.
+- An unslowed Mac, the running engine, the band's interface, 64 samples with Superior Drummer, Windows (the heap count there is the open question of `docs/realtime-rules.md` 9.3 for every kind).
+- The thread sanitizer: the trial is one thread. A knob set from another thread while the audio thread reads it was read (atomics in the reference loader), not run.
+- Rates other than 48 kHz, the swap to and from a parametric sound, and everything in "What a build would need": none of it is built.
+- The repository's README, its trainer and its other scripts: not fetched.
