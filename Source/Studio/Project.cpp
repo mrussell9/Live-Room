@@ -2952,6 +2952,75 @@ String Project::whyFixed (const ValueTree& clip) const
     return {};
 }
 
+bool Project::moveStretch (const ValueTree& fromTrack, const ValueTree& toTrack, int64 from, int64 to, int64 crossfade)
+{
+    if (! isTrackOf (tree, fromTrack) || ! isTrackOf (tree, toTrack) || fromTrack == toTrack
+         || isMidiTrack (fromTrack) || isMidiTrack (toTrack) || isFolder (fromTrack) || isFolder (toTrack)
+         || ! fromTrack.hasProperty (ids::stem) || ! toTrack.hasProperty (ids::stem)
+         || smallIntOf (fromTrack, ids::backing) <= 0 || smallIntOf (fromTrack, ids::backing) != smallIntOf (toTrack, ids::backing)
+         || to <= from)
+        return false;
+
+    // Half the crossover on each side of a cut; never so long that the moved stretch's own two crossovers overlap.
+    const auto half = jmax ((int64) 0, jmin (crossfade / 2, (to - from) / 2));
+
+    Array<ValueTree> clips;
+
+    for (const auto& clip : fromTrack)
+        if (clip.hasType (ids::CLIP) && ! boolOf (clip, ids::mute) && intOf (clip, ids::start) < to && endOf (clip) > from)
+            clips.add (clip);
+
+    if (clips.isEmpty())
+        return false;
+
+    // A piece of `clip` over [start, end) with these fades: the same file, gain and name, its offset moved with its start.
+    auto piece = [this] (const ValueTree& clip, int64 start, int64 end, int64 fadeIn, int64 fadeOut)
+    {
+        auto copy = clip.createCopy();
+        copy.setProperty (ids::id, takeNextId (tree), nullptr);
+        copy.setProperty (ids::take, takeId(), nullptr);   // (a take group of its own: it is no take of anything beneath it)
+        copy.setProperty (ids::start, start, nullptr);
+        copy.setProperty (ids::length, end - start, nullptr);
+        copy.setProperty (ids::offset, intOf (clip, ids::offset) + (start - intOf (clip, ids::start)), nullptr);
+        copy.setProperty (ids::fadeIn, jlimit ((int64) 0, end - start, fadeIn), nullptr);
+        copy.setProperty (ids::fadeOut, jlimit ((int64) 0, end - start, fadeOut), nullptr);
+        return copy;
+    };
+
+    for (auto clip : clips)
+    {
+        const auto start = intOf (clip, ids::start), end = endOf (clip);
+        const auto fadeIn = intOf (clip, ids::fadeIn), fadeOut = intOf (clip, ids::fadeOut);
+
+        // Each cut is a crossover [lo, hi) inside the clip; at an edge of the clip itself there is no cut.
+        const auto cutsLeft = from > start, cutsRight = to < end;
+        const auto leftLo = cutsLeft ? jmax (start, from - half) : start,  leftHi = cutsLeft ? jmin (end, from + half) : start;
+        const auto rightLo = cutsRight ? jmax (start, to - half) : end,    rightHi = cutsRight ? jmin (end, to + half) : end;
+
+        const auto movedStart = cutsLeft ? leftLo : start, movedEnd = cutsRight ? rightHi : end;
+        auto moved = piece (clip, movedStart, movedEnd, cutsLeft ? leftHi - leftLo : fadeIn, cutsRight ? rightHi - rightLo : fadeOut);
+
+        if (cutsRight)
+            ValueTree (fromTrack).appendChild (piece (clip, rightLo, end, rightHi - rightLo, fadeOut), &undo);
+
+        if (cutsLeft)
+        {
+            // What stays before the stretch is the clip itself, ending where the crossover does.
+            clip.setProperty (ids::length, leftHi - start, &undo);
+            clip.setProperty (ids::fadeIn, jmin (fadeIn, leftHi - start), &undo);
+            clip.setProperty (ids::fadeOut, leftHi - leftLo, &undo);
+        }
+        else
+        {
+            ValueTree (fromTrack).removeChild (clip, &undo);
+        }
+
+        ValueTree (toTrack).appendChild (moved, &undo);
+    }
+
+    return true;
+}
+
 //==============================================================================
 // COLOUR CODING
 const std::vector<ColourScheme>& colourSchemes()

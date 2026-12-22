@@ -373,6 +373,16 @@ public:
     /** Why this clip may not be moved, trimmed or split on its own now, in words for the help line, or empty when it may:
         "The parts move together: not yet." (THE PARTS MOVE TOGETHER). moveClip, trimClip and splitClip refuse it. */
     String whyFixed (const ValueTree& clip) const;
+    /** "Move the looped stretch to": what the separation put in the wrong part (owner, 2026-12-22: R U Mine's opening
+        guitar in Backing vocals) is moved by hand to another part of the same song. Every clip heard on `fromTrack`
+        (not muted) over [from, to) is cut there and the stretch goes to `toTrack` as a clip of its own, at the same
+        place, from the same file, with the same gain. At each cut the two sides cross over linearly in `crossfade`
+        samples (one fades out exactly as the other fades in), so the parts still add up to the Original sample for
+        sample and neither part clicks when heard alone. Clips on `toTrack` stay as they are: the two play together.
+        Both tracks must be parts (`stem`) of the same IMPORT and audio. The parts' edit group is kept: this is the one
+        cut the model makes in it. False, nothing changed: not such tracks, nothing heard there, or from >= to.
+        The caller's beginEdit makes it one undo step. */
+    bool moveStretch (const ValueTree& fromTrack, const ValueTree& toTrack, int64 from, int64 to, int64 crossfade);
 
 private:
     int takeId();

@@ -320,6 +320,11 @@ public:
     std::function<void (const String& title, const String& initial, std::function<void (const String&)>)> askName;
     void setLoop (int64 from, int64 to, bool on);
     void setLoopToSelection();
+    /** "Move the looped stretch to" (Project::moveStretch): the parts of the same separated song this clip's part could
+        give the loop's stretch to, {track id, name}, in the folder's order. Empty: not a part's clip. */
+    std::vector<std::pair<int, String>> partsToMoveTo (int clipId);
+    String whyNoStretch (int clipId);                 // why the loop can't be moved from this clip now, or empty
+    void moveLoopedStretch (int clipId, int toTrackId);   // one undo step, "Move to Guitar"
     void undo();
     void redo();
     String statusText;                   // what was just done or undone, for the line at the bottom

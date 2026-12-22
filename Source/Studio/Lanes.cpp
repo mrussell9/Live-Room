@@ -1820,7 +1820,7 @@ void Lanes::showTakesMenu (int clipId)
 
 void Lanes::showClipMenu (int clipId, int64 at)
 {
-    enum { split = 1, duplicate, remove, mute, renameIt, gainUp, gainDown, gainReset, noFades, loopToIt, zoomToIt, separateIt, firstTake = 100 };
+    enum { split = 1, duplicate, remove, mute, renameIt, gainUp, gainDown, gainReset, noFades, loopToIt, zoomToIt, separateIt, firstTake = 100, firstPart = 1000 };
     auto rowAt = 0;
     const auto* clip = a.find (clipId, &rowAt);
 
@@ -1845,6 +1845,21 @@ void Lanes::showClipMenu (int clipId, int64 at)
         flask->setFill (pt::text3);
         item.setImage (std::move (flask));
         menu.addItem (std::move (item));
+    }
+
+    if (const auto parts = a.partsToMoveTo (clipId); ! parts.empty() && ! many)
+    {
+        // (a separated song's part: what the separation put here by mistake goes to the part it belongs in)
+        const auto why = a.whyNoStretch (clipId);
+        PopupMenu to;
+
+        for (const auto& [trackId, name] : parts)
+            to.addItem (firstPart + trackId, name, why.isEmpty());
+
+        menu.addSubMenu ("Move the looped stretch to", to, why.isEmpty());
+
+        if (why.isNotEmpty())
+            menu.addItem (-1, "    " + why, false);
     }
 
     menu.addItem (duplicate, "Duplicate", true, false);
@@ -1889,6 +1904,7 @@ void Lanes::showClipMenu (int clipId, int64 at)
         else if (result == noFades)     a.removeFadesOfSelected();
         else if (result == loopToIt)    a.setLoopToSelection();
         else if (result == zoomToIt)    a.zoomToSelection();
+        else if (result > firstPart)    a.moveLoopedStretch (clipId, result - firstPart);
         else if (result > firstTake && result - firstTake != heard)
         {
             auto rowIndex = 0;
