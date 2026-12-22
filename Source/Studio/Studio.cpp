@@ -4556,6 +4556,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         set (root, "slowestStudioMicros", timeline.slowestStudioMicros.load());
         set (root, "studioMicros", timeline.studioMicros.load());
         set (root, "blockMicros", timeline.blockMicros.load());
+        set (root, "studioNanos", timeline.studioNanos.load());   // (the same two, not cut to whole microseconds block by block)
+        set (root, "blockNanos", timeline.blockNanos.load());
         set (root, "deviceXruns", engine.deviceManager.getXRunCount());
         set (root, "graphLatency", engine.audioGraph().getLatencySamples());
         set (root, "recordLatency", lastLatency);

@@ -363,8 +363,9 @@ public:
     std::atomic<int> slowestStudioMicros { 0 };   // the most the Studio's own nodes (not the plugins) took in one device block
     std::atomic<int64> studioMicros { 0 };        // and what they have taken in all
     std::atomic<int64> blockMicros { 0 };         // what whole device blocks (plugins and all) have taken in all
+    std::atomic<int64> studioNanos { 0 }, blockNanos { 0 };   // the same two sums in nanoseconds: the microseconds are cut to whole ones block by block, which hides anything under one
     int64 studioTicks = 0;                    // audio thread: the Studio's nodes add their time here
-    void resetCounters()                      { underruns = 0; lateBlocks = 0; slowestBlockMicros = 0; blocksMade = 0; slowestStudioMicros = 0; studioMicros = 0; blockMicros = 0; }
+    void resetCounters()                      { underruns = 0; lateBlocks = 0; slowestBlockMicros = 0; blocksMade = 0; slowestStudioMicros = 0; studioMicros = 0; blockMicros = 0; studioNanos = 0; blockNanos = 0; }
 
     struct Stopwatch   // times one of the Studio's nodes
     {

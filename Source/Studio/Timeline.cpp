@@ -887,9 +887,11 @@ void Timeline::audioDeviceIOCallbackWithContext (const float* const* inputs, int
         for (int i = 0; i < numOutputs; ++i)
             FloatVectorOperations::clear (outputs[i], numSamples);
 
-    const auto micros = (int) (Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - started) * 1.0e6);
+    const auto took = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - started);
+    const auto micros = (int) (took * 1.0e6);
 
     blockMicros.fetch_add (micros, std::memory_order_relaxed);
+    blockNanos.fetch_add ((int64) (took * 1.0e9), std::memory_order_relaxed);
 
     if (micros > slowestBlockMicros.load (std::memory_order_relaxed))
         slowestBlockMicros.store (micros, std::memory_order_relaxed);
@@ -899,6 +901,7 @@ void Timeline::audioDeviceIOCallbackWithContext (const float* const* inputs, int
 
     const auto ours = (int) (Time::highResolutionTicksToSeconds (studioTicks) * 1.0e6);
     studioMicros.fetch_add (ours, std::memory_order_relaxed);
+    studioNanos.fetch_add ((int64) (Time::highResolutionTicksToSeconds (studioTicks) * 1.0e9), std::memory_order_relaxed);
 
     if (ours > slowestStudioMicros.load (std::memory_order_relaxed))
         slowestStudioMicros.store (ours, std::memory_order_relaxed);
