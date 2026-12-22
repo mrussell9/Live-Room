@@ -350,9 +350,10 @@ def part_mix_page(st):
     r = next(r for r in state()['partMixes'] if r['owner'] == drummer and r['part'] == 'drums')
     check('M on Drums turns it back on for that player, set by hand (%s)' % r, not r['muted'] and not r['auto'])
     d = dump(); drums = next(s for s in d['strips'] if s['id'] == drums[0])
-    check('the strip says "set by you" (%s)' % drums['sub'], drums['sub'] == 'set by you')
+    check('the strip\'s second line is its Reset link (%s, link %s)' % (drums['sub'], drums.get('subLink')), drums['sub'] == 'Reset' and drums.get('subLink'))
+    check('the song\'s strips have heads: "Everlong" over the parts (%s)' % d.get('heads'), any(h.get('name') == 'Everlong' for h in d.get('heads', [])))
     shot('mix-page-parts.png')
-    drive('do mixertab note %d' % drums['id'], 'wait 300')
+    drive('do mixertab sublink %d' % drums['id'], 'wait 300')
     r = next(r for r in state()['partMixes'] if r['owner'] == drummer and r['part'] == 'drums')
     check('Reset: automatic again, off (%s)' % r, r['muted'] and r['auto'])
 
@@ -382,6 +383,11 @@ def part_shots():
     st = wait_for(lambda st: not st['jobs']['jobs'], 120, what='the end')
     drive('do fit', 'wait 300')
     shot('parts-folder.png')
+    bass = by_name(st, 'Bass')
+    if bass and bass['clips']:   # the inspector of a part: In headphones (Off for John · auto, Everyone else hears it)
+        drive('do select %d' % bass['clips'][0]['id'], 'do panel inspector on', 'wait 400')
+        shot('part-inspector.png')
+        drive('do panel inspector off', 'wait 200')
     return st
 
 lr.made_up_band()

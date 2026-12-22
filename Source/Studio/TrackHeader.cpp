@@ -1020,8 +1020,14 @@ void TrackHeader::paint (Graphics& g)
                 const auto parts = a.project.partTracksOf (import).size();
                 drawFlask (g, rest.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), grey);
                 rest.removeFromLeft (5);
-                pt::drawLabel (g, a.project.partsInForce (import) ? String (parts) + (parts == 1 ? " part" : " parts") : String ("Mixed like other tracks"),
-                               rest, grey, Justification::centredLeft, label);
+                // the words whole, or the number alone when they do not fit (the tip has the words, U5); never cut
+                const auto inForce = a.project.partsInForce (import);
+                auto words = inForce ? String (parts) + (parts == 1 ? " part" : " parts") : String ("Mixed like other tracks");
+
+                if (GlyphArrangement::getStringWidth (label, words.toUpperCase()) > (float) rest.getWidth())
+                    words = inForce ? String (parts) : String ("Mixed");
+
+                pt::drawLabel (g, words, rest, grey, Justification::centredLeft, label);
             }
             else if (const auto off = partOffFor(); off.isNotEmpty() && rest.getWidth() > 60)
             {

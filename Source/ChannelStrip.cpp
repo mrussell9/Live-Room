@@ -277,7 +277,7 @@ Rectangle<int> ChannelStrip::washArea() const
 Colour ChannelStrip::ground() const
 {
     if (ptLook)
-        return selected ? pt::bg4 : pt::bg3;
+        return selected ? pt::bg4 : groupGround.isTransparent() ? pt::bg3 : groupGround;
 
     auto colour = size == Size::master || selected ? ui::bg3 : ui::bg2;
 
@@ -737,8 +737,9 @@ void ChannelStrip::layout()
     if (subLink && ! panel && plateArea.getHeight() > 30)
     {
         const auto inset = size == Size::master ? 5 : narrow ? 3 : 5;
-        const auto words = jmin (widthOfText (ui::small(), subName) + 2, plateArea.getWidth() - inset * 2);
-        parts.push_back ({ Part::linkPart, -1, -1, { plateArea.getX() + inset, plateArea.getBottom() - 4 - 15, words, 15 } });
+        const auto words = jmin (widthOfText (ptLook ? pt::caption() : ui::small(), subName) + 2, plateArea.getWidth() - inset * 2);
+        const auto left = ptLook ? plateArea.getCentreX() - words / 2 - 4 : plateArea.getX() + inset;   // (ptLook: centred, as drawn)
+        parts.push_back ({ Part::linkPart, -1, -1, { left, plateArea.getBottom() - 4 - 15, words + (ptLook ? 8 : 0), 15 } });
     }
 
     parts.push_back ({ Part::platePart, -1, -1, plateArea });
@@ -1570,8 +1571,11 @@ void ChannelStrip::paint (Graphics& g)
             const auto words = line.lead.isNotEmpty() ? line.lead + " · " + line.words : line.words;
             g.drawFittedText (words, sub, ptLook && ! line.tag ? Justification::centred : Justification::centredLeft, 1, 0.85f);
 
-            if (subLink)   // a link: underlined, brighter when pointed at
-                g.fillRect (sub.getX(), sub.getBottom() - 1, jmin (widthOfText (ui::small(), words), sub.getWidth()), 1);
+            if (subLink)   // a link: underlined, brighter when pointed at (under the words, centred as they are in ptLook)
+            {
+                const auto w = jmin (widthOfText (ptLook ? pt::caption() : ui::small(), words), sub.getWidth());
+                g.fillRect (ptLook && ! line.tag ? sub.getCentreX() - w / 2 : sub.getX(), sub.getBottom() - 1, w, 1);
+            }
         }
     }
 

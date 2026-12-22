@@ -89,13 +89,17 @@ String ourTakesHelp (const String& player)     { return "Our takes and tracks: e
 String partName (int part)                     { return StringArray { "Drums", "Bass", "Guitar", "Keys", "Vocals", "Other" }[part]; }
 const String partAuto = "auto";
 const String partSetByYou = "set by you";
-const StringArray partReset { "Reset" + String::fromUTF8 (" \xe2\x80\xba") };
+const String partResetWord = "Reset";
+const Colour partsGround = pt::bg3.interpolatedWith (pt::bg4, 0.6f);   // the song group's strips and head: one block (R1)
 String partHelp (int part, const String& song, const String& player, bool off, bool automatic)
 {
-    const auto name = partName (part);
-    return (off ? "Off in " + player + "'s headphones" : "How loud " + song + "'s " + name.toLowerCase() + " is in " + player + "'s headphones")
-         + (automatic ? (off ? String (": " + player + " plays the " + name.toLowerCase() + ". M turns it back on.") : String (". Automatic."))
-                      : String (". Set by " + player + " for this song; Reset makes it automatic again."));
+    // (Design/04 R1's tips: "Drums of Everlong. Off in Mason's mix: Mason plays drums (automatic). Click M to hear Everlong's drums.")
+    const auto name = partName (part), lower = name.toLowerCase();
+    const auto head = name + " of " + song + ". ";
+
+    if (automatic && off)   return head + "Off in " + player + "'s mix: " + player + " plays " + lower + " (automatic). Click M to hear " + song + "'s " + lower + ". Lasts for this song.";
+    if (automatic)          return head + "In " + player + "'s mix (automatic). Click M to leave it out, for this song.";
+    return head + (off ? "Off" : "Set") + " in " + player + "'s mix for this song. Reset: back to automatic.";
 }
 String partResetHelp (const String& player)   { return "Back to automatic: off while " + player + " plays that instrument."; }
 String songMixHelp (const String& player)      { return "How loud playback is in " + player + "'s headphones."; }
@@ -317,6 +321,8 @@ public:
     std::vector<Rectangle<int>> gaps;   // the line after each group
     std::function<void (int ownerId)> onFold;
     bool ptLook = false;               // (embedded in the player-tab Stage: the heads as a 2 px identity line and the name)
+    bool arrows = true;                // (the headphones panel: heads without fold arrows)
+    int songFrom = -1, songTo = -1, partsFrom = -1;   // while the song has parts: the song group's block, and where its parts start (R1)
 
     Rectangle<int> arrowOf (const Head& head) const   { return ptLook ? head.area.withLeft (head.area.getRight() - 20) : head.area.withTrimmedTop (3).withTrimmedLeft (3).withWidth (16); }
 
@@ -328,14 +334,40 @@ public:
         if (ptLook)   // Design/10 4.5: a 2 px identity line down the head's left, the name in label type; a thin line between groups
         {
             g.fillAll (pt::bg3);
-            g.setColour (pt::line);
+
+            // a song with parts (Design/04 R1): Our takes and the parts as one block on a lighter ground, after a clear
+            // divider; a thin line between Our takes and the parts, from under the heads
+            if (songFrom >= 0)
+            {
+                g.setColour (words::partsGround);
+                g.fillRect (songFrom, 0, songTo - songFrom, getHeight());
+            }
 
             for (const auto& gap : gaps)
-                g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()));
+            {
+                const auto before = songFrom >= 0 && gap.getRight() == songFrom;
+                const auto inside = songFrom >= 0 && gap.getRight() == partsFrom;
+                g.setColour (before ? pt::text3.withAlpha (0.55f) : inside ? pt::line2 : pt::line);
+
+                if (inside)   g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()).withTrimmedTop (heads.empty() ? 0 : heads.front().area.getBottom()));
+                else          g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()));
+            }
 
             for (const auto& head : heads)
             {
                 auto area = head.area.reduced (2, 4);
+
+                if (head.ownerId == partsGroupId)   // "⚗ Everlong": the flask and the song's name as it is written, no identity line
+                {
+                    area.removeFromLeft (4);
+                    studio::drawFlask (g, area.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text2);
+                    area.removeFromLeft (6);
+                    g.setColour (pt::text1);
+                    g.setFont (pt::font (12.0f, ui::Weight::bold));
+                    g.drawText (head.name, area, Justification::centredLeft, true);
+                    continue;
+                }
+
                 g.setColour (isSongGroup (head.ownerId) ? pt::text3 : head.colour);
                 g.fillRect (area.removeFromLeft (2));
                 area.removeFromLeft (6);
@@ -346,16 +378,12 @@ public:
                 else               p.addTriangle (arrow.getX(), arrow.getY() + 1.5f, arrow.getRight(), arrow.getY() + 1.5f, arrow.getCentreX(), arrow.getBottom() - 0.5f);
 
                 g.setColour (over == head.ownerId ? pt::text1 : pt::text3);
-                g.fillPath (p);
+
+                if (arrows)
+                    g.fillPath (p);
+
                 const auto lines = head.lines.isEmpty() ? StringArray (head.name) : head.lines;
-
-                if (head.ownerId == partsGroupId)   // the song's parts: the flask before its name (05 U1)
-                {
-                    studio::drawFlask (g, area.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text3);
-                    area.removeFromLeft (5);
-                }
-
-                pt::drawLabel (g, lines.joinIntoString (" "), area.withTrimmedRight (16), pt::text1);
+                pt::drawLabel (g, lines.joinIntoString (" "), area.withTrimmedRight (arrows ? 16 : 0), pt::text1);
             }
 
             return;
@@ -425,7 +453,7 @@ public:
     void mouseMove (const MouseEvent& e) override
     {
         auto* head = headAt (e.getPosition());
-        const auto onArrow = head != nullptr && arrowOf (*head).contains (e.getPosition());
+        const auto onArrow = arrows && head != nullptr && arrowOf (*head).contains (e.getPosition());
         const auto now = onArrow ? head->ownerId : INT_MIN;
 
         if (now != over)
@@ -449,7 +477,7 @@ public:
 
     void mouseDown (const MouseEvent& e) override
     {
-        if (auto* head = headAt (e.getPosition()); head != nullptr && arrowOf (*head).contains (e.getPosition()) && onFold != nullptr)
+        if (auto* head = headAt (e.getPosition()); arrows && head != nullptr && arrowOf (*head).contains (e.getPosition()) && onFold != nullptr)
             onFold (head->ownerId);
     }
 
@@ -1144,6 +1172,15 @@ void MixerPanel::rebuild()
         };
         strip->onPan = [this, id] (float pan) { panMoved (id, pan); };
         strip->onLetter = [this, id] (int, const ModifierKeys&) { muteClicked (id); };
+        strip->onSubLink = [this, id]
+        {
+            if (auto* owner = mixOwner(); owner != nullptr && Engine::isPartChannel (id))   // a part's Reset: automatic again
+            {
+                engine.resetPartSend (*owner, -10 - id);
+                engine.sendChangeMessage();
+                later();
+            }
+        };
         strip->onNote = [this, id]
         {
             if (Engine::isPartChannel (id))   // a part's Reset: automatic again
@@ -1307,14 +1344,15 @@ void MixerPanel::fillPart (ChannelStrip& strip, const Channel& channel)
         m.help = strip.plateHelp;
         strip.letters.add (m);
 
-        if (! automatic)
+        if (! automatic)   // the plate's second line is the Reset link, on the strip it belongs to (R1)
         {
-            strip.note.lines = words::partReset;
-            strip.note.link = true;
-            strip.note.helpName = "Reset";
-            strip.note.help = words::partResetHelp (owner->name);
-            strip.note.colour = ui::text2;
+            strip.subName = words::partResetWord;
+            strip.subLink = true;
+            strip.subLinkHelpName = "Reset";
+            strip.subLinkHelp = words::partResetHelp (owner->name);
         }
+
+        strip.groupGround = words::partsGround;
     }
 
     String shape;
@@ -1370,6 +1408,7 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         strip.standby = strip.quiet = false;
         strip.subLead = {};
         const auto withParts = channel.name == words::ourTakes;
+        strip.groupGround = withParts ? words::partsGround : Colour();
         strip.subName = withParts ? words::ourTakesSub : words::songMixSub;
         strip.hasMeter = false;
         strip.hasFader = true;
@@ -2125,7 +2164,13 @@ void MixerPanel::layoutStrips()
     for (const auto& [id, head] : named)
         headLines = jmax (headLines, head.lines.size());
 
-    headHeight = compact ? 0 : headLines > 1 ? groupHeight2 : groupHeight;
+    // the headphones panel draws no heads, except while the song has parts: then every group is named, as the design's
+    // Mix page shows, so "⚗ Everlong" stands over the parts and Mason's own Drums cannot be taken for the song's (R1)
+    const auto partsShown = ! hideRoom && std::any_of (groups.begin(), groups.end(), [] (const auto& group) { return group.ownerId == partsGroupId; });
+    const auto headsShown = ! compact || partsShown;
+    headHeight = ! headsShown ? 0 : headLines > 1 ? groupHeight2 : groupHeight;
+    content->arrows = ! compact;
+    content->songFrom = content->songTo = content->partsFrom = -1;
 
     const auto height = jmax (100, viewport.getHeight() - (stripsScroll ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
@@ -2165,7 +2210,14 @@ void MixerPanel::layoutStrips()
                 }
         }
 
-        if (x > left && compact)
+        if (partsShown && isSongGroup (group.ownerId))   // (the song's block: from its first strip to its last)
+        {
+            if (content->songFrom < 0)          content->songFrom = left;
+            if (group.ownerId == partsGroupId)  content->partsFrom = left;
+            content->songTo = x;
+        }
+
+        if (x > left && ! headsShown)
         {
             content->gaps.push_back ({ x, 0, groupGap, height });
             x += groupGap;
@@ -2199,8 +2251,13 @@ void MixerPanel::layoutStrips()
     content->setSize (jmax (x, viewport.getWidth()), height);
     content->repaint();
 
-    if (compact)
+    if (compact)   // (the Headphones strip starts under the heads too, so its fader lines up with the others)
+    {
+        if (! pinArea.isEmpty())
+            masterStrip.setBounds (pinArea.reduced (4, 6).withTrimmedTop (headHeight));
+
         return;
+    }
 
     // the pinned strip's head is as tall as the groups' heads, so its fader lines up with theirs
     auto pin = pinArea;
@@ -2692,6 +2749,16 @@ String MixerPanel::test (const StringArray& w)
     else if (verb == "forgethint")
     {
         hintsFile().deleteFile();   // (the one-time lines: as on a Mac that has shown none)
+    }
+    else if (verb == "sublink")
+    {
+        // sublink <channel id>: a click on that strip's second line when it is a link (a part's Reset)
+        auto* s = stripOf (w[1].getIntValue());
+
+        if (s == nullptr || ! s->subLink || s->onSubLink == nullptr)
+            return "no link on that strip's second line\n";
+
+        s->onSubLink();
     }
     else if (verb == "mutedlink")
     {

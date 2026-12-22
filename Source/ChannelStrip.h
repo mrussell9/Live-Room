@@ -90,6 +90,7 @@ public:
     bool standbyKeepsFader = false;      // on standby the fader still sets its level (drawn dimmed): the Mixes tab, the one home of levels
     bool quiet = false;                  // muted: the name and the meter are dimmed
     Colour wash;                         // a tint behind the fader and meter (whose mix is being edited); on a master strip, over the whole strip
+    Colour groupGround;                  // (ptLook) the strip's ground when its group is drawn as one block (a song's Our takes and parts, Design/04 R1)
     std::vector<Section> sections;
     Array<Letter> letters;
     bool hasFader = true, hasMeter = true;
