@@ -1252,7 +1252,7 @@ public:
 
         g.setColour (pt::text3);
         g.setFont (ui::body());
-        g.drawFittedText ("Unticked parts stay in Other. Guitar and keys bleed into each other; hi-hats are the weakest.", noteArea, Justification::topLeft, 2, 1.0f);
+        g.drawFittedText ("Unticked parts stay in Other. Guitar and keys can end up in each other's tracks; the hi-hat comes out least clean.", noteArea, Justification::topLeft, 2, 1.0f);
 
         if (problem.isNotEmpty())
             drawCaution (g, problem, problemArea);

@@ -1,4 +1,5 @@
 #include "MixerPanel.h"
+#include "Possessive.h"
 #include "StageControls.h"
 #include "Studio/Project.h"
 #include "Studio/StudioLook.h"
@@ -15,7 +16,7 @@ namespace
 {
 namespace words
 {
-String mixOf (const String& player)            { return player + "'s mix"; }
+String mixOf (const String& player)            { return possessiveOf (player) + " mix"; }
 
 // the mixes
 const String mainMixName = "Main mix";
@@ -24,7 +25,7 @@ const String mainMixHelp = "What the room hears through the main outputs. How lo
 // the band over the strips
 String bandHelp (const String& player)         { return "You are changing what " + player + " hears. Press 0 to go back to the Main mix."; }
 const String ownTag = "own";
-String groupHelp (const String& player)        { return player + "'s channels. Click the arrow to fold them into one strip."; }
+String groupHelp (const String& player)        { return possessiveOf (player) + " channels. Click the arrow to fold them into one strip."; }
 const String roomHelp = "The song's playback: how loud it is in these headphones. Click the arrow to fold it into one strip.";
 String foldedHeadHelp (const String& name)     { return name + ", folded. Click the arrow or double-click the strip to open it again."; }
 const String mainMixFacts = "What the room hears";
@@ -48,24 +49,24 @@ const String bandWarningHelp = "Whoever listens there hears these mixes added to
 String faderMainName (const String& channel)   { return channel; }
 String faderMainHelp (const String& channel, const String& player)
 {
-    return "Level of " + player + "'s " + channel.toLowerCase() + " in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix.";
+    return "Level of " + possessiveOf (player) + " " + channel.toLowerCase() + " in the Main mix: the room's speakers, and its recordings when played back. Headphones are set in each player's mix.";
 }
 String faderMixName (const String& channel, const String& player)   { return channel + " in " + mixOf (player); }
 // how loud one channel is in one player's headphones (their own channel, tagged "own": "Yash hearing themselves: ...")
 String howLoud (const String& channel, const String& player, const String& listener, bool own)
 {
     return own ? listener + " hearing themselves: how loud their own " + channel.toLowerCase() + " is in their headphones."
-               : "How loud " + player + "'s " + channel.toLowerCase() + " is in " + listener + "'s headphones.";
+               : "How loud " + possessiveOf (player) + " " + channel.toLowerCase() + " is in " + possessiveOf (listener) + " headphones.";
 }
 String faderMixHelp (const String& channel, const String& player, const String& listener, bool own)
 {
     return howLoud (channel, player, listener, own) + " To take it out of their headphones only, pull this fader down.";
 }
 String faderMutedName (const String& channel)  { return channel + " (muted for everyone)"; }
-String faderMutedHelp (const String& player)   { return "Nobody hears it. Unmute it with Mute for everyone on " + player + "'s tab."; }
+String faderMutedHelp (const String& player)   { return "Nobody hears it. Unmute it with Mute for everyone on " + possessiveOf (player) + " tab."; }
 const String selectKeys = " Click to select; then Left and Right choose the next channel, Up and Down nudge its fader, Return types a level.";
-String plateHelp (const String& player)        { return player + "'s." + selectKeys; }
-String plateHelpMe (const String& player)      { return player + "'s own channel, tagged \"own\" in " + mixOf (player) + "." + selectKeys; }
+String plateHelp (const String& player)        { return possessiveOf (player) + "." + selectKeys; }
+String plateHelpMe (const String& player)      { return possessiveOf (player) + " own channel, tagged \"own\" in " + mixOf (player) + "." + selectKeys; }
 const String standby = "standby";
 String standbyHelp (const String& player)      { return "Not sounding. " + player + " makes it live on their tab or from their phone. Its level can still be set here."; }
 const String standbyFaderHelp = " On standby: the level is kept and heard when it goes live.";
@@ -74,9 +75,9 @@ const String standbyFaderHelp = " On standby: the level is kept and heard when i
 String foldedSub (int n)                       { return String (n) + " ch"; }
 String foldedPlateHelp (const String& name, int n)
 {
-    return name + "'s " + channelCount (n) + ", folded into one strip. Double-click to open them again.";
+    return possessiveOf (name) + " " + channelCount (n) + ", folded into one strip. Double-click to open them again.";
 }
-String foldedMeterHelp (const String& name)    { return "The loudest of " + name + "'s channels right now."; }
+String foldedMeterHelp (const String& name)    { return "The loudest of " + possessiveOf (name) + " channels right now."; }
 
 // the Song strip, in the Room group (player mixes only)
 const String roomGroup = "Song";   // (the group holds only the song's playback; it was "Room", which read as the room's speakers)
@@ -85,7 +86,7 @@ const String songMixSub = "Playback";
 // while the song has parts (Design/04 R1, 05 U13 1): the Song strip is our takes and tracks; the parts follow it
 const String ourTakes = "Our takes";
 const String ourTakesSub = "and tracks";
-String ourTakesHelp (const String& player)     { return "Our takes and tracks: everything in the song but its parts, in " + player + "'s headphones."; }
+String ourTakesHelp (const String& player)     { return "Our takes and tracks: everything in the song but its parts, in " + possessiveOf (player) + " headphones."; }
 String partName (int part)                     { return StringArray { "Drums", "Bass", "Guitar", "Keys", "Vocals", "Other" }[part]; }
 const String partAuto = "auto";
 const String partSetByYou = "set by you";
@@ -97,12 +98,20 @@ String partHelp (int part, const String& song, const String& player, bool off, b
     const auto name = partName (part), lower = name.toLowerCase();
     const auto head = name + " of " + song + ". ";
 
-    if (automatic && off)   return head + "Off in " + player + "'s mix: " + player + " plays " + lower + " (automatic). Click M to hear " + song + "'s " + lower + ". Lasts for this song.";
-    if (automatic)          return head + "In " + player + "'s mix (automatic). Click M to leave it out, for this song.";
-    return head + (off ? "Off" : "Set") + " in " + player + "'s mix for this song. Reset: back to automatic.";
+    if (automatic && off)   return head + "Off in " + possessiveOf (player) + " mix: " + player + " plays " + lower + " (automatic). Click M to hear " + possessiveOf (song) + " " + lower + ". Lasts for this song.";
+    if (automatic)          return head + "In " + possessiveOf (player) + " mix (automatic). Click M to leave it out, for this song.";
+    return head + (off ? "Off" : "Set") + " in " + possessiveOf (player) + " mix for this song. Reset: back to automatic.";
 }
-String partResetHelp (const String& player)   { return "Back to automatic: off while " + player + " plays that instrument."; }
-String songMixHelp (const String& player)      { return "How loud playback is in " + player + "'s headphones."; }
+String partResetHelp (int part, const String& player)
+{
+    // (R1: "Changed for this song. Reset: back to automatic (off while Mason plays drums)."; Vocals and Other are never off by the rule)
+    const auto why = part < 4 ? "off while " + player + " plays " + partName (part).toLowerCase() : "heard in " + possessiveOf (player) + " mix";
+    return "Changed for this song. Reset: back to automatic (" + why + ").";
+}
+// the state note of a part that is off by the rule (R1: "Off: Mason / plays drums", in mute blue); short: without the name
+StringArray partOffNote (int part, const String& player)        { return { "Off: " + player, "plays " + partName (part).toLowerCase() }; }
+StringArray partOffNoteShort (int part)                          { return { "Off", "plays " + partName (part).toLowerCase() }; }
+String songMixHelp (const String& player)      { return "How loud playback is in " + possessiveOf (player) + " headphones."; }
 
 // the mix's own strip (player mixes only)
 String mixFaderName (const String& player)     { return mixOf (player) + " level"; }
@@ -122,13 +131,13 @@ const String moreMeOff = "Choose a player's mix to use More me.";
 const String moreMeNone = "This player has no channels of their own yet.";
 const String moreMeCapped = "More me moves at most 6 dB at a time, so it went 6 dB of the way. Type or drag again to go further.";
 const String moreMeEnds = "Some of the player's faders are at the end of their travel, so More me went as far as it could.";
-String undoCopyItem (const String& player)     { return "Undo copy (" + player + "'s levels before)"; }
+String undoCopyItem (const String& player)     { return "Undo copy (" + possessiveOf (player) + " levels before)"; }
 const String undoCopyNothing = "Undo copy";
 String copied (const String& from, const String& to)
 {
     return "Copied " + (from == mainMixName ? "the " + from : from) + " into " + to + ". To go back, choose Copy mix from > Undo copy.";
 }
-String uncopied (const String& to)             { return "Put back " + to + "'s levels from before the copy."; }
+String uncopied (const String& to)             { return "Put back " + possessiveOf (to) + " levels from before the copy."; }
 const String undoElsewhere = "Undo works in the Studio. To undo a copy, use Copy mix from > Undo copy.";
 
 // the meter (Design/04 1.10, 1.4.5): in a player's mix it is before the fader
@@ -159,7 +168,7 @@ const String panDoubledName = "Pan (doubled)";
 String panDoubledHelp (const String& channel, const String& player)
 {
     return channel + " is doubled: it plays on both sides, the played take left and the copy right, so it can't be panned. Its pan, {pan}, is kept. "
-           "To pan it again, turn off the Doubler on " + player + "'s amp page.";
+           "To pan it again, turn off the Doubler on " + possessiveOf (player) + " amp page.";
 }
 // ...and a mix on one output with a doubled channel in it: its listener hears that guitar plain (07 A3b; the phone says
 // "Not heard in your headphones: one output" under the player's own Doubler row)
@@ -177,16 +186,16 @@ String doublerPlainHelp (const String& listener, const String& pair)
         ? " The room can't hear the Doubler. The Main mix plays from one output, so a doubled guitar plays plain, as with the Doubler off. "
           "To hear it, the room's speakers must be plugged into two outputs: " + choose + "Output."
         : " " + listener + " can't hear the Doubler. " + mixOf (listener) + " plays from one output, so a doubled guitar is heard plain, as with the Doubler off. "
-          "To hear it, " + listener + "'s headphones must be plugged into two outputs, left and right: " + choose + "Hears through.";
+          "To hear it, " + possessiveOf (listener) + " headphones must be plugged into two outputs, left and right: " + choose + "Hears through.";
 }
-String firstMainPan (const String& channel)    { return "Pan in the Main mix also sets where " + channel + (channel.endsWithIgnoreCase ("s") ? "'" : "'s") + " takes play back."; }
+String firstMainPan (const String& channel)    { return "Pan in the Main mix also sets where " + possessiveOf (channel) + " takes play back."; }
 
 // M, mute in this mix, and the two mutes (Design/04 1.4.2)
 const String mLetter = "M";
 String muteName (const String& listener)       { return "Mute in " + mixOf (listener); }
 String muteHelp (const String& channel, const String& listener)
 {
-    return "Takes " + channel + " out of " + listener + "'s headphones only. Everyone else still hears it; its level here is kept. · Click · M";
+    return "Takes " + channel + " out of " + possessiveOf (listener) + " headphones only. Everyone else still hears it; its level here is kept. · Click · M";
 }
 String mutedHereName (const String& listener)  { return "Muted in " + mixOf (listener); }
 String mutedHereHelp (const String& channel, const String& listener, bool everyone)
@@ -203,7 +212,7 @@ String mutedEveryoneMHelp (const String& channel, const String& listener)
 const String unmuteOnStage = "Unmute for everyone (on its player's tab)";
 String alsoMuteHere (const String& listener)   { return "Also mute in " + mixOf (listener); }
 const String mInMainMix = "In the Main mix, Mute for everyone is on the player's tab.";
-String songHasNoM (const String& listener)     { return "The Song has no M: pull its fader down to take it out of " + listener + "'s headphones."; }
+String songHasNoM (const String& listener)     { return "The Song has no M: pull its fader down to take it out of " + possessiveOf (listener) + " headphones."; }
 
 // the state note above the pan: two lines; a link reads with "›" and is underlined
 const String more = String::fromUTF8 (" \xe2\x80\xba");
@@ -214,7 +223,7 @@ const StringArray noteBothShort { "Muted: all", "+ this mix" };
 String noteHereHelp (const String& channel, const String& listener)   { return "Only " + listener + " does not hear " + channel + ". · M on this strip: hear it again"; }
 String noteEveryoneHelp (const String& channel, const String& player)
 {
-    return "Nobody hears " + channel + ", in the room or in any headphones. · Click: go to " + player + "'s tab, where Mute for everyone unmutes it";
+    return "Nobody hears " + channel + ", in the room or in any headphones. · Click: go to " + possessiveOf (player) + " tab, where Mute for everyone unmutes it";
 }
 String noteBothName (const String& listener)   { return "Muted for everyone, and in " + mixOf (listener); }
 String noteBothHelp (const String& listener)   { return "Unmute it on its player's tab and release M here for " + listener + " to hear it. · Click: go to that tab"; }
@@ -975,7 +984,7 @@ void MixerPanel::tick()
                 side->click.repaint();
 
             const auto clickLine = engine.transport.clickOn.load() ? String ("Click is on for everyone (K)") : String ("Click is off for everyone (K)");
-            const auto moreLine = owner->name + "'s own channels, louder than the rest";
+            const auto moreLine = possessiveOf (owner->name) + " own channels, louder than the rest";
 
             if (side->clickLine != clickLine || side->moreMeLine != moreLine)
             {
@@ -1344,12 +1353,21 @@ void MixerPanel::fillPart (ChannelStrip& strip, const Channel& channel)
         m.help = strip.plateHelp;
         strip.letters.add (m);
 
+        if (automatic && off)   // off by the rule: the note says why, in place of "Muted in this mix" (R1)
+        {
+            strip.note.lines = words::partOffNote (part, owner->name);
+            strip.note.shortLines = words::partOffNoteShort (part);
+            strip.note.colour = ui::mute;
+            strip.note.helpName = "Off for " + owner->name;
+            strip.note.help = strip.plateHelp;
+        }
+
         if (! automatic)   // the plate's second line is the Reset link, on the strip it belongs to (R1)
         {
             strip.subName = words::partResetWord;
             strip.subLink = true;
             strip.subLinkHelpName = "Reset";
-            strip.subLinkHelp = words::partResetHelp (owner->name);
+            strip.subLinkHelp = words::partResetHelp (part, owner->name);
         }
 
         strip.groupGround = words::partsGround;

@@ -346,6 +346,11 @@ def part_mix_page(st):
           and strips[ids.index(-2)][1:] == ('Our takes', 'and tracks'))
     drums = next((x for x in strips if x[0] == -10), None)
     check('Drums: auto (%s)' % (drums,), drums and drums[2] == 'auto')
+    who = next((m['name'] for m in lr.get('/state')['members'] if m.get('id') == drummer), None)
+    note = next(s for s in d['strips'] if s['id'] == -10)
+    check('Drums off by the rule: the note "Off: %s / plays drums" in mute blue, not cut (%r, %s, cut %s)' % (who, note.get('note'), note.get('noteColour'), note.get('noteCut')),
+          note.get('note') in ('Off: %s|plays drums' % who, 'Off|plays drums') and note.get('noteColour') == 'mute' and not note.get('noteCut'))
+    shot('mix-page-drums-off.png')
     drive('do mixertab mute %d' % drums[0], 'wait 300')
     r = next(r for r in state()['partMixes'] if r['owner'] == drummer and r['part'] == 'drums')
     check('M on Drums turns it back on for that player, set by hand (%s)' % r, not r['muted'] and not r['auto'])

@@ -1551,7 +1551,10 @@ function flask() {
 const backingNow = () => (band && band.band && band.band.backing) || null;
 const partOf = id => { const p = person(); return p && (p.mix.backing || []).find(b => b.id === id); };
 const partsHere = p => (p.mix.backing || []).filter(b => b.inSong);
-const songsOwn = () => { const b = backingNow(); return b && b.name ? b.name + '\'s' : 'the song\'s'; };
+// "Everlong's", "Ozzy Osbourne's", "James'": a name's possessive (an apostrophe alone after a final s; one rule with
+// Source/Possessive.h)
+const possessive = name => name + (/s$/i.test(name) ? '\'' : '\'s');
+const songsOwn = () => { const b = backingNow(); return b && b.name ? possessive(b.name) : 'the song\'s'; };
 
 // "Hear Everlong's drums": on puts the player's own part back in their headphones, for this song. The same value as
 // the Drums row's M (on = not muted), so both answer to one hold.
@@ -5719,9 +5722,11 @@ function jobWords(j) {
   switch (j.state) {
     case 'paused':  return j.message ? [j.message, sep + ' · ' + pc] : ['Paused while you play · ' + sep + ' · ' + pc, ''];
     case 'held':    return ['Paused for the take · ' + sep + ' · ' + pc, ''];
-    case 'queued':  return ['Starts when the take ends', sep];
+    case 'reading': return ['Reading ' + n + '…', ''];
+    case 'queued':  return ['Starts in a moment', sep];
+    case 'takeQueued': return ['Starts when the take ends', sep];
     case 'waiting': return [j.message ? 'Waiting: ' + j.message + ' first' : 'Waiting for another song first', sep];
-    case 'memory':  return ['Paused: this Mac is short of memory', sep + ' · ' + pc];
+    case 'memory':  return ['Paused: this Mac is short of memory · close other programs', sep + ' · ' + pc];
     case 'stopped': return ['Separating stopped at ' + pc + ' · finish it on the Mac', n];
     case 'failed':  return [j.message || 'Separating stopped · see the Mac', n];
     default:        return [sep + ' · ' + pc, ''];

@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "../Possessive.h"
 
 #include <map>
 #include <set>
@@ -2943,8 +2944,10 @@ bool Project::partsInForce (const ValueTree& import) const
 String Project::whyFixed (const ValueTree& clip) const
 {
     // (until the views move an edit group together: docs/stem-split-plan.md appendix A 3, "The backing clips move as one")
-    if (isClipOf (tree, clip) && partsInForce (importOf (clip.getParent())))
-        return "The parts move together: not yet.";
+    // (Mix them like other tracks clears the tracks' parts, so partsInForce is false and the clips move alone again)
+    if (const auto import = isClipOf (tree, clip) ? importOf (clip.getParent()) : ValueTree(); partsInForce (import))
+        return possessiveOf (textOf (import, ids::name)) + " parts can't be moved or cut yet: they'd stop lining up. "
+               "Experimental > Mix them like other tracks lets you, but then everyone hears every part.";
 
     return {};
 }

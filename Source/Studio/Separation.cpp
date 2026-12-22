@@ -1,4 +1,5 @@
 #include "Separation.h"
+#include "../Possessive.h"
 
 #if ! JUCE_WINDOWS
  #include <cerrno>
@@ -769,7 +770,7 @@ void MediaJobs::onExit (Job& job, int status)
     }
 
     const auto percent = roundToInt (job.overall * 100.0);
-    host.inform ("Separating stopped at " + String (percent) + " %. Carry on, Start again or Remove it on " + job.name + "'s clip.");
+    host.inform ("Separating stopped at " + String (percent) + " %. Carry on, Start again or Remove it on " + possessiveOf (job.name) + " clip.");
     drop (job, false);
 }
 
@@ -886,7 +887,7 @@ void MediaJobs::failed (Job& job, const String& code, const var& said)
     else if (code == "unreadable")
     {
         tell (during ? "Can't open " + file + ": not a sound file Live Room can read. WAV, AIFF, FLAC, MP3 or M4A work."
-                          : "Separating stopped: " + job.name + "'s file can't be read any more. Nothing was changed.");
+                          : "Separating stopped: " + possessiveOf (job.name) + " file can't be read any more. Nothing was changed.");
         drop (job, true);
     }
     else if (code == "protected")
@@ -926,7 +927,7 @@ void MediaJobs::failed (Job& job, const String& code, const var& said)
     }
     else
     {
-        tell ("Separating stopped at " + String (roundToInt (job.overall * 100.0)) + " %. Carry on, Start again or Remove it on " + job.name + "'s clip.");
+        tell ("Separating stopped at " + String (roundToInt (job.overall * 100.0)) + " %. Carry on, Start again or Remove it on " + possessiveOf (job.name) + " clip.");
         drop (job, false);
     }
 }
@@ -1073,7 +1074,7 @@ SeparatingWords SeparatingWords::of (const Separating& s)
                                              : "Paused while you play" + dot + percent + dot + "carries on when you stop";
             break;
         case S::held:        w.dim = true; w.text = "Paused for the take" + dot + percent; w.actions.clear(); break;
-        case S::memory:      w.dim = true; w.text = "Paused: this Mac is short of memory"; break;
+        case S::memory:      w.dim = true; w.text = "Paused: this Mac is short of memory" + dot + "close other programs"; break;
         case S::stopped:     w.dim = true; w.text = "Separating stopped at " + percent + "."; w.actions = { "Carry on", "Start again", "Remove" }; break;
     }
 
@@ -1251,7 +1252,7 @@ void MediaJobs::govern (Job& job)
     // the band: as the engine hears it, held 20 s by the engine itself. Named after 2 minutes only for a mic ("Paused:
     // Lee's mic is picking up sound."); an instrument is someone playing: "Paused while you play" says it
     const auto heard = host.bandHeard();
-    heardWho = heard.heard && heard.what == "mic" && heard.who.isNotEmpty() ? heard.who + "'s mic" : String();
+    heardWho = heard.heard && heard.what == "mic" && heard.who.isNotEmpty() ? possessiveOf (heard.who) + " mic" : String();
 
     if (host.songPlaying() || host.exportRunning())
         lastBusy = t;

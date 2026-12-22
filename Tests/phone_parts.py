@@ -321,8 +321,9 @@ try:
         + probe('mrow', '(() => { const r = [...document.querySelectorAll(".panrow")].find(x => x.querySelector(".mm")); return r ? { cap: r.querySelector(".cap").textContent, m: r.querySelector(".mm").textContent, pan: !!r.querySelector("input") } : null; })()')
         + scroll_to('Mute in my mix') + pg.shot('04-mason-bass-opened'))
     m = got.get('mix') or {}
-    check('the switch "Hear %s\'s drums", off, first in the channel list, 56 px' % SONG_NAME,
-          m.get('hear') == [{'text': "Hear %s's drums" % SONG_NAME, 'on': False, 'h': 56}] and m.get('firstRowOfSends') is True, m.get('hear'))
+    owns = SONG_NAME + ("'" if SONG_NAME.lower().endswith('s') else "'s")   # (Source/Possessive.h: "Slow Lights' drums")
+    check('the switch "Hear %s drums", off, first in the channel list, 56 px' % owns,
+          m.get('hear') == [{'text': "Hear %s drums" % owns, 'on': False, 'h': 56}] and m.get('firstRowOfSends') is True, m.get('hear'))
     check('the Song group: head "Song", the divider under "%s"' % SONG_NAME, m.get('head') == 'Song' and (m.get('sub') or '').strip() == SONG_NAME, (m.get('head'), m.get('sub')))
     p = m.get('parts') or []
     check('Our takes · and tracks, then Drums, Bass, Guitar, Vocals', [x['t'] for x in p] == ['Our takes · and tracks', 'Drums', 'Bass', 'Guitar', 'Vocals'], [x['t'] for x in p])
@@ -356,11 +357,18 @@ try:
                jobAboveButton: !!j && !!document.querySelector('.rec-main') && (j.compareDocumentPosition(document.querySelector('.rec-main')) & 4) !== 0 }; })()'''
     got = page('the Record screen: the job line', prelude(D) + pg.js('openRecord();') + pg.wait(0.8) + probe('rec', REC) + pg.shot('06-record-job-stopped')
                + pg.js("post({ a: 'jobTest', active: true, percent: 42, state: 'paused', name: %s });" % json.dumps(SONG_NAME)) + pg.wait(2.6) + probe('rec2', REC)
-               + pg.shot('07-record-job-paused'))
+               + pg.shot('07-record-job-paused')
+               + sum((pg.js("post({ a: 'jobTest', active: true, percent: 0, state: %s, name: %s, message: %s });" % (json.dumps(st), json.dumps(SONG_NAME), json.dumps(msg)))
+                         + pg.wait(2.6) + probe('rec-' + st, REC)
+                         for st, msg in (('reading', ''), ('queued', ''), ('takeQueued', ''), ('waiting', 'Song 2'), ('memory', ''))), []))
     check('"Separating stopped at 60 % · finish it on the Mac", the song\'s name under it, above the record button',
           (got.get('rec') or {}).get('job') == ['Separating stopped at 60 % · finish it on the Mac', SONG_NAME] and (got.get('rec') or {}).get('jobAboveButton'), got.get('rec'))
     check('"The backing song is not." under the record button', (got.get('rec') or {}).get('also') == 'The backing song is not.', got.get('rec'))
     check('paused: "Paused while you play · Separating %s · 42 %%"' % SONG_NAME, (got.get('rec2') or {}).get('job') == ['Paused while you play · Separating %s · 42 %%' % SONG_NAME], got.get('rec2'))
+    sep = 'Separating %s' % SONG_NAME
+    for st, words in (('reading', ['Reading %s\u2026' % SONG_NAME]), ('queued', ['Starts in a moment', sep]), ('takeQueued', ['Starts when the take ends', sep]),
+                      ('waiting', ['Waiting: Song 2 first', sep]), ('memory', ['Paused: this Mac is short of memory \u00b7 close other programs', sep + ' \u00b7 0 %'])):
+        check('%s: %r' % (st, words), (got.get('rec-' + st) or {}).get('job') == words, got.get('rec-' + st))
     lr.cmd(a='jobTest', active=False, wait=0.3)
     say('   pictures: %s' % pg.SHOTS)
 finally:

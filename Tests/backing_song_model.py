@@ -190,7 +190,7 @@ try:
     lead = by_name(st, 'Lead vocals')['clips'][0]   # (a clip's gain is not in the state: read from the saved song in part 7)
 
     say('== 5. the parts move together (not yet: refused)')
-    words = 'The parts move together: not yet.'
+    words = "Everlong's parts can't be moved or cut yet: they'd stop lining up. Experimental > Mix them like other tracks lets you, but then everyone hears every part."
     check('a part\'s clip and the Original\'s are fixed, with the help line\'s words', lead['fixed'] == words and o['clips'][0]['fixed'] == words, (lead['fixed'], o['clips'][0]['fixed']))
     lr.studio('moveClip', clip=lead['id'], start=1000, wait=0.3)
     check('...moving one is refused', by_name(state(), 'Lead vocals')['clips'][0]['start'] == lead['start'])

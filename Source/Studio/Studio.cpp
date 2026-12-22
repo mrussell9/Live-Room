@@ -1658,16 +1658,16 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         switch (s.state)
         {
-            case S::reading:
+            case S::reading:     out.state = "reading"; break;
             case S::running:     out.state = "running"; break;
-            case S::queued:
-            case S::takeQueued:  out.state = "queued"; break;
-            case S::waiting:     out.state = "waiting"; out.message = s.ahead.isNotEmpty() ? "Waiting for " + s.ahead + "." : String(); break;
+            case S::queued:      out.state = "queued"; break;
+            case S::takeQueued:  out.state = "takeQueued"; break;
+            case S::waiting:     out.state = "waiting"; out.message = s.ahead; break;   // (the song ahead's name only: the page says "Waiting: Song 2 first")
             case S::paused:      out.state = "paused";
                                  out.message = s.pausedBy.isNotEmpty() ? "Paused: " + s.pausedBy + " is picking up sound." : String ("Paused while you play.");
                                  break;
             case S::held:        out.state = "held"; break;
-            case S::memory:      out.state = "memory"; out.message = "Paused: not enough memory."; break;
+            case S::memory:      out.state = "memory"; out.message = String::fromUTF8 ("Paused: this Mac is short of memory \xc2\xb7 close other programs"); break;
             case S::stopped:     out.state = "stopped"; out.message = "Stopped at " + String (out.percent) + " %. Carry on on the Mac."; break;
             case S::none:        break;
         }
