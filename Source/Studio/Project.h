@@ -83,6 +83,14 @@
                       an edit group: moving, trimming and splitting one alone would stop them adding up, so until the
                       views move them together the model refuses it (whyFixed).
 
+      PARTSENDS       What players changed of this song's parts in their own mixes (step E1, the engine's part channels):
+        PARTSEND      member (the listener's uid), part, gainDb, mute. One for each part a player set by hand; none: that
+                      part is automatic in their mix (off while they play an instrument of its kind; Engine::partMutedByRule).
+                      Written by Studio::Impl::keepPartSend straight onto the tree: not an edit, nothing to undo, and no
+                      new snapshot (the audio thread never sees it: the engine turns it into a send's gains). The one
+                      PARTSENDS node is added at the end of the song's children the first time it is needed and never
+                      removed or moved, so no undo step's place among them shifts. A song with none has no node.
+
     THE SONG MASTER  Every song has one (a bus with `master`, named "Song master"): made with the song, given to a song
                  opened without one (not an undo step), never removed and never put in a folder.
     COPIES       A player's wet track and their dry (or MIDI) track in the same folder are one instrument recorded two
@@ -112,6 +120,7 @@ namespace ids
     STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
     STUDIO_ID (IMPORT) STUDIO_ID (sourceName) STUDIO_ID (sourceRate) STUDIO_ID (sourceChannels) STUDIO_ID (lufs)
     STUDIO_ID (peak) STUDIO_ID (separated) STUDIO_ID (backing) STUDIO_ID (part) STUDIO_ID (partWas) STUDIO_ID (stem)
+    STUDIO_ID (PARTSENDS) STUDIO_ID (PARTSEND)
     #undef STUDIO_ID
 }
 

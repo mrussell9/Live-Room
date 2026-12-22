@@ -90,6 +90,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         layFoundSeparations();   // (a separation finished while this song was not open: one undo step of its own)
         engine.addChangeListener (this);
         engine.onBandChanging = [this] (int memberId) { bandChanging (memberId); };
+        engine.onPartSendChanged = [this] (const String& uid, int part, const Engine::PartSend* send) { keepPartSend (uid, part, send); };
         timeline.describe = [this] { return describe(); };
         timeline.command = [this] (const var& c) { command (c); };
         rebuild();
@@ -104,6 +105,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         halt();
         finishRecording();
         engine.onBandChanging = nullptr;
+        engine.onPartSendChanged = nullptr;
         timeline.describe = nullptr;
         timeline.command = nullptr;
         engine.removeChangeListener (this);
@@ -482,6 +484,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         trackStates.clear();   // (ids start again in another project: no old meter may be taken for a new track's)
+        tapDelays.clear();
         effectsGoing();
         effects.clear();       // (nor an old effect for a new track's: the new project's are loaded afresh)
         triggerAsyncUpdate();
@@ -594,6 +597,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
     void valueTreePropertyChanged (ValueTree& tree, const Identifier& name) override
     {
+        if (isPartSends (tree))
+            return partSendsEdited();
+
         endAuditionIfOf (tree);
 
         if (tree == project.tree && (name == ids::bpm || name == ids::beatsPerBar) && ! ownChange && ! heldForBand)
@@ -608,9 +614,19 @@ struct Studio::Impl final : private ValueTree::Listener,
         projectEdited();
     }
 
-    void valueTreeChildAdded (ValueTree& parent, ValueTree&) override             { endAuditionIfOf (parent); projectEdited(); }
+    void valueTreeChildAdded (ValueTree& parent, ValueTree& child) override
+    {
+        if (isPartSends (parent) || isPartSends (child))
+            return partSendsEdited();
+
+        endAuditionIfOf (parent);
+        projectEdited();
+    }
     void valueTreeChildRemoved (ValueTree& parent, ValueTree& child, int) override
     {
+        if (isPartSends (parent) || isPartSends (child))
+            return partSendsEdited();
+
         endAuditionIfOf (parent);
 
         if (child.hasType (ids::TRACK) && (int) intOf (child, ids::id) == auditionTrack)
@@ -1020,6 +1036,93 @@ struct Studio::Impl final : private ValueTree::Listener,
                     return m;
 
         return nullptr;
+    }
+
+    //==========================================================================
+    // THE PARTS OF A BACKING SONG IN THE PLAYERS' MIXES (docs/stem-split-plan.md, step E1). The rule and the gains are
+    // the engine's (Engine::partMutedByRule, updateMixer). The Studio's share: it tells the engine which parts the
+    // open song has (rebuild), keeps what a player changed of them with the song (PARTSENDS in the project's tree,
+    // Project.h) and hands that over when a song is opened. Not edits: no undo step, no new snapshot.
+    static bool isPartSends (const ValueTree& node)   { return node.hasType (ids::PARTSENDS) || node.hasType (ids::PARTSEND); }
+    void partSendsEdited()                            { lastEdit = Time::getMillisecondCounter(); }   // (the song wants saving: Project's own watcher has marked it)
+
+    void keepPartSend (const String& uid, int part, const Engine::PartSend* send)
+    {
+        const auto word = Project::partNames()[part];
+
+        if (uid.isEmpty() || word.isEmpty())
+            return;
+
+        auto all = project.tree.getChildWithName (ids::PARTSENDS);
+        ValueTree found;
+
+        for (const auto& one : all)
+            if (one.hasType (ids::PARTSEND) && textOf (one, ids::member) == uid && textOf (one, ids::part) == word)
+                found = one;
+
+        if (send == nullptr)   // automatic again
+        {
+            if (found.isValid())
+                all.removeChild (found, nullptr);
+
+            return;
+        }
+
+        if (! all.isValid())
+        {
+            all = ValueTree (ids::PARTSENDS);
+            project.tree.appendChild (all, nullptr);   // (at the end, once, never removed: Project.h)
+        }
+
+        if (! found.isValid())
+        {
+            found = ValueTree (ids::PARTSEND);
+            found.setProperty (ids::member, uid, nullptr);
+            found.setProperty (ids::part, word, nullptr);
+            all.appendChild (found, nullptr);
+        }
+
+        found.setProperty (ids::gainDb, (double) send->db, nullptr);
+        found.setProperty (ids::mute, send->muted, nullptr);
+    }
+
+    Engine::PartSends storedPartSends() const
+    {
+        Engine::PartSends stored;
+
+        for (const auto& one : project.tree.getChildWithName (ids::PARTSENDS))
+        {
+            const auto uid = textOf (one, ids::member);
+            const auto part = Project::partNames().indexOf (textOf (one, ids::part));
+            const auto db = (double) one.getProperty (ids::gainDb, 0.0);
+
+            if (one.hasType (ids::PARTSEND) && uid.isNotEmpty() && isPositiveAndBelow (part, (int) Engine::parts) && std::isfinite (db))
+                stored[uid][(size_t) part] = Engine::PartSend { (float) jlimit (-144.0, 24.0, db), flagOf (one, ids::mute) };
+        }
+
+        return stored;
+    }
+
+    /** Bit n: the open song has a track of part n (whatever its mute; a song whose rate the device does not have too). */
+    int partsInSong() const
+    {
+        auto found = 0;
+
+        for (const auto& track : project.tree)
+            if (track.hasType (ids::TRACK))
+                if (const auto part = Project::partNames().indexOf (project.partOf (track)); part >= 0)
+                    found |= 1 << part;
+
+        return found;
+    }
+
+    /** The engine is told which parts the open song has, and, when another song stands here, what its players changed. */
+    void pushSongParts()
+    {
+        if (std::exchange (partsPushedFor, project.timesOpened()) != project.timesOpened())
+            engine.setSongParts (partsInSong(), storedPartSends());
+        else
+            engine.setSongParts (partsInSong());
     }
 
     String bandSignature() const
@@ -1785,6 +1888,13 @@ struct Studio::Impl final : private ValueTree::Listener,
         for (const auto& track : project.tree)
             anySolo = anySolo || (track.hasType (ids::TRACK) && ! leftOut (track) && soloed (track));
 
+        // A song with a part of a backing song in it gives the players' mixes its tracks one by one (StudioMix::tap).
+        if (playable)
+            for (const auto& track : project.tree)
+                snap->hasParts = snap->hasParts || (track.hasType (ids::TRACK) && ! isFolder (track) && ! leftOut (track) && project.partOf (track).isNotEmpty());
+
+        std::map<int, std::shared_ptr<TapDelay>> tapDelaysNow;
+
         // Buses (see Project.h): each has a slot in the mix, where what plays into it is collected. With a solo
         // somewhere, a bus is heard if it is soloed or anything that plays into it is; a track, if it or the bus
         // it plays into or sends to is.
@@ -1838,9 +1948,31 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 plan.memberId = m->id;
 
-            plan.audible = ! muted (track) && (! anySolo || heardThroughSolo (track));
+            const auto heardInSong = [&] (const ValueTree& one) { return ! muted (one) && (! anySolo || heardThroughSolo (one)); };
+            plan.audible = heardInSong (track);
             plan.bus = project.isBus (track);
             plan.master = project.isMaster (track);
+
+            // The players' mixes, while the song has parts (TrackPlan::part): which part's pair the track is given to,
+            // whether the bus it plays into and the Song master let it be heard, and what holds it back by the delay
+            // of the effects it has yet to pass on its way to the Main mix, so it stands on the same sample in both.
+            if (snap->hasParts && ! plan.bus && ! midi)
+            {
+                plan.part = Project::partNames().indexOf (project.partOf (track));
+                const auto bus = project.outputOf (track), songMaster = project.masterTrack();
+                plan.tapHeard = (! bus.isValid() || heardInSong (bus)) && (! songMaster.isValid() || heardInSong (songMaster));
+
+                if (const auto late = tapDelayOf (track); late > 0)
+                {
+                    auto& delay = tapDelays[plan.id];
+
+                    if (delay == nullptr || delay->length != late)
+                        delay = std::make_shared<TapDelay> (late);
+
+                    plan.tapDelay = delay;
+                    tapDelaysNow[plan.id] = delay;
+                }
+            }
 
             if (plan.bus && ! plan.master)
             {
@@ -2090,6 +2222,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         timeline.setSnapshot (snap);
         letInputsGo (held);
         anyInputHeard = heardNow;
+        tapDelays.swap (tapDelaysNow);   // (those no track uses any more go when the snapshots that hold them have gone)
+        tappedSnapshot = snap->hasParts;
+        pushSongParts();                 // (after the snapshot: the engine's gains for the part channels follow within a block of it)
     }
 
     //==========================================================================
@@ -4274,7 +4409,10 @@ struct Studio::Impl final : private ValueTree::Listener,
         one in the room, at its own volume alone.
     */
     /** How late a track's effects deliver its sound, in samples: the sum of what each one that is on says it adds. */
-    int effectLatencyOf (const ValueTree& track)
+    /** How late a track's sound is at the Main mix: the delay of its own effects, of the bus it plays into and of the
+        Song master. `afterItsOwn`: of the last two alone, which is how early the track still is where the players'
+        mixes take it while the song has parts (tapDelayOf). */
+    int effectLatencyOf (const ValueTree& track, bool afterItsOwn = false)
     {
         auto total = 0;
 
@@ -4289,7 +4427,8 @@ struct Studio::Impl final : private ValueTree::Listener,
         if (! effectsHeld && track.isValid())
         {
             // its own effects, then those of the bus it plays into, then the master's: all the way to the main mix
-            add (track);
+            if (! afterItsOwn)
+                add (track);
 
             if (const auto bus = project.outputOf (track); bus.isValid())
                 add (bus);
@@ -4300,6 +4439,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         return total;
     }
+
+    static constexpr int longestTapDelay = 1 << 20;   // (about 20 s: an effect that says it is later than this is not made up for in the players' mixes)
+    int tapDelayOf (const ValueTree& track)           { return jlimit (0, longestTapDelay, effectLatencyOf (track, true)); }
 
     void timerCallback() override
     {
@@ -4329,7 +4471,18 @@ struct Studio::Impl final : private ValueTree::Listener,
         for (const auto& track : project.tree)
             if (track.hasType (ids::TRACK))
                 if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
+                {
                     found->second->latency.store (effectLatencyOf (track));   // (a plugin can change its own delay as it is set)
+
+                    // (...and then what holds the track back for the players' mixes is no longer right: a new snapshot)
+                    if (tappedSnapshot && ! project.isBus (track) && textOf (track, ids::kind) == "audio")
+                    {
+                        const auto held = tapDelays.find (found->first);
+
+                        if ((held != tapDelays.end() ? held->second->length : 0) != tapDelayOf (track))
+                            triggerAsyncUpdate();
+                    }
+                }
 
         if (exporting == nullptr)
             timeline.graphLatency.store (engine.audioGraph().getLatencySamples());
@@ -4587,6 +4740,41 @@ struct Studio::Impl final : private ValueTree::Listener,
 
             set (root, "imports", list);
             set (root, "waitingSeparations", waitingSeparations.size());
+
+            // the part channels of the players' mixes (step E1): what the engine has in force
+            Array<var> channels, mixes;
+
+            for (int part = 0; part < Engine::parts; ++part)
+            {
+                auto o = object();
+                set (o, "part", Project::partNames()[part]);
+                set (o, "id", Engine::partChannelId (part));
+                set (o, "inSong", engine.songHasPart (part));
+                set (o, "level", engine.partLevels[part]);
+                channels.add (o);
+
+                for (auto* m : engine.members)
+                    if (m->ownerId == 0)
+                    {
+                        auto left = 0.0f, right = 0.0f;
+                        engine.sendGains (*m, Engine::partChannelId (part), left, right);
+                        auto row = object();
+                        set (row, "owner", m->id);
+                        set (row, "part", Project::partNames()[part]);
+                        set (row, "db", engine.sendDb (*m, Engine::partChannelId (part)));
+                        set (row, "muted", engine.sendMuted (*m, Engine::partChannelId (part)));
+                        set (row, "auto", engine.partIsAutomatic (*m, part));
+                        set (row, "byRule", engine.partMutedByRule (*m, part));
+                        set (row, "left", left);
+                        set (row, "right", right);
+                        mixes.add (row);
+                    }
+            }
+
+            set (root, "partChannels", channels);
+            set (root, "partMixes", mixes);
+            set (root, "songTapped", tappedSnapshot);
+            set (root, "tapDelays", (int) tapDelays.size());
             set (root, "mainMixWired", engine.mainMixIsWired());
             set (root, "inputsCut", mixer().heardInputsCut.load());       // blocks of a heard input silenced because an effect was passed over: 0 is expected
             set (root, "inputHoldsGivenUp", inputHoldsGivenUp);
@@ -4777,8 +4965,11 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "removeTrack")     { project.beginEdit ("Remove track"); project.removeTrack (track); }
         else if (what == "addEffect")
         {
-            for (const auto& d : engine.effectChoices())
-                if (d.name.containsIgnoreCase (c["plugin"].toString()))
+            auto choices = engine.effectChoices();
+            choices.addArray (engine.testEffectChoices());   // (a test copy's own effects with a known delay: Source/TestEffect.h; {exact: true} takes the name whole)
+
+            for (const auto& d : choices)
+                if ((bool) c["exact"] ? d.name == c["plugin"].toString() : d.name.containsIgnoreCase (c["plugin"].toString()))
                 {
                     addEffect ((int) c["track"], d);
                     break;
@@ -4838,6 +5029,25 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "mixParts")        backingAnswer = mixPartsLikeOtherTracks ((int) c["import"]) ? 1 : 0;
         else if (what == "partsOutAgain")   backingAnswer = leavePartsOutAgain ((int) c["import"]) ? 1 : 0;
         else if (what == "trackPart")       backingAnswer = setTrackPart ((int) c["track"], c["part"].toString()) ? 1 : 0;
+        else if (what == "partSend" || what == "partReset")
+        {
+            // a player's own change of a part of the backing song in their mix, as their phone and their Mix page will
+            // make it (steps C1 and U1): partSend {owner, part, db and/or muted}; partReset {owner, part}: automatic again
+            auto* listener = engine.find ((int) c["owner"]);
+            const auto part = Project::partNames().indexOf (c["part"].toString());
+            backingAnswer = listener != nullptr && listener->ownerId == 0 && part >= 0 ? 1 : 0;
+
+            if (backingAnswer == 1)
+            {
+                const auto id = Engine::partChannelId (part);
+
+                if (what == "partReset")       engine.resetPartSend (*listener, part);
+                if (c.hasProperty ("db"))      engine.setSendDb (*listener, id, (float) (double) c["db"]);
+                if (c.hasProperty ("muted"))   engine.setSendMuted (*listener, id, (bool) c["muted"]);
+
+                engine.sendChangeMessage();
+            }
+        }
         else if (what == "moveClip")        { project.beginEdit ("Move clip"); project.moveClip (clip, number ("start"), c.hasProperty ("track") ? track : ValueTree()); }
         else if (what == "trimClip")        { project.beginEdit ("Trim clip"); project.trimClip (clip, number ("from"), number ("to")); }
         else if (what == "addTrack")
@@ -5137,6 +5347,9 @@ struct Studio::Impl final : private ValueTree::Listener,
     int pretendInputs = 0;           // test copies: this many interface inputs are taken as there (channelOf)
     bool leavingOutBacking = false;  // an export without the backing song is being made: rebuild leaves out every track with `backing`
     Array<File> waitingSeparations;  // manifests to lay in this song once its take or export has ended (laySeparation)
+    int partsPushedFor = -1;         // Project::timesOpened when the engine was last handed the song's stored part settings (pushSongParts)
+    bool tappedSnapshot = false;     // the snapshot in use gives the players' mixes its tracks one by one (Snapshot::hasParts)
+    std::map<int, std::shared_ptr<TapDelay>> tapDelays;   // by track id: what holds a track back for the players' mixes, for the tracks that need it
     int backingAnswer = -1;          // test copies: what the last backing command said (importSong: the IMPORT's id; laySeparation: Studio::Laid; others 1 or 0)
     int trackInputAnswer = -1;       // test copies: what the last "trackInput", "trackMonitor", "armTrack" or "inputSignal" said (1 done, 0 refused), or the track "addAudioTrack" made
     bool anyInputHeard = false;      // some track's own input is heard in the snapshot in use (rebuild)

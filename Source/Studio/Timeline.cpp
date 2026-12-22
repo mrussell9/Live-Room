@@ -1194,8 +1194,8 @@ void Timeline::run()
 
 //==============================================================================
 StudioMix::StudioMix (Timeline& t)
-    : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::discreteChannels (inputChannels), true)
-                                       .withOutput ("Out", AudioChannelSet::stereo())),
+    : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::discreteChannels (nodeChannels), true)   // (the first outputChannels of them are never wired: Timeline.h, THE NODE'S CHANNELS)
+                                       .withOutput ("Out", AudioChannelSet::discreteChannels (outputChannels))),
       timeline (t)
 {
 }
@@ -1205,8 +1205,9 @@ void StudioMix::prepareToPlay (double rate, int blockSize)
     scratch.setSize (4, jmax (8192, blockSize));
     effectScratch.setSize (mostEffectChannels, jmax (8192, blockSize));
     busScratch.setSize ((mostBuses + 1) * 2, jmax (8192, blockSize));
-    inputScratch.setSize (3 + mostTestInputs, jmax (8192, blockSize));
-    inputScratch.clear();   // (channel 2 is the silence a tap is given for a channel that is not there: never written)
+    inputScratch.setSize (1 + mostTestInputs, jmax (8192, blockSize));
+    inputScratch.clear();   // (channel 0 is the silence a tap is given for a channel that is not there: never written)
+    tapScratch.setSize (2, jmax (8192, blockSize));
     noMidi.ensureSize (256);
     monitorStep = (float) (1.0 / jmax (1.0, rate * monitorSeconds));
 }
@@ -1235,13 +1236,13 @@ void StudioMix::detachInputTaps()
 }
 
 /*  The interface's inputs for this block, before anything is played: where each channel's samples are (inputNow),
-    a test copy's made-up signals in their place, the meters and the recording taps. It runs before the two outputs
-    are cleared, because channels 0 and 1 are inputs 1 and 2 on the way in; with `wanted` (a track may hear its
-    input in this block) those two are then kept in a buffer of our own. Returns whether inputNow may be used by
-    the tracks. Nothing is read, heard or captured while a file is rendered (Block::offline).
+    a test copy's made-up signals in their place, the meters and the recording taps. Input n is the block's channel
+    firstInputChannel + n: the inputs come in after the node's outputs, so none of them is on a channel the node
+    plays out of. `wanted`: a track may hear its input in this block. Returns whether inputNow may be used by the
+    tracks. Nothing is read, heard or captured while a file is rendered (Block::offline).
 
-    Nothing here writes to the block's channels: from channel 2 on they are the graph's own buffers, which the
-    players' feeds read too.
+    Nothing here writes to the block's channels: from firstInputChannel on they are the graph's own buffers, which
+    the players' feeds read too.
 */
 bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b, int n, bool wanted)
 {
@@ -1255,7 +1256,7 @@ bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b
     const auto fits = n <= inputScratch.getNumSamples();   // (a block larger than was made ready for: nothing is allocated here)
 
     for (int ch = 0; ch < inputChannels; ++ch)
-        inputNow[ch] = ch < channels ? buffer.getReadPointer (ch) : nullptr;
+        inputNow[ch] = firstInputChannel + ch < channels ? buffer.getReadPointer (firstInputChannel + ch) : nullptr;
 
     if (fits && testInputsOn.load (std::memory_order_relaxed) > 0)
         for (int i = 0; i < mostTestInputs; ++i)
@@ -1267,7 +1268,7 @@ bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b
             if (! isPositiveAndBelow (channel, inputChannels) || mode == TestSignal::off)
                 continue;
 
-            auto* made = inputScratch.getWritePointer (3 + i);
+            auto* made = inputScratch.getWritePointer (1 + i);
             FloatVectorOperations::clear (made, n);
             const auto level = test.signal.level.load();
 
@@ -1310,7 +1311,7 @@ bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b
         {
             const auto left = inputTaps[i].left.load (std::memory_order_relaxed);
             const auto right = inputTaps[i].right.load (std::memory_order_relaxed);
-            const auto* silence = fits ? inputScratch.getReadPointer (2) : nullptr;
+            const auto* silence = fits ? inputScratch.getReadPointer (0) : nullptr;
             const auto at = [this, silence] (int channel)
             {
                 const auto* in = isPositiveAndBelow (channel, inputChannels) ? inputNow[channel] : nullptr;
@@ -1322,22 +1323,84 @@ bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b
                 sink->push (both, right >= 0 ? 2 : 1, n);
         }
 
-    // Inputs 1 and 2 arrive on the channels this node plays out of: what a track is to hear of them is kept.
-    for (int ch = 0; ch < 2; ++ch)
-        if (ch < channels && inputNow[ch] == buffer.getReadPointer (ch))
+    return wanted && fits;
+}
+
+/*  One track on its way to the players' mixes, while the song has parts (docs/stem-split-plan.md, step E1): what
+    renderTrack has just left in scratch 0-1 (the track after its own effects, level, pan, mute and solo; before any
+    bus and the Song master) is added to the pair of its part, or, if it is no part, to the Song channel's pair.
+    The Main mix is not touched by any of this.
+
+      - Held back first by the delay of the effects it has yet to pass on its way to the Main mix (TrackPlan::tapDelay,
+        none for most tracks), so it stands on the same sample in the players' mixes as in the Main mix. A track that
+        gave nothing in this block (`rendered` false) is run on with silence while its delay still holds sound.
+      - Then its share (TrackState::tapGate), which moves by time, the whole way in jumpFadeSeconds (`gateMove` is this
+        block's part of that): to nothing while the bus it plays into or the Song master is muted or soloed away, and
+        to nothing and back when the track is given another part or none, the other pair taken up only at nothing. A
+        track not tapped in the chunk before begins where it belongs: the start it comes with has a fade of its own.
+        The one start that has none is the song's first part being given while it plays: a part then begins at
+        `shareNow`, the Song channel's own share on its way up (mix), and rises with it.
+
+    Nothing is allocated; the delay's memory was made with the snapshot.
+*/
+void StudioMix::tap (const TrackPlan& track, bool rendered, int n, float gateMove, float shareNow, AudioBuffer<float>& buffer)
+{
+    auto& st = *track.state;
+    auto* delay = track.tapDelay.get();
+
+    if (! rendered && (delay == nullptr || delay->owed <= 0))
+        return;
+
+    const auto wanted = isPositiveAndBelow (track.part, parts) ? track.part : -1;
+
+    if (st.tapChunk != chunkNow - 1)
+    {
+        st.tapDest = wanted;
+        st.tapGate = ! track.tapHeard ? 0.0f : wanted >= 0 ? shareNow : 1.0f;
+    }
+
+    st.tapChunk = chunkNow;
+
+    if (st.tapDest != wanted && st.tapGate <= 0.0f)
+        st.tapDest = wanted;
+
+    const auto from = st.tapGate;
+    const auto to = st.tapGate = towards (from, st.tapDest == wanted && track.tapHeard ? 1.0f : 0.0f, gateMove);
+    const auto* left = rendered ? scratch.getReadPointer (0) : inputScratch.getReadPointer (0);    // (inputScratch 0: silence)
+    const auto* right = rendered ? scratch.getReadPointer (1) : inputScratch.getReadPointer (0);
+
+    if (delay != nullptr)
+    {
+        auto* heldL = delay->left.data();
+        auto* heldR = delay->right.data();
+        auto* lateL = tapScratch.getWritePointer (0);
+        auto* lateR = tapScratch.getWritePointer (1);
+        auto at = delay->at;
+
+        for (int i = 0; i < n; ++i)
         {
-            if (wanted && fits)
-            {
-                FloatVectorOperations::copy (inputScratch.getWritePointer (ch), inputNow[ch], n);
-                inputNow[ch] = inputScratch.getReadPointer (ch);
-            }
-            else
-            {
-                inputNow[ch] = nullptr;
-            }
+            lateL[i] = heldL[at];
+            lateR[i] = heldR[at];
+            heldL[at] = left[i];
+            heldR[at] = right[i];
+
+            if (++at >= delay->length)
+                at = 0;
         }
 
-    return wanted && fits;
+        delay->at = at;
+        delay->owed = rendered ? delay->length : jmax (0, delay->owed - n);
+        left = lateL;
+        right = lateR;
+    }
+
+    if (from <= 0.0f && to <= 0.0f)
+        return;
+
+    const auto pair = st.tapDest < 0 ? (int) songPair : firstPartChannel + st.tapDest * 2;
+    buffer.addFromWithRamp (pair, 0, left, n, from, to);
+    buffer.addFromWithRamp (pair + 1, 0, right, n, from, to);
+    fedPairs |= 1u << (st.tapDest + 1);
 }
 
 /*  One track (or bus) into scratch 0-1: its clips, what was played into it (a bus), its own input while that is
@@ -1683,9 +1746,9 @@ void StudioMix::mix (AudioBuffer<float>& buffer)
 {
     const auto n = buffer.getNumSamples();
     const auto& b = timeline.now;
-    const auto usable = b.snapshot != nullptr && n <= scratch.getNumSamples() && buffer.getNumChannels() >= 2;
+    const auto usable = b.snapshot != nullptr && n <= scratch.getNumSamples() && buffer.getNumChannels() >= outputChannels;
     const TrackPlan* master = nullptr;
-    auto anyBus = false, anyRinging = false, anyInput = false;
+    auto anyBus = false, anyRinging = false, anyInput = false, anyOwed = false;
     ++chunkNow;
 
     if (usable)
@@ -1694,18 +1757,24 @@ void StudioMix::mix (AudioBuffer<float>& buffer)
             anyBus = anyBus || track.slot >= 0;
             anyRinging = anyRinging || (track.state->ringing && ! track.effects.empty());
             anyInput = anyInput || (track.inL >= 0 && track.monitor) || track.state->monitorGain > 0.0f;
+            anyOwed = anyOwed || (track.tapDelay != nullptr && track.tapDelay->owed > 0);
 
             if (track.master && master == nullptr)
                 master = &track;
         }
 
-    // The inputs first: channels 0 and 1 carry inputs 1 and 2 until they are cleared to be this node's outputs.
     const auto haveInputs = takeInputs (buffer, b, n, usable && anyInput);
 
-    // (Only the two outputs are cleared. Every channel after them is one of the graph's own buffers, an input that
-    //  the players' feeds read as well: nothing may ever be written there.)
-    for (int channel = 0; channel < jmin (2, buffer.getNumChannels()); ++channel)
-        buffer.clear (channel, 0, n);
+    // (Nothing is cleared here. The sixteen output channels are inputs nobody is wired to, which the graph clears
+    //  before every block (Timeline.h, THE NODE'S CHANNELS); every channel after them is one of the graph's own
+    //  buffers, an input that the players' feeds read as well: nothing may ever be written there.)
+
+    // The players' mixes (channels 2 to 15; docs/stem-split-plan.md, step E1). With no part in the song the Song
+    // channel is given the whole song as the Main mix has it, and the part pairs nothing. With parts, every track is
+    // given to the pair of its part, or to the Song channel's, as it is before any bus and the Song master (tap).
+    // Going from the one to the other (a track given the song's first part, or its last taken away) the Song channel
+    // passes from the one sound to the other by time (tapShare). Not while a file is rendered: nobody hears a mix then.
+    const auto wantsTaps = usable && b.snapshot->hasParts && ! b.offline;
 
     if (! usable)
     {
@@ -1713,16 +1782,28 @@ void StudioMix::mix (AudioBuffer<float>& buffer)
         return;
     }
 
-    if (! b.rolling && ! anyRinging && ! haveInputs)
+    if (! b.rolling && ! anyRinging && ! haveInputs && ! anyOwed)
+    {
+        if (! b.offline)
+            tapShare = wantsTaps ? 1.0f : 0.0f;   // (nothing is sounding: the Song channel is where it should be when something next does)
+
         return;   // stopped, no effect still sounding, and no track's input to hear
+    }
 
     const auto& tracks = b.snapshot->tracks;
     const auto* const* inputs = haveInputs ? inputNow : nullptr;
-    auto* outL = buffer.getWritePointer (0);
-    auto* outR = buffer.getWritePointer (1);
+    auto* outL = buffer.getWritePointer (mainPair);
+    auto* outR = buffer.getWritePointer (mainPair + 1);
     const auto* left = scratch.getReadPointer (0);
     const auto* right = scratch.getReadPointer (1);
     const auto gateMove = (float) n / (float) jmax (1.0, getSampleRate() * jumpFadeSeconds);
+    const auto shareFrom = b.offline ? 0.0f : tapShare;
+    const auto shareTo = b.offline ? 0.0f : towards (shareFrom, wantsTaps ? 1.0f : 0.0f, gateMove);
+    const auto tapping = shareFrom > 0.0f || shareTo > 0.0f;   // (while the share is on its way back to 0 the tracks are still given one by one)
+    fedPairs = 0;
+
+    if (! b.offline)
+        tapShare = shareTo;
 
     // Where buses and the master collect what plays into them.
     bool fed[mostBuses + 1] = {};
@@ -1754,13 +1835,19 @@ void StudioMix::mix (AudioBuffer<float>& buffer)
         }
     };
 
-    // The tracks, each into its bus or the main mix, and a share of it to every bus it sends to.
+    // The tracks, each into its bus or the main mix, and a share of it to every bus it sends to. A part of a backing
+    // song is a track like any other here: the Main mix has it through its bus and the Song master.
     for (const auto& track : tracks)
     {
         if (track.kind == TrackPlan::Kind::midi || track.slot >= 0 || track.master)   // (a midi track plays through its member's plugin: MemberFeed)
             continue;
 
-        if (! renderTrack (track, b, n, nullptr, nullptr, gateMove, inputs))
+        const auto rendered = renderTrack (track, b, n, nullptr, nullptr, gateMove, inputs);
+
+        if (tapping)
+            tap (track, rendered, n, gateMove, shareFrom, buffer);
+
+        if (! rendered)
             continue;
 
         if (isPositiveAndBelow (track.outputSlot, mostBuses))   into (track.outputSlot, 1.0f);
@@ -1784,6 +1871,38 @@ void StudioMix::mix (AudioBuffer<float>& buffer)
         {
             FloatVectorOperations::add (outL, left, n);
             FloatVectorOperations::add (outR, right, n);
+        }
+
+    if (b.offline)
+        return;   // (a file being rendered is the Main mix's pair alone)
+
+    // The Song channel of the players' mixes. No part in the song: the whole song, as the Main mix has it, which is
+    // what it has always been (one copy of two channels). Parts: what the taps put there, and nothing to do. Between
+    // the two, both, each by its share.
+    auto* songL = buffer.getWritePointer (songPair);
+    auto* songR = buffer.getWritePointer (songPair + 1);
+
+    if (! tapping)
+    {
+        FloatVectorOperations::copy (songL, outL, n);
+        FloatVectorOperations::copy (songR, outR, n);
+    }
+    else if (shareFrom < 1.0f || shareTo < 1.0f)
+    {
+        buffer.applyGainRamp (songPair, 0, n, shareFrom, shareTo);
+        buffer.applyGainRamp (songPair + 1, 0, n, shareFrom, shareTo);
+        buffer.addFromWithRamp (songPair, 0, outL, n, 1.0f - shareFrom, 1.0f - shareTo);
+        buffer.addFromWithRamp (songPair + 1, 0, outR, n, 1.0f - shareFrom, 1.0f - shareTo);
+    }
+
+    // The part channels' meters (one reader: Engine::updateMeters).
+    for (int part = 0; part < parts; ++part)
+        if ((fedPairs & (1u << (part + 1))) != 0)
+        {
+            const auto loudest = jmax (buffer.getMagnitude (firstPartChannel + part * 2, 0, n), buffer.getMagnitude (firstPartChannel + part * 2 + 1, 0, n));
+
+            if (loudest > partPeaks[(size_t) part].load (std::memory_order_relaxed))
+                partPeaks[(size_t) part].store (loudest, std::memory_order_relaxed);
         }
 }
 
