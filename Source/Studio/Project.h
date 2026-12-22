@@ -128,7 +128,7 @@ namespace ids
     STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
     STUDIO_ID (IMPORT) STUDIO_ID (sourceName) STUDIO_ID (sourceRate) STUDIO_ID (sourceChannels) STUDIO_ID (lufs)
     STUDIO_ID (peak) STUDIO_ID (separated) STUDIO_ID (backing) STUDIO_ID (part) STUDIO_ID (partWas) STUDIO_ID (stem)
-    STUDIO_ID (PARTSENDS) STUDIO_ID (PARTSEND) STUDIO_ID (GAP) STUDIO_ID (from) STUDIO_ID (adds)
+    STUDIO_ID (PARTSENDS) STUDIO_ID (PARTSEND) STUDIO_ID (GAP) STUDIO_ID (from) STUDIO_ID (adds) STUDIO_ID (drumChart)
     #undef STUDIO_ID
 }
 

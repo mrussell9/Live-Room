@@ -1,5 +1,6 @@
 #include "Studio.h"
 #include "Timeline.h"
+#include "DrumChart.h"
 #include "../Engine.h"
 
 /*  The message-thread half of the Studio. What it does, in the order it appears below:
@@ -30,6 +31,9 @@ namespace
 int64 intOf (const ValueTree& v, const Identifier& name)     { return (int64) v.getProperty (name, 0); }
 String textOf (const ValueTree& v, const Identifier& name)   { return v.getProperty (name).toString(); }
 bool flagOf (const ValueTree& v, const Identifier& name)     { return (bool) v.getProperty (name, false); }
+
+struct MidiNote { int64 t, length; int note, velocity, channel; };
+struct MidiControl { int64 t; int number, value, channel; };
 
 var object()   { return var (new DynamicObject()); }
 void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->setProperty (name, value); }
@@ -1540,6 +1544,11 @@ struct Studio::Impl final : private ValueTree::Listener,
                     }
         }
 
+        if (flagOf (project.tree, ids::drumChart))   // (a Clone Hero song: its drums are played by the drum chart instead)
+            for (const auto& track : project.partTracksOf (import))
+                if (project.partOf (track) == "drums")
+                    project.set (track, ids::mute, true);
+
         project.set (original, ids::mute, true);
         import.setProperty (ids::separated, manifestFile.getFileName(), nullptr);   // (not undone: see Project.h, IMPORT)
         return true;
@@ -1806,6 +1815,89 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         project.mediaFolder().createDirectory();
         return jobs->startImport (project.folder(), project.sampleRate(), file, name, separate, parts);
+    }
+
+    /** Notes and controllers as one MIDI clip from the song's start on a player's MIDI track (made if none; unmuted, so
+        it is heard through their instrument), one undo step named `undo`. `said`: what happened, or why not. */
+    bool layMidi (int memberId, const String& name, const std::vector<MidiNote>& notes, const std::vector<MidiControl>& controls,
+                  int64 end, const String& undo, String& said)
+    {
+        const auto tracks = tracksFor (memberId);   // (made the first time, as its own undo step)
+        ValueTree track;
+
+        for (const auto& t : tracks)
+            if (textOf (t, ids::kind) == "midi")
+                track = t;
+
+        if (! track.isValid())
+        {
+            said = "That player has no MIDI track.";
+            return false;
+        }
+
+        const auto rate = project.sampleRate() > 0.0 ? project.sampleRate() : 48000.0;
+        project.beginEdit (undo);
+        auto clip = project.addMidiClip (track, 0, end + (int64) std::llround (0.5 * rate));
+        project.set (clip, ids::name, name);
+
+        for (const auto& n : notes)
+            project.addNote (clip, n.t, n.length, n.note, n.velocity, n.channel);
+
+        for (const auto& c : controls)
+            project.addCC (clip, c.t, c.number, c.value, c.channel);
+
+        project.set (track, ids::mute, false);   // (a player's MIDI track starts muted: this is meant to be heard)
+        said = "Imported " + name + ": " + String ((int) notes.size()) + " notes on " + textOf (track, ids::name);
+        return true;
+    }
+
+    /** Studio::importCloneHero */
+    bool importCloneHero (const File& folder, int drummerId, String& said)
+    {
+        const auto chart = drumchart::read (folder);
+
+        if (chart.problem.isNotEmpty())
+        {
+            said = chart.problem;
+            return false;
+        }
+
+        // the song's own audio into a new song, separated when this Mac can (so its drums can be left out)
+        const auto separate = jobs->setup() == MediaJobs::Setup::ready;
+        const auto before = notice;
+
+        if (! importAudio (chart.audio, true, chart.name, separate, {}))
+        {
+            said = notice != before && notice.isNotEmpty() ? notice : String ("The song could not be brought in.");
+            return false;
+        }
+
+        // (kept with the song, not undone: when its parts arrive, the separated drums are laid muted. laySeparationNow)
+        project.tree.setProperty (ids::drumChart, true, nullptr);
+        auto* drummer = engine.find (drummerId);
+
+        if (drummer == nullptr || drummer->type != InstrumentType::drums)
+        {
+            said = "Imported " + chart.name + ". Nobody plays drums in the band yet, so the drum chart wasn't laid: add a drummer and import it again.";
+            return true;
+        }
+
+        const auto rate = project.sampleRate() > 0.0 ? project.sampleRate() : 48000.0;
+        const auto at = [rate] (double seconds) { return (int64) std::llround (jmax (0.0, seconds) * rate); };
+        std::vector<MidiNote> notes;
+        int64 end = 0;
+
+        for (const auto& h : chart.hits)
+        {
+            notes.push_back ({ at (h.seconds), at (0.06), h.note, h.velocity, 10 });
+            end = jmax (end, notes.back().t + notes.back().length);
+        }
+
+        String laid;
+        layMidi (drummerId, "Drum chart", notes, {}, end, "Import drum chart", laid);
+        said = "Importing " + chart.name + (separate ? " and separating it" : String()) + ". " + laid
+             + (separate ? ". The song's own drums are left out once it is separated." : ". This Mac can't separate songs, so the song's own drums play too.");
+        return true;
     }
 
     ValueTree importAndOriginal (int importId, ValueTree& original) const
@@ -5696,6 +5788,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             trackMixAnswer = owner.trackMixDoor != nullptr
                                && owner.trackMixDoor ((int) c["track"], c["name"].toString(), c["value"], (bool) c["same"]) ? 1 : 0;
         }
+        else if (what == "importCloneHero")
+        {
+            // Import Clone Hero song...: {folder, member}; what it said is the state's "midiImport"
+            owner.importCloneHero (File (c["folder"].toString()), (int) c["member"], midiImportAnswer);
+        }
         else if (what == "importMidi")
         {
             // Import MIDI file... onto a player's MIDI track: {file, member}; what it said is the state's "midiImport"
@@ -6046,10 +6143,8 @@ bool Studio::importMidi (const File& file, int memberId, String& said)
     const auto rate = project.sampleRate() > 0.0 ? project.sampleRate() : 48000.0;
     auto samplesAt = [rate] (double seconds) { return (int64) std::llround (jmax (0.0, seconds) * rate); };
 
-    struct Note { int64 t, length; int note, velocity, channel; };
-    struct Control { int64 t; int number, value, channel; };
-    std::vector<Note> notes;
-    std::vector<Control> controls;
+    std::vector<MidiNote> notes;
+    std::vector<MidiControl> controls;
     int64 end = 0;
 
     for (int i = 0; i < all.getNumEvents(); ++i)
@@ -6077,33 +6172,10 @@ bool Studio::importMidi (const File& file, int memberId, String& said)
         return false;
     }
 
-    const auto tracks = impl->tracksFor (memberId);   // (made the first time, as its own undo step)
-    ValueTree track;
-
-    for (const auto& t : tracks)
-        if (t.getProperty (ids::kind).toString() == "midi")
-            track = t;
-
-    if (! track.isValid())
-    {
-        said = "That player has no MIDI track.";
-        return false;
-    }
-
-    project.beginEdit ("Import MIDI file");
-    auto clip = project.addMidiClip (track, 0, end + samplesAt (0.5));
-    project.set (clip, ids::name, name);
-
-    for (const auto& n : notes)
-        project.addNote (clip, n.t, n.length, n.note, n.velocity, n.channel);
-
-    for (const auto& c : controls)
-        project.addCC (clip, c.t, c.number, c.value, c.channel);
-
-    project.set (track, ids::mute, false);   // (a player's MIDI track starts muted: this is meant to be heard)
-    said = "Imported " + name + ": " + String ((int) notes.size()) + " notes on " + track.getProperty (ids::name).toString();
-    return true;
+    return impl->layMidi (memberId, name, notes, controls, end, "Import MIDI file", said);
 }
+
+bool Studio::importCloneHero (const File& folder, int drummerId, String& said)   { return impl->importCloneHero (folder, drummerId, said); }
 
 bool Studio::importAudio (const File& f, bool intoNewSong, const String& name, bool separate, PartsWanted parts)
                                                                     { return impl->importAudio (f, intoNewSong, name, separate, parts); }

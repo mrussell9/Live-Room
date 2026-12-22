@@ -1,4 +1,5 @@
 #include "StudioView.h"
+#include "DrumChart.h"
 #include "StudioSheets.h"
 #include "StudioEmpty.h"
 #include "TrackInput.h"
@@ -1853,6 +1854,56 @@ void StudioView::importMidi (const File& file)
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
 }
 
+void StudioView::chooseCloneHeroFolder()
+{
+    if (! arrange.daw.canImport())
+    {
+        arrange.say ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
+        return;
+    }
+
+    auto chooser = std::make_shared<FileChooser> ("Import Clone Hero song: choose the song's folder", File::getSpecialLocation (File::userMusicDirectory));
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult().isDirectory())
+            safe->importCloneHero (fc.getResult());
+    });
+}
+
+void StudioView::importCloneHero (const File& folder)
+{
+    std::vector<std::pair<int, String>> drummers;
+
+    for (auto* m : engine.members)
+        if (m->type == InstrumentType::drums)
+            drummers.push_back ({ m->id, memberLabel (engine, *m) });
+
+    auto go = [safe = SafePointer<StudioView> (this), folder] (int drummerId)
+    {
+        if (safe == nullptr)
+            return;
+
+        String said;
+        safe->arrange.daw.importCloneHero (folder, drummerId, said);
+        safe->arrange.say (said);
+    };
+
+    if (drummers.size() <= 1)
+    {
+        go (drummers.empty() ? -1 : drummers.front().first);
+        return;
+    }
+
+    PopupMenu menu;
+    menu.addSectionHeader ("Who plays the drum chart?");
+
+    for (const auto& [id, words] : drummers)
+        menu.addItem (id + 1, words);
+
+    menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
+}
+
 void StudioView::showImport (const File& file)
 {
     if (arrange.daw.isRecording())
@@ -1955,6 +2006,7 @@ PopupMenu StudioView::experimentalMenu()
     PopupMenu menu;
     // (Import first: it is where separating starts, and the band looks for it here as well as under File)
     menu.addItem ("Import audio...", ! arrange.daw.isRecording() && arrange.daw.canImport(), false, [this] { chooseImportFile(); });
+    menu.addItem ("Import Clone Hero song...", ! arrange.daw.isRecording() && arrange.daw.canImport(), false, [this] { chooseCloneHeroFolder(); });
     menu.addSeparator();
     const auto why = whyNoSeparate();
     const auto import = arrange.project.importWithId (chosenImport());
@@ -1973,13 +2025,15 @@ PopupMenu StudioView::experimentalMenu()
 
 bool StudioView::isInterestedInFileDrag (const StringArray& files)
 {
-    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0])) && ! arrange.daw.isRecording();
+    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0]) || drumchart::looksLikeChartFolder (File (files[0])))
+        && ! arrange.daw.isRecording();
 }
 
 void StudioView::fileDragEnter (const StringArray& files, int, int)
 {
     fileOver = true;
-    arrange.say ((isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + File (files[0]).getFileName());
+    arrange.say ((isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + File (files[0]).getFileName()
+                 + (drumchart::looksLikeChartFolder (File (files[0])) ? ", with its drum chart" : ""));
     repaint();
 }
 
@@ -1995,7 +2049,9 @@ void StudioView::filesDropped (const StringArray& files, int, int)
     fileOver = false;
     repaint();
 
-    if (! files.isEmpty() && isMidiFile (files[0]))
+    if (! files.isEmpty() && drumchart::looksLikeChartFolder (File (files[0])))
+        importCloneHero (File (files[0]));
+    else if (! files.isEmpty() && isMidiFile (files[0]))
         importMidi (File (files[0]));
     else if (! files.isEmpty())
         showImport (File (files[0]));

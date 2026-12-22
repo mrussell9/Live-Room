@@ -296,6 +296,12 @@ public:
         through their instrument. One undo step, "Import MIDI file". `said`: what happened, or why nothing did
         (not a player who plays MIDI, an unreadable file, no notes, recording). */
     bool importMidi (const File& file, int memberId, String& said);
+    /** Import Clone Hero song... (owner, 2026-12-22: "import from a folder for the clone hero song and it will
+        automatically take care of everything"): the folder's song.ogg into a new song named from song.ini, separated
+        when this Mac can; the chart's drums (DrumChart.h) on this drummer's MIDI track, timed by the chart's own tempo
+        map, so they line up with the folder's own audio; and once the parts arrive, the song's own drums laid muted.
+        `said`: what happened, or why nothing did. */
+    bool importCloneHero (const File& folder, int drummerId, String& said);
     /** The players whose instrument plays MIDI (a drum kit, keys, any instrument plugin): who an imported MIDI file can
         go to, {member id, words for them}. */
     std::vector<std::pair<int, String>> midiPlayers() const;

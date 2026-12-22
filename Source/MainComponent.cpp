@@ -1445,7 +1445,7 @@ enum Commands : CommandID
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
     cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdHearInput,
-    cmdImportAudio, cmdImportMidi, cmdSeparate, cmdCancelSeparating, cmdMixParts, cmdPartsOut,
+    cmdImportAudio, cmdImportMidi, cmdImportCloneHero, cmdSeparate, cmdCancelSeparating, cmdMixParts, cmdPartsOut,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1474,6 +1474,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdCloseSong,     "Put song away",            "File", KeyPress ('w', cmd, 0),           false, false, "Take the open song's tab away. The song is kept, and opens again from Open song" },
         { cmdImportAudio,   "Import audio...",          "File", KeyPress ('i', cmd | shift, 0),   false, false, "A song to play along to. It can be separated into its instruments, so each player can leave their own part out" },
         { cmdImportMidi,    "Import MIDI file...",      "File", KeyPress(),                       false, false, "Notes to play through a player's instrument: a song's drum part heard through the drummer's own kit" },
+        { cmdImportCloneHero, "Import Clone Hero song...", "File", KeyPress(),                    false, false, "A Clone Hero song's folder: the song, separated, with its drum chart played through the drummer's kit in place of its own drums" },
         { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
         { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
         { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
@@ -3113,6 +3114,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         }
         case cmdImportAudio:    active = ! recording && song.canImport(); break;
         case cmdImportMidi:     active = ! recording; break;
+        case cmdImportCloneHero: active = ! recording && song.canImport(); break;
         case cmdSeparate:
         {
             // (on the selected clip; its name as the row's right-hand word; greyed with the reason as its tip)
@@ -3198,7 +3200,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
         }
 
         menu.addSubMenu ("Open song", songs);
-        add ({ cmdCloseSong, cmdRenameSong, 0, cmdImportAudio, cmdImportMidi, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
+        add ({ cmdCloseSong, cmdRenameSong, 0, cmdImportAudio, cmdImportMidi, cmdImportCloneHero, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
 
         if (const auto saved = engine.savedMembers(); ! saved.isEmpty())
         {
@@ -3262,7 +3264,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Experimental")
     {
-        add ({ cmdImportAudio, 0, cmdSeparate, cmdCancelSeparating, 0, cmdMixParts, cmdPartsOut });
+        add ({ cmdImportAudio, cmdImportCloneHero, 0, cmdSeparate, cmdCancelSeparating, 0, cmdMixParts, cmdPartsOut });
     }
     else if (name == "Window")
     {
@@ -3357,6 +3359,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdAddPlayer:      showStage(); stage->showAddSheet(); break;
         case cmdImportAudio:    showStudio(); studioTab_().chooseImportFile(); break;
         case cmdImportMidi:     showStudio(); studioTab_().chooseMidiFile(); break;
+        case cmdImportCloneHero: showStudio(); studioTab_().chooseCloneHeroFolder(); break;
         case cmdSeparate:       studioTab_().separateChosen(); break;
         case cmdCancelSeparating: studioTab_().cancelSeparatingNow(); break;
         case cmdMixParts:       studioTab_().mixChosenParts (true); break;

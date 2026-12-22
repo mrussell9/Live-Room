@@ -4,9 +4,9 @@ lined up with your own copy of the song (owner, 2026-12-22: hear a song with dif
     python3 -I tools/chart-to-midi/chart_to_midi.py <notes.chart> <out.mid>
         [--difficulty Expert]            which chart: Expert (default), Hard, Medium, Easy
         [--offset SECONDS]               move every hit this much later (earlier if negative)
-        [--align KICK.wav SNARE.wav]     find the offset: the chart's kick and snare against the song's own, as
-                                         separated (needs numpy and soundfile, e.g. stem-trial's venv); reports how
-                                         well they agree at the start, middle and end of the song (drift)
+        [--align SONG]                   find the offset against your own recording of the song (needs numpy and
+                                         soundfile, e.g. stem-trial's venv), and show it every 40 s (drift)
+A Clone Hero folder with its own song.ogg needs none of this: Live Room's Import Clone Hero song... takes the folder.
 
 What is written: one track, format 0, 960 ticks a beat at a steady 120 BPM, so a tick is exactly 1/1920 s and every
 hit lands at its real time in the song (the chart's own tempo map, which follows the record, is used to work that
@@ -118,57 +118,47 @@ def write_midi(path, hits_, shift):
     return sum(1 for e in events if e[1] == 1)
 
 
-def align(hits_, kick_wav, snare_wav):
-    """the shift (s) that lines the chart's kick and snare up with the separated ones; also the shift found in each third
-    of the song, to show drift"""
+def align(hits_, song_wav):
+    """the shift (s) that lines the chart up with a recording of the song: the chart's kicks against the song's low-end
+    onsets and its snares and cymbals against its high-end onsets (spectral flux, 10 ms frames), searched over +-5 s;
+    then the best shift in each 40 s of the song, which shows any drift. (An earlier version matched against separated
+    kick and snare parts with a loose threshold, and reported a false 0 s on a recording 3.73 s off.)"""
     import numpy as np, soundfile as sf
-    rate = 1000.0   # envelope frames a second (1 ms)
+    x, sr = sf.read(song_wav, dtype='float64', always_2d=True); x = x.mean(1)
+    hop, win = int(sr / 100), 2048
+    n = (len(x) - win) // hop
+    frames = np.lib.stride_tricks.sliding_window_view(x, win)[::hop][:n] * np.hanning(win)
+    S = np.log1p(np.abs(np.fft.rfft(frames, axis=1)) * 10)
+    f = np.fft.rfftfreq(win, 1 / sr)
 
-    def onset_strength(path):
-        x, sr = sf.read(path, dtype='float64', always_2d=True); x = x.mean(1)
-        hop = int(sr / rate); n = len(x) // hop
-        e = np.sqrt(np.mean(x[:n * hop].reshape(n, hop) ** 2, axis=1))
-        e = np.log1p(e * 1000.0)
-        d = np.maximum(0.0, np.diff(e, prepend=e[0]))
-        return d / (d.max() + 1e-12)
+    def flux(lo, hi):
+        b = S[:, (f >= lo) & (f < hi)]
+        d = np.maximum(0, np.diff(b, axis=0, prepend=b[:1])).sum(1)
+        d = np.maximum(d - np.convolve(d, np.ones(50) / 50, 'same'), 0)
+        return d / (d.std() + 1e-12)
 
-    k, s = onset_strength(kick_wav), onset_strength(snare_wav)
-    n = min(len(k), len(s))
-    heard = k[:n] + s[:n]
-    chart = np.zeros(n)
-    for t, piece, _ in hits_:
-        if piece in ('kick', 'snare') and 0 <= t * rate < n: chart[int(t * rate)] = 1.0
-    # (the chart's hits spread a little: what is measured is a moment, not a sample)
-    w = np.hanning(9); chart = np.convolve(chart, w / w.sum(), mode='same')
+    low, high = flux(30, 120), flux(1500, 5000)
 
-    def best(lo, hi, search=2.0):
-        lags = np.arange(-int(search * rate), int(search * rate) + 1)
-        c = chart[lo:hi]; scores = []
-        for L in lags:
-            a, b = lo + L, hi + L
-            if a < 0 or b > n: scores.append(-1); continue
-            scores.append(float(np.dot(c, heard[a:b])))
-        i = int(np.argmax(scores))
-        return lags[i] / rate, scores[i]
+    def train(pieces, mask=None):
+        t = np.zeros(n)
+        for s, p, _ in hits_:
+            if p in pieces and 0 <= int(s * 100) < n and (mask is None or mask[0] <= int(s * 100) < mask[1]): t[int(s * 100)] = 1
+        return t
 
-    whole, _ = best(0, n)
-    # how far each chart kick and snare hit is from the song's own nearest onset (within 40 ms) once shifted, by thirds
-    # of the song: their median says whether the chart drifts against the record
-    peaks = heard > 0.15
-    errors = [[], [], []]; near = 0; total = 0
-    for t, piece, _ in hits_:
-        if piece not in ('kick', 'snare'): continue
-        i = int((t + whole) * rate)
-        if not 0 <= i < n: continue
-        total += 1
-        window = np.nonzero(peaks[max(0, i - 40):i + 41])[0]
-        if len(window):
-            d = (window + max(0, i - 40) - i)
-            d = d[np.argmin(np.abs(d))] / rate
-            errors[min(2, 3 * i // n)].append(d)
-            near += abs(d) <= 0.020
-    thirds = [float(np.median(e)) if e else float('nan') for e in errors]
-    return whole, thirds, near, total
+    def score(L, mask=None):
+        a, b = max(0, -L), n - max(0, L)
+        return float(np.dot(train({'kick'}, mask)[a:b], low[a + L:b + L]) +
+                     np.dot(train({'snare', 'hihat', 'crash', 'ride'}, mask)[a:b], high[a + L:b + L]))
+
+    lags = range(-500, 501)
+    scores = [score(L) for L in lags]
+    best = list(lags)[int(np.argmax(scores))]
+    sharp = max(scores) / (np.median(scores) + 1e-12)
+    drift = []
+    for a in range(0, n, 4000):
+        near = range(best - 30, best + 31)
+        drift.append((a / 100.0, list(near)[int(np.argmax([score(L, (a, a + 4000)) for L in near]))] / 100.0))
+    return best / 100.0, sharp, drift
 
 
 def main():
@@ -176,7 +166,7 @@ def main():
     ap.add_argument('chart'); ap.add_argument('out')
     ap.add_argument('--difficulty', default='Expert')
     ap.add_argument('--offset', type=float, default=0.0)
-    ap.add_argument('--align', nargs=2, metavar=('KICK', 'SNARE'))
+    ap.add_argument('--align', metavar='SONG', help='a recording of the song (wav, ogg, flac) to line the chart up with')
     a = ap.parse_args()
     resolution, offset, tempos, lanes = read_chart(a.chart, a.difficulty)
     h = hits(resolution, offset, tempos, lanes)
@@ -187,10 +177,9 @@ def main():
     print('first hit %.3f s, last %.3f s; %d tempo changes' % (h[0][0], h[-1][0], len(tempos)))
     shift = a.offset
     if a.align:
-        whole, thirds, near, total = align(h, *a.align)
-        print('lined up: the chart is %+.3f s from the song; the song\'s onsets against the chart, median, start / middle / end: %s' %
-              (whole, ' / '.join('%+.3f' % t for t in thirds)))
-        print('%d of %d chart kick and snare hits have the song\'s own within 20 ms' % (near, total))
+        whole, sharp, drift = align(h, a.align)
+        print('lined up: the chart moves %+.2f s to meet the song (best match %.1f times the typical one; under 2 is a guess)' % (whole, sharp))
+        print('best shift in each 40 s: ' + ', '.join('%d s %+.2f' % (t, d) for t, d in drift))
         shift += whole
     n = write_midi(a.out, h, shift)
     print('wrote %s: %d notes, shifted %+.3f s' % (a.out, n, shift))
