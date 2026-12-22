@@ -1340,10 +1340,19 @@ bool StudioMix::takeInputs (AudioBuffer<float>& buffer, const Timeline::Block& b
         track not tapped in the chunk before begins where it belongs: the start it comes with has a fade of its own.
         The one start that has none is the song's first part being given while it plays: a part then begins at
         `shareNow`, the Song channel's own share on its way up (mix), and rises with it.
+      - A delay line is never changed under a sound. Before a snapshot that gives the track another line (or one
+        where it had none, or none where it had one) is handed over, the message thread says which line is coming
+        (TrackState::tapAwait) and the share goes to nothing on the line the track has (the taps' hold, Timeline.h);
+        a block that leaves a held track still heard says so (tapHeldHeard). When the other line is here the share
+        is at nothing (or is put there: the hold gave up, and this is the cut it would have been), stays there
+        until the line has been given its whole length (tapFill), and then comes up by time like any other. The
+        same for a track first tapped while the song plays (`fromNothing` false) through a line: what an empty line
+        gives is silence and then the sound at full size. A start of the timeline needs none of it: the sound that
+        goes into the line has the timeline's own fade.
 
     Nothing is allocated; the delay's memory was made with the snapshot.
 */
-void StudioMix::tap (const TrackPlan& track, bool rendered, int n, float gateMove, float shareNow, AudioBuffer<float>& buffer)
+void StudioMix::tap (const TrackPlan& track, bool rendered, int n, float gateMove, float shareNow, bool fromNothing, AudioBuffer<float>& buffer)
 {
     auto& st = *track.state;
     auto* delay = track.tapDelay.get();
@@ -1352,11 +1361,22 @@ void StudioMix::tap (const TrackPlan& track, bool rendered, int n, float gateMov
         return;
 
     const auto wanted = isPositiveAndBelow (track.part, parts) ? track.part : -1;
+    const auto line = delay != nullptr ? delay->id : 0;
+    const auto awaited = st.tapAwait.load (std::memory_order_acquire);
+    const auto held = awaited >= 0 && awaited != line;   // (the next snapshot brings another line: nothing of this one is to be sounding when it does)
 
     if (st.tapChunk != chunkNow - 1)
     {
         st.tapDest = wanted;
-        st.tapGate = ! track.tapHeard ? 0.0f : wanted >= 0 ? shareNow : 1.0f;
+        st.tapLine = line;
+        st.tapFill = delay != nullptr && ! fromNothing ? delay->length : 0;
+        st.tapGate = ! track.tapHeard || held || st.tapFill > 0 ? 0.0f : wanted >= 0 ? shareNow : 1.0f;
+    }
+    else if (st.tapLine != line)
+    {
+        st.tapLine = line;
+        st.tapFill = delay != nullptr ? delay->length : 0;
+        st.tapGate = 0.0f;
     }
 
     st.tapChunk = chunkNow;
@@ -1364,8 +1384,11 @@ void StudioMix::tap (const TrackPlan& track, bool rendered, int n, float gateMov
     if (st.tapDest != wanted && st.tapGate <= 0.0f)
         st.tapDest = wanted;
 
+    const auto open = st.tapDest == wanted && track.tapHeard && ! held && st.tapFill <= 0;
     const auto from = st.tapGate;
-    const auto to = st.tapGate = towards (from, st.tapDest == wanted && track.tapHeard ? 1.0f : 0.0f, gateMove);
+    const auto to = st.tapGate = towards (from, open ? 1.0f : 0.0f, gateMove);
+    st.tapFill = jmax (0, st.tapFill - n);   // (this block gives the line n more, sound or silence)
+    tapHeldHeard = tapHeldHeard || (held && to > 0.0f);
     const auto* left = rendered ? scratch.getReadPointer (0) : inputScratch.getReadPointer (0);    // (inputScratch 0: silence)
     const auto* right = rendered ? scratch.getReadPointer (1) : inputScratch.getReadPointer (0);
 
@@ -1736,10 +1759,18 @@ void StudioMix::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     openNow = inputsOpen.load (std::memory_order_acquire) != 0;
     anyInputHeard = false;
 
+    // The taps' hold (Timeline.h): its number first, the tracks' tapAwait after it (in tap), and the number is stored
+    // back only by a block that leaves no track under the hold heard in a player's mix.
+    const auto tapHoldNumber = tapHoldSerial.load (std::memory_order_acquire);
+    tapHeldHeard = false;
+
     mix (buffer);
 
     if (! openNow && ! anyInputHeard)
         inputsSilentSerial.store (holdNumber, std::memory_order_release);
+
+    if (! tapHeldHeard && ! timeline.now.offline)   // (a file being rendered taps nothing and answers for nobody)
+        tapsQuietSerial.store (tapHoldNumber, std::memory_order_release);
 }
 
 void StudioMix::mix (AudioBuffer<float>& buffer)
@@ -1845,7 +1876,7 @@ void StudioMix::mix (AudioBuffer<float>& buffer)
         const auto rendered = renderTrack (track, b, n, nullptr, nullptr, gateMove, inputs);
 
         if (tapping)
-            tap (track, rendered, n, gateMove, shareFrom, buffer);
+            tap (track, rendered, n, gateMove, shareFrom, b.rolling && b.fade <= 0.0f, buffer);
 
         if (! rendered)
             continue;

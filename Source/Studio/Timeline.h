@@ -203,6 +203,10 @@ struct TrackState   // lives as long as the track does, across snapshots
     float tapGate = 0.0f;          // the players' mixes (StudioMix::tap): how much of it goes to the pair it is tapped into, 0..1, moved by time
     int tapDest = -1;              // ...which pair that is: -1 the Song channel's, 0..5 a part's. Another is taken up only at rest at nothing
     uint32 tapChunk = 0;           // ...and the chunk it was last tapped in
+    int tapLine = 0;               // ...the TapDelay it was last tapped through (TapDelay::id; 0: none)
+    int tapFill = 0;               // ...and how many samples that line must still be given before it is heard: a line begun under a playing track is heard only once it has filled
+    std::atomic<int> tapAwait { -1 };   // message thread (Studio::Impl::rebuild): the line the snapshot being made gives this track (0: none; -1: never said). While the
+                                        // plan being played has another, the tap is faded to nothing and kept there (the taps' hold, StudioMix::holdTapsNow)
     float gainL = 1.0f, gainR = 1.0f;
     bool primed = false;
     bool ringing = false;          // its effects may still be sounding (a reverb, a delay): they are run on after the timeline stops
@@ -226,11 +230,16 @@ struct EffectPlan
     click stand on the same sample in everyone's headphones. Made on the message thread (Studio::Impl::rebuild) only
     for a track that needs one, with its memory; what is in it is the audio thread's own. Freed like a TrackState:
     never by the audio thread, which holds no reference of its own.
+
+    A line is never changed under a sound: a track given another line (another length, one where there was none, none
+    where there was one) is first faded to nothing on the one it has (the taps' hold), then kept at nothing until the
+    new one has been given its whole length, then faded in (TrackState::tapAwait, tapLine, tapFill; StudioMix::tap).
 */
 struct TapDelay
 {
-    explicit TapDelay (int samples) : length (jmax (1, samples)), left ((size_t) length, 0.0f), right ((size_t) length, 0.0f) {}
+    TapDelay (int samples, int number) : length (jmax (1, samples)), id (number), left ((size_t) length, 0.0f), right ((size_t) length, 0.0f) {}
     const int length;              // how late it gives what it is given, in samples
+    const int id;                  // which line it is, from 1: no two the app makes have the same (the audio thread tells a new line by it, never by its address)
     std::vector<float> left, right;
     int at = 0;                    // the audio thread's own: where the next sample goes
     int owed = 0;                  // ...and how many samples of sound it still holds (it is run on until they are out)
@@ -555,6 +564,16 @@ public:
     /** The part channels' meters: the largest sample of a part's pair since it was last read (its tracks after their
         own levels, before any player's level or mute). One reader: Engine::updateMeters, on the message thread.
         Not run while a file is rendered. */
+    /** The taps' hold. A track's way to the players' mixes may be given another TapDelay by the next snapshot; the
+        sound it has there now would be cut. So before that snapshot is handed over the message thread writes the
+        line each track is to have into TrackState::tapAwait and then calls holdTapsNow; the audio thread fades every
+        track whose line is another to nothing (the usual jumpFadeSeconds) and keeps it there, and says so. The
+        numbered handshake of the chain's hold (docs/realtime-rules.md 3.9): the audio thread reads the number first
+        and the tracks' tapAwait second, and stores the number once a block that saw it left none of those tracks
+        heard. Nothing lets go: the snapshot that brings the awaited line does. Message thread: these two. */
+    void holdTapsNow()                 { tapHoldSerial.fetch_add (1); }
+    bool tapsAreQuiet() const          { return tapsQuietSerial.load (std::memory_order_acquire) == tapHoldSerial.load (std::memory_order_acquire); }
+
     float readPartPeak (int part)                          { return isPositiveAndBelow (part, parts) ? partPeaks[(size_t) part].exchange (0.0f, std::memory_order_relaxed) : 0.0f; }
 
     //==========================================================================
@@ -645,7 +664,7 @@ private:
     bool takeInputs (AudioBuffer<float>&, const Timeline::Block&, int numSamples, bool wanted);
     bool renderTrack (const TrackPlan&, const Timeline::Block&, int numSamples, const float* inL, const float* inR, float gateMove,
                       const float* const* inputs);
-    void tap (const TrackPlan&, bool rendered, int numSamples, float gateMove, float shareNow, AudioBuffer<float>&);
+    void tap (const TrackPlan&, bool rendered, int numSamples, float gateMove, float shareNow, bool fromNothing, AudioBuffer<float>&);
     AudioBuffer<float> scratch;   // 0-1: one track; 2-3: one clip
     AudioBuffer<float> busScratch;   // two channels for each bus slot, then two for the master: what plays into them in this block
     AudioBuffer<float> effectScratch;   // what an effect plugin is given: as many channels as it asks for, up to these
@@ -669,6 +688,9 @@ private:
     bool anyInputHeard = false;                    // some track's input is still in what is heard
     uint32 chunkNow = 0;                           // counts the chunks made (mix)
     float tapShare = 0.0f;                         // the Song channel's pair: 0 the whole song as the Main mix has it, 1 the tracks that are no part, one by one; moved by time
+    std::atomic<uint32> tapHoldSerial { 1 };       // message thread: the number of the latest taps' hold
+    std::atomic<uint32> tapsQuietSerial { 0 };     // audio thread: the hold after whose fade no held track is heard
+    bool tapHeldHeard = false;                     // the audio thread's own: a track under the taps' hold still gave sound in this block
     uint32 fedPairs = 0;                           // the pairs something was tapped into in this chunk: bit 0 the Song channel's, 1..6 the parts'
     float monitorStep = 1.0f / 480.0f;             // one sample's share of monitorSeconds
 

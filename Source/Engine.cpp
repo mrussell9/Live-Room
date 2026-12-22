@@ -3679,8 +3679,10 @@ studio::StudioMix& Engine::studioMixer()   { return *static_cast<studio::StudioM
 /*  The interface's inputs into the node that plays the Studio's tracks, so that a track of no one can record and hear
     an input of its own (docs/track-inputs-plan.md 2.1). Done once for a device, never when a track's input is chosen:
     that changes only the Studio's snapshot. Each wire is one source into one input, which the graph gives the node
-    as the source's own buffer (channels 0 and 1, which are also the node's outputs, as a copy when someone else
-    reads that input too): nothing is mixed or delayed for it, and the graph's latency is what it was.
+    as the source's own buffer: nothing is mixed, copied or delayed for it, and the graph's latency is what it was.
+    The inputs come in after the node's sixteen outputs (StudioMix::firstInputChannel): the channels below are wired
+    from nothing, which is why the graph gives the node buffers of its own there and clears them before every block.
+    The node relies on that and clears nothing itself (docs/realtime-rules.md 3.14): the two asserts below hold it.
 */
 void Engine::wireStudioInputs()
 {
@@ -3704,6 +3706,12 @@ void Engine::wireStudioInputs()
 
     for (int ch = 0; ch < jmin ((int) studio::StudioMix::mostSecondInputs, (int) SecondInput::maxChannels); ++ch)
         graph.addConnection ({ { secondIn->nodeID, ch }, { studioMix->nodeID, first + studio::StudioMix::mostDeviceInputs + ch } }, Update::none);
+
+    // What the graph's clearing of the node's outputs rests on (the comment above): nothing ends at the node below its
+    // first input, and it has at least as many inputs as outputs (a node's outputs beyond its inputs are not cleared).
+    jassert (std::none_of (graph.getConnections().begin(), graph.getConnections().end(), [this, first] (const AudioProcessorGraph::Connection& c)
+                           { return c.destination.nodeID == studioMix->nodeID && c.destination.channelIndex < first; }));
+    jassert (studioMix->getProcessor()->getTotalNumInputChannels() >= studioMix->getProcessor()->getTotalNumOutputChannels());
 
     graph.rebuild();
 }

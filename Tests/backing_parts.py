@@ -16,7 +16,8 @@
 #     8. "Mix them like other tracks" (the way to stop leaving each player's part out): no part channels, all seven
 #        tones in every mix; "Leave each player's part out again" puts them back, the players' own changes with them;
 #        and the Song master's level reaches the Main mix but not the headphones while the song has parts (the players'
-#        mixes take every track after its own effects, level and pan, before its bus and the Song master);
+#        mixes take every track after its own effects, level and pan, before its bus and the Song master); and a
+#        delaying effect put on the Song master while the song plays, and taken off, makes no click in a player's mix;
 #     9. export with and without the backing song, with the parts in force;
 #    10. the meters of the part channels, the counters, and what the Studio's node costs with and without parts.
 #
@@ -182,12 +183,82 @@ if '--cost' in sys.argv or '--cost-parts' in sys.argv:
     cost(with_parts='--cost-parts' in sys.argv)
     sys.exit(0)
 
-# ---------------------------------------------------------------------------------------------------------------
-cost_rows = cost(with_parts=True)
-
 SONG = [('Drums', 'drums', 'drums'), ('Bass', 'bass', 'bass'), ('Guitar', 'guitar', 'guitar'), ('Keys', 'keys', 'keys'),
         ('Vocals', 'vocals', 'vocals'), ('Other', 'other', 'other'), ('Our take', '', 'song')]
 ALL = [what for _, _, what in SONG]
+
+def step_check(V, song_master):
+    """part 8c: the song 'Parts' open, a singer V with a mix, nothing left out of it"""
+    say('== 8c. a delaying effect put on the Song master while the song plays, and taken off again: no click in a player\'s mix')
+    # (The headphones take each track before the Song master and hold it back by the master's delay, a line that has to
+    #  be made new when that delay changes. A line changed under the sound would be a cut to silence and a cut back.
+    #  The track is faded out first, the line changed, filled, and the track faded in: every step from one sample to
+    #  the next stays within what the seven tones' own slope and a fade of 5 ms allow.)
+    f = lr.WORK + '/parts-step.wav'
+    if os.path.exists(f): os.remove(f)
+    gave_up = studio().get('tapHoldsGivenUp', -1)
+    lr.studio('locate', pos=0, wait=0.1); lr.studio('capture', seconds=9.0, mix=V); lr.studio('play'); time.sleep(0.6)
+    lr.studio('addEffect', track=song_master, plugin='Late test effect', exact=True, wait=0.9)
+    mid = studio(); late = next(t for t in mid['tracks'] if t['id'] == song_master)['effects']
+    check('while it plays the Song master has its effect, 300 samples late, and all seven tracks are held back for the mixes',
+          len(late) == 1 and late[0]['loaded'] and late[0]['latency'] == 300 and mid['tapDelays'] == 7 and mid['playing'], (late, mid['tapDelays'], mid.get('playing')))
+    if late: lr.studio('removeEffect', effect=late[0]['id'], wait=0.9)
+    after = studio()
+    lr.studio('stop', wait=0.35); lr.studio('capture', file=f, wait=0.4)
+    check('...and taken off again while it plays: no track held back', after['tapDelays'] == 0 and after['playing'], (after['tapDelays'], after.get('playing')))
+    try: x = read_wav(f)[1][0]
+    except Exception: x = []
+    sounding = [i for i in range(0, len(x), 16) if abs(x[i]) > 0.01]
+    first, last = int(0.3 * R[0]), (sounding[-1] if sounding else 0) - int(0.15 * R[0])   # (the start's and the stop's own fades are left out)
+    region = x[first:last]
+    slope = 2 * math.pi * LEVEL * sum(TURNS[w] for w in ALL) / WINDOW          # the seven tones at their steepest, all at once
+    fade = LEVEL * len(ALL) / (0.005 * R[0])                                    # all seven at their tops, through a fade of 5 ms
+    largest = max((abs(region[i + 1] - region[i]) for i in range(len(region) - 1)), default=9.0)
+    steady = max(abs(x[i + 1] - x[i]) for i in range(first, int(0.5 * R[0]))) if len(x) > R[0] else 9.0
+    # How much of the sound is there at each sample: the seven tones come round every WINDOW samples, so one round
+    # taken while nothing had been touched yet is what every later sample would be, undisturbed (read only where that
+    # is not near a crossing of nothing).
+    ref = x[first:first + WINDOW]
+    share = [(i, region[i] / ref[i % WINDOW]) for i in range(len(region)) if len(ref) == WINDOW and abs(ref[i % WINDOW]) > 0.02]
+    quickest = max((abs(b - a) for (i, a), (k, b) in zip(share, share[1:]) if k == i + 1), default=9.0)
+    dips = []
+    for i, g in share:
+        if g < 0.5:
+            if dips and i - dips[-1][1] < 64: dips[-1][1] = i; dips[-1][2] = min(dips[-1][2], g); dips[-1][3] += g < 1e-4
+            else: dips.append([i, i, g, int(g < 1e-4)])
+    whole = [g for i, g in share if not any(a - 160 <= i <= b + 160 for a, b, _, _ in dips)]   # (a fade's upper half is 120 samples at 48 kHz)
+    say('   kept %d samples, looked at %d; largest step %.5f (playing undisturbed: %.5f; allowed %.5f = the tones\' slope %.5f + the fade %.5f)'
+        % (len(x), len(region), largest, steady, slope + fade, slope, fade))
+    say('   its share of the undisturbed sound: under a half %d times (%s); moving at most %.5f a sample (a 5 ms fade: %.5f); elsewhere %.4f to %.4f'
+        % (len(dips), ', '.join('%d samples, lowest %.4f, at nothing for %d read' % (b - a + 1, low, zero) for a, b, low, zero in dips), quickest, 1 / (0.005 * R[0]),
+           min(whole, default=0), max(whole, default=0)))
+    check('the singer\'s mix went down to nothing twice (the effect put on, and taken off), the first time for the new line\'s 300 samples and more',
+          len(dips) == 2 and all(low < 0.02 for _, _, low, _ in dips) and dips[0][1] - dips[0][0] >= 300 + 240, dips)
+    check('...by fades no quicker than 5 ms for the whole way (%.5f a sample against %.5f)' % (quickest, 1 / (0.005 * R[0])), quickest <= 1.05 / (0.005 * R[0]), quickest)
+    check('...and whole everywhere else (%.4f to %.4f of the undisturbed sound)' % (min(whole, default=0), max(whole, default=0)),
+          len(whole) > R[0] // 2 and min(whole) > 0.999 and max(whole) < 1.001, len(whole))
+    check('no step from one sample to the next larger than the tones\' own slope and a 5 ms fade allow (%.5f against %.5f)' % (largest, slope + fade),
+          len(region) > R[0] and largest <= (slope + fade) * 1.02, (len(region), largest))
+    check('the taps\' hold never gave up', studio().get('tapHoldsGivenUp', -1) == gave_up and gave_up >= 0, (gave_up, studio().get('tapHoldsGivenUp')))
+    found = tones_in(heard(V))
+    check('and afterwards the singer hears all seven at their level (%s)' % show(found), has(found, ALL))
+
+if '--step' in sys.argv:   # part 8c alone, with a singer and nobody else
+    lr.own_band(); lr.start(wait_for_kit=False); time.sleep(2.5)
+    try:
+        lr.cmd(a='addMember', type='Vocals', wait=0.6); V = lr.get('/state')['members'][0]['id']
+        lr.studio('signal', member=V, mode='silence', wait=0.1); lr.cmd(a='mixOutput', owner=V, code=1000, wait=0.3)
+        lr.studio('new', name='Rate', wait=1.0); R[0] = int(studio()['sampleRate'])
+        write_song('Parts', SONG); lr.studio('switchSong', name='Parts', wait=1.5); lr.studio('countIn', bars=0)
+        lr.studio('resetCounters')
+        step_check(V, next(t['id'] for t in studio()['tracks'] if t['name'] == 'Song master'))
+        st = studio(); say('   late blocks %s, slowest block %s us' % (st['lateBlocks'], st['slowestBlockMicros']))
+    finally:
+        lr.stop()
+    sys.exit(1 if failures else 0)
+
+# ---------------------------------------------------------------------------------------------------------------
+cost_rows = cost(with_parts=True)
 
 def members(): return lr.get('/state')['members']
 def part_rows(st, owner): return {r['part']: r for r in st['partMixes'] if r['owner'] == owner}
@@ -392,6 +463,8 @@ try:
     lr.studio('set', track=song_master, name='gainDb', value=0.0, wait=0.5)
     found = tones_in(heard(G))
     check('all put back: the guitarist\'s mix as before (%s)' % show(found), has(found, without('guitar')))
+
+    step_check(V, song_master)
 
     say('== 9. export with and without the backing song, with the parts in force')
     if abs(st.get('deviceRate', 0) - R[0]) > 1:

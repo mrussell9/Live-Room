@@ -1769,6 +1769,60 @@ struct Studio::Impl final : private ValueTree::Listener,
         mixer().letInputsGoNow();
     }
 
+    /** The taps' hold (StudioMix::holdTapsNow), taken by rebuild before it writes anything the audio thread follows.
+        Every track is told which delay line the snapshot being made gives its way to the players' mixes
+        (TrackState::tapAwait; 0: none). Where that is another than the one it is played through now (`tapDelays`,
+        the lines of the snapshot handed over last), the audio thread fades the track out of the players' mixes, and
+        this waits until it has: the read-ahead and the line are then changed under silence, and the audio thread
+        brings the track back once the new line has filled (StudioMix::tap). Gives up like the inputs' hold (60 ms
+        without a block, 500 ms in all): the change is then the cut it would have been. Not waited for with no
+        device playing (nothing is heard and nothing would answer), while a file is rendered (nothing is tapped), or
+        when the snapshot before gave the players' mixes the song whole (no track is heard through a line). */
+    void holdTaps (const std::map<int, std::shared_ptr<TapDelay>>& next)
+    {
+        const auto lineIn = [] (const std::map<int, std::shared_ptr<TapDelay>>& lines, int trackId)
+        {
+            const auto found = lines.find (trackId);
+            return found != lines.end() ? found->second->id : 0;
+        };
+
+        auto changing = false;
+
+        for (const auto& [trackId, state] : trackStates)
+            if (state != nullptr)
+            {
+                changing = changing || lineIn (tapDelays, trackId) != lineIn (next, trackId);
+                state->tapAwait.store (lineIn (next, trackId), std::memory_order_release);
+            }
+
+        if (! changing || ! tappedSnapshot || ! deviceRunning() || exporting != nullptr)
+            return;
+
+        mixer().holdTapsNow();
+        const auto began = Time::getMillisecondCounter();
+        auto lastBlockAt = began;
+        auto blocks = timeline.blocksMade.load (std::memory_order_relaxed);
+
+        while (! mixer().tapsAreQuiet())
+        {
+            const auto now = Time::getMillisecondCounter();
+
+            if (const auto made = timeline.blocksMade.load (std::memory_order_relaxed); made != blocks)
+            {
+                blocks = made;
+                lastBlockAt = now;
+            }
+
+            if (now - lastBlockAt > 60 || now - began > 500)
+            {
+                ++tapHoldsGivenUp;
+                break;
+            }
+
+            Thread::sleep (1);
+        }
+    }
+
     /** What a heard input of this snapshot passes through: its track's effects, those of the bus it plays into and
         of every bus it sends to, and the Song master's. */
     static std::vector<const AudioPluginInstance*> heardChain (const Snapshot& snap, const TrackPlan& track)
@@ -1893,7 +1947,24 @@ struct Studio::Impl final : private ValueTree::Listener,
             for (const auto& track : project.tree)
                 snap->hasParts = snap->hasParts || (track.hasType (ids::TRACK) && ! isFolder (track) && ! leftOut (track) && project.partOf (track).isNotEmpty());
 
+        // ...each held back by the delay of the effects it has yet to pass on its way to the Main mix (TapDelay), so
+        // that it stands on the same sample in both. The lines are made here, before anything of this snapshot
+        // reaches the audio thread, because a line is never changed under a sound: the tracks that get another are
+        // faded out of the players' mixes first (holdTaps), and only then is the new read-ahead written below
+        // (TrackState::latency, which the audio thread follows at once) and the snapshot made.
         std::map<int, std::shared_ptr<TapDelay>> tapDelaysNow;
+
+        if (snap->hasParts)
+            for (const auto& track : project.tree)
+                if (track.hasType (ids::TRACK) && ! isFolder (track) && ! leftOut (track) && textOf (track, ids::kind) != "midi" && ! project.isBus (track))
+                    if (const auto late = tapDelayOf (track); late > 0)
+                    {
+                        const auto id = (int) intOf (track, ids::id);
+                        const auto has = tapDelays.find (id);
+                        tapDelaysNow[id] = has != tapDelays.end() && has->second->length == late ? has->second : std::make_shared<TapDelay> (late, ++tapDelaysMade);
+                    }
+
+        holdTaps (tapDelaysNow);
 
         // Buses (see Project.h): each has a slot in the mix, where what plays into it is collected. With a solo
         // somewhere, a bus is heard if it is soloed or anything that plays into it is; a track, if it or the bus
@@ -1962,16 +2033,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                 const auto bus = project.outputOf (track), songMaster = project.masterTrack();
                 plan.tapHeard = (! bus.isValid() || heardInSong (bus)) && (! songMaster.isValid() || heardInSong (songMaster));
 
-                if (const auto late = tapDelayOf (track); late > 0)
-                {
-                    auto& delay = tapDelays[plan.id];
-
-                    if (delay == nullptr || delay->length != late)
-                        delay = std::make_shared<TapDelay> (late);
-
-                    plan.tapDelay = delay;
-                    tapDelaysNow[plan.id] = delay;
-                }
+                if (const auto line = tapDelaysNow.find (plan.id); line != tapDelaysNow.end())
+                    plan.tapDelay = line->second;
             }
 
             if (plan.bus && ! plan.master)
@@ -4472,16 +4535,16 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (track.hasType (ids::TRACK))
                 if (const auto found = trackStates.find ((int) intOf (track, ids::id)); found != trackStates.end())
                 {
-                    found->second->latency.store (effectLatencyOf (track));   // (a plugin can change its own delay as it is set)
+                    // (a plugin can change its own delay as it is set. If that makes what holds the track back for the
+                    //  players' mixes wrong, a new snapshot: rebuild fades the track out of them before it writes the
+                    //  new read-ahead itself. Otherwise the read-ahead is written here.)
+                    const auto held = tapDelays.find (found->first);
+                    const auto tapped = tappedSnapshot && ! project.isBus (track) && textOf (track, ids::kind) == "audio";
 
-                    // (...and then what holds the track back for the players' mixes is no longer right: a new snapshot)
-                    if (tappedSnapshot && ! project.isBus (track) && textOf (track, ids::kind) == "audio")
-                    {
-                        const auto held = tapDelays.find (found->first);
-
-                        if ((held != tapDelays.end() ? held->second->length : 0) != tapDelayOf (track))
-                            triggerAsyncUpdate();
-                    }
+                    if (tapped && (held != tapDelays.end() ? held->second->length : 0) != tapDelayOf (track))
+                        triggerAsyncUpdate();
+                    else
+                        found->second->latency.store (effectLatencyOf (track));
                 }
 
         if (exporting == nullptr)
@@ -4775,6 +4838,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (root, "partMixes", mixes);
             set (root, "songTapped", tappedSnapshot);
             set (root, "tapDelays", (int) tapDelays.size());
+            set (root, "tapHoldsGivenUp", tapHoldsGivenUp);
             set (root, "mainMixWired", engine.mainMixIsWired());
             set (root, "inputsCut", mixer().heardInputsCut.load());       // blocks of a heard input silenced because an effect was passed over: 0 is expected
             set (root, "inputHoldsGivenUp", inputHoldsGivenUp);
@@ -4958,7 +5022,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "save")            owner.saveProject();
         else if (what == "undo")            owner.undo();
         else if (what == "redo")            owner.redo();
-        else if (what == "resetCounters")   { timeline.resetCounters(); mixer().heardInputsCut.store (0); inputHoldsGivenUp = 0; }
+        else if (what == "resetCounters")   { timeline.resetCounters(); mixer().heardInputsCut.store (0); inputHoldsGivenUp = 0; tapHoldsGivenUp = 0; }
         else if (what == "bandPlay")        engine.setPlaying ((bool) c["on"]);   // the live room's own play button
         else if (what == "chooseTake")      { project.beginEdit ("Choose take"); project.chooseTake (clip); }
         else if (what == "removeClip")      { project.beginEdit ("Remove clip"); project.removeClip (clip); }
@@ -5350,6 +5414,8 @@ struct Studio::Impl final : private ValueTree::Listener,
     int partsPushedFor = -1;         // Project::timesOpened when the engine was last handed the song's stored part settings (pushSongParts)
     bool tappedSnapshot = false;     // the snapshot in use gives the players' mixes its tracks one by one (Snapshot::hasParts)
     std::map<int, std::shared_ptr<TapDelay>> tapDelays;   // by track id: what holds a track back for the players' mixes, for the tracks that need it
+    int tapDelaysMade = 0;           // ...each with a number of its own (TapDelay::id)
+    int tapHoldsGivenUp = 0;         // times the taps' hold was not answered in time (holdTaps)
     int backingAnswer = -1;          // test copies: what the last backing command said (importSong: the IMPORT's id; laySeparation: Studio::Laid; others 1 or 0)
     int trackInputAnswer = -1;       // test copies: what the last "trackInput", "trackMonitor", "armTrack" or "inputSignal" said (1 done, 0 refused), or the track "addAudioTrack" made
     bool anyInputHeard = false;      // some track's own input is heard in the snapshot in use (rebuild)
