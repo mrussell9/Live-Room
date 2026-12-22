@@ -317,6 +317,13 @@ struct Job
     double rate = 0.0, importMinutes = 60.0, splitMinutes = 20.0;
     int64 headroomBytes = 200ll << 20, memoryBytes = 4096ll << 20, needFreeBytes = 6000ll << 20;
     String priority;
+    /** Which parts are wanted ("parts" in job.json; absent: all). A part not wanted is not made and stays in Other, so
+        the parts still add up to the Original. Unwanted vocals or drums leave out the stage that splits them. */
+    bool vocals = true, leadApart = true, drums = true, kitApart = true, bass = true, guitar = true, keys = true;
+    bool wants (const String& part) const
+    {
+        return part == "vocals" ? vocals : part == "drums" ? drums : part == "bass" ? bass : part == "guitar" ? guitar : part == "keys" ? keys : true;
+    }
     Journal journal;
     Progress progress;
 
@@ -328,6 +335,8 @@ struct Job
 StringArray splitStages (const Pack&);
 /** What of a pack decides the sound: a job begun with one mark is not carried on with another. */
 String packMark (const Pack&);
+/** The pack's mark and the parts the job wants: what an earlier run must have had to be carried on. */
+String jobMark (const Job&, const Pack&);
 double stageWeight (const String& stage);
 
 /** Looks at the journal and the files: the first stage of `order` that must be run (order.size(): none). */

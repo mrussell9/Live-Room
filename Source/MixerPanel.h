@@ -106,9 +106,12 @@ private:
     void rebuild();                    // makes the strips again (the band, the mix or the view changed)
     void fill();                       // puts every value into the strips that are there
     void fillChannel (ChannelStrip&, const Channel&);
+    void fillPart (ChannelStrip&, const Channel&);   // a part of the song (Design/04 R1)
+    String partsSongName() const;        // the imported song whose parts the mix shows
     void fillSummary (ChannelStrip&, const Group&);   // a folded group's one strip: the loudest meter
     void setFolded (int groupId, bool);
-    static int groupOf (const Channel& c)  { return c.id == Engine::studioChannelId ? roomGroupId : c.ownerId; }
+    static int groupOf (const Channel& c)  { return c.id == Engine::studioChannelId ? roomGroupId : Engine::isPartChannel (c.id) ? partsGroupId : c.ownerId; }
+    static bool isSongGroup (int ownerId)  { return ownerId == roomGroupId || ownerId == partsGroupId; }   // nobody's: the song and its parts, in a player's mix only
     void fillMaster();                 // the pinned strip (a player's mix only)
     void layoutStrips();
     void select (int channelId);       // a channel's id, -1 for the mix's own strip, or 0 for nothing
@@ -133,6 +136,7 @@ private:
 
     static constexpr int bandHeight = 26, groupHeight = 22, groupHeight2 = 38, groupGap = 4;   // (a head of one line, of two)
     static constexpr int roomGroupId = -3;   // the Room group's "owner"
+    static constexpr int partsGroupId = -4;  // the parts of an imported song (Design/04 R1, 05 U1)
 
     Engine& engine;
     int selectedMix = 0;

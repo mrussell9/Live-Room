@@ -20,7 +20,15 @@
           "headroomMB": 200,                free disk space to leave alone (the recorder's)
           "memoryMB": 4096,                 the helper's own ceiling
           "needFreeMB": 6000,               what the system must still have to give before a model is started
-          "priority": "utility" }           or "normal"
+          "priority": "utility",            or "normal"
+          "parts": { "vocals": true, "leadApart": true, "drums": true, "kitApart": true,
+                     "bass": true, "guitar": true, "keys": true } }
+                                            split: the parts wanted (absent: all). A part not wanted stays in Other;
+                                            leadApart / kitApart false: one Vocals / one Drums part
+
+    liveroom-media probe <file>  says what the file is, from its header, in one line and ends: {"rate", "channels",
+    "frames", "seconds"} or {"error": "unreadable" | "protected"}. The app asks before it offers to import a file, so
+    that it never opens a stranger's file itself.
 
     "split" alone separates an Original that is already in the media folder (imported earlier).
 
@@ -79,6 +87,17 @@ void readJob (Job& job, const File& folder, bool fresh)
     job.source = File::createFileWithoutCheckingPath (json["source"].toString());
     job.packFolder = File::createFileWithoutCheckingPath (json["pack"].toString());
     job.priority = json.getProperty ("priority", "utility").toString();
+
+    if (const auto parts = json["parts"]; parts.isObject())
+    {
+        job.vocals = (bool) parts.getProperty ("vocals", true);
+        job.leadApart = (bool) parts.getProperty ("leadApart", true);
+        job.drums = (bool) parts.getProperty ("drums", true);
+        job.kitApart = (bool) parts.getProperty ("kitApart", true);
+        job.bass = (bool) parts.getProperty ("bass", true);
+        job.guitar = (bool) parts.getProperty ("guitar", true);
+        job.keys = (bool) parts.getProperty ("keys", true);
+    }
 
     if (json["limits"].isObject())
     {
@@ -191,8 +210,15 @@ var runJob (Job& job)
         pack = readPack (job.packFolder);   // (before anything is done: a job whose models are missing imports nothing)
         order.addArray (splitStages (pack));
 
-        // What an earlier run made with another pack is not carried on with this one.
-        if (job.journal.has ("prepare") && job.journal.facts ("prepare")["pack"].toString() != packMark (pack))
+        // (a part not wanted: the stage that would split it is not run)
+        if (! (job.vocals && job.leadApart))
+            order.removeString ("lead");
+
+        if (! (job.drums && job.kitApart))
+            order.removeString ("kit");
+
+        // What an earlier run made with another pack, or for other parts, is not carried on with this one.
+        if (job.journal.has ("prepare") && job.journal.facts ("prepare")["pack"].toString() != jobMark (job, pack))
         {
             job.journal.forgetFrom ("prepare", order);
 
@@ -391,6 +417,25 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (args.size() >= 2 && args[0] == "probe")
+    {
+        const auto file = juce::File::getCurrentWorkingDirectory().getChildFile (args[1]);
+
+        try
+        {
+            if (auto source = media::openSoundFile (file); source != nullptr && source->frames > 0 && source->rate > 0.0)
+            {
+                media::sayLine (media::object ({ { "rate", source->rate }, { "channels", source->channels }, { "frames", source->frames },
+                                                 { "seconds", (double) source->frames / source->rate } }));
+                return 0;
+            }
+        }
+        catch (...) {}
+
+        media::sayLine (media::object ({ { "error", file.existsAsFile() && media::looksProtected (file) ? "protected" : "unreadable" } }));
+        return 1;
+    }
+
     if (args.size() >= 2 && args[0] == "run")
     {
         const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile (args[1]);
@@ -398,6 +443,7 @@ int main (int argc, char** argv)
     }
 
     std::cerr << "liveroom-media run <job folder> [--fresh] [--no-stdin]\n"
+                 "liveroom-media probe <sound file>\n"
                  "liveroom-media version\n"
                  "Reads <job folder>/job.json and writes one JSON object a line to stdout (Source/Media/Media.h).\n"
                  "Told on stdin: pause, resume, cancel; the end of stdin ends it (--no-stdin: run by hand).\n";

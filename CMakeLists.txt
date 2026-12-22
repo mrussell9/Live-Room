@@ -83,6 +83,7 @@ target_sources(LiveRoom PRIVATE
     Source/AmpTest.cpp
     Source/Studio/Project.cpp
     Source/Studio/Studio.cpp
+    Source/Studio/Separation.cpp
     Source/Studio/Timeline.cpp
     Source/Studio/Arrange.cpp
     Source/Studio/Lanes.cpp
@@ -295,7 +296,26 @@ if(APPLE AND LIVEROOM_MLX_DIR)
     endif()
 endif()
 if(LIVEROOM_MEDIA_BUILT)
-    message(STATUS "liveroom-media (imports and separates songs): built, with MLX from ${LIVEROOM_MLX_DIR}")
+    # Into the app's bundle (step H3: Live Room starts it from beside its own binary): Contents/MacOS/liveroom-media, with
+    # MLX's library and its Metal kernels in Contents/Frameworks (MLX finds mlx.metallib beside libmlx.dylib) and the
+    # copy's run path pointing there (and libjaccl.dylib, which libmlx.dylib needs, where MLX has it), signed again (ad hoc) after that change. Only where the helper is built, which is
+    # only where LIVEROOM_MLX_DIR is given (the test build, build-drums): deploy.sh's build is not changed by this.
+    set(LIVEROOM_MEDIA_STAMP "${CMAKE_CURRENT_BINARY_DIR}/liveroom-media-in-bundle.stamp")
+    # (libmlx.dylib asks for libjaccl.dylib, MLX's own, beside it in newer versions)
+    file(GLOB LIVEROOM_MLX_MORE "${LIVEROOM_MLX_DIR}/lib/libjaccl.dylib")
+    set(LIVEROOM_BUNDLE "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>")
+    add_custom_command(OUTPUT "${LIVEROOM_MEDIA_STAMP}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${LIVEROOM_BUNDLE}/Frameworks"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LIVEROOM_MLX_DIR}/lib/libmlx.dylib" "${LIVEROOM_MLX_DIR}/lib/mlx.metallib" ${LIVEROOM_MLX_MORE} "${LIVEROOM_BUNDLE}/Frameworks/"
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:LiveRoomMedia>" "${LIVEROOM_BUNDLE}/MacOS/liveroom-media"
+        COMMAND install_name_tool -rpath "${LIVEROOM_MLX_DIR}/lib" "@executable_path/../Frameworks" "${LIVEROOM_BUNDLE}/MacOS/liveroom-media"
+        COMMAND codesign --force --sign - "${LIVEROOM_BUNDLE}/MacOS/liveroom-media"
+        COMMAND ${CMAKE_COMMAND} -E touch "${LIVEROOM_MEDIA_STAMP}"
+        DEPENDS LiveRoomMedia "$<TARGET_FILE:LiveRoomMedia>" "$<TARGET_FILE:LiveRoom>"
+        COMMENT "liveroom-media and MLX into the Live Room bundle")
+    add_custom_target(LiveRoomMediaInBundle ALL DEPENDS "${LIVEROOM_MEDIA_STAMP}")
+    add_dependencies(LiveRoomMediaInBundle LiveRoom LiveRoomMedia)
+    message(STATUS "liveroom-media (imports and separates songs): built, with MLX from ${LIVEROOM_MLX_DIR}, and put in the bundle")
 elseif(LIVEROOM_MLX_DIR)
     message(STATUS "liveroom-media (imports and separates songs): NOT built: no usable MLX in LIVEROOM_MLX_DIR (${LIVEROOM_MLX_DIR}); it must hold include/mlx/mlx.h, lib/libmlx.dylib, lib/mlx.metallib and share/cmake/MLX. Live Room itself is built as before.")
 else()

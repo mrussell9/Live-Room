@@ -93,6 +93,20 @@ public:
         for (auto* c : std::initializer_list<Component*> { &mixButton, &stemsButton, &wholeButton, &loopButton, &chooseButton, &cancelButton, &exportButton, &revealButton })
             addAndMakeVisible (c);
 
+        // a song with a backing song (U8): the row Backing song, ticked by default
+        for (const auto& import : a.project.imports())
+            if (a.project.originalOf (import).isValid())
+            {
+                backingName = import.getProperty (ids::name).toString();
+                backingParts = a.project.partTracksOf (import).size();
+                break;
+            }
+
+        addChildComponent (backingButton);
+        backingButton.setVisible (backingName.isNotEmpty());
+        backingButton.setToggleState (true, dontSendNotification);
+        ui::setHelp (backingButton, "Include the backing song", "The parts of " + backingName + " play in the exported mix. Untick for the band alone");
+
         mixButton.setToggleState (true, dontSendNotification);
         mixButton.setClickingTogglesState (false);   // (always made: ticked, and a click changes nothing)
         ui::setHelp (mixButton, "The stereo mix", "The song as it plays in the Main mix. Always made");
@@ -142,7 +156,7 @@ public:
         revealButton.onClick = [this] { folder.revealToUser(); };
         ui::setHelp (revealButton, "Show in Finder", "The folder the files were written to");
         setWantsKeyboardFocus (true);
-        setSize (520, 280);
+        setSize (520, backingName.isNotEmpty() ? 336 : 280);
         refresh();
     }
 
@@ -186,6 +200,16 @@ public:
         rangeArea = area.removeFromTop (22).withTrimmedLeft (labelWidth);
         area.removeFromTop (rowGap - 4);
 
+        backingRow = backingArea = {};
+
+        if (backingName.isNotEmpty())
+        {
+            backingRow = area.removeFromTop (ui::controlHeight);
+            backingButton.setBounds (backingRow.withTrimmedLeft (labelWidth).withWidth (200));
+            backingArea = area.removeFromTop (22).withTrimmedLeft (labelWidth + 24);
+            area.removeFromTop (rowGap - 4);
+        }
+
         saveRow = area.removeFromTop (ui::controlHeight);
         row = saveRow.withTrimmedLeft (labelWidth);
         chooseButton.setBounds (row.removeFromRight (90));
@@ -207,6 +231,18 @@ public:
         drawRowLabel (g, "Make", makeRow);
         drawRowLabel (g, "Range", rangeRow);
         drawRowLabel (g, "Save in", saveRow);
+
+        if (! backingRow.isEmpty())
+        {
+            drawRowLabel (g, "Backing", backingRow);
+            auto right = backingRow.withTrimmedLeft (backingButton.getRight() + 8);
+            drawFlask (g, right.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text3);
+            right.removeFromLeft (6);
+            g.setColour (pt::text3);
+            g.setFont (ui::body());
+            g.drawText (backingName + (backingParts > 0 ? dot + String (backingParts) + " parts" : String()), right, Justification::centredLeft, true);
+            g.drawText ("Parts of someone else's recording: for your own use.", backingArea, Justification::centredLeft, true);
+        }
 
         g.setColour (pt::text3);
         g.setFont (ui::body());
@@ -333,7 +369,7 @@ private:
                 }
 
                 safe->refresh();
-            });
+            }, ! backingButton.isVisible() || backingButton.getToggleState());
 
         if (! exporting)
         {
@@ -355,7 +391,7 @@ private:
         if (! hasLoop && loopButton.getToggleState())
             wholeButton.setToggleState (true, dontSendNotification);
 
-        for (auto* c : std::initializer_list<Component*> { &mixButton, &wholeButton, &stemsButton, &chooseButton })
+        for (auto* c : std::initializer_list<Component*> { &mixButton, &wholeButton, &stemsButton, &chooseButton, &backingButton })
             c->setEnabled (! exporting);
 
         loopButton.setEnabled (! exporting && hasLoop);
@@ -382,10 +418,14 @@ private:
         o->setProperty ("range", rangeWords());
         o->setProperty ("folder", folder.getFullPathName());
         o->setProperty ("result", result);
-        writeForTest (*this, o, { &mixButton, &stemsButton, &wholeButton, &loopButton, &chooseButton, &cancelButton, &exportButton, &revealButton });
+        writeForTest (*this, o, { &mixButton, &stemsButton, &wholeButton, &loopButton, &chooseButton, &cancelButton, &exportButton, &revealButton, &backingButton });
     }
 
     Arrange& a;
+    ToggleButton backingButton { "Include the backing song" };
+    String backingName;
+    int backingParts = 0;
+    Rectangle<int> backingRow, backingArea;
     std::function<void()> close;
     ToggleButton mixButton { "The stereo mix" }, stemsButton { "A file for each track" };
     TextButton wholeButton { "Whole song" }, loopButton { "Loop range" };
@@ -791,5 +831,535 @@ std::unique_ptr<Component> makeNameCard (const String& title, const String& expl
                                          std::function<String (const String&)> accept, std::function<void()> close)
 {
     return std::make_unique<NameCard> (title, explanation, initialText, okText, std::move (accept), std::move (close));
+}
+}
+
+//==============================================================================
+// IMPORT AND SEPARATE (docs/stem-split-plan.md steps J1, J2; Design/05-studio.md Revision U)
+namespace studio
+{
+void drawFlask (Graphics& g, Rectangle<float> box, Colour colour)
+{
+    auto p = icons::flask();
+    p.applyTransform (p.getTransformToScaleToFit (box, true));
+    g.setColour (colour);
+    g.fillPath (p);
+}
+
+namespace
+{
+const String sep = String::fromUTF8 (" \xc2\xb7 ");
+
+/** "4:10 · 44.1 kHz · stereo" */
+String factsWords (const FileFacts& f)
+{
+    const auto whole = (int) std::round (f.seconds);
+    const auto rate = f.rate / 1000.0;
+    return String (whole / 60) + ":" + String (whole % 60).paddedLeft ('0', 2) + sep
+         + (std::abs (rate - std::round (rate)) < 0.05 ? String ((int) std::round (rate)) : String (rate, 1)) + " kHz" + sep
+         + (f.channels == 1 ? "mono" : "stereo");
+}
+
+/** The sentence for a file that can't be imported, or empty (U7). */
+String cantImport (const File& file, const FileFacts& f)
+{
+    if (f.error == "noHelper")      return "Importing isn't set up on this Mac. Ask whoever installed Live Room.";
+    if (f.error == "protected")     return "Can't open " + file.getFileName() + ": it is copy-protected.";
+    if (f.error.isNotEmpty())       return "Can't open " + file.getFileName() + ": not a sound file Live Room can read. WAV, AIFF, FLAC, MP3 or M4A work.";
+    if (f.seconds > 60.0 * 60.0)    return "Can't import " + file.getFileName() + ": Live Room takes songs up to 60 minutes.";
+    return {};
+}
+
+/** An orange dot and the words: something to know before going on (U7). */
+void drawCaution (Graphics& g, const String& text, Rectangle<int> area)
+{
+    g.setColour (pt::warn);
+    g.fillEllipse ((float) area.getX(), (float) area.getY() + 5.0f, 6.0f, 6.0f);
+    g.setColour (pt::text2);
+    g.setFont (ui::body());
+    g.drawFittedText (text, area.withTrimmedLeft (12), Justification::topLeft, 2, 1.0f);
+}
+
+/** The small outlined status word (EXPERIMENTAL), as ALSO LEE'S is drawn. */
+void drawTag (Graphics& g, const String& word, Rectangle<int> at)
+{
+    g.setColour (pt::line2);
+    g.drawRoundedRectangle (at.toFloat().reduced (0.5f), 3.0f, 1.0f);
+    pt::drawLabel (g, word, at, pt::text3, Justification::centred, pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+}
+
+//==============================================================================
+class ImportCard final : public Component
+{
+public:
+    ImportCard (Arrange& arrange, const File& f, std::function<void()> closeIt)  : a (arrange), file (f), close (std::move (closeIt))
+    {
+        for (auto* c : std::initializer_list<Component*> { &thisSong, &newSong, &nameBox, &separateTick, &cancelButton, &importButton })
+            addAndMakeVisible (c);
+
+        ui::setStyle (thisSong, "pill");
+        ui::setStyle (newSong, "pill");
+        thisSong.setRadioGroupId (7);
+        newSong.setRadioGroupId (7);
+        thisSong.setClickingTogglesState (true);
+        newSong.setClickingTogglesState (true);
+        thisSong.onClick = [this] { refresh(); };
+        newSong.onClick = [this] { refresh(); };
+        ui::setHelp (thisSong, "This song", "On a track of its own at bar 1");
+        ui::setHelp (newSong, "New song", "A song named after the file");
+
+        // where it goes: a new song when the open one has something in it; this one when it is empty. An empty song with its
+        // automatic name is not asked about: the file goes there and the song takes its name (U2, U12 1)
+        for (const auto& t : a.project.tree)
+            if (t.hasType (ids::TRACK) && ! a.project.isMaster (t))
+                empty = false;
+
+        const auto songName = a.daw.currentSong();
+        askWhere = ! (empty && (songName.isEmpty() || songName.matchesWildcard ("Song *", false) || songName.startsWith ("Practice ")));
+        (empty ? thisSong : newSong).setToggleState (true, dontSendNotification);
+        thisSong.setVisible (askWhere);
+        newSong.setVisible (askWhere);
+        nameBox.setVisible (askWhere);
+        nameBox.setFont (ui::body());
+        nameBox.setText (file.getFileNameWithoutExtension(), false);
+        nameBox.onReturnKey = [this] { go(); };
+        nameBox.onEscapeKey = [this] { close(); };
+        ui::setHelp (nameBox, "New song", "Its name: the file's, unless you type another");
+
+        separateTick.setToggleState (true, dontSendNotification);
+        separateTick.onClick = [this] { refresh(); };
+        ui::setHelp (separateTick, "Separate instruments", "A track for each instrument of " + file.getFileNameWithoutExtension()
+                                                            + ". Each player's own part is left out of their headphones");
+        ui::setStyle (cancelButton, "ghost");
+        ui::setStyle (importButton, "primary");
+        cancelButton.onClick = [this] { close(); };
+        importButton.onClick = [this] { go(); };
+        setWantsKeyboardFocus (true);
+        setSize (580, askWhere ? 262 : 206);
+
+        const SafePointer<ImportCard> safe (this);
+        a.daw.readFileFacts (file, [safe] (FileFacts facts)
+        {
+            if (safe != nullptr)
+            {
+                safe->facts = facts;
+                safe->read = true;
+                safe->refresh();
+            }
+        });
+
+        refresh();
+    }
+
+    void parentHierarchyChanged() override
+    {
+        if (isShowing())
+            grabKeyboardFocus();
+
+        describeForTest();
+    }
+
+    void moved() override   { describeForTest(); }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (key == KeyPress::returnKey)   { go(); return true; }
+        if (key == KeyPress::escapeKey)   { close(); return true; }
+        return false;
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (pad);
+        titleArea = area.removeFromTop (24);
+        area.removeFromTop (12);
+        whereRow = area.removeFromTop (ui::controlHeight);
+
+        if (askWhere)
+        {
+            auto row = whereRow.withTrimmedLeft (labelWidth);
+            thisSong.setBounds (row.removeFromLeft (100));
+            row.removeFromLeft (10);
+            thisSongName = row;
+            area.removeFromTop (6);
+            auto row2 = area.removeFromTop (ui::controlHeight).withTrimmedLeft (labelWidth);
+            newSong.setBounds (row2.removeFromLeft (100));
+            row2.removeFromLeft (10);
+            nameBox.setBounds (row2.removeFromLeft (220));
+            area.removeFromTop (rowGap);
+        }
+        else
+        {
+            area.removeFromTop (rowGap - 4);
+        }
+
+        tickRow = area.removeFromTop (ui::controlHeight);
+        separateTick.setBounds (tickRow.withTrimmedLeft (labelWidth).withWidth (180));
+        tickLine = area.removeFromTop (20).withTrimmedLeft (labelWidth + 24);
+        area.removeFromTop (4);
+        problemArea = area.removeFromTop (36).withTrimmedLeft (labelWidth);
+
+        auto buttons = getLocalBounds().reduced (pad).removeFromBottom (ui::controlHeight);
+        footArea = buttons;
+        importButton.setBounds (buttons.removeFromRight (jmax (92, pt::width (ui::body(), importButton.getButtonText()) + 32)));
+        buttons.removeFromRight (ui::gap);
+        cancelButton.setBounds (buttons.removeFromRight (84));
+        footArea = footArea.withRight (cancelButton.getX() - ui::gap);
+    }
+
+    void paint (Graphics& g) override
+    {
+        paintCard (g, getLocalBounds());
+        drawTitle (g, "Import " + file.getFileName(), titleArea.withTrimmedRight (190));
+        g.setColour (pt::text3);
+        g.setFont (ui::body());
+        g.drawText (! read ? String ("Reading " + file.getFileName() + "...") : facts.error.isEmpty() ? factsWords (facts) : String(),
+                    titleArea, Justification::centredRight, true);
+
+        if (askWhere)
+        {
+            drawRowLabel (g, "Put it in", whereRow);
+            g.setColour (pt::text2);
+            g.setFont (ui::body());
+            g.drawText (a.daw.currentSong(), thisSongName, Justification::centredLeft, true);
+        }
+        else
+        {
+            g.setColour (pt::text2);
+            g.setFont (ui::body());
+            g.drawText ("Into this empty song, which takes its name.", whereRow.withTrimmedLeft (labelWidth), Justification::centredLeft, true);
+        }
+
+        if (separateTick.isVisible())
+        {
+            drawFlask (g, Rectangle<float> ((float) separateTick.getRight() + 2.0f, (float) separateTick.getY(), 14.0f, (float) separateTick.getHeight())
+                              .withSizeKeepingCentre (13.0f, 13.0f), pt::text3);
+            g.setColour (separateTick.isEnabled() ? pt::text3 : pt::textOff);
+            g.setFont (ui::body());
+            g.drawText (tickWords, tickLine, Justification::centredLeft, true);
+        }
+
+        if (problem.isNotEmpty())
+            drawProblem (g, problem, problemArea);
+        else if (caution.isNotEmpty())
+            drawCaution (g, caution, problemArea);
+
+        g.setColour (pt::text3);
+        g.setFont (ui::body());
+        g.drawText ("A song to play along to. Never in a take.", footArea, Justification::centredLeft, true);
+    }
+
+private:
+    void refresh()
+    {
+        problem = read ? cantImport (file, facts) : String();
+        caution.clear();
+        nameBox.setEnabled (newSong.getToggleState());
+        const auto setup = a.daw.separateSetup();
+        const auto canSeparate = setup == Studio::SeparateSetup::ready;
+        separateTick.setVisible (canSeparate);
+        tickWords.clear();
+
+        if (! canSeparate)
+        {
+            caution = setup == Studio::SeparateSetup::damaged ? "A separation file is damaged. Ask whoever installed Live Room to replace it."
+                                                               : "Separating isn't set up on this Mac. Ask whoever installed Live Room.";
+        }
+        else if (read && facts.error.isEmpty())
+        {
+            const auto tooLong = facts.seconds > 20.0 * 60.0;
+            separateTick.setEnabled (! tooLong);
+
+            if (tooLong)
+            {
+                separateTick.setToggleState (false, dontSendNotification);
+                tickWords = "Separating takes songs up to 20 minutes.";
+            }
+            else
+            {
+                const auto need = a.daw.separateBytes (facts.seconds, facts.channels, true);
+                tickWords = a.daw.separateTime (facts.seconds) + ", only while nobody plays" + sep + MediaJobs::sizeWords (need);
+
+                if (separateTick.getToggleState() && need > a.daw.freeBytes())
+                    caution = "Needs about " + MediaJobs::sizeWords (need) + " free; there is " + MediaJobs::sizeWords (a.daw.freeBytes())
+                            + ". Untick Separate instruments or free up space.";
+            }
+        }
+        else
+        {
+            tickWords = "A few minutes, only while nobody plays";
+        }
+
+        const auto separating = separateTick.isVisible() && separateTick.getToggleState();
+        importButton.setButtonText (! canSeparate ? "Import without separating" : "Import");
+        importButton.setEnabled (read && problem.isEmpty() && ! (separating && caution.isNotEmpty()));
+        resized();
+        repaint();
+        describeForTest();
+    }
+
+    void go()
+    {
+        if (! importButton.isEnabled())
+            return;
+
+        const auto separating = separateTick.isVisible() && separateTick.getToggleState();
+        const auto intoNew = askWhere && newSong.getToggleState();
+        const auto typed = intoNew ? nameBox.getText().trim() : String();
+        auto& daw = a.daw;
+        const auto f = file;
+        auto closeIt = close;
+        closeIt();   // (this card is gone after this line)
+        daw.importAudio (f, intoNew, typed.isNotEmpty() ? typed : f.getFileNameWithoutExtension(), separating);
+    }
+
+    void describeForTest()
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("sheet", "import");
+        o->setProperty ("file", file.getFileName());
+        o->setProperty ("read", read);
+        o->setProperty ("facts", read && facts.error.isEmpty() ? factsWords (facts) : String());
+        o->setProperty ("askWhere", askWhere);
+        o->setProperty ("newSong", newSong.getToggleState());
+        o->setProperty ("name", nameBox.getText());
+        o->setProperty ("tickWords", tickWords);
+        o->setProperty ("problem", problem);
+        o->setProperty ("caution", caution);
+        writeForTest (*this, o, { &thisSong, &newSong, &separateTick, &cancelButton, &importButton });
+    }
+
+    Arrange& a;
+    File file;
+    std::function<void()> close;
+    TextButton thisSong { "This song" }, newSong { "New song" };
+    TextEditor nameBox;
+    ToggleButton separateTick { "Separate instruments" };
+    TextButton cancelButton { "Cancel" }, importButton { "Import" };
+    Rectangle<int> titleArea, whereRow, thisSongName, tickRow, tickLine, problemArea, footArea;
+    FileFacts facts;
+    bool read = false, empty = true, askWhere = true;
+    String problem, caution, tickWords;
+};
+
+//==============================================================================
+class SeparateCard final : public Component
+{
+public:
+    SeparateCard (Arrange& arrange, int import, std::function<void()> closeIt)  : a (arrange), importId (import), close (std::move (closeIt))
+    {
+        const auto node = a.project.importWithId (importId);
+        name = node.getProperty (ids::name).toString();
+
+        for (const auto& clip : a.project.originalOf (node))
+            if (clip.hasType (ids::CLIP))
+                seconds = jmax (seconds, (double) (int64) clip.getProperty (ids::length, 0) / jmax (1.0, a.rate()));
+
+        channels = jmax (1, (int) node.getProperty (ids::sourceChannels, 2));
+        rows = { { &vocals, "vocals", 0, "Vocals: never left out by themselves. A singer turns them off on their phone", {} },
+                 { &leadApart, "", 1, "Two tracks, Lead vocals and Backing vocals. One Vocals in every mix", {} },
+                 { &drums, "drums", 0, "The drums of the record", {} },
+                 { &kitApart, "", 1, "Kick, Snare, Toms, Hi-hat, Ride, Crash and Drum room (the room sound around the kit), in a Drums folder. One Drums in every mix", {} },
+                 { &bass, "bass", 0, "The bass of the record", {} },
+                 { &guitar, "guitar", 0, "One track for every guitar of the record", {} },
+                 { &keys, "keys", 0, "Piano, organ and synths", {} },
+                 { &other, "other", 0, "What is left: always made, so the tracks add up to the song", {} } };
+
+        for (auto& r : rows)
+        {
+            addAndMakeVisible (r.tick);
+            r.tick->setToggleState (true, dontSendNotification);
+            r.tick->onClick = [this] { refresh(); };
+            ui::setHelp (*r.tick, r.tick->getButtonText(), r.help);
+        }
+
+        other.setEnabled (false);   // (drawn ticked and grey)
+
+        for (auto* c : std::initializer_list<Component*> { &cancelButton, &separateButton })
+            addAndMakeVisible (c);
+
+        ui::setStyle (cancelButton, "ghost");
+        ui::setStyle (separateButton, "primary");
+        cancelButton.onClick = [this] { close(); };
+        separateButton.onClick = [this] { go(); };
+        setWantsKeyboardFocus (true);
+        setSize (580, 404);
+        refresh();
+    }
+
+    void parentHierarchyChanged() override
+    {
+        if (isShowing())
+            grabKeyboardFocus();
+
+        describeForTest();
+    }
+
+    void moved() override   { describeForTest(); }
+
+    bool keyPressed (const KeyPress& key) override
+    {
+        if (key == KeyPress::returnKey)   { go(); return true; }
+        if (key == KeyPress::escapeKey)   { close(); return true; }
+        return false;
+    }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced (pad);
+        titleArea = area.removeFromTop (24);
+        area.removeFromTop (12);
+
+        for (auto& r : rows)
+        {
+            auto row = area.removeFromTop (ui::controlHeight + 4);
+            r.tick->setBounds (row.withTrimmedLeft (r.indent * 24).withWidth (260));
+            r.area = row;
+        }
+
+        area.removeFromTop (8);
+        noteArea = area.removeFromTop (36);
+        problemArea = area.removeFromTop (22);
+        auto buttons = getLocalBounds().reduced (pad).removeFromBottom (ui::controlHeight);
+        footArea = buttons;
+        separateButton.setBounds (buttons.removeFromRight (104));
+        buttons.removeFromRight (ui::gap);
+        cancelButton.setBounds (buttons.removeFromRight (84));
+        footArea = footArea.withRight (cancelButton.getX() - ui::gap);
+    }
+
+    void paint (Graphics& g) override
+    {
+        paintCard (g, getLocalBounds());
+        drawFlask (g, titleArea.toFloat().withWidth (16.0f).withSizeKeepingCentre (15.0f, 15.0f), pt::text3);
+        const String title ("SEPARATE INSTRUMENTS");
+        drawTitle (g, title, titleArea.withTrimmedLeft (22));
+        const auto tagX = titleArea.getX() + 22 + pt::width (sheetTitleFont(), title) + 10;
+        drawTag (g, "EXPERIMENTAL", { tagX, titleArea.getCentreY() - 9, 96, 18 });
+        g.setColour (pt::text3);
+        g.setFont (ui::body());
+        g.drawText (name + sep + String ((int) seconds / 60) + ":" + String ((int) seconds % 60).paddedLeft ('0', 2), titleArea, Justification::centredRight, true);
+
+        // OFF FOR <whom>: whose headphones leave that part out automatically (only with a band); vocals: no one by themselves
+        for (auto& r : rows)
+        {
+            if (r.part.isEmpty() || r.part == "vocals" || r.part == "other" || ! r.tick->getToggleState())
+                continue;
+
+            if (const auto whom = offFor (r.part); whom.isNotEmpty())
+                pt::drawLabel (g, "OFF FOR " + whom, r.area, pt::text3, Justification::centredRight, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.06f));
+        }
+
+        g.setColour (pt::text3);
+        g.setFont (ui::body());
+        g.drawFittedText ("Unticked parts stay in Other. Guitar and keys bleed into each other; hi-hats are the weakest.", noteArea, Justification::topLeft, 2, 1.0f);
+
+        if (problem.isNotEmpty())
+            drawCaution (g, problem, problemArea);
+
+        g.setColour (pt::text3);
+        g.setFont (ui::body());
+        g.drawText (footWords, footArea, Justification::centredLeft, true);
+    }
+
+private:
+    struct RowAt { ToggleButton* tick; String part; int indent; const char* help; Rectangle<int> area; };
+
+    /** The players whose own instrument in use is of that kind, upper case: "MASON", "YASH, MIKE", "3 PLAYERS". */
+    String offFor (const String& part) const
+    {
+        const auto p = Project::partNames().indexOf (part);
+        StringArray names;
+
+        for (auto* m : a.engine.members)
+            if (m->ownerId == 0 && a.engine.partMutedByRule (*m, p))
+                names.add (m->name.toUpperCase());
+
+        return names.size() >= 3 ? String (names.size()) + " PLAYERS" : names.joinIntoString (", ");
+    }
+
+    PartsWanted wanted() const
+    {
+        PartsWanted w;
+        w.vocals = vocals.getToggleState();    w.leadApart = leadApart.getToggleState();
+        w.drums = drums.getToggleState();      w.kitApart = kitApart.getToggleState();
+        w.bass = bass.getToggleState();        w.guitar = guitar.getToggleState();
+        w.keys = keys.getToggleState();
+        return w;
+    }
+
+    void refresh()
+    {
+        leadApart.setEnabled (vocals.getToggleState());
+        kitApart.setEnabled (drums.getToggleState());
+        const auto setup = a.daw.separateSetup();
+        const auto need = a.daw.separateBytes (seconds, channels, false, wanted().count());
+        const auto free = a.daw.freeBytes();
+        problem.clear();
+
+        if (setup == Studio::SeparateSetup::notSetUp)       problem = "Separating isn't set up on this Mac. Ask whoever installed Live Room.";
+        else if (setup == Studio::SeparateSetup::damaged)   problem = "A separation file is damaged. Ask whoever installed Live Room to replace it.";
+        else if (seconds > 20.0 * 60.0)                     problem = "Separating takes songs up to 20 minutes.";
+        else if (need > free)                               problem = "Needs about " + MediaJobs::sizeWords (need) + " free; there is " + MediaJobs::sizeWords (free)
+                                                                    + ". Untick some parts or free up space.";
+
+        footWords = a.daw.separateTime (seconds) + ", only while nobody plays" + sep + MediaJobs::sizeWords (need);
+        separateButton.setEnabled (problem.isEmpty());
+        repaint();
+        describeForTest();
+    }
+
+    void go()
+    {
+        if (! separateButton.isEnabled())
+            return;
+
+        auto& daw = a.daw;
+        const auto id = importId;
+        const auto w = wanted();
+        auto closeIt = close;
+        closeIt();
+        daw.separateImport (id, w);
+    }
+
+    void describeForTest()
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("sheet", "separate");
+        o->setProperty ("name", name);
+        o->setProperty ("problem", problem);
+        o->setProperty ("foot", footWords);
+        Array<var> off;
+
+        for (auto& r : rows)
+            if (r.part.isNotEmpty())
+                off.add (r.part + ":" + offFor (r.part));
+
+        o->setProperty ("offFor", off);
+        writeForTest (*this, o, { &vocals, &leadApart, &drums, &kitApart, &bass, &guitar, &keys, &other, &cancelButton, &separateButton });
+    }
+
+    Arrange& a;
+    int importId = 0;
+    std::function<void()> close;
+    String name, problem, footWords;
+    double seconds = 0.0;
+    int channels = 2;
+    ToggleButton vocals { "Vocals" }, leadApart { "Lead and backing apart" }, drums { "Drums" }, kitApart { "Each drum on its own track" },
+                 bass { "Bass" }, guitar { "Guitar" }, keys { "Keys" }, other { String::fromUTF8 ("Other \xc2\xb7 what is left") };
+    TextButton cancelButton { "Cancel" }, separateButton { "Separate" };
+    std::vector<RowAt> rows;
+    Rectangle<int> titleArea, noteArea, problemArea, footArea;
+};
+}
+
+std::unique_ptr<Component> makeImportCard (Arrange& a, const File& file, std::function<void()> close)
+{
+    return std::make_unique<ImportCard> (a, file, std::move (close));
+}
+
+std::unique_ptr<Component> makeSeparateCard (Arrange& a, int importId, std::function<void()> close)
+{
+    return std::make_unique<SeparateCard> (a, importId, std::move (close));
 }
 }

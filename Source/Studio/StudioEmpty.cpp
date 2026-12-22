@@ -89,6 +89,10 @@ StudioEmpty::StudioEmpty (Arrange& arrange)  : a (arrange)
     }
 
     addChildComponent (clickButton);
+    addChildComponent (importButton);
+    importButton.quiet = true;
+    importButton.onClick = [this] { if (onImport != nullptr) onImport(); };
+    ui::setHelp (importButton, "Import audio", "A song to play along to. It can be separated into its instruments, so each player can leave their own part out. Shift Cmd I");
     clickButton.quiet = true;
     clickButton.setClickingTogglesState (false);
     clickButton.onClick = [this] { a.engine.setClick (! a.engine.transport.clickOn.load()); refresh(); };
@@ -236,6 +240,7 @@ void StudioEmpty::refresh()
     recordButton.label = nobody ? String ("Go to Stage") : recordTakeWords (target);
     recordButton.nobodyShown = nobody;
     recordButton.setVisible (! nobody);
+    importButton.setVisible (a.daw.canImport());
     ownTrackButton.setVisible (nobody);
     goStageButton.setVisible (nobody);
     {
@@ -338,7 +343,8 @@ void StudioEmpty::resized()
     const auto controls = 34;
     const auto twoHeight = nobody ? (getHeight() < 560 ? 200 : 232) : 0;   // nobody in the band: the two cards
 
-    const auto total = (nobody ? 0 : circle + 20) + 26 + 6 + sentenceHeight + (rows > 0 ? 28 + cardsHeight : 0) + (nobody ? 28 + twoHeight : 0) + (controls > 0 ? 28 + controls : 0);
+    const auto importLine = importButton.isVisible() ? 12 + 26 : 0;
+    const auto total = (nobody ? 0 : circle + 20) + 26 + 6 + sentenceHeight + (rows > 0 ? 28 + cardsHeight : 0) + (nobody ? 28 + twoHeight : 0) + (controls > 0 ? 28 + controls : 0) + importLine;
     auto y = jmax (12, (getHeight() - total) / 2 - 10);
 
     if (! nobody)
@@ -394,6 +400,19 @@ void StudioEmpty::resized()
         tempoArea.setPosition (x, y);
         planArea = { left, y, width, controls };
     }
+
+    // under them, one quiet line: "Play along to a song: Import audio... or drop it here" (U2; a plain, unlit button)
+    importArea = {};
+
+    if (importButton.isVisible())
+    {
+        y += (controls > 0 ? controls : 0) + 12;
+        const auto before = widthOf (ui::body(), "Play along to a song:") + 6, after = widthOf (ui::body(), "or drop it here") + 6;
+        const auto buttonWidth = widthOf (ui::strong(), importButton.label) + 20;
+        auto x = (getWidth() - (before + buttonWidth + after)) / 2;
+        importArea = { x, y, before + buttonWidth + after, 26 };
+        importButton.setBounds (x + before, y, buttonWidth, 26);
+    }
     else
     {
         tempoArea = planArea = {};
@@ -443,6 +462,14 @@ void StudioEmpty::paint (Graphics& g)
     g.fillAll (look::lanes);
 
     pt::drawLabel (g, title, titleArea, pt::text1, Justification::centred, pt::font (24.0f, ui::Weight::bold).withExtraKerningFactor (0.14f));
+
+    if (! importArea.isEmpty())
+    {
+        g.setColour (pt::text3);
+        g.setFont (ui::body());
+        g.drawText ("Play along to a song:", importArea.withRight (importButton.getX() - 6), Justification::centredRight, false);
+        g.drawText ("or drop it here", importArea.withLeft (importButton.getRight() + 6), Justification::centredLeft, false);
+    }
 
     // nobody in the band: ON YOUR OWN and WITH THE BAND, each with its icon, title, sentence, button and a grey line under it
     const auto way = [&] (Rectangle<int> card, pt::Icon icon, const String& heading, const String& words, const String& under, const Component& button)

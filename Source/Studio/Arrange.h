@@ -133,6 +133,8 @@ public:
     enum { view = 1, content = 2, tracks = 4, selection = 8, status = 16 };
     std::function<void (int)> onChange;
     std::function<void (int clipId)> openMidiClip;   // opens the piano roll on that clip
+    std::function<void()> separate;                  // Separate instruments... on the selected clip (the view's sheet)
+    std::function<String()> whyNoSeparate;           // why it is greyed now, or empty
     std::function<void (int trackId)> onTrackClicked;                 // a track's header: the effects panel follows
     std::function<void (int trackId, int effectId)> showEffectInPanel;   // set where the panel can show a plugin; without it an effect opens in its own window
     void openEffect (int trackId, int effectId)   { showEffectInPanel != nullptr ? showEffectInPanel (trackId, effectId) : daw.openEffect (effectId); }

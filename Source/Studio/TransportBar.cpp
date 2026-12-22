@@ -574,7 +574,7 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
 
     for (auto* b : { &startButton, &stopButton, &playButton, &loopButton, &punchButton, &clickButton, &countInButton,
                      &pointerButton, &splitButton, &snapButton, &gridButton, &followButton, &zoomOutButton, &zoomFitButton,
-                     &zoomInButton, &inspectorButton, &zoneButton, &browserButton, &exportButton, &overflowButton })
+                     &zoomInButton, &inspectorButton, &zoneButton, &browserButton, &exportButton, &experimentalButton, &overflowButton })
         addAndMakeVisible (b);
 
     addAndMakeVisible (*recordButton);
@@ -616,6 +616,9 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
 
     exportButton.outlined = true;
     exportButton.label = "Export";
+    experimentalButton.outlined = true;
+    experimentalButton.iconSize = 14.0f;
+    experimentalButton.onClick = [this] { if (onExperimental != nullptr) onExperimental (experimentalButton); };
 
     startButton.onClick = [this] { a.daw.locate (0); a.reveal (0); };
     stopButton.onClick = [this] { stop(); };
@@ -1100,6 +1103,13 @@ int TransportBar::layOut (GiveWay g, int width, bool apply)
 
     // Export, the three panels and zoom; the overflow (zoom by menu) only once zoom has given way
     placeRight (exportButton, GlyphArrangement::getStringWidthInt (ui::strong(), "Export") + 9 + 16 + 6 + 9 + 6);
+    right -= 6;
+
+    // Experimental (U1): the flask and its word left of Export; where zoom has given way, the flask alone (the word in the tip)
+    if (apply)
+        experimentalButton.label = g.zoom ? "Experimental" : String();
+
+    placeRight (experimentalButton, g.zoom ? GlyphArrangement::getStringWidthInt (ui::strong(), "Experimental") + 9 + 16 + 6 + 9 + 6 : icon);
     divide (false);
     placeRight (browserButton, icon);     right -= 4;
     placeRight (zoneButton, icon);        right -= 4;
@@ -1192,7 +1202,7 @@ var TransportBar::describe() const
 
     for (auto* b : { &loopButton, &punchButton, &clickButton, &countInButton, &pointerButton, &splitButton, &snapButton, &gridButton,
                      &followButton, &zoomOutButton, &zoomFitButton, &zoomInButton, &inspectorButton, &zoneButton, &browserButton,
-                     &exportButton, &overflowButton })
+                     &exportButton, &experimentalButton, &overflowButton })
         add (*b, b->label);
 
     root->setProperty ("controls", controls);

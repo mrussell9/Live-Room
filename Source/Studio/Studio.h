@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Project.h"
+#include "Separation.h"
 
 class Engine;
 struct Member;
@@ -251,11 +252,12 @@ public:
           { "complete": true, "original": "Everlong.wav",
             "parts": [ { "file": "Everlong - Kick.wav", "name": "Kick", "part": "drums", "stem": "kick" }, ... ] }
         (other fields are the helper's and are not read here; a part's `part` that is no part name is laid as "other").
-        As one undo step, "Separate <name>": a folder "Parts of <name>" straight under the Original (in the folder the
-        Original is in), a closed folder "Drums" inside it for the kit pieces (part "drums" with any stem but "drums"), one
-        track per part in the manifest's order (`backing`, `part`, `stem`, the import's starting level, the centre) with a
-        copy of each of the Original's clips (same place, trims, fades, gain, mute) playing the part's file, and the
-        Original muted. The IMPORT is marked `separated` outside the undo step.
+        As one undo step, "Separate <name>": a folder "Parts of <name>" where the Original was (in the folder the
+        Original was in), the Original moved into it as its first row, muted (the owner, 2026-12-21), a closed folder
+        "Drums" inside it for the kit pieces (part "drums" with any stem but "drums"), one track per part in the order
+        vocals, drums, bass, guitar, keys, other (the manifest's order within each; `backing`, `part`, `stem`, the
+        import's starting level, the centre) with a copy of each of the Original's clips (same place, trims, fades, gain,
+        mute) playing the part's file. Undo puts the Original back where it was, sounding. The IMPORT is marked `separated` outside the undo step.
         Answers: `now`; `afterTake` (a take or an export is running in this song: laid when it ends); `whenOpened` (the
         manifest is another song's: laid when that song is next opened, if its IMPORT is there, not yet `separated` and
         without part tracks: undone parts are not laid again by opening); `refused` (no such import in the song, not
@@ -271,6 +273,38 @@ public:
     bool setTrackPart (int trackId, const String& part);
     /** Why a clip cannot be moved, trimmed or split alone now (Project::whyFixed), for the help line; empty when it can. */
     String whyClipFixed (int clipId) const;
+
+    // ---- import and separate (docs/stem-split-plan.md steps J1, J2, H3; Design/05-studio.md Revision U). The helper does the
+    //      work (Separation.h, MediaJobs); these are the screens' doors to it. Message thread.
+    /** What the helper reads in the file's header (its length, rate, channels, or why it can't be read), on the message
+        thread. Live Room never opens a stranger's file itself. */
+    void readFileFacts (const File&, std::function<void (FileFacts)> then);
+    enum class SeparateSetup { ready, notSetUp, damaged };
+    SeparateSetup separateSetup() const;          // notSetUp: no helper or no model files in <data>/Models
+    bool canImport() const;                       // the helper is there
+    String separateTime (double seconds) const;   // "About 6 minutes" from this Mac's measured speed, "A few minutes" before
+    int64 separateBytes (double seconds, int channels, bool alsoImport, int parts = 13) const;   // the disk a separation into that many parts needs, the recorder's headroom included
+    int64 freeBytes() const;                      // on the songs' disk
+    /** Import audio... (U2): the file is read by the helper into the open song or a new song named `name` (opened now; the
+        Original is laid as one undo step, "Import <name>", once it is read), and with `separate` separated after it.
+        intoEmpty: the open song has nothing in it and its own automatic name: the file goes there and the song takes its name.
+        False, with message() saying why: no helper, a take or an export runs, no song could be made. */
+    bool importAudio (const File& file, bool intoNewSong, const String& name, bool separate, PartsWanted parts = {});
+    /** Separate instruments... (U3) on an imported track's clip (any audio clip of an IMPORT's Original). False with message(). */
+    bool separateImport (int importId, PartsWanted parts = {});
+    /** The import a clip plays the Original of (0: none). */
+    int importOfClip (int clipId) const;
+    /** What the separation of an import of the open song is doing (state none: nothing); separatingNow: the job running or
+        first in line from any song, else a stopped one of the open song (the footer's message area). */
+    Separating separating (int importId) const;
+    Separating separatingNow() const;
+    bool cancelSeparating (int importId = 0);     // 0: the one running
+    bool carryOnSeparating (int importId);
+    bool startSeparatingAgain (int importId);
+    bool removeSeparating (int importId);
+    /** For the screens: OFF FOR words of a part ("MASON", "YASH, MIKE", "3 PLAYERS", empty) from the players' mixes as they
+        are now, and the names behind them. */
+    StringArray playersWithoutPart (const String& part) const;
 
     /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
         test changes a track's level, pan, mute or solo through the same one door as the headers and the strips

@@ -224,6 +224,21 @@ namespace icons
         return out;
     }
 
+    /** An icon of the mock-ups' 24-unit SVG drawings, outlined as they are (1.5 px at 16), in the 16 x 16 box. */
+    inline Path fromSvg24 (const char* svgPath, float thickness = 1.5f)
+    {
+        auto line = Drawable::parseSVGPath (svgPath);
+        line.applyTransform (AffineTransform::scale (16.0f / 24.0f));
+        return stroked (line, thickness);
+    }
+
+    /** The flask: what separating made, Experimental (Design/05-studio.md U1). Never coloured. */
+    inline Path flask()       { return fromSvg24 ("M9 3h6M10 3v6.5L4.8 18.6A1.6 1.6 0 0 0 6.2 21h11.6a1.6 1.6 0 0 0 1.4-2.4L14 9.5V3M7.2 15h9.6"); }
+    /** Headphones: a player's own mix (OFF FOR MASON is about headphones, not the track). */
+    inline Path headphones()  { return fromSvg24 ("M4 17v-4a8 8 0 0 1 16 0v4M3 14h4.5v7H3zM16.5 14H21v7h-4.5z"); }
+    /** A note: the imported song's track. */
+    inline Path songNote()    { return fromSvg24 ("M9 18V5l11-2v13M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"); }
+
     inline Path play()
     {
         Path p;

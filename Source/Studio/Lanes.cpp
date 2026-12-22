@@ -1,5 +1,6 @@
 #include "Lanes.h"
 #include "Ruler.h"
+#include "StudioSheets.h"
 
 #include <unordered_set>
 
@@ -106,6 +107,11 @@ ClipBox Lanes::preview (const ClipBox& clip) const
 
 void Lanes::paint (Graphics& g)
 {
+    if (g.getClipBounds() == getLocalBounds())
+        jobHits.clear();
+    else
+        jobHits.erase (std::remove_if (jobHits.begin(), jobHits.end(), [&g] (const JobHit& h) { return g.getClipBounds().intersects (h.area); }), jobHits.end());
+
     const auto began = Time::getHighResolutionTicks();
     const auto clip = g.getClipBounds();
     const auto& rows = a.rows();
@@ -463,7 +469,15 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
         g.setFont (nameFont);
         g.drawText (clip.name, nameArea, Justification::centredLeft, true);
 
-        if (clip.takes.size() > 1 && clip.pass > 0)
+        if (audio && a.daw.importOfClip (clip.id) != 0)   // the imported song's clip: "Everlong ORIGINAL" (U2)
+        {
+            const auto used = GlyphArrangement::getStringWidthInt (nameFont, clip.name) + 8;
+
+            if (used + 60 < nameArea.getWidth())
+                pt::drawLabel (g, "ORIGINAL", nameArea.withTrimmedLeft (used), titleText.withAlpha (0.6f), Justification::centredLeft,
+                               pt::font (9.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
+        }
+        else if (clip.takes.size() > 1 && clip.pass > 0)
         {
             const auto used = GlyphArrangement::getStringWidthInt (nameFont, clip.name) + 6;
 
@@ -540,6 +554,70 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
 
         if (radius > 0.0f)   g.drawRoundedRectangle (rf.reduced (0.5f), radius, 1.0f);
         else                 g.drawRect (r, 1);
+    }
+
+    if (audio)
+        drawSeparating (g, clip, r);
+}
+
+void Lanes::drawSeparating (Graphics& g, const ClipBox& clip, Rectangle<int> r)
+{
+    // the job on the Original's clip (U4): a 3 px bar along its foot, and a dark label over its left end with the flask,
+    // the state and its actions (each a word that can be clicked)
+    const auto import = a.daw.importOfClip (clip.id);
+
+    if (import == 0)
+        return;
+
+    const auto job = a.daw.separating (import);
+    const auto words = SeparatingWords::of (job);
+
+    if (words.text.isEmpty())
+        return;
+
+    const auto foot = r.removeFromBottom (3).toFloat();
+    g.setColour (pt::bg0.withAlpha (0.8f));
+    g.fillRect (foot);
+    g.setColour (pt::text1.withAlpha (words.dim ? 0.45f : 0.9f));
+    g.fillRect (foot.withWidth (foot.getWidth() * (float) jlimit (0.0, 1.0, job.percent / 100.0)));
+
+    const auto font = ui::font (10.5f, ui::Weight::medium);
+    const auto actionFont = ui::font (10.5f, ui::Weight::bold);
+    const String dot = String::fromUTF8 (" \xc2\xb7 ");
+    auto width = 8 + 13 + 6 + GlyphArrangement::getStringWidthInt (font, words.text) + 8;
+
+    for (const auto& act : words.actions)
+        width += GlyphArrangement::getStringWidthInt (font, dot) + GlyphArrangement::getStringWidthInt (actionFont, act);
+
+    const auto visibleLeft = jmax (r.getX(), getLocalBounds().getX());
+    auto label = Rectangle<int> (visibleLeft + 4, r.getY() + titleOf (r) + 4, jmin (width, r.getRight() - visibleLeft - 8), 20);
+
+    if (label.getWidth() < 40 || label.getBottom() > r.getBottom())
+        return;
+
+    g.setColour (pt::bg0.withAlpha (0.88f));
+    g.fillRoundedRectangle (label.toFloat(), 3.0f);
+    Graphics::ScopedSaveState save (g);
+    g.reduceClipRegion (label);
+    auto at = label.reduced (8, 0);
+    drawFlask (g, at.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text2);
+    at.removeFromLeft (6);
+    g.setColour (pt::text1);
+    g.setFont (font);
+    const auto textWidth = GlyphArrangement::getStringWidthInt (font, words.text);
+    g.drawText (words.text, at.removeFromLeft (textWidth), Justification::centredLeft, false);
+
+    for (const auto& act : words.actions)
+    {
+        g.setColour (pt::text3);
+        g.setFont (font);
+        const auto dotWidth = GlyphArrangement::getStringWidthInt (font, dot);
+        g.drawText (dot, at.removeFromLeft (dotWidth), Justification::centredLeft, false);
+        const auto hit = at.removeFromLeft (GlyphArrangement::getStringWidthInt (actionFont, act));
+        g.setColour (pt::text1);
+        g.setFont (actionFont);
+        g.drawText (act, hit, Justification::centredLeft, false);
+        jobHits.push_back ({ hit.getIntersection (label), import, act });
     }
 }
 
@@ -1308,6 +1386,20 @@ void Lanes::mouseDown (const MouseEvent& e)
     if (subLaneDown (e))
         return;
 
+    // a word of a separation's label on its clip: Cancel, Carry on, Start again, Remove (U4)
+    if (! e.mods.isPopupMenu())
+        for (const auto& h : jobHits)
+            if (h.area.contains (downAt))
+            {
+                if (h.action == "Cancel")            a.daw.cancelSeparating (h.importId);
+                else if (h.action == "Carry on")     a.daw.carryOnSeparating (h.importId);
+                else if (h.action == "Start again")  a.daw.startSeparatingAgain (h.importId);
+                else if (h.action == "Remove")       a.daw.removeSeparating (h.importId);
+
+                repaint();
+                return;
+            }
+
     if (e.mods.isPopupMenu())
     {
         const auto at = a.snapped (downSample, e.mods.isShiftDown());
@@ -1726,17 +1818,33 @@ void Lanes::showTakesMenu (int clipId)
 
 void Lanes::showClipMenu (int clipId, int64 at)
 {
-    enum { split = 1, duplicate, remove, mute, renameIt, gainUp, gainDown, gainReset, noFades, loopToIt, zoomToIt, firstTake = 100 };
-    const auto* clip = a.find (clipId);
+    enum { split = 1, duplicate, remove, mute, renameIt, gainUp, gainDown, gainReset, noFades, loopToIt, zoomToIt, separateIt, firstTake = 100 };
+    auto rowAt = 0;
+    const auto* clip = a.find (clipId, &rowAt);
 
     if (clip == nullptr)
         return;
+
+    const auto* row = &a.rows()[(size_t) rowAt];
 
     const auto many = a.selected.size() > 1;
     const auto inside = at > clip->start && at < clip->end();
 
     PopupMenu menu;
     menu.addItem (split, "Split at " + a.project.barsBeats (at), inside);
+
+    if (! row->midi && a.separate != nullptr)   // (U3: audio clips only, with the flask; greyed with nothing to separate)
+    {
+        PopupMenu::Item item ("Separate instruments...");
+        item.setID (separateIt);
+        item.setEnabled (a.whyNoSeparate == nullptr || a.whyNoSeparate().isEmpty());
+        auto flask = std::make_unique<DrawablePath>();
+        flask->setPath (icons::flask());
+        flask->setFill (pt::text3);
+        item.setImage (std::move (flask));
+        menu.addItem (std::move (item));
+    }
+
     menu.addItem (duplicate, "Duplicate", true, false);
     menu.addItem (mute, clip->mute ? "Unmute" : "Mute");
     menu.addItem (renameIt, "Rename...", ! many);
@@ -1768,6 +1876,7 @@ void Lanes::showClipMenu (int clipId, int64 at)
     menu.showMenuAsync (PopupMenu::Options(), [this, clipId, at, from = clip->start, to = clip->end(), heard = clip->pass] (int result)
     {
         if (result == split)            a.splitClipAt (clipId, at);
+        else if (result == separateIt)  { if (a.separate != nullptr) a.separate(); }
         else if (result == duplicate)   a.duplicateSelected();
         else if (result == remove)      a.deleteSelected();
         else if (result == mute)        a.toggleMuteSelected();

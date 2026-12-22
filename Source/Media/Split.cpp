@@ -166,7 +166,7 @@ struct Split
         }
 
         return object ({ { "channels", channels }, { "frames", frames }, { "frames44", frames44 }, { "original", original }, { "files", files },
-                         { "pack", packMark (pack) } });
+                         { "pack", jobMark (job, pack) } });
     }
 
     //==============================================================================
@@ -234,6 +234,14 @@ struct Split
         the way. Exactly as long as the Original. */
     void deliver (const String& stem, const String& floatsName, var& facts)
     {
+        // (a part not wanted is not made: it stays in Other, which finish() takes from the Original)
+        for (auto& leaf : allLeaves)
+            if (stem == leaf.stem && ! job.wants (leaf.part))
+            {
+                inJob (floatsName).deleteFile();
+                return;
+            }
+
         {
             auto from = floats (floatsName);
             auto sink = makeWav (leafInJob (stem), channels, job.rate);
@@ -539,6 +547,16 @@ String lastUseOf (const String& file, const StringArray& order)
 String packMark (const Pack& pack)
 {
     return pack.id + " " + pack.version + " " + pack.engine + " " + pack.karaokeInput + " " + String (pack.overlap);
+}
+
+String jobMark (const Job& job, const Pack& pack)
+{
+    String wanted;
+
+    for (auto on : { job.vocals, job.leadApart, job.drums, job.kitApart, job.bass, job.guitar, job.keys })
+        wanted << (on ? "1" : "0");
+
+    return packMark (pack) + " parts " + wanted;
 }
 
 StringArray splitStages (const Pack& pack)

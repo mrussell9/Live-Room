@@ -825,6 +825,18 @@ void HelpLine::setMessage (const String& newMessage, Colour light, const String&
     }
 }
 
+void HelpLine::setJob (const String& words, double fraction, bool dim, const String& action)
+{
+    if (words != jobWords || action != jobAction || dim != jobDim || std::abs (fraction - jobFraction) > 0.002)
+    {
+        jobWords = words;
+        jobAction = action;
+        jobDim = dim;
+        jobFraction = fraction;
+        repaint();
+    }
+}
+
 void HelpLine::setNeed (const Need& now)
 {
     if (! (need == now))
@@ -1044,6 +1056,44 @@ void HelpLine::paint (Graphics& g)
         g.drawText (message, r, Justification::centredLeft, true);
     }
 
+    // before the message: a separation's state, from any song and tab (U4): the flask, the words, a small bar, Cancel
+    jobArea = jobActionArea = {};
+
+    if (jobWords.isNotEmpty())
+    {
+        const auto small = ui::small(), strong = ui::font (11.0f, ui::Weight::bold);
+        const auto width = 14 + 6 + widthIn (small, jobWords) + 8 + 40 + (jobAction.isNotEmpty() ? 10 + widthIn (strong, jobAction) : 0);
+
+        if (width < area.getWidth() / 2)
+        {
+            auto r = area.removeFromRight (width);
+            area.removeFromRight (16);
+            jobArea = r;
+            studio::drawFlask (g, r.removeFromLeft (14).toFloat().withSizeKeepingCentre (12.0f, 12.0f), ui::text3);
+            r.removeFromLeft (6);
+            g.setColour (ui::text2);
+            g.setFont (small);
+            g.drawText (jobWords, r.removeFromLeft (widthIn (small, jobWords)), Justification::centredLeft, false);
+            r.removeFromLeft (8);
+            const auto bar = r.removeFromLeft (40).toFloat().withSizeKeepingCentre (40.0f, 3.0f);
+            g.setColour (ui::text3.withAlpha (0.35f));
+            g.fillRect (bar);
+            g.setColour (ui::text1.withAlpha (jobDim ? 0.45f : 0.9f));
+            g.fillRect (bar.withWidth (bar.getWidth() * (float) jlimit (0.0, 1.0, jobFraction)));
+
+            if (jobAction.isNotEmpty())
+            {
+                r.removeFromLeft (10);
+                jobActionArea = r.withTop (0).withBottom (getHeight());
+                g.setColour (ui::text1);
+                g.setFont (strong);
+                g.drawText (jobAction, r, Justification::centredLeft, false);
+            }
+
+            jobArea = jobArea.withTop (0).withBottom (getHeight()).withRight (jobActionArea.isEmpty() ? jobArea.getRight() : jobActionArea.getX());
+        }
+    }
+
     // the left: the name of what is under the pointer, in bold, and a sentence about it
     if (name.isEmpty() && text.isEmpty())
     {
@@ -1075,6 +1125,18 @@ void HelpLine::mouseUp (const MouseEvent& e)
         case 2:   if (onMore != nullptr) onMore (localAreaToGlobal (moreArea));   return;
         case 3:   if (onNote != nullptr) onNote();  return;
         default:  break;
+    }
+
+    if (onJobAction != nullptr && jobActionArea.contains (e.getPosition()))
+    {
+        onJobAction (jobAction);
+        return;
+    }
+
+    if (onJobWords != nullptr && jobArea.contains (e.getPosition()))
+    {
+        onJobWords();
+        return;
     }
 
     if (onDismiss != nullptr && messageArea.contains (e.getPosition()))
@@ -1383,6 +1445,7 @@ enum Commands : CommandID
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
     cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdHearInput,
+    cmdImportAudio, cmdSeparate, cmdCancelSeparating, cmdMixParts, cmdPartsOut,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1409,6 +1472,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdNewSong,       "New song",                 "File", KeyPress ('n', cmd, 0),           false, false, "A fresh song, in a tab of its own" },
         { cmdRenameSong,    "Rename song...",           "File", {},                               false, false, "Give the open song another name" },
         { cmdCloseSong,     "Put song away",            "File", KeyPress ('w', cmd, 0),           false, false, "Take the open song's tab away. The song is kept, and opens again from Open song" },
+        { cmdImportAudio,   "Import audio...",          "File", KeyPress ('i', cmd | shift, 0),   false, false, "A song to play along to. It can be separated into its instruments, so each player can leave their own part out" },
         { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
         { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
         { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
@@ -1470,6 +1534,11 @@ const std::vector<CommandRow>& commandRows()
         { cmdNextScene,     "Next scene",               "Transport", KeyPress (KeyPress::pageDownKey), false, false, "" },
         { cmdUpdateScene,   "Update scene",             "Transport", KeyPress ('s', cmd, 0),      false, false, "Keep the band as it is now in the current scene" },
         { cmdSaveScene,     "Save as new scene",        "Transport", KeyPress ('s', cmd | shift, 0), false, false, "Save the band as it is now as a new scene" },
+
+        { cmdSeparate,      "Separate instruments...",  "Experimental", {},                       true,  false, "A track for each instrument of the song you imported. Each player's own part is left out of their headphones" },
+        { cmdCancelSeparating, "Cancel separating",     "Experimental", {},                       true,  false, "Stop the separation that is running. Nothing is changed" },
+        { cmdMixParts,      "Mix them like other tracks", "Experimental", {},                     true,  false, "Through buses and the Song master, heard by everyone. Nobody's part is left out. One undo step" },
+        { cmdPartsOut,      "Leave each player's part out again", "Experimental", {},             true,  false, "Each player's own part is left out of their headphones again. One undo step" },
 
         { cmdMinimise,      "Minimise",                 "Window", KeyPress ('m', cmd, 0),         false, false, "" },
         { cmdZoomWindow,    "Zoom",                     "Window", {},                             false, false, "" },
@@ -2092,6 +2161,30 @@ void MainComponent::updateHelpLine()
     }
 
     helpLine.setIdleText (studioShown ? studioIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
+
+    // a separation, from any song and tab (U4): its words, bar and first action (Cancel; Carry on for a stopped one)
+    {
+        const auto job = engine.studio().separatingNow();
+        const auto words = studio::SeparatingWords::of (job);
+        const auto ofOpenSong = job.inOpenSong;
+        helpLine.setJob (words.text.isEmpty() ? String() : (ofOpenSong ? words.text : job.name + ": " + words.text),
+                         job.percent / 100.0, words.dim, words.actions.isEmpty() ? String() : words.actions[0]);
+        helpLine.onJobAction = [this] (const String& action)
+        {
+            auto& daw = engine.studio();
+            const auto now = daw.separatingNow();
+
+            if (action == "Cancel")         daw.cancelSeparating (0);
+            else if (action == "Carry on")  daw.carryOnSeparating (now.importId);
+        };
+        helpLine.onJobWords = [this]
+        {
+            const auto now = engine.studio().separatingNow();
+
+            if (now.inOpenSong && now.importId != 0)
+                showStudio();
+        };
+    }
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
     const auto wanted = helpShown || studioMessage.isNotEmpty() || ! needList.isEmpty() || deviceGone;
@@ -2924,7 +3017,7 @@ void MainComponent::showStudio()
 // THE MENU BAR
 StringArray MainComponent::getMenuBarNames()
 {
-    return { "File", "Edit", "View", "Track", "Transport", "Window", "Help" };
+    return { "File", "Edit", "View", "Track", "Transport", "Experimental", "Window", "Help" };
 }
 
 void MainComponent::getAllCommands (Array<CommandID>& all)
@@ -3014,6 +3107,27 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
 
             break;
         }
+        case cmdImportAudio:    active = ! recording && song.canImport(); break;
+        case cmdSeparate:
+        {
+            // (on the selected clip; its name as the row's right-hand word; greyed with the reason as its tip)
+            if (studioShown && studioView != nullptr)
+            {
+                const auto why = studioView->whyNoSeparate();
+                active = why.isEmpty();
+
+                if (! active)
+                    about = why;
+
+                if (const auto import = song.project().importWithId (studioView->chosenImport()); import.isValid())
+                    name << "  " << import.getProperty (studio::ids::name).toString();
+            }
+
+            break;
+        }
+        case cmdCancelSeparating: active = active && song.separatingNow().state != studio::Separating::State::none; break;
+        case cmdMixParts:       active = active && studioView != nullptr && studioView->chosenPartsMix() == studio::StudioView::PartsMix::partsOut; break;
+        case cmdPartsOut:       active = active && studioView != nullptr && studioView->chosenPartsMix() == studio::StudioView::PartsMix::mixed; break;
         case cmdPrevScene:      active = engine.currentScene > 0; break;
         case cmdNextScene:      active = ! engine.scenes.isEmpty() && engine.currentScene < engine.scenes.size() - 1; break;
         case cmdUpdateScene:    active = isPositiveAndBelow (engine.currentScene, engine.scenes.size()); break;
@@ -3079,7 +3193,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
         }
 
         menu.addSubMenu ("Open song", songs);
-        add ({ cmdCloseSong, cmdRenameSong, 0, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
+        add ({ cmdCloseSong, cmdRenameSong, 0, cmdImportAudio, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
 
         if (const auto saved = engine.savedMembers(); ! saved.isEmpty())
         {
@@ -3140,6 +3254,10 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
 
         menu.addSubMenu ("Count-in", countIn);
         add ({ cmdTap, 0, cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene });
+    }
+    else if (name == "Experimental")
+    {
+        add ({ cmdSeparate, cmdCancelSeparating, 0, cmdMixParts, cmdPartsOut });
     }
     else if (name == "Window")
     {
@@ -3232,6 +3350,11 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
         case cmdAddPlayer:      showStage(); stage->showAddSheet(); break;
+        case cmdImportAudio:    showStudio(); studioTab_().chooseImportFile(); break;
+        case cmdSeparate:       studioTab_().separateChosen(); break;
+        case cmdCancelSeparating: studioTab_().cancelSeparatingNow(); break;
+        case cmdMixParts:       studioTab_().mixChosenParts (true); break;
+        case cmdPartsOut:       studioTab_().mixChosenParts (false); break;
 
         case cmdStage:          showStage(); break;
         case cmdMixer:          showMixer (true); break;   // View > Main mix: the Stage on its Main mix tab

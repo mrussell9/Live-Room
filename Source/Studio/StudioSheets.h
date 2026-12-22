@@ -27,6 +27,17 @@ std::unique_ptr<Component> makeNameCard (const String& title, const String& expl
 std::unique_ptr<Component> makeConfirmCard (const String& title, const String& text, const String& okText,
                                             std::function<void()> confirmed, std::function<void()> close);
 
+/** IMPORT AUDIO (Design/05-studio.md U2): what the file is (read by the helper), where it goes (this song or a new one,
+    named after the file), and the Separate instruments tick with its time, its condition and its disk. Return imports,
+    Escape cancels; Cancel leaves nothing behind. */
+std::unique_ptr<Component> makeImportCard (Arrange&, const File& file, std::function<void()> close);
+
+/** SEPARATE INSTRUMENTS (U3), on an imported song: every part ticked, OFF FOR whom, the time and disk lines. */
+std::unique_ptr<Component> makeSeparateCard (Arrange&, int importId, std::function<void()> close);
+
+/** The flask (U1): 13 px, never coloured. */
+void drawFlask (Graphics&, Rectangle<float> box, Colour);
+
 /** A sheet's background: a flat panel with a 1 px line. */
 void paintCard (Graphics&, Rectangle<int> bounds);
 }

@@ -449,6 +449,12 @@ public:
 
     std::function<void()> onDismiss;
 
+    /** A separation running from any song and tab (Design/05-studio.md U4): the flask, its words, a small bar and its
+        action ("Cancel"), left of the message. A click on the words: onJobWords (to the clip); on the action: onJobAction. */
+    void setJob (const String& words, double fraction, bool dim, const String& action);
+    std::function<void()> onJobWords;
+    std::function<void (const String& action)> onJobAction;
+
     /** What needs fixing (Design/03-stage.md S3.1), at the left end on a dark orange ground: "Priya's keys", "will not be
         recorded:", "no plugin chosen.", a link that mends it, and how many more there are. Beside it, in grey, what
         is so and no fault (an instrument on standby). They stay whatever the pointer is over. */
@@ -471,7 +477,10 @@ private:
 
     String name, text, idle, message, state;
     Colour messageLight;
-    Rectangle<int> messageArea, fixArea, moreArea, noteArea;
+    Rectangle<int> messageArea, fixArea, moreArea, noteArea, jobArea, jobActionArea;
+    String jobWords, jobAction;
+    double jobFraction = 0.0;
+    bool jobDim = false;
     Need need;
     bool needCut = false;
     int overLink = 0;                  // 1 the fix, 2 "1 more", 3 the note's

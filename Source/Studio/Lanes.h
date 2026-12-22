@@ -77,6 +77,9 @@ private:
         the other takes stay in its take lanes. */
     static bool hidesClips (const TrackRow& row)   { return row.notIn.isNotEmpty(); }
     void drawClip (Graphics&, const TrackRow&, const ClipBox&, Rectangle<int>, Shown);
+    void drawSeparating (Graphics&, const ClipBox&, Rectangle<int> clipRect);   // the job's label and bar on the Original's clip
+    struct JobHit { Rectangle<int> area; int importId = 0; String action; };
+    std::vector<JobHit> jobHits;          // the label's words that can be clicked, where they were last drawn
     void drawWave (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
     void drawNotes (Graphics&, const ClipBox&, Rectangle<int> body, Colour, Rectangle<int> clipBounds);
     void drawLiveTake (Graphics&, const TrackRow&, Rectangle<int> clipBounds);

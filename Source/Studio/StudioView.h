@@ -46,6 +46,7 @@ class HeaderEdge;
 
 class StudioView final : public Component,
                          public DragAndDropContainer,       // the browser's drags (effects, song files)
+                         public FileDragAndDropTarget,      // a song file from the Finder: the import sheet (U2)
                          private ChangeListener,
                          private Timer,
                          private ScrollBar::Listener
@@ -65,6 +66,23 @@ public:
     // the panels that open over the view
     void showExport();
     void showSettings();
+
+    // IMPORT AND SEPARATE (Design/05-studio.md Revision U)
+    void chooseImportFile();             // File > Import audio...: the chooser, then the import sheet
+    void showImport (const File&);       // the import sheet for that file
+    int chosenImport() const;            // the import of the selected clip, or of the track or Parts folder clicked last (0: none)
+    String whyNoSeparate() const;        // why Separate instruments... is greyed now, or empty
+    void separateChosen();               // Separate instruments...: the sheet, on the chosen import
+    void cancelSeparatingNow();          // Cancel separating: the job running
+    void mixChosenParts (bool likeOtherTracks);   // Mix them like other tracks / Leave each player's part out again
+    enum class PartsMix { none, partsOut, mixed };
+    PartsMix chosenPartsMix() const;     // what the chosen import's parts do now (none: it has no parts)
+    PopupMenu experimentalMenu();        // the toolbar's flask button: the menu bar's Experimental menu, as items
+
+    bool isInterestedInFileDrag (const StringArray&) override;
+    void fileDragEnter (const StringArray&, int, int) override;
+    void fileDragExit (const StringArray&) override;
+    void filesDropped (const StringArray&, int, int) override;
     void closeSheet();
     bool sheetOpen() const                        { return sheet != nullptr; }
     bool textFieldOpen() const;                   // something in the Studio is being typed into
@@ -132,6 +150,8 @@ public:
 private:
     void projectSwitched();
     void showSheet (std::unique_ptr<Component> card);
+    bool fileOver = false;
+    String jobShown;                     // what the separation's label said when the lanes were last drawn               // a song file is being dragged over the Studio: its selection outline
 
     IconButton addButton { "Add track", icons::plus(), "A player's tracks, an empty track, a folder, a bus" },
                shorterButton { "Shorter tracks", icons::minus(), "Every track shorter. Alt Cmd scroll" },

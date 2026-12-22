@@ -228,7 +228,7 @@ Player and instrument colours appear only as stripes on names, clips and strips.
 | **Remove** *Name* **from the band...** | This instrument's button and the chip's right-click menu on a player's first instrument: removing it removes the player. On any other instrument: **Remove Acoustic...** (beginner-advocate, 2026-12-17: "Remove Mike..." under This instrument read as removing the instrument) | Remove Mike... (under This instrument) |
 | **It stays ready but silent** | This instrument's line on a live instrument: "Choosing another instrument puts this one on standby. It stays ready but silent." | loaded, silent, no level changed |
 | **Click is on/off for everyone (K)** | The line under Hears the click on a player's Mix page | When the band's click is on (K): it is off now |
-| **The song plays only in headphones, not the speakers** | A Mix page's facts line when the song's playback is in players' mixes only | Song playback: players' headphones only |
+| **The song plays through the speakers too** | The Main mix page's facts line: the song's playback is in the Main mix, so the room hears it (it was wrongly "The song plays only in headphones, not the speakers" until 2026-12-21) | The song in the Main mix |
 | **left and right together** | Under a single output in the Main mix's Output list (a player's list says "same sound in both ears") | same sound in both ears (for speakers) |
 | **Add player**, **New player** | The tab row's last button, and the temporary tab it opens ("What do they play?") | |
 | **Sound after the plugin** | The caption of an instrument's meter when it reads after its plugin: on the Input page, an instrument played over MIDI only (2026-12-17; every instrument that comes in on an input shows what comes in, before the plugin, under **Loudest**, and so does a kit heard as its **Kit module's own sound**) | Output level |
@@ -276,4 +276,4 @@ Proposed: these become the app's words when the feature is built.
 | **About 6 minutes, only while nobody plays · 1.6 GB** | The import tick's line; after import the help line adds "You can play along to it now." | Runs in the background |
 | **Needs about 1.6 GB free; there is 0.9 GB. Untick some parts or free up space.** | The Separate sheet when the disk is short | Insufficient disk space |
 
-To correct with E1 (found in D2): the row **The song plays only in headphones, not the speakers** above is wrong today: the Studio's playback is in the Main mix (`Source/Engine.cpp`, about line 909).
+Corrected 2026-12-21 (found in D2): the row that read **The song plays only in headphones, not the speakers** now reads **The song plays through the speakers too**: the Studio's playback is in the Main mix (`Source/Engine.cpp`, about line 909).

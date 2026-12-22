@@ -301,9 +301,16 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     emptyState = std::make_unique<StudioEmpty> (arrange);
     emptyState->onAddEmptyTrack = [this] { showAddMenu(); };
     emptyState->onNewAudioTrack = [this] { addAudioTrack (Studio::firstFree, -1, true); };
+    emptyState->onImport = [this] { chooseImportFile(); };
     addChildComponent (*emptyState);
 
     bar.onExport = [this] { showExport(); };
+    arrange.separate = [this] { separateChosen(); };
+    arrange.whyNoSeparate = [this] { return whyNoSeparate(); };
+    bar.onExperimental = [this] (Component& under)
+    {
+        experimentalMenu().showMenuAsync (PopupMenu::Options().withTargetComponent (&under));
+    };
 
     ruler.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, ruler); };
     lanes.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, lanes); };
@@ -611,6 +618,12 @@ void StudioView::paint (Graphics& g)
 
 void StudioView::paintOverChildren (Graphics& g)
 {
+    if (fileOver)   // a song file dragged over the Studio: the selection outline round it (U2)
+    {
+        g.setColour (pt::text1.withAlpha (0.7f));
+        g.drawRect (getLocalBounds().withTrimmedTop (bar.getBottom()), 2);
+    }
+
     if (emptyState->isVisible())
         return;
 
@@ -815,6 +828,16 @@ void StudioView::timerCallback()
 
     if (inspector.isVisible())   inspector.tick();
     if (browser.isVisible())     browser.tick();
+
+    // a separation's words on its clip: drawn again when what they say changes (U4)
+    if (ticks % 6 == 0)
+    {
+        const auto job = arrange.daw.separatingNow();
+        const auto said = SeparatingWords::of (job).text + String (job.importId);
+
+        if (std::exchange (jobShown, said) != said)
+            lanes.repaint();
+    }
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
@@ -1746,5 +1769,179 @@ void StudioView::setAllHeights (int height)
             arrange.project.set (t, ids::height, height);
 
     arrange.setHeightScale (1.0);
+}
+}
+
+//==============================================================================
+// IMPORT AND SEPARATE (Design/05-studio.md Revision U; docs/stem-split-plan.md J1, J2)
+namespace studio
+{
+namespace
+{
+bool isSongFile (const String& path)
+{
+    return File (path).hasFileExtension ("wav;wave;aif;aiff;aifc;flac;ogg;mp3;m4a;mp4;aac;caf");
+}
+}
+
+void StudioView::chooseImportFile()
+{
+    if (! arrange.daw.canImport())
+    {
+        arrange.say ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
+        return;
+    }
+
+    auto chooser = std::make_shared<FileChooser> ("Import audio", File::getSpecialLocation (File::userMusicDirectory),
+                                                  "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.ogg;*.mp3;*.m4a;*.mp4;*.aac;*.caf");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult().existsAsFile())
+            safe->showImport (fc.getResult());
+    });
+}
+
+void StudioView::showImport (const File& file)
+{
+    if (arrange.daw.isRecording())
+    {
+        arrange.say ("Stop recording first, then import.");
+        return;
+    }
+
+    showSheet (makeImportCard (arrange, file, [this] { closeSheet(); }));
+}
+
+int StudioView::chosenImport() const
+{
+    auto& p = arrange.project;
+
+    for (const auto id : arrange.selected)
+        if (const auto import = arrange.daw.importOfClip (id); import != 0)
+            return import;
+
+    const auto track = p.trackWithId (arrange.selectedTrack);
+
+    if (! track.isValid())
+        return 0;
+
+    if (const auto import = p.importOf (track); import.isValid())
+        return (int) import.getProperty (ids::id);
+
+    for (const auto& inside : p.tracksIn (track))   // a Parts folder
+        if (const auto import = p.importOf (inside); import.isValid())
+            return (int) import.getProperty (ids::id);
+
+    return 0;
+}
+
+String StudioView::whyNoSeparate() const
+{
+    const auto setup = arrange.daw.separateSetup();
+
+    if (setup == Studio::SeparateSetup::notSetUp)   return "Separating isn't set up on this Mac. Ask whoever installed Live Room.";
+    if (setup == Studio::SeparateSetup::damaged)    return "A separation file is damaged. Ask whoever installed Live Room to replace it.";
+
+    const auto import = chosenImport();
+
+    if (import == 0)
+        return "Select an audio clip first: the song you imported.";
+
+    if (arrange.daw.separating (import).state != Separating::State::none)
+        return "It is being separated already.";
+
+    if (! arrange.project.partTracksOf (arrange.project.importWithId (import)).isEmpty())
+        return "It is separated already: its parts are in Parts of " + arrange.project.importWithId (import).getProperty (ids::name).toString() + ".";
+
+    return {};
+}
+
+void StudioView::separateChosen()
+{
+    if (const auto why = whyNoSeparate(); why.isNotEmpty())
+    {
+        arrange.say (why);
+        return;
+    }
+
+    showSheet (makeSeparateCard (arrange, chosenImport(), [this] { closeSheet(); }));
+}
+
+void StudioView::cancelSeparatingNow()
+{
+    if (! arrange.daw.cancelSeparating (0))
+        arrange.say ("Nothing is being separated.");
+}
+
+StudioView::PartsMix StudioView::chosenPartsMix() const
+{
+    const auto import = arrange.project.importWithId (chosenImport());
+
+    if (! import.isValid())
+        return PartsMix::none;
+
+    if (arrange.project.partsInForce (import))
+        return PartsMix::partsOut;
+
+    for (const auto& t : arrange.project.partTracksOf (import))
+        if (t.hasProperty (ids::partWas))
+            return PartsMix::mixed;
+
+    return PartsMix::none;
+}
+
+void StudioView::mixChosenParts (bool likeOtherTracks)
+{
+    const auto import = chosenImport();
+
+    if (likeOtherTracks ? ! arrange.daw.mixPartsLikeOtherTracks (import) : ! arrange.daw.leavePartsOutAgain (import))
+        arrange.say (import == 0 ? "Click Parts of a song first." : arrange.daw.message());
+}
+
+PopupMenu StudioView::experimentalMenu()
+{
+    PopupMenu menu;
+    const auto why = whyNoSeparate();
+    const auto import = arrange.project.importWithId (chosenImport());
+    PopupMenu::Item separate ("Separate instruments...");
+    separate.setEnabled (why.isEmpty());
+    separate.shortcutKeyDescription = import.isValid() ? import.getProperty (ids::name).toString() : String();
+    separate.action = [this] { separateChosen(); };
+    menu.addItem (separate);
+    menu.addItem ("Cancel separating", arrange.daw.separatingNow().state != Separating::State::none, false, [this] { cancelSeparatingNow(); });
+    menu.addSeparator();
+    const auto mix = chosenPartsMix();
+    menu.addItem ("Mix them like other tracks", mix == PartsMix::partsOut, false, [this] { mixChosenParts (true); });
+    menu.addItem ("Leave each player's part out again", mix == PartsMix::mixed, false, [this] { mixChosenParts (false); });
+    return menu;
+}
+
+bool StudioView::isInterestedInFileDrag (const StringArray& files)
+{
+    return files.size() == 1 && isSongFile (files[0]) && ! arrange.daw.isRecording();
+}
+
+void StudioView::fileDragEnter (const StringArray& files, int, int)
+{
+    fileOver = true;
+    arrange.say ("Drop to play along to " + File (files[0]).getFileName());
+    repaint();
+}
+
+void StudioView::fileDragExit (const StringArray&)
+{
+    fileOver = false;
+    arrange.say ({});
+    repaint();
+}
+
+void StudioView::filesDropped (const StringArray& files, int, int)
+{
+    fileOver = false;
+    repaint();
+
+    if (! files.isEmpty())
+        showImport (File (files[0]));
 }
 }

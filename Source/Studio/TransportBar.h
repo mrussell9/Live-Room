@@ -82,6 +82,7 @@ public:
     void tick (int64 position);          // every screen refresh: keeps the read-out moving
 
     std::function<void()> onExport, onSettings;
+    std::function<void (Component& under)> onExperimental;   // the flask button: the Experimental menu under it (U1)
     std::function<void()> onLayoutChanged;   // what it needs across changed (Record take's words): the view lays out again
     std::function<void (int memberId)> onOpenOnStage;
 
@@ -146,6 +147,7 @@ private:
                zoneButton { "Lower zone", {}, "The Song mixer, the Editor and Effects. X, E, D" },
                browserButton { "Browser", {}, "Effects to add to a track. B" },
                exportButton { "Export", {}, "A mix of the song, and a file per track if you want. Cmd E" },
+               experimentalButton { "Experimental", icons::flask(), "Separate a song's instruments, and what it made. Made by the computer: it may be wrong in places" },
                overflowButton { "More", {}, "What has no room in the toolbar: zoom" };
     std::unique_ptr<WordButton> recordButton, leftOutButton;
     PositionDisplay display;
