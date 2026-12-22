@@ -5085,6 +5085,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (root, "recordTarget", o);
                 set (root, "trackMix", trackMixAnswer);
                 set (root, "arrange", arrangeAnswer);
+                set (root, "midiImport", midiImportAnswer);
             }
             set (root, "takeName", recordingTakeName());
             set (root, "switchMs", lastSwitchMs);
@@ -5695,6 +5696,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             trackMixAnswer = owner.trackMixDoor != nullptr
                                && owner.trackMixDoor ((int) c["track"], c["name"].toString(), c["value"], (bool) c["same"]) ? 1 : 0;
         }
+        else if (what == "importMidi")
+        {
+            // Import MIDI file... onto a player's MIDI track: {file, member}; what it said is the state's "midiImport"
+            owner.importMidi (File (c["file"].toString()), (int) c["member"], midiImportAnswer);
+        }
         else if (what == "arrange")
         {
             // the arrange view's own edits and what it lays out (Arrange::testDoor, which puts itself here while it lives):
@@ -5816,6 +5822,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     std::array<bool, StudioMix::inputChannels> inputClips {};     // and whether it has reached full scale since it was last cleared
     int inputHoldsGivenUp = 0;       // times the inputs' hold was not answered in time (holdInputs)
     var arrangeAnswer;               // test copies: what the arrange view answered to the last "arrange"
+    String midiImportAnswer;         // test copies: what the last "importMidi" said
     int auditionTrack = 0;           // a take heard alone on this track (0: none): its clips, in place of what it plays
     std::set<int> auditionClips;
     int64 droppedInLastTake = 0;     // samples the last take's taps had no room for (silence stands in their place): for the test's figures
@@ -5987,6 +5994,117 @@ int64 Studio::separateBytes (double seconds, int channels, bool alsoImport, int 
     return impl->jobs->bytesToSeparate (seconds, channels, impl->project.sampleRate() > 0.0 ? impl->project.sampleRate() : 48000.0, alsoImport, parts);
 }
 int64 Studio::freeBytes() const                                     { return impl->jobs->freeBytes (impl->projectsFolder().exists() ? impl->projectsFolder() : impl->engine.dataFolder()); }
+std::vector<std::pair<int, String>> Studio::midiPlayers() const
+{
+    std::vector<std::pair<int, String>> players;
+
+    for (auto* m : impl->engine.members)
+        if (m->type == InstrumentType::drums || m->type == InstrumentType::keys || m->isInstrumentPlugin())
+        {
+            auto* holder = m->ownerId != 0 ? impl->engine.find (m->ownerId) : m;
+            players.push_back ({ m->id, (holder != nullptr ? holder->name : m->name) + String::fromUTF8 (" \u00b7 ") + impl->engine.instrumentName (*m) });
+        }
+
+    return players;
+}
+
+bool Studio::importMidi (const File& file, int memberId, String& said)
+{
+    auto& project = impl->project;
+    const auto name = file.getFileNameWithoutExtension();
+
+    if (impl->recording != nullptr)
+    {
+        said = "Stop recording first, then import.";
+        return false;
+    }
+
+    auto* m = impl->engine.find (memberId);
+
+    if (m == nullptr || ! (m->type == InstrumentType::drums || m->type == InstrumentType::keys || m->isInstrumentPlugin()))
+    {
+        said = "That player's instrument doesn't play MIDI.";
+        return false;
+    }
+
+    MidiFile midi;
+    FileInputStream in (file);
+
+    if (! in.openedOk() || ! midi.readFrom (in, true))
+    {
+        said = "Can't read " + file.getFileName() + " as a MIDI file.";
+        return false;
+    }
+
+    midi.convertTimestampTicksToSeconds();   // (through the file's own tempo changes)
+    MidiMessageSequence all;
+
+    for (int i = 0; i < midi.getNumTracks(); ++i)
+        all.addSequence (*midi.getTrack (i), 0.0);
+
+    all.updateMatchedPairs();
+    const auto rate = project.sampleRate() > 0.0 ? project.sampleRate() : 48000.0;
+    auto samplesAt = [rate] (double seconds) { return (int64) std::llround (jmax (0.0, seconds) * rate); };
+
+    struct Note { int64 t, length; int note, velocity, channel; };
+    struct Control { int64 t; int number, value, channel; };
+    std::vector<Note> notes;
+    std::vector<Control> controls;
+    int64 end = 0;
+
+    for (int i = 0; i < all.getNumEvents(); ++i)
+    {
+        const auto* e = all.getEventPointer (i);
+        const auto& msg = e->message;
+
+        if (msg.isNoteOn())
+        {
+            const auto t = samplesAt (msg.getTimeStamp());
+            const auto off = e->noteOffObject != nullptr ? samplesAt (e->noteOffObject->message.getTimeStamp()) : t + samplesAt (0.1);
+            notes.push_back ({ t, jmax ((int64) 1, off - t), msg.getNoteNumber(), jlimit (1, 127, (int) msg.getVelocity()), msg.getChannel() });
+            end = jmax (end, t + jmax ((int64) 1, off - t));
+        }
+        else if (msg.isController())
+        {
+            controls.push_back ({ samplesAt (msg.getTimeStamp()), msg.getControllerNumber(), msg.getControllerValue(), msg.getChannel() });
+            end = jmax (end, controls.back().t + 1);
+        }
+    }
+
+    if (notes.empty())
+    {
+        said = file.getFileName() + " has no notes.";
+        return false;
+    }
+
+    const auto tracks = impl->tracksFor (memberId);   // (made the first time, as its own undo step)
+    ValueTree track;
+
+    for (const auto& t : tracks)
+        if (t.getProperty (ids::kind).toString() == "midi")
+            track = t;
+
+    if (! track.isValid())
+    {
+        said = "That player has no MIDI track.";
+        return false;
+    }
+
+    project.beginEdit ("Import MIDI file");
+    auto clip = project.addMidiClip (track, 0, end + samplesAt (0.5));
+    project.set (clip, ids::name, name);
+
+    for (const auto& n : notes)
+        project.addNote (clip, n.t, n.length, n.note, n.velocity, n.channel);
+
+    for (const auto& c : controls)
+        project.addCC (clip, c.t, c.number, c.value, c.channel);
+
+    project.set (track, ids::mute, false);   // (a player's MIDI track starts muted: this is meant to be heard)
+    said = "Imported " + name + ": " + String ((int) notes.size()) + " notes on " + track.getProperty (ids::name).toString();
+    return true;
+}
+
 bool Studio::importAudio (const File& f, bool intoNewSong, const String& name, bool separate, PartsWanted parts)
                                                                     { return impl->importAudio (f, intoNewSong, name, separate, parts); }
 bool Studio::separateImport (int importId, PartsWanted parts)       { return impl->separateImport (importId, parts); }

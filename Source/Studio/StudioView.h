@@ -70,6 +70,8 @@ public:
     // IMPORT AND SEPARATE (Design/05-studio.md Revision U)
     void chooseImportFile();             // File > Import audio...: the chooser, then the import sheet
     void showImport (const File&);       // the import sheet for that file
+    void chooseMidiFile();               // File > Import MIDI file...: the chooser, then who plays it
+    void importMidi (const File&);       // a MIDI file onto a player's MIDI track (asks who, when more than one plays MIDI)
     int chosenImport() const;            // the import of the selected clip, or of the track or Parts folder clicked last (0: none)
     String whyNoSeparate() const;        // why Separate instruments... is greyed now, or empty
     void separateChosen();               // Separate instruments...: the sheet, on the chosen import

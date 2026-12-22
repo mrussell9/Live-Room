@@ -1782,6 +1782,11 @@ bool isSongFile (const String& path)
 {
     return File (path).hasFileExtension ("wav;wave;aif;aiff;aifc;flac;ogg;mp3;m4a;mp4;aac;caf");
 }
+
+bool isMidiFile (const String& path)
+{
+    return File (path).hasFileExtension ("mid;midi;smf");
+}
 }
 
 void StudioView::chooseImportFile()
@@ -1800,6 +1805,52 @@ void StudioView::chooseImportFile()
         if (safe != nullptr && fc.getResult().existsAsFile())
             safe->showImport (fc.getResult());
     });
+}
+
+void StudioView::chooseMidiFile()
+{
+    auto chooser = std::make_shared<FileChooser> ("Import MIDI file", File::getSpecialLocation (File::userMusicDirectory), "*.mid;*.midi;*.smf");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult().existsAsFile())
+            safe->importMidi (fc.getResult());
+    });
+}
+
+void StudioView::importMidi (const File& file)
+{
+    const auto players = arrange.daw.midiPlayers();
+    auto go = [safe = SafePointer<StudioView> (this), file] (int memberId)
+    {
+        if (safe == nullptr)
+            return;
+
+        String said;
+        safe->arrange.daw.importMidi (file, memberId, said);
+        safe->arrange.say (said);
+    };
+
+    if (players.empty())
+    {
+        arrange.say ("Nobody in the band plays MIDI yet: add a drummer or keys on the Stage first.");
+        return;
+    }
+
+    if (players.size() == 1)
+    {
+        go (players.front().first);
+        return;
+    }
+
+    // (who plays it: their instrument is what is heard. A drum part goes to the drummer's kit)
+    PopupMenu menu;
+    menu.addSectionHeader ("Who plays " + file.getFileName() + "?");
+
+    for (const auto& [id, words] : players)
+        menu.addItem (id + 1, words);
+
+    menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
 }
 
 void StudioView::showImport (const File& file)
@@ -1922,13 +1973,13 @@ PopupMenu StudioView::experimentalMenu()
 
 bool StudioView::isInterestedInFileDrag (const StringArray& files)
 {
-    return files.size() == 1 && isSongFile (files[0]) && ! arrange.daw.isRecording();
+    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0])) && ! arrange.daw.isRecording();
 }
 
 void StudioView::fileDragEnter (const StringArray& files, int, int)
 {
     fileOver = true;
-    arrange.say ("Drop to play along to " + File (files[0]).getFileName());
+    arrange.say ((isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + File (files[0]).getFileName());
     repaint();
 }
 
@@ -1944,7 +1995,9 @@ void StudioView::filesDropped (const StringArray& files, int, int)
     fileOver = false;
     repaint();
 
-    if (! files.isEmpty())
+    if (! files.isEmpty() && isMidiFile (files[0]))
+        importMidi (File (files[0]));
+    else if (! files.isEmpty())
         showImport (File (files[0]));
 }
 }

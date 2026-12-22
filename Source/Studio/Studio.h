@@ -290,6 +290,15 @@ public:
         intoEmpty: the open song has nothing in it and its own automatic name: the file goes there and the song takes its name.
         False, with message() saying why: no helper, a take or an export runs, no song could be made. */
     bool importAudio (const File& file, bool intoNewSong, const String& name, bool separate, PartsWanted parts = {});
+    /** Import MIDI file... (owner, 2026-12-22: a song's drum part from a chart, heard through the drummer's own kit): every
+        note and controller of a standard MIDI file, its own tempo changes followed to the sample, as one MIDI clip from
+        the start of the song on this player's MIDI track (made if they have none), which is unmuted so it is heard
+        through their instrument. One undo step, "Import MIDI file". `said`: what happened, or why nothing did
+        (not a player who plays MIDI, an unreadable file, no notes, recording). */
+    bool importMidi (const File& file, int memberId, String& said);
+    /** The players whose instrument plays MIDI (a drum kit, keys, any instrument plugin): who an imported MIDI file can
+        go to, {member id, words for them}. */
+    std::vector<std::pair<int, String>> midiPlayers() const;
     /** Separate instruments... (U3) on an imported track's clip (any audio clip of an IMPORT's Original). False with message(). */
     bool separateImport (int importId, PartsWanted parts = {});
     /** The import a clip plays the Original of (0: none). */
