@@ -90,6 +90,11 @@ def only(before, after, allowed):
     c = changed(before, after)
     return c, all(any(p.startswith(a) for a in allowed) for p in c)
 
+def by_rule(o):
+    """what changes with who is live besides the rig (docs/protocol.md, mix.backing): the guitar part's row (-12) follows
+    the rule, as Yash's guitars go in and out of use"""
+    return ['/members[%d]/mix/backing[-12]/byRule' % o, '/members[%d]/mix/backing[-12]/mutedHere' % o]
+
 def autosaved(before):
     for _ in range(80):
         time.sleep(0.5)
@@ -168,7 +173,7 @@ try:
         run('do mixertab mix %d' % mix, 'wait 300')
         return next(x for x in mixes()['strips'] if x['id'] == -2)['fader']
     b = snap(); song_y = song(Y); run('do mixertab mix %d' % J, 'do mixertab fader -2 -9', 'wait 400')
-    check('Song level in John\'s mix: Song strip fader, nothing in /state moves (%s)' % changed(b, snap())[:3], not changed(b, snap()))
+    check('Song level in John\'s mix: Song strip fader, only his mix.song.db moves (%s)' % changed(b, snap())[:3], changed(b, snap()) == ['/members[%d]/mix/song/db' % J])
     check('...John\'s Song strip reads -9, Yash\'s is as it was (%s, %s -> %s)' % (song(J), song_y, song(Y)), near(song(J), -9) and near(song(Y), song_y))
     run('do mixertab mix %d' % J, 'wait 300')
     at_home('Mix level: the Headphones strip on John\'s tab', 'do mixertab fader mix -6', ['/members[%d]/mix/db' % J], ('John mix.db is -6', lambda: near(member(J)['mix']['db'], -6)))
@@ -204,18 +209,18 @@ try:
     # live / standby: the chips' Make live and the This instrument panel
     b = snap(); run('do stagetab instrument %d' % acoustic, 'wait 300')
     check('choosing the acoustic\'s chip changes nothing in /state (%s)' % changed(b, snap())[:3], not changed(b, snap()))
-    at_home('Make live on the acoustic', 'do stagetab live %d' % acoustic, ['/members[%d]/rig[' % Y], ('acoustic live, electric on standby', lambda: rig(acoustic)['live'] and not rig(electric)['live']))
+    at_home('Make live on the acoustic', 'do stagetab live %d' % acoustic, ['/members[%d]/rig[' % Y] + by_rule(Y), ('acoustic live, electric on standby', lambda: rig(acoustic)['live'] and not rig(electric)['live']))
     b = snap(); run('do stagetab live %d' % acoustic, 'wait 400')
     check('Make live on the live one changes nothing (%s)' % changed(b, snap())[:3], not changed(b, snap()) and rig(acoustic)['live'])
-    at_home('Put on standby: none of Yash\'s instruments live', 'do stagetab standby %d' % acoustic, ['/members[%d]/rig[' % Y], ('nothing is live for Yash', lambda: not rig(acoustic)['live'] and not rig(electric)['live']))
-    at_home('Make live on the electric', 'do stagetab live %d' % electric, ['/members[%d]/rig[' % Y], ('the electric is live, the acoustic on standby', lambda: rig(electric)['live'] and not rig(acoustic)['live']))
+    at_home('Put on standby: none of Yash\'s instruments live', 'do stagetab standby %d' % acoustic, ['/members[%d]/rig[' % Y] + by_rule(Y), ('nothing is live for Yash', lambda: not rig(acoustic)['live'] and not rig(electric)['live']))
+    at_home('Make live on the electric', 'do stagetab live %d' % electric, ['/members[%d]/rig[' % Y] + by_rule(Y), ('the electric is live, the acoustic on standby', lambda: rig(electric)['live'] and not rig(acoustic)['live']))
 
     # a standby instrument's levels: still set at their homes, and kept
     run('do mixertab mix 0', 'wait 300')
     at_home('Main mix level of a standby instrument', 'do mixertab fader %d -14' % acoustic, ['/members[%d]/rig[%d]/db' % (Y, acoustic)], ('kept at -14 on standby', lambda: near(rig(acoustic)['db'], -14) and not rig(acoustic)['live']))
     run('do mixertab mix %d' % J, 'wait 300')
     at_home('Send of a standby instrument in John\'s mix', 'do mixertab fader %d -19' % acoustic, ['/members[%d]/mix/sends[%d]' % (J, acoustic)], ('John\'s mix keeps -19', lambda: near(sends(J)[acoustic], -19)))
-    at_home('...made live: only who is live changes, the kept levels stay', 'do stagetab live %d' % acoustic, ['/members[%d]/rig[' % Y],
+    at_home('...made live: only who is live changes, the kept levels stay', 'do stagetab live %d' % acoustic, ['/members[%d]/rig[' % Y] + by_rule(Y),
             ('the acoustic is live at -14, -19 in John\'s mix', lambda: rig(acoustic)['live'] and near(rig(acoustic)['db'], -14) and near(sends(J)[acoustic], -19)))
     run('do stagetab live %d' % electric, 'do mixertab mix 0', 'do mixertab fader %d 0' % acoustic, 'do mixertab mix %d' % J, 'do mixertab fader %d 0' % acoustic, 'wait 300')
 
@@ -229,8 +234,8 @@ try:
     run('do mixertab mix %d' % J, 'wait 300')
     run('do mixertab fader %d -27' % chan)
     b = snap(); run('do mixertab copy %d' % Y, 'wait 400'); a = snap()
-    c, ok = only(b, a, ['/members[%d]/mix/sends[' % J])
-    check('Copy mix from Yash into John: only John\'s sends change (%s)' % c[:4], ok)
+    c, ok = only(b, a, ['/members[%d]/mix/sends[' % J, '/members[%d]/mix/song/db' % J])
+    check('Copy mix from Yash into John: only John\'s sends and Song level change (%s)' % c[:4], ok)
     run('do mixertab undocopy', 'wait 300')
     check('...Undo copy puts them back', not changed(b, snap()))
 
@@ -246,8 +251,8 @@ try:
         ('sendPan',  dict(a='sendPan', owner=Y, id=johns[0], pan=-0.5), lambda: near(sendrow(Y, johns[0])['pan'], -0.5), ['/members[%d]/mix/sends[%d]/pan' % (Y, johns[0])]),
         ('sendMute', dict(a='sendMute', owner=Y, id=johns[0], on=True), lambda: sendrow(Y, johns[0])['mutedHere'], ['/members[%d]/mix/sends[%d]/mutedHere' % (Y, johns[0])]),
         ('sendMute off', dict(a='sendMute', owner=Y, id=johns[0], on=False), lambda: not sendrow(Y, johns[0])['mutedHere'], ['/members[%d]/mix/sends[%d]/mutedHere' % (Y, johns[0])]),
-        ('live (standby from the phone)', dict(a='live', owner=Y, id=-1), lambda: not rig(electric)['live'] and not rig(acoustic)['live'], ['/members[%d]/rig[' % Y]),
-        ('live (instrument)', dict(a='live', owner=Y, id=acoustic),  lambda: rig(acoustic)['live'] and not rig(electric)['live'], ['/members[%d]/rig[' % Y]),
+        ('live (standby from the phone)', dict(a='live', owner=Y, id=-1), lambda: not rig(electric)['live'] and not rig(acoustic)['live'], ['/members[%d]/rig[' % Y] + by_rule(Y)),
+        ('live (instrument)', dict(a='live', owner=Y, id=acoustic),  lambda: rig(acoustic)['live'] and not rig(electric)['live'], ['/members[%d]/rig[' % Y] + by_rule(Y)),
         ('renameMember', dict(a='renameMember', owner=Y, name='Yashu'), lambda: member(Y)['name'] == 'Yashu', ['/members[%d]/name' % Y]),
         ('input', dict(a='input', id=electric, ch=1),               lambda: rig(electric)['input'] >= 0, ['/members[%d]/rig[%d]/' % (Y, electric)]),
     ]

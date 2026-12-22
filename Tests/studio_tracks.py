@@ -22,9 +22,9 @@ def band_take(seconds=1.5):
 
 # A made-up band (Tests/fixtures/studio_tracks_band.xml), never the real one: a drummer on Superior Drummer 3 and a
 # guitarist on the built-in amp with an input, both as their plugins come (no settings). The drummer's plugin description
-# is this Mac's own, from the plugin list lr.fixture_band copies; without Superior Drummer installed the test says so.
+# is this Mac's own, from the tests' own plugin scan; without Superior Drummer installed the test says so.
 import os, re
-fixture_band(lr.REPO + '/Tests/fixtures/studio_tracks_band.xml')
+fixture_band(lr.REPO + '/Tests/fixtures/studio_tracks_band.xml', real_plugins=True)   # (the tests' own plugin scan; skipped, 77, without it)
 known = open(lr.DATA + '/plugins.xml', encoding='utf-8').read() if os.path.exists(lr.DATA + '/plugins.xml') else ''
 found = [m for m in re.findall(r'<PLUGIN [^>]*/>', known) if 'Superior Drummer' in m and 'isInstrument="1"' in m]
 found.sort(key=lambda m: 'format="VST3"' not in m)   # (the VST3 if there is one)
