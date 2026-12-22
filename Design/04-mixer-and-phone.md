@@ -678,6 +678,60 @@ Used by the mockups with an `mx-` or `ph-` prefix, built only from existing toke
 
 ---
 
+## Revision (2026-12-21): the parts of an imported song in a player's mix and on their phone
+
+Phase 1 of `docs/stem-split-plan.md` (step D1). The Studio's side is `05-studio.md` Revision U; the mock-up is `Design/mockups/studio-stem-split.html`, screens "7 Mason's mix" and "8 Phone". The Mixes tab of Part 1 now lives on each player's tab as their **Mix** page (`10-player-tabs.md` B7); the rules of 1.4 apply there unchanged, and this revision adds to its **Song** group (1.4.4). Nothing here is built.
+
+**The engine behind it** (the architect's design, binding): six **part channels**, Drums, Bass, Guitar, Keys, Vocals and Other, beside the Song channel, each with a level and a mute in every player's mix (no pan: a part is a finished stereo sound). Automatic: a part is off in a player's mix while one of their instruments in use is of that kind (kit: Drums, bass: Bass, guitar: Guitar, keys: Keys); **Vocals and Other never automatically**. A player's change lasts for this song. After **Mix them like other tracks** (Studio) there are no part channels: the song is one Song channel again, as today.
+
+### R1. A player's Mix page: the Song group (screen "7")
+
+When the open song has parts, the Song group holds seven strips: **Our takes**, then a thin divider, then one strip per part the song has (a part the song lacks is not drawn), in the order Drums, Bass, Guitar, Keys, Vocals, Other, under their own sub-head "⚗ Everlong" (the flask and the imported song's name). The group head stays **SONG**. Without parts the group is as today (one strip, Song, "playback").
+
+| Strip | What changes |
+|---|---|
+| **Our takes** | Today's Song strip (fader, no meter, no pan, no M), renamed while the song has parts: plate **Our takes**, second line **and tracks**. It carries everything the song plays except the parts. Tip: "**Our takes and tracks**: everything the song plays except Everlong's parts." |
+| **A part** (Drums ...) | A strip in the part's identity colour: no pan (the row is blank), **M** = muted in this mix, fader, meter (one per part: the engine's part meters), dB value, plate with the part's name and a second line: **auto** while nothing was changed, or **Reset** (a link) once it was |
+| **Off by the rule** | M lit blue, the state note **Off: Mason / plays drums** in mute blue (in place of "Muted in this mix"), meter dimmed as for any muted channel. Tip: "**Drums of Everlong**. Off in Mason's mix: Mason plays drums (automatic). Click M to hear Everlong's drums. Lasts for this song." |
+| **Changed** | Any fader move or M click on a part makes it "changed": the plate's second line becomes **Reset**. Tip on Reset: "Changed for this song. Reset: back to automatic (off while Mason plays drums)." |
+
+- The side column gains one grey line while parts exist: "Parts of Everlong: Mason's changes last for this song. A new song starts with Mason's drums off again."
+- **Copy mix from** copies part levels and mutes with the rest (from the Main mix: the parts go back to automatic). **Scenes** do not store them: they belong to the song.
+- During a take a player's mix stays live, parts included (a player's mix is not part of the take).
+
+### R2. The phone: My mix (screen "8", left)
+
+**The switch first.** While the song has parts, **one switch per part that is off for this player by the rule** sits right under More me, worded with the song's name: **Hear Everlong's drums** (off). On puts the part back in this player's headphones, for this song. 56 px rows. A player with no such part has no switch.
+
+Under the player's channel groups, a **Song** group when the song has parts (head "SONG"):
+1. **Our takes** row: second line "and tracks", fader (the Song channel, which a phone could not reach before).
+2. A thin divider and the sub-head "⚗ Everlong".
+3. **One row per part** the song has, as a channel row (62 px: name, second line, value, fader with its meter). Second line: **Off: you play drums · auto** in mute blue (value reads "off"), **auto**, or **set by you · Reset** (Reset a 44 px tap target). Tapping the name opens the row's **M** (mute in my mix), as channel rows do (2.2 screen 3); there is no pan row.
+
+Hear Everlong's drums and the Drums row's M are one value: either changes the other. Reset puts the part back to automatic.
+
+### R3. The phone: Song tab (screen "8", right)
+
+While a separation runs, waits or has failed, one read-only line above Record take, with the flask: "**Paused while you play** · Separating Everlong · 42 %", "Separating Everlong · 62 %", "Starts when the take ends", "Paused: Lee's mic is picking up sound." (after 2 minutes paused), "Separating stopped at 60 % · finish it on the Mac". Cancel, Carry on and the rest are on the Mac only (the plan's 6.4: import and separate are the Mac's). Under Record take: "Everyone is recorded at once. The backing song is not."
+
+### R4. Status
+
+| Control | Status |
+|---|---|
+| Part strips in a player's Mix page; auto / Reset; the Off note | Needs building: audio-engine (E1: part channels, the automatic rule, per-song storage of changes, part meters; architect's review R1), then studio-features / ux-designer (`MixerPanel` draws the strips from the channel list) |
+| Our takes · and tracks (the Song strip renamed while parts exist), the divider and "⚗ Everlong" | Needs building: with E1 (today the Song strip carries all playback) |
+| Phone Song group: switches, Song row, part rows, Reset | Needs building: companion-sync (C1: `mix.song`, `mix.backing`, `send` / `sendMute` for ids -2 and -10 to -15, a reset command), mobile-app (P1) |
+| Phone Song tab job line | Needs building: companion-sync (C1: `band.job`), mobile-app (P1) |
+| Mute in this mix, faders, meters, Copy mix from, the phone's channel rows | Built |
+
+**Correction pending (found in D2):** the Studio's playback is in the Main mix (`Source/Engine.cpp` about line 909), so "The song plays only in headphones, not the speakers" (`Source/MixerPanel.cpp:30`, `10-player-tabs.md` 185 and 379) is wrong; it is corrected with E1 / U1, not now.
+
+**Words**: in `docs/glossary.md`, "Import and separate" (proposed).
+
+**For the beginner-advocate**: is "Off: Mason / plays drums" on a lit M read as "automatic, and I can change it"? (D2 answered: "Our takes · and tracks", a divider, the parts under "⚗ Everlong"; applied above.)
+
+---
+
 ## Part 4. Open questions for the owner
 
 **From the 2026-12-07 revision (one home per setting): answered by the owner the same day.** 1: no M on Mixes strips; mute lives on the Stage marker. 2: strips cap at 160 px. 3: "Volume for everyone" is removed from the phone in stage 5 (`Assets/remote.html` untouched until then). 4: output and click in the Mixes toolbar, confirmed. Beginner-advocate fixes adopted: the tab opens on the Main mix (1.1 Ways in), "muted for everyone" is a link to the Stage (1.4), Hears the click is dimmed with "(click is off: K)" while the band click is off (1.3), and "No headphones chosen" replaces "Nowhere yet" everywhere. The questions as asked:

@@ -1080,3 +1080,248 @@ A read-only review of this revision and of every picture. What works, in its wor
 | 13 | The phone: someone alone reaches for it | **Not taken.** A phone belongs to a player (plan section 6): with nobody in the band no phone is paired, and with a band the phone's Record take is the band's, as decided. There is nothing true to say on the phone to that person |
 
 Its answer to T12 questions 1 and 2: yes to both, with point 3's limit on shared inputs. Question 3 came from its first point.
+
+---
+
+## Revision U (2026-12-21): import a song and separate its instruments, phase 1
+
+The owner, 2026-12-21: "In the studio, I want to be able to import a song and have it split into the individual stems so that they can be used as backing tracks", all of it in an "Experimental" section, and, on building, "In Live Room (build it)". This revision is step D1 of `docs/stem-split-plan.md`: the binding screens and words for **phase 1 only**: import, Separate instruments, the Parts folder, each player's parts in their mix and on their phone, the export tick box, the job's states and failures, the Experimental menu and flask. It follows the plan's sections 5 to 7 (binding: the architect's engine, appendix A, wins over the earlier draft in appendix B wherever they differ; the beginner-advocate's changes of section 7 are applied). **Tempo and bars, practice speed and key, drum charts and chords are later phases**: nothing here is drawn or worded for them, and the import sheet has no tempo tick. Nothing in this revision is built.
+
+Mock-up: `Design/mockups/studio-stem-split.html` (review bar: 14 screens, two window sizes; hover anything for its tip). It is Revision T's `studio-track-inputs.html` with its style copied unchanged (the player-tab tokens, `tokens-tabs.css`, which the S1 and T mock-ups use) and this revision's parts added. The player's Mix page and the phone are drawn as fragments; their spec is `04-mixer-and-phone.md`, Revision (2026-12-21).
+
+Status marks as in Revision 2: **Built**, **Backed** (the engine holds it; only the screen is new), **Needs building: who** (step names from `docs/stem-split-plan.md` section 9: M1 song model, H1/H2 the helper, E1 the part channels, J1/J2 import and separate in the app, C1/P1 the phone, G1 the pause rule).
+
+The made-up band in the mock-up: Mason (drums, sings harmonies), Yash (electric), John (bass), Lee (vocals), Ana (keys). "Everlong" stands for any imported file.
+
+### U1. Experimental: where it is and how it is marked (screen "5a")
+
+- **A menu in the menu bar, Experimental**, between Transport and Window (direction 1.2: the menu bar is the reference list). Phase 1 rows: **Separate instruments...** (on the selected audio clip; its grey right-hand word names it, "Everlong"), **Cancel separating** (greyed when nothing runs), then **Mix them like other tracks** or **Leave each player's part out again** (whichever applies to the selected Parts folder; the other is greyed). Disabled outside the Studio. No row is drawn for a later phase.
+- **A button in the Studio toolbar**: the flask with the word **EXPERIMENTAL**, left of Export; at 1240 px the flask alone, the word in the tip. A click drops the same menu under it. Tip: "**Experimental**. Separate a song's instruments, and what it made. Made by the computer: it may be wrong in places."
+- **The flask mark** (13 px, `--pt-text-3`, never coloured: nothing is wrong) on what separating made: the Parts folder's second line ("⚗ 12 PARTS"), the Song group head of a player's mix and the phone, the inspector of a part, the Separate sheet's title and the export row. Its tip everywhere: "**Experimental**. Made by the computer from the song. It may be wrong in places: check by ear." No banner, no dialog.
+- An **EXPERIMENTAL** outlined tag only in the Separate sheet's title (the status-word style of ALSO LEE'S).
+- No Settings page in phase 1: there is nothing to download or choose (U7).
+
+| Control | Status |
+|---|---|
+| Experimental menu bar menu, toolbar button, flask marks | Needs building: studio-features (J2; menu rows on `commandRows`) |
+
+### U2. Import (screens "empty", "1 Import sheet")
+
+**Two doors, one sheet.**
+- **File > Import audio...** (Shift Cmd I). The direction's "Import audio or MIDI..." stays "Import audio..." until MIDI import exists. The macOS chooser: WAV, AIFF, FLAC, OGG, MP3, M4A (AAC, ALAC). Then the import sheet.
+- **A file dropped anywhere on the Studio** (a lane, the empty song, the song tabs) opens the same sheet. While dragging, the Studio gets the selection outline and the help line reads "Drop to play along to Everlong.mp3". A song to play along to always goes on a track of its own at bar 1 (the architect's 3: where Record take starts), so the drop point does not matter. Placing a file at a point on a lane (a loop, a sample) is not this feature: Revision T's tip "A track for files: drag a song file onto it" still must not ship.
+- Import is not experimental: only separating is.
+
+**The import sheet** (drops from under the toolbar, as Export does):
+
+```
+ Import Everlong.mp3                         4:10 · 44.1 kHz · stereo
+ Put it in   ( ) This song  Tuesday jam
+             (•) New song   [Everlong       ]
+             [x] Separate instruments ⚗
+                 About 6 minutes, only while nobody plays · 1.6 GB
+ A song to play along to. Never in a take.            Cancel  [Import]
+```
+
+- **Put it in.** Default **New song** when the open song has a take or a clip, **This song** when it is empty. An empty song still carrying its automatic name is not asked about: the file goes there and the song takes the file's name. **New song** is named after the file (without its extension), editable. New: made at the device's rate. This song: one undo step, "Import Everlong".
+- **Separate instruments** ticked by default (all four of the owner's uses need it). Ticked, Import also starts the separation with every part (U3's defaults): no second sheet. Its line gives the time (from the speed last measured on this Mac; the first time "A few minutes"), that it runs only while nobody plays, and the disk space. Too long (over 20 minutes): greyed, "Separating takes songs up to 20 minutes." Not set up: U7.
+- The file is copied into the song's folder and converted to the song's rate; the user's own file is never changed and its path is not kept. Over 60 minutes: "**Can't import Everlong.wav**: Live Room takes songs up to 60 minutes."
+- Return imports, Escape cancels. Cancel leaves nothing behind.
+
+**Reading.** The helper reads and converts the file in the background (seconds). Meanwhile the new track's clip is drawn as an empty outline with "Reading Everlong.mp3..." in its name row; the message area says the same. When it is read, the help line says "**Everlong imported.** You can play along to it now." (and, with the tick, "It is separated while nobody plays.").
+
+**The empty song** (S1) gains one quiet line under click, count-in and tempo: "Play along to a song: **Import audio...** or drop it here" (a plain, unlit button: Record take stays the one big thing). Revision T's "nobody in the band" screen gets the same line under its cards. Tip: "**Import audio**. A song to play along to. It can be separated into its instruments, so each player can leave their own part out. Shift Cmd I".
+
+**The imported track** (screen "3a" shows it). Name: the file's name, **EVERLONG**. Icon: a note. Mini chain begins **ORIGINAL** where a player's says WET. No R (it records nothing): rows that cannot record give R's space to their name; M and S stay in their columns. It plays through the Song master like any track, so before separating every player hears it at their Song level. Its level starts lower than 0 dB, the same on every part later (the helper measures its loudness; "Turned down 7.5 dB to sit with the band" in the inspector and in the level's tip). Tip: "**Everlong**. The imported song. A song to play along to: never in a take." The clip's name row reads "Everlong ORIGINAL".
+
+**Moving it.** The song and its parts move, trim and split together (one edit group). If M1 ships before the group, the clips are not draggable, with the tip "**Everlong** stays at bar 1 with its parts" (no "not built yet" words on screen).
+
+| Control | Status |
+|---|---|
+| File > Import audio..., chooser, drop on the Studio, the sheet | Needs building: studio-features (J1), the helper's decode and convert (audio-engine, H1) |
+| The empty song's line | Needs building: studio-features (J1) |
+| The imported track, ORIGINAL, starting level | Needs building: studio-features (M1: `IMPORT`, `backing`) |
+| Moving the song and its parts together | Needs building: studio-features (M1) |
+| Track, folder, mute, undo | Built |
+
+### U3. Separate instruments (screen "2 Separate sheet")
+
+**Where the command is.** The clip's right-click menu, after Split at, with the flask: **Separate instruments...** (audio clips only); the Experimental menu and toolbar button (on the selected audio clip; with none, greyed: "Select an audio clip first: the song you imported"); the import sheet's tick. "Split" is not used: it is the Split tool's word.
+
+**The sheet:**
+
+```
+ ⚗ SEPARATE INSTRUMENTS  [EXPERIMENTAL]                Everlong · 4:10
+ [x] Vocals
+     [x] Lead and backing apart
+ [x] Drums                                              OFF FOR MASON
+     [x] Each drum on its own track
+ [x] Bass                                               OFF FOR JOHN
+ [x] Guitar                                             OFF FOR YASH
+ [x] Keys                                               OFF FOR ANA
+ [x] Other · what is left           (always made; drawn ticked and grey)
+ Unticked parts stay in Other. Guitar and keys bleed into each other; hi-hats are the weakest.
+ About 6 minutes, only while nobody plays · 1.6 GB               Cancel  [Separate]
+```
+
+- Every part ticked. No quality question (the owner chose best quality).
+- **OFF FOR MASON** at the right: whose headphones will leave it out automatically (U5). Shown only with a band. Vocals carry no name: they are never left out by themselves (tip: "Vocals: never left out by themselves. A singer turns them off on their phone").
+- **Unticked parts stay in Other**, so the tracks always add up to the song.
+- **Each drum on its own track**: Kick, Snare, Toms, Hi-hat, Ride, Crash and Drum room (tip: "The room sound around the kit"), in a Drums folder. Unticked: one Drums track. **Lead and backing apart**: two tracks, Lead vocals and Backing vocals. Both are one "Drums" and one "Vocals" in every mix.
+- **Guitar**: its tip "One track for every guitar of the record."
+- On a band take of our own (allowed, plan 10): the names column is empty and one line says "A band take: nobody's part is left out automatically."
+- Return separates, Escape cancels.
+
+### U4. While it separates (screens "3a", "3b", "3c")
+
+The job has two homes, both drawn from state the app reads from the helper (`studio::MediaJobs`):
+
+1. **On the Original's clip**: a 3 px bar along its foot and a dark label over its left end: flask, the state, and the action.
+2. **In the footer's message area** (right of the help line, where messages live), from any song and tab: flask, the state, a small bar, **Cancel**. A click on the words goes to the clip.
+
+| State (helper) | On the clip and in the message area | Help line |
+|---|---|---|
+| running | "Separating 62 % · 2 min left · **Cancel**" | "**Everlong** The imported song. You can play, edit and switch songs while it separates." |
+| paused: someone played (an instrument above a playing threshold, not any signal: hum and hiss do not count) or the song played in the last 20 s, or an export runs | "Paused while you play · 42 % · carries on when you stop · **Cancel**" (bar drawn dimmer). Paused for 2 minutes with nobody pressing anything, it names the cause: "Paused: Lee's mic is picking up sound." (the player and instrument whose level holds it) | "**Paused while you play** So nothing disturbs the band's sound. It carries on 20 seconds after the last sound." |
+| held: a take is counting in or recording | "Paused for the take · 42 %" | |
+| queued: asked for during a take | "Starts when the take ends · **Cancel**" | |
+| queued behind another job | "Waiting: Song 2 first · **Cancel**" | |
+| paused for memory | "Paused: this Mac is short of memory · **Cancel**" | |
+
+- **Never in the shell's top bar** (direction 1.3). Never a dialog.
+- Everything keeps working: playing, recording, editing, other songs. The Original can be played and muted while it runs; it cannot be deleted ("Wait until it is separated, or cancel it").
+- **One job at a time** for the whole app.
+- **Cancel**: "Separation cancelled. Nothing was changed." The Original stays.
+- **Undo of the import** while it runs cancels it, with the same message.
+- **Another song open when it finishes**: "Everlong is separated. Its parts are added when you open Tuesday jam." They are laid when that song is next opened.
+- **Quit or crash midway** (screen "6"): nothing is asked at quit (nothing is lost). The next time the song is open, the Original's clip label reads "Separating stopped at 60 %. **Carry on** · **Start again** · **Remove**". It never starts by itself. Carry on starts at the first unfinished step; Start again from the beginning; Remove throws away what was made and keeps the Original. The same three words are in the inspector of the Original.
+
+| Control | Status |
+|---|---|
+| The sheet, its ticks, names, time and space lines | Needs building: studio-features (J2); time from a measured speed: audio-engine (H2) |
+| The job: pause, hold, queue, cancel, carry on | Needs building: audio-engine (H1, H2), studio-features (J2) |
+| The pause rule: a playing threshold, not any signal; after 2 minutes, "Paused: Lee's mic is picking up sound." | Needs building: G1 (audio-engine; the threshold and which instrument holds it, from the send meters the engine already has) |
+| Clip label and bar, message area | Needs building: studio-features (J2) |
+
+### U5. Done: the Parts folder (screens "4", "5b")
+
+Laid in one undo step, "Separate Everlong", when the helper finishes:
+
+```
+ ([hp] = a small headphones mark)
+ ▾ PARTS OF EVERLONG          ⚗ 12 PARTS                    M S
+     LEAD VOCALS              PART → + → [hp]                  M S
+     BACKING VOCALS           PART → + → [hp]                  M S
+   ▸ DRUMS                    PART → + → [hp]  [hp] OFF FOR MASON   M S
+     BASS                     PART → + → [hp]  [hp] OFF FOR JOHN    M S
+     GUITAR                   PART → + → [hp]  [hp] OFF FOR YASH    M S
+     KEYS                     PART → + → [hp]  [hp] OFF FOR ANA     M S
+     OTHER                    PART → + → [hp]                  M S
+   EVERLONG                   ORIGINAL (muted, M lit blue)  M S
+```
+
+- **The folder** is named **Parts of Everlong**, open by default; the Drums folder inside it closed (a beginner sees eight rows). Its second line: flask and "12 PARTS". At 1240 px its name is cut like any name, whole in the tip.
+- **The tracks** keep their instrument's identity colour and icon (Settings > Appearance). Their mini chain begins **PART** and ends at a headphones mark, not the Song master: "**Drums**. A part of Everlong. Each player can leave it out of their own headphones." (That it skips the Song master is said in the inspector only.) Their effects work as on any track. In the Song mixer their strip's output reads "Mixes" and is not a menu (kept, not used, greyed with that reason); their sends likewise.
+- **OFF FOR MASON** (grey status word after the chain, where ALSO LEE'S stands, led by a small headphones mark, [hp] above: it is about headphones, not the track): who does not hear this part now, automatic or set by hand. Two: **OFF FOR YASH, MIKE**. Three or more: **OFF FOR 3 PLAYERS** (names in the tip). The kit pieces carry none: their Drums folder does. Tip: "**Off in Mason's headphones**: Mason plays the drums. Mason turns them back on with their phone, or on Mason's Mix page."
+- **The Original**, below the folder, **muted** (M lit blue), its clip grey. Tip: "**Everlong**. The original, muted: its parts play instead. Unmute it to compare (mute the folder then)."
+- **M and S** in the Studio are everyone's, as always.
+- **Message**: "**Everlong is separated: 12 parts.** Each player's own part is off in their headphones." (Without a band: "Everlong is separated: 12 parts.")
+- **Undo** removes the folder and unmutes the Original; the files stay, so Redo works.
+- **Inspector of a part** (screen "4"): plate with the flask, "Part of Everlong · 7 tracks" (Drums); the flask sentence; **In headphones**: "Off for Mason · auto" (or "· set by Mason"), "Everyone else hears it", "Each player can change it for this song, on their phone or their Mix page."; **In the song**: level, "Plays to: Main mix and each player's mix, past the Song master", "Takes: never in one", "Export: included" (or "left out"); and the way to change it: "right-click Parts of Everlong, **Mix them like other tracks**."
+
+**Mix them like other tracks** (the folder's right-click menu with the flask, and the Experimental menu): one undo step. The parts play through buses and the Song master like any track, every player hears them in their Song level, and nobody's part is left out any more. The OFF FOR words go, the chains begin as ordinary file tracks, the folder's second line reads "⚗ MIXED LIKE OTHER TRACKS". For mixing, remixing, sampling. **Leave each player's part out again** puts them back. Help: "**Mix them like other tracks** Through buses and the Song master, heard by everyone. Nobody's part is left out. One undo step."
+
+| Control | Status |
+|---|---|
+| Parts folder, tracks, colours, Drums sub-folder, Original muted, one undo | Needs building: studio-features (M1, J2; folders, mute and undo: Built) |
+| PART chain, output "Mixes" | Needs building: studio-features (M1), audio-engine (E1: `TrackPlan::part`) |
+| OFF FOR words, inspector's In headphones | Needs building: studio-features, after audio-engine's E1 (the automatic rule and each mix's sends) |
+| Mix them like other tracks / Leave each player's part out again | Needs building: studio-features (M1) |
+
+### U6. Who hears what (the rule the words above report)
+
+From the plan's section 5.8 and section 7 (binding):
+- Six **part channels** reach every player's mix: **Drums, Bass, Guitar, Keys, Vocals, Other**. Lead and backing vocals are one Vocals; the kit pieces are one Drums.
+- **Automatic**: a part is **off** in a player's mix while one of their instruments in use (not on standby) is of that kind: a kit leaves out Drums, a bass Bass, a guitar Guitar, keys Keys. **Vocals and Other are never off by themselves** (Mason sings to the record's vocals). It follows the instrument: John making their guitar live brings Bass back and leaves Guitar out.
+- **A player's own change** (on their phone or their Mix page) lasts **for this song**. A new song starts automatic again.
+- Two guitarists: Guitar is off for both; each hears the other live (the tip of Guitar says "One track for every guitar of the record").
+- **Takes never hold the backing song** (Built: takes are tapped before any mix). **The room** hears it through the Main mix. On the Main mix page, nothing new is drawn.
+- **The old recorder** (Mix.wav, still on a menu) records the Main mix, backing song included: its menu row gains "· includes the backing song". Needs building: studio-features.
+
+### U7. Failures (screen "10" shows the first)
+
+One sentence and a next step each; said where the action was; the song is left as it was.
+
+| When | Words | Then |
+|---|---|---|
+| Separating not set up on this Mac (no separation files) | In the import sheet, in place of the tick, orange dot: "Separating isn't set up on this Mac. Ask whoever installed Live Room." The button reads **Import without separating**. From the clip menu or Experimental menu the command is greyed with the same sentence as its tip | No download button: the app cannot fetch the files (plan section 7) |
+| A separation file is damaged | "**A separation file is damaged.** Ask whoever installed Live Room to replace it." | Separate greyed with that tip |
+| Not enough disk, before starting | In the sheet, over the button, orange dot: "Needs about 1.6 GB free; there is 0.9 GB. Untick some parts or free up space." Separate greyed | Fewer ticks (Each drum on its own track first) lower the figure |
+| The disk fills during the job | "**Separation stopped**: the disk is full. Nothing was changed." | What was made is removed |
+| Not enough memory | "**Separation stopped**: not enough memory. Close other programs, then **Try again**." | |
+| A file Live Room can't read | "**Can't open Song.xyz**: not a sound file Live Room can read. WAV, AIFF, FLAC, MP3 or M4A work." | Nothing added |
+| A protected file | "**Can't open Song.m4p**: it is copy-protected." | Nothing added |
+| Too long | "**Can't import Everlong.wav**: Live Room takes songs up to 60 minutes." / separating: up to 20 | |
+| The helper stopped (crashed) | "**Separating stopped** at 60 %. **Carry on** · **Start again** · **Remove**" (as after a quit) | |
+| Cancelled | "Separation cancelled. Nothing was changed." | |
+
+### U8. Export (screen "9")
+
+The export sheet (`06-studio-lower.md` 6.1) gains one row when the song has a backing song, under Range:
+
+```
+ Backing song   [x] Include the backing song   Everlong · 12 parts ⚗
+                    Parts of someone else's recording: for your own use.
+```
+
+Ticked by default (the owner). Unticked: the mix is made without any track from the import (also after Mix them like other tracks), and **A file for each track** writes none for them. A muted part is never exported, as any muted track. Needs building: studio-features (M1).
+
+### U9. Words (hover help, new)
+
+| Under the pointer | Help line |
+|---|---|
+| Import audio (empty song) | **Import audio**. A song to play along to. It can be separated into its instruments, so each player can leave their own part out. Shift Cmd I |
+| Put it in | **This song**: on a track of its own at bar 1. **New song**: a song named after the file |
+| Separate instruments (tick, menu) | **Separate instruments**. A track for each instrument of Everlong. Each player's own part is left out of their headphones |
+| OFF FOR MASON (sheet) | Left out of Mason's headphones automatically: Mason plays the drums |
+| Experimental (toolbar) | **Experimental**. Separate a song's instruments, and what it made. Made by the computer: it may be wrong in places |
+| The flask | **Experimental**. Made by the computer from the song. It may be wrong in places: check by ear |
+| ORIGINAL | **Everlong**. The imported song, as it was. A song to play along to: never in a take |
+| PART | **Drums**. A part of Everlong. Each player can leave it out of their own headphones |
+| Paused while you play | **Paused while you play** So nothing disturbs the band's sound. It carries on 20 seconds after the last sound |
+| Starts when the take ends | **Starts when the take ends** Nothing runs during a take |
+| Carry on / Start again / Remove | **Carry on**: from the last finished step. **Start again**: from the beginning. **Remove**: throws away what was made; the original stays |
+| Mix them like other tracks | as U5 |
+| Include the backing song | **Include the backing song**. The parts of Everlong play in the exported mix. Untick for the band alone |
+
+### U10. Glossary
+
+Proposed rows added to `docs/glossary.md` (section "Import and separate", marked proposed until built): Import audio..., Put it in (This song, New song), backing song, Separate instruments..., Experimental (menu, button, flask, tag), Parts of *song*, part, the part names, ORIGINAL, PART, OFF FOR *NAME*, auto / set by *name* / Reset, Hear Everlong's drums, Mix them like other tracks / Leave each player's part out again, the job's states, Separating stopped at 60 %. Carry on · Start again · Remove, Separating isn't set up on this Mac / Import without separating, Include the backing song. Not used on screen: stem (except where Export already says "stems"), split (the Split tool's), AI, demix, Beta, Labs.
+
+### U11. For the beginner-advocate (D2)
+
+1. The import sheet starts a separation with no second sheet: is the tick's line ("About 6 minutes, only while nobody plays · 1.6 GB") enough warning?
+2. "Paused while you play" standing still at 42 % during a rehearsal: read as working, not broken?
+3. PART at the head of the chain and the headphones mark at its end: read without the tip?
+4. "Our takes · and tracks" beside the six parts under "⚗ Everlong" in a player's mix (04 revision): clear which is which?
+5. Is OFF FOR MASON on the Studio header understood by someone at the Mac who is not Mason?
+
+### U12. Open questions for the owner
+
+1. **The empty, unnamed song takes the file without asking** (and the song takes the file's name). Recommended: yes.
+2. **The old recorder's Mix.wav**: keep it and say on its menu row that it includes the backing song (recommended), or retire it.
+3. ~~**Not set up**~~ Answered by the beginner-advocate's review (D2): "Separating isn't set up on this Mac. Ask whoever installed Live Room."
+
+### U13. The beginner-advocate's review (D2, 2026-12-21), applied
+
+All seven required changes and the nice-to-haves are in the text above, in `04-mixer-and-phone.md` R1 to R4, the glossary and the mock-up:
+1. The Studio's own strip beside the parts is **Our takes** · "and tracks" (Mix page and phone), then a thin divider, then the six parts under "⚗ Everlong".
+2. **Hear Everlong's drums** (the song's name, not "the original"), on the phone and in the Mix page's tip.
+3. Not set up and damaged files say who can fix them: "Ask whoever installed Live Room."
+4. Disk: "Needs about 1.6 GB free; there is 0.9 GB. Untick some parts or free up space."
+5. The import tick's line "About 6 minutes, only while nobody plays · 1.6 GB"; after import "You can play along to it now."
+6. The pause listens for playing above a threshold; after 2 minutes paused it names the cause (U4). Needs building: G1.
+7. A headphones mark leads OFF FOR MASON.
+Nice-to-haves: the phone's Hear Everlong's drums switch sits right under More me while the song has parts; the phone's Song tab says "Separating stopped at 60 % · finish it on the Mac"; Drum room's tip "The room sound around the kit"; "past the Song master" only in the inspector, never a first-seen help line.
+
+**Found on the way, to be corrected by E1 / U1 (not changed now):** the Studio's playback **is** in the Main mix (`Source/Engine.cpp` about line 909: `studioMix` out 0-1 into `master` in 0-1), so the room's speakers play the song. The existing sentence "The song plays only in headphones, not the speakers" (`Source/MixerPanel.cpp:30`, `Design/10-player-tabs.md` lines 185 and 379, and its glossary row) is wrong and must change when the parts are built. U6's "The room hears it through the Main mix" is the true statement.

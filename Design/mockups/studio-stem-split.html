@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Live Room: import a song and separate its instruments (Design/05-studio.md, Revision U)</title>
+<link rel="stylesheet" href="tokens-tabs.css">
+<style>
+/* Base: the Revision S1 / T mock-up (studio-track-inputs.html), copied unchanged */
+*{box-sizing:border-box}
+body{margin:0;background:#050505;font:400 var(--pt-fs-body)/1.3 var(--pt-font);color:var(--pt-text-2);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+svg{display:block}
+.ic{fill:none;stroke:currentColor;stroke-width:var(--pt-icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+#review{font:12px -apple-system,sans-serif;color:#aaa;padding:8px 12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:#101010;border-bottom:1px solid #222}
+#review b{color:#ddd} #review label{display:flex;gap:4px;align-items:center} #review select{background:#222;color:#ddd;border:1px solid #333}
+.bare #review{display:none} .bare{background:var(--pt-bg-2)}
+
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--pt-bg-2)}
+.lbl{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1)}
+.cap{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3)}
+.warnc{color:var(--pt-warn)} .okc{color:var(--pt-ok)} .recc{color:var(--pt-rec)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dot.ok{background:var(--pt-ok);box-shadow:0 0 6px rgba(63,210,107,.6)} .dot.warn{background:var(--pt-warn)} .dot.rec{background:var(--pt-rec)}
+.vsep{width:1px;height:22px;background:var(--pt-line-2);flex:none}
+
+/* top bar: the shell, with the Studio's transport in the middle */
+.top{height:var(--pt-top-h);flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:16px;align-items:center;padding:0 16px}
+.top .l,.top .r{display:flex;align-items:center;gap:14px;min-width:0} .top .r{justify-content:flex-end}
+.mark{font-size:13px;font-weight:800;letter-spacing:.24em;color:var(--pt-text-1);margin-right:6px;white-space:nowrap}
+.pill{display:flex;background:var(--pt-bg-4);border-radius:16px;padding:3px}
+.pill span{padding:5px 14px;border-radius:13px;font-size:var(--pt-fs-label);font-weight:600;letter-spacing:.08em;color:var(--pt-text-3)}
+.pill span.on{background:var(--pt-bg-5);color:var(--pt-text-1)}
+.tp{display:flex;align-items:center;gap:6px}
+.tb{width:34px;height:34px;border-radius:var(--pt-r-ctl);display:flex;align-items:center;justify-content:center;color:var(--pt-text-1)}
+.tb:hover{background:var(--pt-bg-4)}
+.tb.lit{background:var(--pt-bg-5)}
+.tb.off{color:var(--pt-text-off)}
+.recbtn{height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);font-size:var(--pt-fs-label);font-weight:700;letter-spacing:.08em;color:var(--pt-text-1);white-space:nowrap;text-transform:uppercase}
+.recbtn .dot{width:10px;height:10px;background:var(--pt-rec)}
+.recbtn small{font-weight:600;color:var(--pt-text-3);letter-spacing:.06em}
+.lcd{display:flex;align-items:center;background:var(--pt-bg-0);border-radius:var(--pt-r-ctl);height:36px;padding:0 4px}
+.lcd span{padding:0 10px;font:500 17px var(--pt-mono);color:var(--pt-text-1);white-space:nowrap}
+.lcd span+span{border-left:1px solid var(--pt-line-2)}
+.lcd small{font:600 10px var(--pt-font);letter-spacing:.06em;color:var(--pt-text-3);margin-left:4px}
+.sign{display:flex;align-items:center;gap:6px;color:var(--pt-warn);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;white-space:nowrap}
+.omaster{display:flex;align-items:center;gap:8px}
+.hm{width:90px;display:flex;flex-direction:column;gap:2px}
+.hm i{height:3px;background:var(--pt-meter-well);border-radius:1px;position:relative;overflow:hidden}
+.hm i b{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.oval{font-weight:600;color:var(--pt-text-1);font-size:13px;white-space:nowrap}
+
+/* toolbar */
+.tool{height:44px;flex:none;display:flex;align-items:center;gap:6px;padding:0 12px;border-top:1px solid var(--pt-line);border-bottom:1px solid var(--pt-line);background:var(--pt-bg-1)}
+.tool .tb{width:30px;height:30px}
+.songs{display:flex;align-items:center;gap:4px;margin-right:6px}
+.stab{height:30px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--pt-r-ctl);font-size:13px;font-weight:600;color:var(--pt-text-3);white-space:nowrap}
+.stab.on{background:var(--pt-bg-4);color:var(--pt-text-1)}
+.fld{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--pt-bg-4);border-radius:var(--pt-r-ctl);color:var(--pt-text-1);font-size:12px;font-weight:600;white-space:nowrap}
+.fld .ic{color:var(--pt-text-3)}
+.grow{flex:1}
+.btn{height:30px;display:inline-flex;align-items:center;gap:8px;padding:0 12px;border:1.5px solid var(--pt-line-2);border-radius:var(--pt-r-ctl);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+
+/* the main area */
+.main{flex:1;min-height:0;display:flex;flex-direction:column}
+.arr{flex:1;min-height:0;display:grid;grid-template-columns:var(--hw) 1fr;grid-template-rows:52px 1fr auto}
+.hcorner{border-right:1px solid var(--pt-line);border-bottom:1px solid var(--pt-line);display:flex;align-items:center;gap:4px;padding:0 8px 0 12px}
+.hcorner .tb{width:28px;height:28px}
+.addtr{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px 0 6px;border-radius:var(--pt-r-ctl);background:var(--pt-bg-4);color:var(--pt-text-1);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.ruler{position:relative;border-bottom:1px solid var(--pt-line);overflow:hidden;background:var(--pt-bg-2)}
+.ruler .bar{position:absolute;top:8px;font-size:12px;font-weight:600;color:var(--pt-text-1);padding-left:4px;border-left:1px solid var(--pt-tick);height:16px;line-height:14px}
+.ruler .sec{position:absolute;top:24px;font-size:10px;color:var(--pt-text-3);padding-left:4px}
+.ruler .loop{position:absolute;top:0;height:5px;background:rgba(255,255,255,.55);border-radius:0 0 2px 2px}
+.ruler .mk{position:absolute;top:36px;height:16px;display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.ruler .mk:before{content:"";width:0;height:0;border-left:7px solid var(--pt-text-1);border-top:5px solid transparent;border-bottom:5px solid transparent}
+.ruler .mrow{position:absolute;left:0;right:0;top:36px;height:16px;background:rgba(255,255,255,.025);border-top:1px solid var(--pt-line)}
+.ph{position:absolute;top:0;bottom:0;width:1px;background:var(--pt-text-1);z-index:3}
+.ph.cap:before{content:"";position:absolute;top:0;left:-5px;border-top:7px solid var(--pt-text-1);border-left:5.5px solid transparent;border-right:5.5px solid transparent}
+
+.heads{border-right:1px solid var(--pt-line);overflow:hidden}
+.lanes{position:relative;overflow:hidden}
+.th{position:relative;height:var(--th);border-bottom:1px solid var(--pt-line);display:grid;grid-template-columns:3px 34px 1fr auto 8px;align-items:center;column-gap:0;padding-right:6px}
+.th.sel{background:var(--pt-bg-3)}
+.th .stripe{align-self:stretch;background:var(--id)}
+.th .ti{width:26px;height:26px;margin-left:6px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id)}
+.th .nm{min-width:0;padding-left:6px;display:flex;flex-direction:column;gap:4px;align-self:start;margin-top:8px}
+.th .nm b{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap;overflow:hidden}
+.th .nm b small{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--pt-text-3)}
+.th .st{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--pt-warn);display:flex;align-items:center;gap:4px}
+.tg{display:flex;gap:3px;align-self:start;margin-top:7px}
+.tgb{width:24px;height:22px;border-radius:5px;background:var(--pt-bg-4);display:flex;align-items:center;justify-content:center;color:var(--pt-text-3);font-size:11px;font-weight:800}
+.tgb.rec{color:var(--pt-text-3)} .tgb.rec i{width:10px;height:10px;border-radius:50%;background:#5a5a5a;display:block}
+.tgb.rec.on{background:var(--pt-rec);color:#fff} .tgb.rec.on i{background:#fff;border-color:#fff}
+.tgb.mu.on{background:var(--pt-mute);color:#fff} .tgb.so.on{background:#f2c94c;color:#111}
+.tgb.blank{background:none}
+.th .vm2{align-self:stretch;margin:8px 0 8px 4px;display:flex;gap:1px}
+.th .vm2 i{width:3px;background:var(--pt-meter-well);border-radius:1px;position:relative;overflow:hidden}
+.th .vm2 i b{position:absolute;left:0;right:0;bottom:0;background:var(--pt-meter)}
+.th .lvl{position:absolute;left:43px;right:22px;bottom:4px;height:2px;background:var(--pt-line-2);border-radius:1px}
+.th .lvl b{position:absolute;left:0;top:0;bottom:0;background:#6a6a6a;border-radius:1px}
+.th .lvl i{position:absolute;top:-4px;width:6px;height:10px;margin-left:-3px;border-radius:2px;background:var(--pt-fader-cap)}
+.th .lvv{position:absolute;right:52px;bottom:2px;font-size:10px;font-weight:600;color:var(--pt-text-1)}
+.th .xtra{position:absolute;right:10px;top:31px;display:flex;gap:2px;color:var(--pt-text-2)}
+.th .xtra span{height:16px;display:flex;align-items:center;gap:3px;padding:0 4px;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.04em}
+.th .xtra span:hover{background:var(--pt-bg-5)}
+
+/* the mini chain */
+.mc{display:flex;align-items:center;height:16px;color:var(--pt-text-3)}
+.mc .src{font-size:9px;font-weight:700;letter-spacing:.08em;color:var(--pt-text-3)}
+.mc .ln{width:10px;height:1px;background:var(--pt-line-2);flex:none}
+.mc .fx{height:16px;display:flex;align-items:center;gap:1px;padding:0 3px;border-radius:3px;background:var(--pt-bg-4);color:var(--pt-text-1)}
+.mc .fx.none{background:none;border:1px dashed var(--pt-line-2);color:var(--pt-text-3);width:16px;justify-content:center;padding:0}
+.mc .snd{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--pt-text-2);flex:none}
+.mc .out{font-size:9px;font-weight:700;letter-spacing:.06em;color:var(--pt-text-2);display:flex;align-items:center;gap:2px}
+.mc .arrowh{width:0;height:0;border-left:4px solid var(--pt-line-2);border-top:3px solid transparent;border-bottom:3px solid transparent;flex:none}
+
+.lane{position:relative;height:var(--th);border-bottom:1px solid var(--pt-line)}
+.lane.hatch,.mlane{background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(255,255,255,.025) 6px 7px)}
+.grid{position:absolute;inset:0;pointer-events:none}
+.grid i{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.045)}
+.grid i.b{background:rgba(255,255,255,.09)}
+.loopt{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.03);pointer-events:none}
+.clip{position:absolute;top:3px;bottom:3px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--id) 18%,#151515);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--id) 45%,transparent)}
+.clip.sel{box-shadow:inset 0 0 0 1.5px var(--pt-text-1);background:color-mix(in srgb,var(--id) 26%,#151515)}
+.clip .ch{position:absolute;left:0;right:0;top:0;height:14px;background:color-mix(in srgb,var(--id) 55%,#151515);font-size:10px;font-weight:600;color:#fff;padding:0 6px;line-height:14px;white-space:nowrap;overflow:hidden}
+.clip .ch small{color:rgba(255,255,255,.6);font-weight:500;margin-left:6px}
+.clip svg.wf{position:absolute;left:0;right:0;top:14px;bottom:0;width:100%;height:calc(100% - 14px)}
+.mrowh{position:relative;height:var(--mh);border-top:1px solid var(--pt-line-2)}
+.mrowh .th{height:var(--mh)}
+.hscroll{height:10px;background:var(--pt-bg-1);position:relative}
+.hscroll i{position:absolute;left:4%;width:62%;top:2px;bottom:2px;border-radius:3px;background:var(--pt-bg-5)}
+
+/* lower zone */
+.lz{flex:none;display:flex;flex-direction:column;border-top:1px solid var(--pt-line-2);background:var(--pt-bg-2)}
+.lzbar{height:34px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;background:var(--pt-bg-1)}
+.lzt{height:34px;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-text-3);position:relative;white-space:nowrap}
+.lzt kbd{font:600 10px var(--pt-font);color:var(--pt-text-off)}
+.lzt.on{color:var(--pt-text-1)} .lzt.on:after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;background:var(--pt-text-1)}
+.lzbar .what{display:flex;align-items:center;gap:8px;margin-left:14px;font-size:12px;color:var(--pt-text-3);white-space:nowrap}
+.lzbar .what i{width:3px;height:14px;background:var(--id);border-radius:1px}
+.lzbar .what b{color:var(--pt-text-1);font-weight:600}
+.lzbody{flex:1;min-height:0;position:relative}
+
+/* song mixer */
+.mix{position:absolute;inset:0;display:grid;padding:10px 12px 10px;gap:8px}
+.mtracks{display:contents}
+.mright{display:contents}.mdiv{width:1px;background:var(--pt-line-2)}
+.ms{min-width:0;background:var(--pt-bg-3);border-radius:var(--pt-r-card);position:relative;display:flex;flex-direction:column;overflow:hidden}
+.ms.fixed{flex:0 0 var(--bw)}
+.ms.sel{box-shadow:inset 0 0 0 1.5px var(--pt-text-1)}
+.ms:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--id)}
+.ms .mh{display:flex;align-items:center;gap:8px;padding:10px 10px 0}
+.ms .mh .ti{width:26px;height:26px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none}
+.ms .mh b{font-size:12.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.ms .mh small{font-size:11px;color:var(--pt-text-3);white-space:nowrap;display:block}
+.ms .chain{display:flex;align-items:center;height:34px;margin:8px 10px 0;padding:0 6px;border-radius:6px;background:var(--pt-bg-2);color:var(--pt-text-2)}
+.ms .chain .ln{flex:1;min-width:4px;height:1px;background:var(--pt-line-2)}
+.ms .chain .src{font-size:9.5px;font-weight:700;letter-spacing:.08em;color:var(--pt-text-3)}
+.ms .chain .fb{width:24px;height:24px;border-radius:5px;background:var(--pt-bg-4);display:flex;align-items:center;justify-content:center;color:var(--pt-text-1);flex:none;margin:0 1px}
+.ms .chain .fb.offx{color:var(--pt-text-off)}
+.ms .chain .fb.add{background:none;border:1px dashed var(--pt-line-2);color:var(--pt-text-3)}
+.ms .chain .more{font-size:10px;font-weight:700;color:var(--pt-text-2);margin:0 2px}
+.ms .chain .out{display:flex;align-items:center;color:var(--pt-text-2);flex:none}
+.ms .chain .arrowh{width:0;height:0;border-left:5px solid var(--pt-line-2);border-top:4px solid transparent;border-bottom:4px solid transparent;flex:none}
+.sendk{flex:none;margin:0 1px}
+.ms .bd{flex:1;min-height:0;display:flex;gap:6px;padding:10px 10px 8px}
+.ms .fcol{flex:1;display:flex;flex-direction:column;align-items:center;min-width:0}
+.ms .fz{flex:1;min-height:0;display:flex;gap:6px;justify-content:center}
+.ms .rcol{width:56px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px}
+.ms .pan{display:flex;flex-direction:column;align-items:center;gap:1px}
+.ms .pan span{font-size:10px;font-weight:600;color:var(--pt-text-3)}
+.ms .ms2{display:flex;flex-direction:column;gap:5px}
+.ms .ms2 .tgb{width:34px;height:26px;font-size:12px}
+.ms .db{font-size:16px;font-weight:600;color:var(--pt-text-1);margin-top:4px}
+.ms .db small{font-size:10px;color:var(--pt-text-3);margin-left:2px}
+.scale{position:relative;width:20px;font-size:9.5px;font-weight:600;color:var(--pt-text-3);text-align:right}
+.scale span{position:absolute;right:0;transform:translateY(50%)}
+.slot{position:relative;width:8px;border-radius:4px;background:var(--pt-fader-slot);box-shadow:inset 0 0 0 1px #000}
+.slot .fill{position:absolute;left:2px;right:2px;bottom:0;border-radius:2px;background:#5a5a5a}
+.slot .kap{position:absolute;left:50%;width:30px;height:16px;margin-left:-15px;transform:translateY(50%);border-radius:4px;background:var(--pt-fader-cap);box-shadow:0 0 6px rgba(255,255,255,.25),0 2px 4px rgba(0,0,0,.6)}
+.slot .kap:after{content:"";position:absolute;left:6px;right:6px;top:calc(50% - 1px);height:2px;background:#9a9a9a}
+.slot.zero:before{content:"";position:absolute;left:-7px;right:-7px;bottom:var(--z);height:1px;background:var(--pt-tick)}
+.mtr{display:flex;gap:2px}
+.vm{position:relative;width:6px;border-radius:2px;background:var(--pt-meter-well);overflow:hidden}
+.vm i{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,var(--pt-meter) 0 82%,var(--pt-meter-hot) 82% 95%,var(--pt-meter-clip) 95%);background-size:100% var(--full);background-position:bottom}
+.vm .pk{position:absolute;left:0;right:0;height:1px;background:#fff}
+.clipl{width:14px;height:4px;border-radius:1px;background:#2a2a2a;margin:0 auto 3px}
+.clipl.on{background:var(--pt-rec)}
+.autol{font-size:9px;font-weight:700;letter-spacing:.06em;color:var(--pt-text-3)}
+
+/* track chain (Effects tab) */
+.tc{position:absolute;inset:0;display:flex;flex-direction:column;padding:12px 14px 12px}
+.trow{display:flex;align-items:stretch;gap:0;flex:none;height:66px}
+.who{width:180px;flex:none;display:flex;align-items:center;gap:10px;padding-right:12px}
+.who .ti{width:34px;height:34px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none}
+.who b{display:block;font-size:15px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-text-1)}
+.who small{font-size:11.5px;color:var(--pt-text-3)}
+.blk{position:relative;min-width:120px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--pt-bg-3);border-radius:var(--pt-r-card);color:var(--pt-text-1);flex:none}
+.blk .bt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.blk .bl{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-text-3);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.blk .bv{font-size:13.5px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.blk .bv small{font-size:11px;color:var(--pt-text-3);font-weight:500;margin-left:4px}
+.blk.on{background:var(--pt-bg-4);border-radius:var(--pt-r-card) var(--pt-r-card) 0 0;box-shadow:inset 0 2px 0 var(--pt-text-1)}
+.blk.on:after{content:"";position:absolute;left:0;right:0;bottom:-12px;height:12px;background:var(--pt-bg-4)}
+.blk.add{min-width:0;width:46px;justify-content:center;background:none;border:1.5px dashed var(--pt-line-2);padding:0}
+.blk.fxoff{color:var(--pt-text-off)} .blk.fxoff .bv{color:var(--pt-text-3)}
+.blk .pw{width:8px;height:8px;border-radius:50%;background:var(--pt-ok);box-shadow:0 0 5px rgba(63,210,107,.6)}
+.blk .pw.off{background:#3a3a3a;box-shadow:none}
+.arw{width:26px;flex:none;display:flex;align-items:center;justify-content:center}
+.arw i{flex:1;height:1px;background:var(--pt-line-2)} .arw b{width:0;height:0;border-left:6px solid var(--pt-line-2);border-top:4px solid transparent;border-bottom:4px solid transparent}
+.tc .spacer{flex:1}
+.pane{flex:1;min-height:0;margin-top:12px;background:var(--pt-bg-4);border-radius:var(--pt-r-card);display:flex;flex-direction:column;overflow:hidden}
+.pbar{height:46px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--pt-line-2)}
+.pbar .pn{font-size:14px;font-weight:600;color:var(--pt-text-1)} .pbar .pm{font-size:11.5px;color:var(--pt-text-3)}
+.toggle{width:34px;height:20px;border-radius:10px;border:1.5px solid var(--pt-text-1);position:relative;flex:none}
+.toggle:after{content:"";position:absolute;top:2.5px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--pt-text-1)}
+.toggle.on{background:var(--pt-ok);border-color:var(--pt-ok)} .toggle.on:after{left:16px;background:#fff}
+.pbody{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:16px;background:#161616}
+/* a plug-in's own window: the generic view macOS gives an Audio Unit without its own face */
+.auview{width:560px;background:#ececec;border-radius:6px;color:#222;font:12px -apple-system,"Helvetica Neue",sans-serif;padding:14px 18px 16px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.auview .ah{font-weight:600;margin-bottom:10px;color:#333}
+.auview .ar{display:grid;grid-template-columns:120px 1fr 90px;gap:10px;align-items:center;margin:9px 0}
+.auview .ar span:first-child{text-align:right;color:#333}
+.auview .sl{height:4px;border-radius:2px;background:#c6c6c6;position:relative}
+.auview .sl b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:#4b8ef7}
+.auview .sl i{position:absolute;top:-6px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.3)}
+.auview .ar em{font-style:normal;background:#fff;border:1px solid #c8c8c8;border-radius:4px;padding:2px 6px;text-align:right}
+.srcp{display:flex;gap:16px;width:100%;height:100%;align-items:stretch}
+.srcp .card{flex:1;background:var(--pt-bg-3);border-radius:var(--pt-r-card);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.srcp .card .lbl{color:var(--pt-text-3);font-size:11px}
+.kv{display:flex;align-items:center;gap:10px;color:var(--pt-text-1);font-size:13.5px;font-weight:600}
+.kv small{color:var(--pt-text-3);font-weight:500;font-size:12px}
+.seg{display:flex;background:var(--pt-bg-1);border-radius:var(--pt-r-ctl);padding:3px;gap:2px;align-self:flex-start}
+.seg span{padding:6px 14px;border-radius:5px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3);display:flex;align-items:center;gap:6px}
+.seg span.on{background:var(--pt-bg-5);color:var(--pt-text-1)}
+.wfmini{height:34px;border-radius:4px;background:color-mix(in srgb,var(--id) 18%,#151515);overflow:hidden}
+
+/* editor */
+.ed{position:absolute;inset:0;display:grid;grid-template-columns:var(--hw) 1fr;grid-template-rows:40px 1fr 56px}
+.edtool{grid-column:1/3;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--pt-line)}
+.edleft{border-right:1px solid var(--pt-line);display:grid;grid-template-columns:1fr 46px;overflow:hidden}
+.edvl{border-right:1px solid var(--pt-line);border-top:1px solid var(--pt-line-2);padding:8px 12px}
+.edleft{grid-column:1;grid-row:2}.edvl{grid-column:1;grid-row:3}.roll{grid-column:2;grid-row:2}.vel{grid-column:2;grid-row:3}
+.fgrid{display:grid;grid-template-columns:1fr 1fr;column-gap:16px;row-gap:6px}
+.edinfo{padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.edinfo .row{display:flex;justify-content:space-between;font-size:12px;color:var(--pt-text-3)} .edinfo .row b{color:var(--pt-text-1);font-weight:600}
+.keysc{position:relative;background:#e9e9e9;overflow:hidden}
+.keysc i{position:absolute;left:0;width:28px;background:#151515;border-radius:0 2px 2px 0}
+.keysc span{position:absolute;right:3px;font-size:9px;font-weight:700;color:#555}
+.roll{position:relative;overflow:hidden;background:#181818}
+.roll .row{position:absolute;left:0;right:0;border-bottom:1px solid rgba(255,255,255,.03)}
+.roll .row.blk2{background:#141414}
+.note{position:absolute;height:10px;border-radius:2px;background:var(--id);box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.note.sel{box-shadow:inset 0 0 0 1.5px #fff}
+.vel{position:relative;border-top:1px solid var(--pt-line-2);overflow:hidden}
+.vel i{position:absolute;bottom:4px;width:2px;background:var(--id)}
+.vel i:after{content:"";position:absolute;top:-3px;left:-2px;width:6px;height:6px;border-radius:50%;background:var(--id)}
+.outclip{position:absolute;top:0;bottom:0;background:rgba(0,0,0,.35)}
+
+/* empty song */
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;position:relative}
+.bigrec{width:104px;height:104px;border-radius:50%;background:var(--pt-bg-4);display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 2px var(--pt-line-2)}
+.bigrec i{width:44px;height:44px;border-radius:50%;background:var(--pt-rec);box-shadow:0 0 22px rgba(255,59,48,.45)}
+.bigl{font-size:18px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-1);text-align:center}
+.bigl small{display:block;margin-top:6px;font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--pt-text-3)}
+.who-row{display:flex;gap:10px}
+.wc{width:132px;padding:12px 10px 10px;border-radius:var(--pt-r-card);background:var(--pt-bg-3);display:flex;flex-direction:column;align-items:center;gap:6px;position:relative}
+.wc:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;border-radius:2px 2px 0 0;background:var(--id)}
+.wc .ti{width:34px;height:34px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id)}
+.wc b{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-text-1)}
+.wc span{font-size:11px;color:var(--pt-text-3);display:flex;align-items:center;gap:5px;white-space:nowrap}
+.wc .rec3{display:flex;gap:4px}
+.wc .rec3{font-size:11px;color:var(--pt-text-3)}
+.opts{display:flex;gap:8px;align-items:center}
+.link{color:var(--pt-text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--pt-text-3);font-weight:600}
+.pro{position:absolute;right:20px;bottom:16px;display:flex;gap:8px}
+
+/* footer */
+.foot{height:var(--pt-foot-h);flex:none;display:flex;align-items:center;padding:0 14px;background:var(--pt-bg-0);font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-2)}
+.foot .fi{display:flex;align-items:center;gap:7px;padding:0 12px;height:14px;border-left:1px solid var(--pt-line-2);white-space:nowrap}
+.foot .fi:first-child{border-left:0;padding-left:0}
+.foot .help{flex:1;text-transform:none;letter-spacing:0;font-weight:400;color:var(--pt-text-3);padding:0 16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot .help b{color:var(--pt-text-1);font-weight:600}
+
+/* narrow window */
+.narrow .lcd span{font-size:15px;padding:0 7px}
+.narrow .hidew{display:none!important}
+.pbody{overflow:hidden}
+.narrow .auview{width:480px;padding:8px 14px 10px}.narrow .auview .ar{margin:4px 0}.narrow .auview .ah{margin-bottom:4px}
+.narrow .recbtn small{display:none}
+
+/* ---- Revision T (track inputs) additions ---- */
+.tgb.hr{color:var(--pt-text-3)} .tgb.hr.on{background:var(--pt-ok);color:#0b1a10} .tgb.hr.never{color:var(--pt-text-off)}
+.tgb.rec.dis i{background:#3a3a3a} .tgb.rec.dis{background:var(--pt-bg-3)}
+.tgb.rec.pend{background:var(--pt-rec-dim,#5e211d)}
+.th.recw{background:color-mix(in srgb,var(--pt-rec) 13%,var(--pt-bg-2))}
+.th.dimmed .nm b,.th.dimmed .mc{opacity:.75}
+.mc .jk{display:flex;align-items:center;gap:2px;font-size:9.5px;font-weight:700;letter-spacing:.04em;color:var(--pt-text-2)}
+.mc .jk.miss{color:var(--pt-warn)}
+.mc .hp{color:var(--pt-ok);display:flex;margin-left:4px}
+.th .st.grey{color:var(--pt-text-3)}
+.clip.rec{background:color-mix(in srgb,var(--pt-rec) 22%,#151515);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pt-rec) 60%,transparent)}
+.clip.rec .ch{background:color-mix(in srgb,var(--pt-rec) 60%,#151515)}
+.recbtn.live{background:var(--pt-rec);color:#fff} .recbtn.live .dot{background:#fff} .recbtn.live small{color:rgba(255,255,255,.8)}
+.recbtn.idle .dot{background:#5a5a5a;box-shadow:none}
+.lcd.rec span:first-child,.lcd.rec span:nth-child(2){color:var(--pt-rec)}
+
+/* empty song, nobody in the band */
+.two{display:flex;gap:18px}
+.door{width:330px;padding:22px 22px 20px;border-radius:var(--pt-r-card);background:var(--pt-bg-3);display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.door .ti{width:52px;height:52px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--pt-text-1)}
+.door b{font-size:14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--pt-text-1)}
+.door p{margin:0;font-size:13px;color:var(--pt-text-2);line-height:1.45;min-height:38px}
+.door .btn{height:36px;padding:0 18px}
+.door .btn.dflt{background:var(--pt-text-1);color:#111;border-color:var(--pt-text-1)}
+.door .cap{margin-top:-2px}
+.etitle{font-size:18px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--pt-text-1);text-align:center}
+.etitle small{display:block;margin-top:8px;font-size:13px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--pt-text-3)}
+
+/* the INPUT block and its panel */
+.blk .bm{display:flex;flex-direction:column;gap:2px;width:44px}
+.blk .bm i{height:3px;background:var(--pt-meter-well);border-radius:1px;position:relative;overflow:hidden}
+.blk .bm i b{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.blk .hpk{color:var(--pt-ok)}
+.ip{display:grid;grid-template-columns:1.35fr 1.15fr 1fr .8fr;gap:14px;width:100%;height:100%}
+.ip .card{background:var(--pt-bg-3);border-radius:var(--pt-r-card);padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.ip .card>.lbl{color:var(--pt-text-3);font-size:11px}
+.ip .row{display:flex;align-items:center;gap:10px}
+.ip .sel{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--pt-bg-1);border-radius:var(--pt-r-ctl);color:var(--pt-text-1);font-size:13px;font-weight:600;min-width:150px}
+.ip .sel .ic{color:var(--pt-text-3)}
+.ip .sel .grow{flex:1}
+.socks{display:flex;gap:6px;flex-wrap:nowrap}
+.sock{width:46px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 5px;border-radius:6px;background:var(--pt-bg-2);position:relative}
+.sock .hole{width:22px;height:22px;border-radius:50%;border:2px solid #555;display:flex;align-items:center;justify-content:center}
+.sock .hole:after{content:"";width:8px;height:8px;border-radius:50%;background:#0a0a0a;box-shadow:inset 0 0 0 1px #444}
+.sock .n{font-size:11px;font-weight:700;color:var(--pt-text-1)}
+.sock .w{font-size:8.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--pt-text-3);white-space:nowrap;max-width:44px;overflow:hidden;text-overflow:ellipsis}
+.sock.free .w{color:var(--pt-text-off)}
+.sock.this{box-shadow:inset 0 0 0 1.5px var(--pt-text-1);background:var(--pt-bg-4)} .sock.this .hole{border-color:var(--pt-text-1)}
+.sock.this .w{color:var(--pt-text-1)}
+.sock.this:before{content:"✓";position:absolute;top:2px;right:4px;font-size:9px;color:var(--pt-ok);font-weight:800}
+.sock.pair{width:98px}
+.big{font-size:var(--pt-fs-big);font-weight:600;color:var(--pt-text-1);line-height:1}
+.big small{font-size:12px;color:var(--pt-text-3);margin-left:3px;font-weight:500}
+.hmeter{position:relative;height:14px;background:var(--pt-meter-well);border-radius:3px}
+.hmeter .aim{position:absolute;top:0;bottom:0;background:var(--pt-aim);border-left:1px dashed #666;border-right:1px dashed #666}
+.hmeter .lv{position:absolute;left:0;top:3px;bottom:3px;background:var(--pt-meter);border-radius:2px}
+.hmeter .pk{position:absolute;top:1px;bottom:1px;width:2px;background:#fff}
+.hscale{position:relative;height:12px;font-size:9.5px;font-weight:600;color:var(--pt-text-3)} .hscale span{position:absolute;transform:translateX(-50%)}
+.clipdot{width:12px;height:12px;border-radius:50%;background:#3a1512;box-shadow:inset 0 0 0 1px #000;flex:none}
+.say{font-size:12.5px;line-height:1.45;color:var(--pt-text-2);display:flex;gap:8px;align-items:flex-start}
+.say .dot{margin-top:5px}
+.say.grey{color:var(--pt-text-3)}
+.say.warn{color:var(--pt-warn)}
+.seg.w3 span{padding:6px 11px}
+
+/* the + Track menu */
+.menu{position:absolute;z-index:20;background:#262626;border:1px solid #3c3c3c;border-radius:8px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:5px 0;min-width:250px;font-size:13px;color:var(--pt-text-1)}
+.menu .mh{padding:6px 14px 3px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-text-3)}
+.menu .mi{height:26px;display:flex;align-items:center;gap:8px;padding:0 14px 0 28px;position:relative;white-space:nowrap}
+.menu .mi.hl{background:#3d4a52}
+.menu .mi .tick{position:absolute;left:10px;color:var(--pt-text-1);font-size:11px}
+.menu .mi .k{margin-left:auto;padding-left:24px;color:var(--pt-text-3);font-size:12px}
+.menu .mi .sub{margin-left:auto;padding-left:24px;color:var(--pt-text-2)}
+.menu .mi.off{color:var(--pt-text-off)}
+.menu .mi small{color:var(--pt-text-3);font-size:12px}
+.menu .sep{height:1px;background:#3a3a3a;margin:5px 0}
+
+/* inspector (left panel), in the Stage's look */
+.withinsp{flex:1;min-height:0;display:grid;grid-template-columns:var(--iw) 1fr}
+.insp{border-right:1px solid var(--pt-line);background:var(--pt-bg-2);overflow:hidden;display:flex;flex-direction:column}
+.insp .ihd{height:34px;flex:none;display:flex;align-items:center;padding:0 12px;background:var(--pt-bg-1);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--pt-text-2)}
+.insp .plate{display:flex;align-items:center;gap:10px;padding:12px 12px 10px;border-bottom:1px solid var(--pt-line)}
+.insp .plate .ti{width:32px;height:32px;border-radius:50%;background:var(--pt-bg-1);display:flex;align-items:center;justify-content:center;color:var(--id);flex:none}
+.insp .plate b{display:block;font-size:13px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--pt-text-1)}
+.insp .plate small{font-size:11.5px;color:var(--pt-text-3)}
+.insp .sec{padding:10px 12px;border-bottom:1px solid var(--pt-line);display:flex;flex-direction:column;gap:7px}
+.insp .sec .lbl{font-size:10.5px;color:var(--pt-text-3)}
+.insp .r{display:grid;grid-template-columns:66px 1fr;gap:8px;font-size:12.5px} .insp .r span{color:var(--pt-text-3)} .insp .r b{color:var(--pt-text-1);font-weight:600}
+.insp .sent{font-size:12px;color:var(--pt-text-2);line-height:1.4}
+.insp .btn{align-self:flex-start;height:28px}
+.mc .jk,.th .st,.mc .src{white-space:nowrap;flex:none} .mc{flex:none}
+.seg span{white-space:nowrap}
+.narrow .ip{grid-template-columns:1.3fr 1fr 1fr}
+.narrow .seg.w3 span{padding:6px 8px}
+.narrow .ip .sel{min-width:120px}
+.narrow .socks{gap:4px} .narrow .sock{width:40px}
+.tgb.hr.never{background:var(--pt-bg-2);color:var(--pt-text-2);box-shadow:inset 0 0 0 1px var(--pt-line-2)}
+
+
+/* ---- Revision U (import and separate) additions ---- */
+.flask{color:var(--pt-text-3)}
+.tb.lit .flask{color:var(--pt-text-1)}
+.xbtn{height:30px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:var(--pt-r-ctl);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-2);white-space:nowrap}
+.xbtn:hover,.xbtn.lit{background:var(--pt-bg-5);color:var(--pt-text-1)}
+.th .st.tag{color:var(--pt-text-3)}
+.th.muted .nm b,.th.muted .vm2{opacity:.45}
+.tgb.mu.on{background:var(--pt-mute);color:#fff}
+.mc .src.orig{color:var(--pt-text-2)}
+.folderc{width:11px;display:inline-flex;justify-content:center;color:var(--pt-text-2);font-size:10px}
+.clip.muted{filter:grayscale(1);opacity:.55}
+.clip .prog{position:absolute;left:0;bottom:0;height:3px;background:var(--pt-text-2)}
+.clip .prog.paused{background:var(--pt-text-3)}
+.clip .over{position:absolute;left:8px;top:20px;display:flex;align-items:center;gap:10px;padding:4px 10px;border-radius:5px;background:rgba(10,10,10,.82);font-size:12px;color:var(--pt-text-1);white-space:nowrap}
+.clip .over small{color:var(--pt-text-3);font-size:11.5px}
+.clip .over .link{font-size:12px}
+.foot .msg{display:flex;align-items:center;gap:8px;padding:0 12px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--pt-text-1);white-space:nowrap}
+.foot .msg .link{font-size:12px}
+.foot .msg .bar{width:70px;height:3px;background:var(--pt-meter-well);border-radius:2px;position:relative}
+.foot .msg .bar b{position:absolute;left:0;top:0;bottom:0;background:var(--pt-text-2);border-radius:2px}
+
+/* sheets: drop from under the toolbar, 1 px line, no rounded card, no dimmed window (06-studio-lower 6) */
+.sheet{position:absolute;z-index:15;left:50%;transform:translateX(-50%);top:96px;width:640px;background:var(--pt-bg-3);border:1px solid var(--pt-line-2);border-top:0;box-shadow:0 18px 40px rgba(0,0,0,.55);font-size:13px;color:var(--pt-text-2)}
+.sheet .sh{display:flex;align-items:center;gap:10px;padding:14px 18px 10px;border-bottom:1px solid var(--pt-line)}
+.sheet .sh b{font-size:14px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-1)}
+.sheet .sh .meta{margin-left:auto;color:var(--pt-text-3);font-size:12px}
+.xtag{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border:1px solid var(--pt-line-2);border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--pt-text-3)}
+.sheet .sb{padding:12px 18px 6px;display:flex;flex-direction:column;gap:9px}
+.sheet .sr{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;min-height:30px}
+.sheet .sr>span:first-child{color:var(--pt-text-3);font-size:12px}
+.rad{display:flex;align-items:center;gap:8px;color:var(--pt-text-1)}
+.rad i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--pt-text-3);flex:none;position:relative}
+.rad i.on{border-color:var(--pt-text-1)} .rad i.on:after{content:"";position:absolute;inset:2.5px;border-radius:50%;background:var(--pt-text-1)}
+.tick{display:flex;align-items:center;gap:9px;color:var(--pt-text-1)}
+.tick i{width:15px;height:15px;border-radius:3px;border:1.5px solid var(--pt-text-3);flex:none;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:11px;font-weight:800}
+.tick i.on{background:var(--pt-text-1);border-color:var(--pt-text-1);color:#111}
+.tick.dis{color:var(--pt-text-off)} .tick.dis i{border-color:var(--pt-text-off)}
+.tick small{color:var(--pt-text-3);font-size:12px}
+.fieldx{height:28px;display:inline-flex;align-items:center;padding:0 10px;background:var(--pt-bg-1);border-radius:var(--pt-r-ctl);color:var(--pt-text-1);font-weight:600;min-width:200px}
+.sheet .pt{display:grid;grid-template-columns:1fr 200px;align-items:center;min-height:28px;border-bottom:1px solid var(--pt-line)}
+.sheet .pt .off{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--pt-text-3);text-align:right}
+.sheet .pt.sub{padding-left:26px}
+.sheet .sline{font-size:12px;color:var(--pt-text-3);line-height:1.45}
+.sheet .sline.warn{color:var(--pt-warn);display:flex;gap:8px;align-items:center}
+.sheet .sf{display:flex;align-items:center;gap:10px;padding:10px 18px 14px}
+.sheet .sf .sline{flex:1}
+.sheet .btn.dflt{background:var(--pt-text-1);color:#111;border-color:var(--pt-text-1)}
+.sheet .btn.dis{color:var(--pt-text-off);border-color:var(--pt-line)}
+.sheet .btn.plain{border-color:transparent}
+
+/* inspector, Revision U */
+.insp .r{grid-template-columns:72px 1fr}
+.insp .plate b{display:flex;align-items:center;gap:6px}
+.insp .flaskline{display:flex;gap:8px;font-size:12px;color:var(--pt-text-2);line-height:1.4}
+.insp .flaskline svg{flex:none;margin-top:1px}
+
+/* the empty song's play-along line */
+.playalong{display:flex;align-items:center;gap:10px;color:var(--pt-text-3);font-size:13px}
+
+/* a player's Mix page (Design/10-player-tabs.md), the Song group with its parts */
+.mixpage{position:relative;width:1440px;height:620px;margin:0 auto;background:var(--pt-bg-2);padding:16px 24px;display:flex;gap:14px}
+.mixpanel{flex:1;background:var(--pt-bg-3);border-radius:var(--pt-r-card);padding:12px 14px;display:flex;flex-direction:column;min-width:0}
+.mixpanel .mh2{display:flex;gap:10px;align-items:baseline;font-size:12.5px;color:var(--pt-text-3);margin-bottom:10px}
+.mixpanel .mh2 b{color:var(--pt-text-1);font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.groups{flex:1;display:flex;gap:10px;min-height:0}
+.grp2{display:flex;flex-direction:column;min-width:0}
+.grp2 .gh{height:22px;display:flex;align-items:center;gap:8px;border-left:2px solid var(--id);padding-left:7px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--pt-text-1);text-transform:uppercase;white-space:nowrap}
+.grp2 .gh .flask{margin-left:2px}
+.grp2 .ss{flex:1;display:flex;gap:4px;min-height:0}
+.ps{width:76px;display:flex;flex-direction:column;align-items:center;min-height:0;position:relative}
+.ps .nt{height:30px;display:flex;flex-direction:column;justify-content:flex-end;font-size:11px;font-weight:600;line-height:1.15;color:var(--pt-mute);text-align:center}
+.ps .panro{height:30px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10px;color:var(--pt-text-3);gap:3px}
+.ps .panro i{width:56px;height:3px;background:var(--pt-line-2);border-radius:2px;position:relative} .ps .panro i:after{content:"";position:absolute;left:50%;top:-3px;width:2px;height:9px;background:var(--pt-text-1)}
+.ps .mb{width:24px;height:20px;border-radius:4px;background:var(--pt-bg-4);font-size:11px;font-weight:800;color:var(--pt-text-2);display:flex;align-items:center;justify-content:center;margin:4px 0 6px}
+.ps .mb.on{background:var(--pt-mute);color:#fff}
+.ps .fz2{flex:1;min-height:0;display:flex;gap:6px;justify-content:center;width:100%}
+.ps .val{font-size:13px;font-weight:600;color:var(--pt-text-1);margin-top:6px}
+.ps .plate{margin-top:6px;width:100%;border-top:2px solid var(--id);padding-top:5px;text-align:center}
+.ps .plate b{display:block;font-size:12.5px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.ps .plate span{font-size:11px;color:var(--pt-text-3)}
+.ps .plate .link{font-size:11px}
+.ps.dim .fz2,.ps.dim .val{opacity:.45}
+.side{width:230px;background:var(--pt-bg-3);border-radius:var(--pt-r-card);padding:16px;display:flex;flex-direction:column;gap:12px;font-size:12.5px;color:var(--pt-text-3)}
+.side b{color:var(--pt-text-1);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+
+/* phone (the remote page in the player-tab look) */
+.phwrap{display:flex;gap:40px;justify-content:center;padding:24px 0;background:#050505}
+.phone{width:390px;height:844px;border-radius:40px;overflow:hidden;display:flex;flex-direction:column;background:var(--pt-bg-2);outline:1px solid #333;position:relative;font-size:15px;color:var(--pt-text-2)}
+.phone .stat{height:47px;flex:none;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 9px 34px;font-size:15px;font-weight:600;color:var(--pt-text-1)}
+.phone .nb{height:52px;flex:none;display:flex;align-items:center;gap:10px;background:var(--pt-bg-1);border-bottom:1px solid var(--pt-line)}
+.phone .nb i{width:5px;align-self:stretch;background:var(--id)}
+.phone .nb b{font-size:17px;font-weight:600;color:var(--pt-text-1);display:block}
+.phone .nb small{font-size:12px;color:var(--pt-text-3)}
+.phone .bd2{flex:1;min-height:0;overflow:hidden;padding:0 16px}
+.phone .mm{height:70px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--pt-line);font-size:13px;color:var(--pt-text-3)}
+.phone .mm b{color:var(--pt-text-1);font-size:20px}
+.phone .gh3{display:flex;align-items:center;gap:8px;height:40px;margin-top:6px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--pt-text-1);text-transform:uppercase}
+.phone .sw{height:56px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--pt-line);color:var(--pt-text-1);font-size:15px}
+.phone .sw .tg2{margin-left:auto;width:51px;height:31px;border-radius:16px;background:var(--pt-bg-5);position:relative}
+.phone .sw .tg2:after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#e8e8e8}
+.phone .row{height:62px;display:grid;grid-template-columns:5px 1fr 64px;column-gap:10px;align-items:center;border-bottom:1px solid var(--pt-line)}
+.phone .row>i{align-self:stretch;margin:10px 0;background:var(--id);border-radius:2px}
+.phone .row .t b{display:block;font-size:16px;font-weight:600;color:var(--pt-text-1)}
+.phone .row .t small{display:block;font-size:12px;color:var(--pt-text-3);margin-top:2px}
+.phone .row .t small.mu{color:var(--pt-mute)}
+.phone .row .t .link{font-size:12px}
+.phone .row .v{text-align:right;font-size:15px;font-weight:600;color:var(--pt-text-1)}
+.phone .row .fd{grid-column:2/4;height:6px;margin-top:-14px;background:var(--pt-bg-0);border-radius:3px;position:relative}
+.phone .row .fd b{position:absolute;left:0;top:0;bottom:0;background:#6a6a6a;border-radius:3px}
+.phone .row .fd em{position:absolute;top:-8px;width:16px;height:22px;margin-left:-8px;border-radius:4px;background:var(--pt-fader-cap)}
+.phone .row.tall{height:74px}
+.phone .row.dim .fd{opacity:.45}
+.phone .dock{height:62px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;border-top:1px solid var(--pt-line);background:var(--pt-bg-1);font-size:14px;color:var(--pt-text-1)}
+.phone .tabs{height:83px;flex:none;display:flex;padding-bottom:34px;background:var(--pt-bg-1);border-top:1px solid var(--pt-line)}
+.phone .tabs span{flex:1;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;color:var(--pt-text-3)}
+.phone .tabs span.on{color:var(--pt-text-1)}
+.phone .job{margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--pt-bg-3);font-size:13px;color:var(--pt-text-2);display:flex;gap:10px;align-items:center}
+.cap2{width:390px;font-size:12px;color:#999;line-height:1.45;margin-top:10px}
+</style></head>
+<body>
+<div id="review"><b>Studio, Revision U: import a song, separate its instruments (phase 1)</b>
+ <label>Screen <select id="rscreen">
+  <option value="empty">Empty song: play along to a song</option>
+  <option value="import">1 Import sheet</option>
+  <option value="separate">2 Separate sheet</option>
+  <option value="running">3a Separating</option>
+  <option value="paused">3b Paused while you play</option>
+  <option value="pausedlong">3c Paused 2 minutes: the cause named</option>
+  <option value="take">3d Asked during a take</option>
+  <option value="done">4 Done: Parts of Everlong</option>
+  <option value="menu">5a Experimental menu (toolbar)</option>
+  <option value="folder">5b Folder's right-click menu</option>
+  <option value="stopped">6 After a quit: the Original row</option>
+  <option value="mix">7 Mason's mix (Stage, Mix page)</option>
+  <option value="phone">8 Phone: My mix, Song group</option>
+  <option value="export">9 Export sheet</option>
+  <option value="notset">10 Failure: separating not set up</option>
+ </select></label>
+ <label>Window <select id="rsize"><option>1440x900</option><option>1240x760</option></select></label>
+ <span>Hover anything for its tip. Built on studio-track-inputs.html (Revisions S1, T). Not part of the design: this bar.</span></div>
+<div id="win" class="win"></div>
+<svg width="0" height="0" style="position:absolute"><defs>
+ <symbol id="i-guitar" viewBox="0 0 24 24"><path d="M14.5 9.5 20 4M18 2.5l3.5 3.5M15.2 8.8a3.3 3.3 0 0 0-4.4.2c-.7.7-.9 1.5-1 2.3-.1.8-.6 1.2-1.4 1.3-1.2.1-2.2.5-3 1.3-1.8 1.8-1.5 4.9.6 7 2.1 2.1 5.2 2.4 7 .6.8-.8 1.2-1.8 1.3-3 .1-.8.5-1.3 1.3-1.4.8-.1 1.6-.3 2.3-1a3.3 3.3 0 0 0 .2-4.4"/><circle cx="10" cy="15" r="1.6"/><path d="m6.5 16.5 2 2"/></symbol>
+ <symbol id="i-bass" viewBox="0 0 24 24"><path d="M13.5 10.5 21.5 2.5M19.5 1.5l3 3M14 10a3 3 0 0 0-4 .3c-.6.6-.8 1.3-.9 2.1-.1.7-.6 1.1-1.3 1.2-1.1.1-2 .5-2.8 1.2-1.7 1.7-1.4 4.6.6 6.6s4.9 2.3 6.6.6c.7-.8 1.1-1.7 1.2-2.8.1-.7.5-1.2 1.2-1.3.8-.1 1.5-.3 2.1-.9a3 3 0 0 0 .3-4"/><path d="m7.5 15.5 3 3M9.5 13.5l3 3"/></symbol>
+ <symbol id="i-drums" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8" ry="3"/><path d="M4 10v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/><path d="M4 16l4-2.6M20 16l-4-2.6M12 19v-6"/><path d="M15 3.5 18.5 7M9 3.5 5.5 7"/></symbol>
+ <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="1.5"/><path d="M7 18v-6M12 18v-6M17 18v-6"/><path d="M5.5 6v6h3V6M10.5 6v6h3V6M15.5 6v6h3V6"/></symbol>
+ <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v4M8.5 21.5h7"/></symbol>
+ <symbol id="x-bus" viewBox="0 0 24 24"><path d="M3 5h5l4 7M3 19h5l4-7M3 12h18M17 8l4 4-4 4"/></symbol>
+ <symbol id="x-master" viewBox="0 0 24 24"><path d="M6 3v18M12 3v18M18 3v18"/><rect x="3.5" y="13" width="5" height="3.5" rx="1"/><rect x="9.5" y="7" width="5" height="3.5" rx="1"/><rect x="15.5" y="11" width="5" height="3.5" rx="1"/></symbol>
+ <symbol id="s-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="s-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+ <symbol id="s-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="s-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="s-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+ <symbol id="s-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/><circle cx="19" cy="12" r=".8"/></symbol>
+ <symbol id="s-window" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M14 12h4v4"/></symbol>
+ <symbol id="s-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+ <symbol id="s-metro" viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="m12 15 5-8"/></symbol>
+ <symbol id="s-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></symbol>
+ <symbol id="t-start" viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z"/></symbol>
+ <symbol id="t-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></symbol>
+ <symbol id="t-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></symbol>
+ <symbol id="t-loop" viewBox="0 0 24 24"><path d="M17 2.5 20.5 6 17 9.5"/><path d="M3.5 11.5V10a4 4 0 0 1 4-4h13M7 21.5 3.5 18 7 14.5"/><path d="M20.5 12.5V14a4 4 0 0 1-4 4h-13"/></symbol>
+ <symbol id="t-punch" viewBox="0 0 24 24"><path d="M3 12h4M17 12h4M7 6v12M17 6v12"/><circle cx="12" cy="12" r="2.5"/></symbol>
+ <symbol id="t-countin" viewBox="0 0 24 24"><path d="M3 12h9M8 8l4 4-4 4M15 5v14M19 5v14"/></symbol>
+ <symbol id="t-pointer" viewBox="0 0 24 24"><path d="M5 3.5 18.5 12 12 13.5 9 20z"/></symbol>
+ <symbol id="t-split" viewBox="0 0 24 24"><path d="M12 3v18M4 8l4 4-4 4M20 8l-4 4 4 4"/></symbol>
+ <symbol id="t-snap" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4"/></symbol>
+ <symbol id="t-follow" viewBox="0 0 24 24"><path d="M3 12h13M12 7l5 5-5 5M20 4v16"/></symbol>
+ <symbol id="t-zout" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 10.5h6"/></symbol>
+ <symbol id="t-zin" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M7.5 10.5h6M10.5 7.5v6"/></symbol>
+ <symbol id="t-fit" viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4M3 4v0M21 4v0"/></symbol>
+ <symbol id="t-pl" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+ <symbol id="t-pb" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18"/></symbol>
+ <symbol id="t-pr" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+ <symbol id="t-export" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+ <symbol id="t-takes" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><rect x="3" y="10" width="18" height="4" rx="1"/><rect x="3" y="16" width="18" height="4" rx="1"/></symbol>
+ <symbol id="t-auto" viewBox="0 0 24 24"><path d="M3 17 9 9l5 5 7-9"/><circle cx="9" cy="9" r="1.5"/><circle cx="14" cy="14" r="1.5"/></symbol>
+ <symbol id="t-mark" viewBox="0 0 24 24"><path d="M6 21V4M6 4h11l-3 4 3 4H6"/></symbol>
+ <symbol id="t-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+ <symbol id="t-height" viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></symbol>
+ <symbol id="t-q" viewBox="0 0 24 24"><path d="M4 20V4M10 20V4M16 20V4M22 20V4"/><rect x="5.5" y="8" width="8" height="4" rx="1"/></symbol>
+ <symbol id="e-delay" viewBox="0 0 24 24"><path d="M4 5v14M10 7.5v9M15.5 9.5v5M20 11v2"/></symbol>
+ <symbol id="e-reverb" viewBox="0 0 24 24"><path d="M4.5 12h.01"/><path d="M8 8.5a5 5 0 0 1 0 7M11.5 5.5a9 9 0 0 1 0 13M15 3a12.5 12.5 0 0 1 0 18"/></symbol>
+ <symbol id="e-comp" viewBox="0 0 24 24"><path d="M3 12h18M12 2.5v6M8.8 5.5 12 8.5l3.2-3M12 21.5v-6M8.8 18.5l3.2-3 3.2 3"/></symbol>
+ <symbol id="e-eq" viewBox="0 0 24 24"><path d="M2.5 15c3 0 4-7 7-7s3 8 6 8 3-4 6-4"/></symbol>
+ <symbol id="e-plug" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="8" cy="12" r="2.2"/><circle cx="16" cy="12" r="2.2"/></symbol>
+ <symbol id="e-jack" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="e-amp" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M2.5 9h19"/><circle cx="6.5" cy="6.5" r=".6"/><circle cx="10" cy="6.5" r=".6"/><path d="M6 12.5h12M6 15.5h12M6 18.5h12"/></symbol>
+ <symbol id="e-midi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="7.5" cy="12" r=".7"/><circle cx="16.5" cy="12" r=".7"/><circle cx="8.8" cy="8.8" r=".7"/><circle cx="15.2" cy="8.8" r=".7"/><circle cx="12" cy="7.5" r=".7"/></symbol>
+ <symbol id="e-stage" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+ <symbol id="e-full" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
+ <symbol id="e-spk" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/></symbol>
+ <symbol id="e-mute" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+ <symbol id="e-hp" viewBox="0 0 24 24"><path d="M4 17v-4a8 8 0 0 1 16 0v4"/><rect x="3" y="14" width="4.5" height="7" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.5"/></symbol>
+ <symbol id="x-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.5L4.8 18.6A1.6 1.6 0 0 0 6.2 21h11.6a1.6 1.6 0 0 0 1.4-2.4L14 9.5V3"/><path d="M7.2 15h9.6"/></symbol>
+ <symbol id="x-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4l2 2.5h9A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+ <symbol id="x-song" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+ <symbol id="x-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+</defs></svg>
+<script>
+/* Revision U mock-up. Made-up band: Mason (drums, sings harmonies), Yash (electric), John (bass), Lee (vocals), Ana (keys).
+   Made-up song: "Everlong" stands for any imported file. Nothing here is built. */
+const S = {screen:'running', w:1440, h:900};
+const ID = {guitar:'var(--pt-id-guitar)',bass:'var(--pt-id-bass)',drums:'var(--pt-id-drums)',keys:'var(--pt-id-keys)',vocals:'var(--pt-id-vocals)',other:'var(--pt-id-other)'};
+const ic = (id, s=24, cls='ic') => `<svg class="${cls}" width="${s}" height="${s}"><use href="#${id}"/></svg>`;
+const flask = (s=13) => `<span class="flask" title="Experimental. Made by the computer from the song. It may be wrong in places: check by ear.">${ic('x-flask',s)}</span>`;
+const t01 = (d,lo=-48,hi=12) => Math.max(0,Math.min(1,(d-lo)/(hi-lo)));
+const fmtDb = d => d<=-60?'−∞':(d>0?'+':d<0?'−':'')+Math.abs(d).toFixed(1);
+function rnd(seed){ let s = seed; return () => (s = (s*16807) % 2147483647) / 2147483647; }
+function wavePath(kind, w, h, seed){
+  const r = rnd(seed), n = Math.max(20, Math.floor(w/2)), mid = h/2; let top = [], bot = [];
+  for (let i=0;i<n;i++){
+    const x = i*w/(n-1), beat = i % 24; let a;
+    if (kind==='drums') a = beat<2 ? .95 : beat<6 ? .55 - beat*.05 : (beat===12||beat===13) ? .8 : .18 + r()*.18;
+    else if (kind==='bass') a = .45 + .2*Math.sin(i/9) + r()*.12;
+    else if (kind==='gtr') a = .55 + .25*Math.sin(i/23) + r()*.18;
+    else if (kind==='mix') a = .7 + .15*Math.sin(i/31) + r()*.15;
+    else a = (Math.sin(i/40) > -.3 ? .35 + .3*Math.abs(Math.sin(i/7)) : .06) + r()*.1;
+    a = Math.min(.98, a)*mid*.92; top.push(`${x.toFixed(1)} ${(mid-a).toFixed(1)}`); bot.unshift(`${x.toFixed(1)} ${(mid+a).toFixed(1)}`);
+  }
+  return `M${top.join(' L')} L${bot.join(' L')} Z`;
+}
+
+/* ---------- bars ---------- */
+function topBar(st){
+  const rec = st.recording
+    ? `<button class="recbtn live" title="Recording the band, take 4. Space or Stop ends it"><span class="dot"></span>Take 4 <small>· Band</small></button>`
+    : `<button class="recbtn" title="Record take · Band: records the whole band, each player on their own tracks (R). The backing song is never recorded"><span class="dot"></span>Record take <small>· Band</small></button>`;
+  return `<div class="top">
+   <div class="l"><span class="mark">LIVE ROOM</span><div class="pill"><span>Stage</span><span class="on">Studio</span></div></div>
+   <div class="tp">
+     <button class="tb" title="Go to start (Return)">${ic('t-start',18)}</button>
+     <button class="tb" title="Stop (Space)">${ic('t-stop',16)}</button>
+     <button class="tb${st.playing?' lit':''}" title="Play (Space)" style="${st.playing?'color:var(--pt-ok)':''}">${ic('t-play',18)}</button>
+     ${rec}
+     <div class="lcd${st.recording?' rec':''}" style="margin-left:8px"><span>${st.recording?'9.2.1':st.playing?'6.3.1':'1.1.1'}</span><span class="hidew">${st.recording?'0:16.4':st.playing?'0:11.2':'0:00.0'}</span><span>126<small>BPM</small></span><span>4/4</span></div>
+   </div>
+   <div class="r">
+     <div class="omaster" title="Output master"><span class="cap" style="font-size:10px;font-weight:700;letter-spacing:.1em">OUT</span><div class="hm"><i><b style="width:${st.playing||st.recording?60:0}%"></b></i><i><b style="width:${st.playing||st.recording?57:0}%"></b></i></div><span class="oval">−6.0</span></div>
+   </div></div>`;
+}
+function toolBar(st){
+  const narrow = S.w < 1400;
+  return `<div class="tool">
+   <div class="songs"><span class="stab on" title="The song. Double-click to rename"><span class="dot ok" style="width:6px;height:6px"></span>${st.song||'Tuesday jam'}</span>${narrow?'':`<span class="stab">Quiet 8856</span>`}<button class="tb" title="New song (Cmd N)">${ic('s-plus',16)}</button></div>
+   <div class="vsep"></div>
+   <button class="tb" title="Loop (L)">${ic('t-loop',18)}</button>
+   <button class="tb" title="Punch (Shift P)">${ic('t-punch',18)}</button>
+   <button class="tb lit" title="Click (K)">${ic('s-metro',18)}</button>
+   <span class="fld" title="Count-in">${ic('t-countin',15)}1 bar</span>
+   <div class="vsep" style="margin-left:4px"></div>
+   <button class="tb lit" title="Pointer (1)">${ic('t-pointer',17)}</button>
+   <button class="tb" title="Split (4): cut a clip where you click">${ic('t-split',18)}</button>
+   <div class="vsep"></div>
+   <button class="tb lit" title="Snap (N)">${ic('t-snap',18)}</button>
+   <span class="fld" title="Grid">1/4${ic('s-down',13)}</span>
+   <button class="tb" title="Follow (F)">${ic('t-follow',18)}</button>
+   <div class="grow"></div>
+   <button class="tb" title="Zoom out">${ic('t-zout',18)}</button><button class="tb" title="Whole song (Shift Z)">${ic('t-fit',18)}</button><button class="tb" title="Zoom in">${ic('t-zin',18)}</button>
+   <div class="vsep"></div>
+   <button class="tb${st.insp?' lit':''}" title="Inspector (I)">${ic('t-pl',18)}</button>
+   <button class="tb" title="Lower zone: Song mixer (X), Editor (E), Effects (D)">${ic('t-pb',18)}</button>
+   <button class="tb" title="Browser (B)">${ic('t-pr',18)}</button>
+   <div class="vsep"></div>
+   <button class="xbtn${st.xmenu?' lit':''}" title="Experimental: Separate instruments, and what it made. Made by the computer: it may be wrong in places. The same menu as Experimental in the menu bar">${ic('x-flask',16,'ic')}${narrow?'':'Experimental'}</button>
+   <button class="btn" title="Export the song as a file (Cmd E)">${ic('t-export',15)}Export</button>
+  </div>`;
+}
+function footer(help, msg, st){
+  return `<div class="foot"><div class="fi" title="Undo (Cmd Z)">${ic('t-undo',14)}<span style="text-transform:none;letter-spacing:0;font-weight:500">${st.undo||'Add marker'}</span></div>
+   <div class="help">${help}</div>${msg?`<div class="msg">${msg}</div>`:''}
+   <div class="fi">${ic('s-phone',14)}${S.w<1400?'':'Phones '}2</div>
+   <div class="fi"><span class="dot ok"></span>${S.w<1400?'48 kHz':'Interface · 48 kHz · 5.8 ms'}</div><div class="fi">${ic('s-gear',14)}</div></div>`;
+}
+
+/* ---------- arrange ---------- */
+const PARTS = [
+  {id:'lead', n:'Lead vocals', type:'vocals', icon:'i-mic', wave:'vox', off:'', tip:'Never left out by itself: a singer turns it off on their phone'},
+  {id:'bv', n:'Backing vocals', type:'vocals', icon:'i-mic', wave:'vox', off:'', tip:''},
+  {id:'drums', n:'Drums', type:'drums', icon:'i-drums', wave:'drums', folder:true, off:'MASON', tip:'Off in Mason\'s headphones: Mason plays the drums. Mason turns them back on with their phone, or on Mason\'s Mix page'},
+  {id:'bass', n:'Bass', type:'bass', icon:'i-bass', wave:'bass', off:'JOHN', tip:'Off in John\'s headphones: John plays the bass'},
+  {id:'guitar', n:'Guitar', type:'guitar', icon:'i-guitar', wave:'gtr', off:'YASH', tip:'Off in Yash\'s headphones: Yash plays guitar. One track holds every guitar of the record'},
+  {id:'keys', n:'Keys', type:'keys', icon:'i-keys', wave:'gtr', off:'ANA', tip:'Off in Ana\'s headphones: Ana plays keys'},
+  {id:'other', n:'Other', type:'other', icon:'x-song', wave:'mix', off:'', tip:'What is left: everything the other parts did not take. With them it adds up to the original'},
+];
+function row(r){
+  const ind = (r.indent||0)*10;
+  const rec = r.norec ? `` : `<span class="tgb rec" title="Arm (Shift R)"><i></i></span>`;
+  const mu = `<span class="tgb mu${r.muted?' on':''}" title="${r.muted?'Muted for everyone (M)':'Mute (M)'}">${ic(r.muted?'e-mute':'e-spk',14)}</span>`;
+  const so = `<span class="tgb so" title="Solo (S)">S</span>`;
+  const lv = r.folder ? '' : `<div class="lvl" title="Level ${fmtDb(r.db??-7.5)} dB${r.part?'. Every part starts 7.5 dB down, the same on each, to sit with the band':''}"><b style="width:${(t01(r.db??-7.5)*100).toFixed(1)}%"></b><i style="left:${(t01(r.db??-7.5)*100).toFixed(1)}%"></i></div>`;
+  let chain = r.chain || '';
+  return `<div class="th${r.sel?' sel':''}${r.muted?' muted':''}${r.recw?' recw':''}" style="--id:${ID[r.type]}">
+     <span class="stripe"></span><span class="ti">${ic(r.icon,16)}</span>
+     <div class="nm" style="padding-left:${6+ind}px"><b title="${r.tipName||r.n}"${(r.n.length+(r.indent||0)*2+(r.folder?2:0))>12?' style="letter-spacing:0;font-size:12px"':''}>${r.folder?`<span class="folderc">${r.open?'▾':'▸'}</span>`:''}${r.n}${r.who?`<small>${r.who}</small>`:''}${r.flask?flask(13):''}</b><span style="display:flex;align-items:center;gap:8px">${chain}${r.tag?`<span class="st tag" title="${r.tagTip}" style="display:inline-flex;align-items:center;gap:3px">${ic('e-hp',11)}${r.tag}</span>`:''}</span></div>
+     <div class="tg">${rec}${mu}${so}</div>
+     <div class="vm2"><i><b style="height:${(r.m||0)*100}%"></b></i><i><b style="height:${(r.m||0)*96}%"></b></i></div>
+     ${lv}</div>`;
+}
+const chainWet = who => `<div class="mc" title="Wet, as heard, through the Song master"><span class="src">WET</span><span class="ln"></span><span class="fx none">${ic('s-plus',10)}</span><span class="ln"></span><span class="arrowh"></span><span class="out">${ic('x-master',12)}</span></div>`;
+const chainOrig = (muted) => `<div class="mc" title="${muted?'The original, muted: its parts play instead. Unmute it to compare (mute the folder then)':'The imported song, as it was. Plays through the Song master to everyone. Never in a take'}"><span class="src orig">ORIGINAL</span><span class="ln"></span><span class="fx none">${ic('s-plus',10)}</span><span class="ln"></span><span class="arrowh"></span><span class="out">${ic('x-master',12)}</span></div>`;
+const chainPart = () => `<div class="mc" title="A part of Everlong. Each player can leave it out of their own headphones"><span class="src">PART</span><span class="ln"></span><span class="fx none">${ic('s-plus',10)}</span><span class="ln"></span><span class="arrowh"></span><span class="out" title="To the mixes">${ic('e-hp',12)}</span></div>`;
+
+function arrange(o){
+  const hw = S.w<1400 ? 240 : 268, th = 54;
+  const laneW = S.w - hw - (o.insp? (S.w<1400?220:240):0), bars = S.w<1400 ? 13 : 15, bw = (laneW - 10) / bars;
+  const x = b => (b-1)*bw;
+  const rows = [];
+  rows.push({n:'Full band takes', type:'other', icon:'x-folder', folder:true, open:false, norec:true, chain:`<div class="mc" style="color:var(--pt-text-3);font-size:10px">Take 3 of 3</div>`, m:o.playing||o.recording?.6:0, clips:[[1,10.5,'',''], ], wave:'drums', thin:true});
+  const sepState = o.sep; // 'running','paused','held','queued','stopped', undefined
+  if (!o.done){
+    rows.push({n:'Everlong', type:'other', icon:'x-song', norec:true, chain:chainOrig(false), sel:o.selOrig, m:o.playing?.7:0, db:-7.5, clips:[[1,bars+1,'Everlong','']], wave:'mix', orig:true});
+  } else {
+    rows.push({n:'Parts of Everlong', type:'other', icon:'x-folder', folder:true, open:true, norec:true, sel:o.selFolder, tipName:'Parts of Everlong: separated from Everlong. Right-click: Mix them like other tracks', chain:`<div class="mc" style="font-size:10px;color:var(--pt-text-3)" title="${o.mixedLike?'Mixed like other tracks: through the Song master, heard by everyone, nobody\'s part left out':'Each player\'s own part is left out of their headphones'}">${flask(12)}&nbsp;${o.mixedLike?'MIXED LIKE OTHER TRACKS':'12 PARTS'}</div>`, m:0, clips:[[1,bars+1,'','']], wave:'mix', thin:true});
+    PARTS.forEach(p=>{
+      rows.push({n:p.n, type:p.type, icon:p.icon, indent:1, part:true, folder:p.folder, open:false, norec:true, sel:o.selPart===p.id,
+        chain:chainPart(), tag:o.mixedLike?'':(p.off?'OFF FOR '+p.off:''), tagTip:p.tip, m:0, db:-7.5, clips:[[1,bars+1,p.n,'']], wave:p.wave, partClip:true});
+    });
+    rows.push({n:'Everlong', type:'other', icon:'x-song', norec:true, muted:true, chain:chainOrig(true), m:0, db:-7.5, clips:[[1,bars+1,'Everlong','']], wave:'mix', orig:true, mutedClip:true, sel:o.selOrig});
+  }
+  rows.push({n:'Electric', who:'Yash', type:'guitar', icon:'i-guitar', chain:chainWet('Yash'), m:o.playing||o.recording?.55:0, db:-2, clips:o.recording?[[5,9,'Electric','take 4']]:[], wave:'gtr', recw:o.recording});
+  rows.push({n:'Bass', who:'John', type:'bass', icon:'i-bass', chain:chainWet('John'), m:o.playing||o.recording?.5:0, db:-3, clips:o.recording?[[5,9,'Bass','take 4']]:[], wave:'bass', recw:o.recording});
+  const vis = rows.slice(0, o.done ? 13 : 6);
+  const lanes = vis.map((r,ri)=>{
+    const clips = (r.clips||[]).map(([a,b,name,take],ci)=>{
+      const w = Math.min(x(b), laneW) - x(a), h = th - 6 - 14;
+      if (r.thin) return `<div class="clip" style="left:${x(a)}px;width:${w}px;--id:${ID[r.type]};top:20px;bottom:20px"></div>`;
+      const rec = r.recw && take;
+      let over = '', prog = '';
+      if (r.orig && sepState){
+        const pct = {running:62, paused:42, pausedlong:42, held:42, queued:0, stopped:60}[sepState];
+        if (sepState!=='queued' && sepState!=='stopped') prog = `<span class="prog${sepState==='running'?'':' paused'}" style="width:${pct}%"></span>`;
+        over = {running:`<span>Separating 62 %</span><small>2 min left</small><span class="link" title="Cancel: stops it and changes nothing. The original stays">Cancel</span>`,
+          paused:`<span>Paused while you play</span><small>42 % · carries on when you stop</small><span class="link">Cancel</span>`,
+          pausedlong:`<span>Paused: Lee's mic is picking up sound</span><small>42 %</small><span class="link">Cancel</span>`,
+          queued:`<span>Starts when the take ends</span><span class="link">Cancel</span>`,
+          stopped:`<span>Separating stopped at 60 %.</span><span class="link" title="Carry on from the last finished step">Carry on</span><span class="link" title="Start again from the beginning">Start again</span><span class="link" title="Remove: throws away what was made. The original stays">Remove</span>`}[sepState];
+        over = `<div class="over" title="${sepState==='paused'?'Separating pauses while anyone plays or the song plays, so the band\'s sound is never disturbed. It carries on 20 seconds after the last sound':''}">${flask(13)}${over}</div>`;
+      }
+      const body = `<svg class="wf" viewBox="0 0 ${w.toFixed(0)} ${h}" preserveAspectRatio="none"><path d="${wavePath(r.wave,w,h,ri*31+ci*7+3)}" fill="${rec?'var(--pt-rec)':ID[r.type]}" opacity=".85"/></svg>`;
+      return `<div class="clip${rec?' rec':''}${r.mutedClip?' muted':''}" style="left:${x(a)}px;width:${w}px;--id:${ID[r.type]}" title="${r.orig?'Everlong: the imported song. Moves with its parts':name}"><div class="ch">${r.orig?'Everlong':name}${take?`<small>${take}</small>`:''}${r.orig&&!r.mutedClip?'<small>ORIGINAL</small>':''}${r.partClip?'<small>Everlong</small>':''}</div>${body}${prog}${over}</div>`;
+    }).join('');
+    return `<div class="lane" style="--th:${th}px">${clips}</div>`;
+  }).join('');
+  const heads = vis.map(row).join('');
+  const ph = x(o.recording?9.2:o.playing?6.6:1);
+  const rulerBars = Array.from({length:bars+1},(_,i)=>`<span class="bar" style="left:${x(i+1)}px">${i+1}</span><span class="sec" style="left:${x(i+1)}px">0:${String(Math.round(i*1.9)).padStart(2,'0')}</span>`).join('');
+  const grid = Array.from({length:(bars+1)*4},(_,i)=>`<i class="${i%4===0?'b':''}" style="left:${(i*bw/4).toFixed(1)}px"></i>`).join('');
+  const arr = `<div class="arr" style="--hw:${hw}px">
+    <div class="hcorner"><button class="addtr" title="Add a track">${ic('s-plus',14)}Track</button><span class="grow"></span><button class="tb">${ic('t-height',15)}</button><button class="tb">${ic('s-left',15)}</button><button class="tb">${ic('t-mark',15)}</button><button class="tb">${ic('s-right',15)}</button></div>
+    <div class="ruler"><div class="mrow"></div>${rulerBars}<span class="mk" style="left:${x(1)+2}px">Intro</span><span class="mk" style="left:${x(5)+2}px">Verse</span><span class="mk" style="left:${x(9)+2}px">Chorus</span><span class="ph cap" style="left:${ph}px"></span></div>
+    <div class="heads" style="--th:${th}px">${heads}</div>
+    <div class="lanes"><div class="grid">${grid}</div>${lanes}<span class="ph" style="left:${ph}px;${o.recording?'background:var(--pt-rec)':''}"></span></div>
+    <div style="grid-column:1/3;display:grid;grid-template-columns:${hw}px 1fr"><div class="mrowh" style="--mh:${th}px;border-right:1px solid var(--pt-line)">${row({n:'Song master', type:'other', icon:'x-master', norec:true, db:0, chain:`<div class="mc"><span class="src">ALL</span><span class="ln"></span><span class="arrowh"></span><span class="out">${ic('e-spk',12)}</span></div>`})}</div><div class="mrowh mlane" style="--mh:${th}px"></div><div style="grid-column:1/3" class="hscroll"><i></i></div></div>
+  </div>`;
+  if (!o.insp) return arr;
+  return `<div class="withinsp" style="--iw:${S.w<1400?220:240}px">${inspector(o)}${arr}</div>`;
+}
+function inspector(o){
+  if (o.selPart==='drums') return `<div class="insp"><div class="ihd">Inspector</div>
+    <div class="plate" style="--id:${ID.drums}"><span class="ti">${ic('i-drums',17)}</span><span><b>Drums ${flask(12)}</b><small>Part of Everlong · 7 tracks</small></span></div>
+    <div class="sec"><div class="flaskline">${ic('x-flask',14)}<span>Made by the computer from the song. It may be wrong in places: check by ear.</span></div></div>
+    <div class="sec"><span class="lbl">In headphones</span>
+      <div class="r"><span>Off for</span><b title="Automatic: Mason plays drums">Mason <span style="color:var(--pt-text-3);font-weight:500">· auto</span></b></div>
+      <div class="r"><span>Everyone</span><b>hears it</b></div>
+      <span class="sent">Each player can change it for this song, on their phone or their Mix page.</span></div>
+    <div class="sec"><span class="lbl">In the song</span>
+      <div class="r"><span>Level</span><b>−7.5 dB</b></div>
+      <div class="r"><span>Plays to</span><b>Main mix and each player's mix, past the Song master</b></div>
+      <div class="r"><span>Takes</span><b>never in one</b></div>
+      <div class="r"><span>Export</span><b>included</b></div></div>
+    <div class="sec"><span class="sent">To mix the parts through buses and the Song master: right-click Parts of Everlong, <b style="color:var(--pt-text-1)">Mix them like other tracks</b>.</span></div></div>`;
+  return '';
+}
+/* ---------- sheets ---------- */
+function importSheet(notset){
+  return `<div class="sheet"><div class="sh">${ic('x-file',18)}<b>Import Everlong.mp3</b><span class="meta">4:10 · 44.1 kHz · stereo</span></div>
+   <div class="sb">
+    <div class="sr"><span>Put it in</span><div style="display:flex;flex-direction:column;gap:8px">
+      <span class="rad" title="Into Tuesday jam, on a track of its own at bar 1. One undo step"><i></i>This song <span class="cap">Tuesday jam</span></span>
+      <span class="rad" title="A new song named after the file"><i class="on"></i>New song <span class="fieldx" title="The new song's name">Everlong</span></span></div></div>
+    ${notset
+      ? `<div class="sr"><span></span><div class="sline warn"><span class="dot warn"></span>Separating isn't set up on this Mac. Ask whoever installed Live Room.</div></div>`
+      : `<div class="sr"><span></span><div style="display:flex;flex-direction:column;gap:5px"><span class="tick" title="Separate instruments: a track for each instrument of the song, so each player can leave their own part out"><i class="on">✓</i>Separate instruments ${flask(13)}</span><span class="sline" style="padding-left:24px">About 6 minutes, only while nobody plays · 1.6 GB</span></div></div>`}
+   </div>
+   <div class="sf"><span class="sline">A song to play along to. Never in a take.</span><button class="btn plain">Cancel</button><button class="btn dflt" title="Return">${notset?'Import without separating':'Import'}</button></div></div>`;
+}
+function separateSheet(){
+  const names = {drums:'OFF FOR MASON', bass:'OFF FOR JOHN', guitar:'OFF FOR YASH', keys:'OFF FOR ANA'};
+  const pt = (n, tip, off, sub, on=true) => `<div class="pt${sub?' sub':''}"><span class="tick" title="${tip}"><i class="${on?'on':''}">${on?'✓':''}</i>${n}</span><span class="off" title="${off?'Left out of this player\'s headphones automatically':''}">${off||''}</span></div>`;
+  return `<div class="sheet" style="width:600px"><div class="sh">${ic('x-flask',18)}<b>Separate instruments</b><span class="xtag">EXPERIMENTAL</span><span class="meta">Everlong · 4:10</span></div>
+   <div class="sb" style="gap:0">
+    ${pt('Vocals','Vocals: never left out by themselves. A singer turns them off on their phone','')}
+    ${pt('Lead and backing apart','Two tracks: lead vocals and backing vocals','',true)}
+    ${pt('Drums','Drums', names.drums)}
+    ${pt('Each drum on its own track','Kick, snare, toms, hi-hat, ride, crash and Drum room (the room sound around the kit) as their own tracks, in a Drums folder','',true)}
+    ${pt('Bass','Bass', names.bass)}
+    ${pt('Guitar','Guitar: one track for every guitar of the record', names.guitar)}
+    ${pt('Keys','Keys. Unticked: the keys stay in Other', names.keys)}
+    <div class="pt"><span class="tick dis" title="Other: what is left. Always made, so the parts add up to the song"><i class="on" style="background:var(--pt-text-off);border-color:var(--pt-text-off)">✓</i>Other <small>· what is left</small></span><span></span></div>
+    <div class="sline" style="margin-top:10px">Unticked parts stay in Other. Guitar and keys bleed into each other; hi-hats are the weakest.</div>
+   </div>
+   <div class="sf"><span class="sline">About 6 minutes, only while nobody plays · 1.6 GB</span><button class="btn plain">Cancel</button><button class="btn dflt" title="Return">Separate</button></div></div>`;
+}
+function exportSheet(){
+  const r = (k, v) => `<div class="sr"><span>${k}</span><div>${v}</div></div>`;
+  return `<div class="sheet" style="width:660px"><div class="sh">${ic('t-export',18)}<b>Export</b><span class="meta">Tuesday jam</span></div>
+   <div class="sb">
+    ${r('Make', `<div style="display:flex;gap:18px"><span class="tick"><i class="on">✓</i>The stereo mix</span><span class="tick"><i></i>A file for each track</span></div>`)}
+    ${r('Range', `<div class="seg" style="display:inline-flex"><span class="on">Whole song</span><span>Loop range</span></div> <span class="cap" style="margin-left:8px">Bar 1 to 98 · 3:08 long</span>`)}
+    <div class="sr" style="background:var(--pt-bg-4);margin:0 -18px;padding:6px 18px"><span>Backing song</span><div style="display:flex;flex-direction:column;gap:4px"><span class="tick" title="Include the backing song: the parts of Everlong play in the exported mix. Untick for the band alone. Muted parts are never exported"><i class="on">✓</i>Include the backing song <span class="cap">Everlong · 12 parts</span>${flask(13)}</span><span class="sline" style="padding-left:24px">Parts of someone else's recording: for your own use.</span></div></div>
+    ${r('Save in', `<span class="fieldx" style="min-width:320px">…/Music/Live Room exports</span> <span class="btn" style="height:26px">Choose…</span>`)}
+    ${r('Will write', `<span style="color:var(--pt-text-1)">Tuesday jam.wav · about 65 MB</span>`)}
+   </div>
+   <div class="sf"><span class="sline"></span><button class="btn plain">Cancel</button><button class="btn dflt">Export</button></div></div>`;
+}
+function xmenu(){
+  return `<div class="menu" style="right:${S.w<1400?96:150}px;top:96px">
+    <div class="mh">Experimental</div>
+    <div class="mi hl">Separate instruments…<span class="k">Everlong</span></div>
+    <div class="mi off">Cancel separating</div>
+    <div class="sep"></div>
+    <div class="mi">Mix them like other tracks<span class="k">Parts of Everlong</span></div>
+    <div class="mi off">Leave each player's part out again</div>
+  </div>`;
+}
+function foldermenu(){
+  return `<div class="menu" style="left:${(S.w<1400?240:268)-60}px;top:240px;min-width:290px">
+    <div class="mh">Parts of Everlong</div>
+    <div class="mi">Rename</div><div class="mi">Mute</div><div class="mi">Solo</div>
+    <div class="sep"></div>
+    <div class="mi hl" title="The parts go through buses and the Song master like any track, every player hears them, nobody's part is left out. One undo step">${ic('x-flask',13)}Mix them like other tracks</div>
+    <div class="sep"></div>
+    <div class="mi">Delete folder…</div></div>`;
+}
+/* ---------- the empty song ---------- */
+function emptySong(){
+  const P = [{n:'Mason',i:'i-drums',t:'drums',s:'Drums'},{n:'Yash',i:'i-guitar',t:'guitar',s:'Electric'},{n:'John',i:'i-bass',t:'bass',s:'Bass'},{n:'Lee',i:'i-mic',t:'vocals',s:'Vocals'},{n:'Ana',i:'i-keys',t:'keys',s:'Keys'}];
+  return `<div class="empty">
+    <button class="bigrec" title="Record take · Band (R)"><i></i></button>
+    <div class="bigl">Record take<small>The whole band, in one press.</small></div>
+    <div class="who-row">${P.map(p=>`<div class="wc" style="--id:${ID[p.t]}"><span class="ti">${ic(p.i,18)}</span><b>${p.n}</b><span><span class="dot ok"></span>${p.s}</span></div>`).join('')}</div>
+    <div class="opts"><button class="tb">${ic('s-metro',18)}</button><span class="fld">${ic('t-countin',15)}1 bar</span><span class="fld">120 BPM</span></div>
+    <div class="playalong" title="Import audio: a song to play along to. It can be separated into its instruments, so each player can leave their own part out. Shift Cmd I">Play along to a song: <button class="btn">${ic('x-file',15)}Import audio…</button> or drop it here</div>
+    <div class="pro"><button class="btn">${ic('s-plus',14)}Track</button></div>
+  </div>`;
+}
+/* ---------- Mason's mix (Stage, Mix page) ---------- */
+function pstrip(o){
+  const h = t01(o.db,-60,6), pct = v => (v*100).toFixed(1)+'%';
+  return `<div class="ps${o.dim?' dim':''}" style="--id:${o.id}" title="${o.tip||''}">
+    <div class="nt">${o.note||''}</div>
+    <div class="panro">${o.nopan?'':'<span>Centre</span><i></i>'}</div>
+    ${o.nom?'<div class="mb" style="visibility:hidden">M</div>':`<div class="mb${o.m?' on':''}" title="${o.m?'Muted in this mix':'Mute in Mason\'s mix'}">M</div>`}
+    <div class="fz2"><div class="slot zero" style="--z:${pct(t01(0,-60,6))}"><div class="fill" style="height:${pct(h)}"></div><div class="kap" style="bottom:${pct(h)}"></div></div>
+      <div class="mtr">${['a','b'].map((_,k)=>`<div class="vm" style="--full:100%;opacity:${o.m?.45:1}"><i style="height:${Math.round((o.lv||0)*100*(k?.95:1))}%"></i></div>`).join('')}</div></div>
+    <div class="val">${fmtDb(o.db)}</div>
+    <div class="plate"><b>${o.n}</b><span>${o.sub}</span></div></div>`;
+}
+function mixPage(){
+  const g = (name, id, strips, extra='') => `<div class="grp2" style="--id:${id}"><div class="gh">${name}${extra}</div><div class="ss">${strips.join('')}</div></div>`;
+  const auto = `<span>auto</span>`, reset = `<span class="link" title="Changed by Mason for this song. Reset: back to automatic">Reset</span>`;
+  return `<div style="background:#050505;padding:18px 0">
+   <div style="width:1440px;margin:0 auto 8px;font:12px -apple-system,sans-serif;color:#999">Fragment of the Stage: Mason's tab, Mix page (Design/10-player-tabs.md). Only the Song group is new; the rest is as built.</div>
+   <div class="mixpage"><div class="mixpanel">
+    <div class="mh2"><b>Mason's mix</b>What Mason hears in their headphones. Nobody else's mix changes.</div>
+    <div class="groups">
+     ${g('Mason','var(--pt-id-drums)',[pstrip({id:ID.drums,n:'Kit',sub:'own',db:-4,lv:.7}),pstrip({id:ID.vocals,n:'Voice',sub:'own',db:-2,lv:.3})])}
+     ${g('Yash','var(--pt-id-guitar)',[pstrip({id:ID.guitar,n:'Electric',sub:'Yash',db:-6,lv:.6})])}
+     ${g('John','var(--pt-id-bass)',[pstrip({id:ID.bass,n:'Bass',sub:'John',db:-3,lv:.55})])}
+     ${g('Lee','var(--pt-id-vocals)',[pstrip({id:ID.vocals,n:'Voice',sub:'Lee',db:-5,lv:.4})])}
+     ${g('Ana','var(--pt-id-keys)',[pstrip({id:ID.keys,n:'Keys',sub:'Ana',db:-10,lv:.35})])}
+     <div style="width:1px;background:var(--pt-line-2);margin:0 4px"></div>
+     ${g('Song','var(--pt-text-3)',[
+       pstrip({id:'var(--pt-text-3)',n:'Our takes',sub:'and tracks',db:-8,lv:0,nopan:true,nom:true,tip:'Our takes and tracks: everything the song plays except Everlong\'s parts'})])}
+     <div style="width:1px;background:var(--pt-line);margin:22px 2px 0"></div>
+     ${g(flask(12)+'<span style="letter-spacing:.02em;text-transform:none">Everlong</span>','var(--pt-text-3)',[
+       pstrip({id:ID.drums,n:'Drums',sub:auto,db:0,lv:.6,m:true,nopan:true,note:'Off: Mason<br>plays drums',tip:'Drums of Everlong. Off in Mason\'s mix: Mason plays drums (automatic). Click M to hear Everlong\'s drums. Lasts for this song'}),
+       pstrip({id:ID.bass,n:'Bass',sub:reset,db:3,lv:.55,nopan:true,tip:'Bass of Everlong, +3 dB in Mason\'s mix, set for this song. Reset: back to automatic'}),
+       pstrip({id:ID.guitar,n:'Guitar',sub:auto,db:0,lv:.5,nopan:true}),
+       pstrip({id:ID.keys,n:'Keys',sub:auto,db:0,lv:.3,nopan:true}),
+       pstrip({id:ID.vocals,n:'Vocals',sub:auto,db:0,lv:.45,nopan:true,tip:'Vocals of Everlong: never left out by themselves. Mason sings along to them'}),
+       pstrip({id:ID.other,n:'Other',sub:auto,db:0,lv:.25,nopan:true}),
+     ])}
+    </div></div>
+    <div class="side"><b>More me</b><span>+2.0 dB</span><b style="margin-top:12px">Copy mix from</b><span>Main mix</span><span style="margin-top:auto;line-height:1.45">Parts of Everlong: Mason's changes last for this song. A new song starts with Mason's drums off again.</span></div>
+   </div></div>`;
+}
+/* ---------- phone ---------- */
+function phone(){
+  const fr = (n, sub, db, id, o={}) => `<div class="row${o.tall?' tall':''}${o.dim?' dim':''}" style="--id:${id}"><i></i><div class="t"><b>${n}</b><small class="${o.mu?'mu':''}">${sub}</small></div><span class="v">${o.mu?'off':fmtDb(db)}</span><div class="fd"><b style="width:${t01(db,-60,6)*100}%"></b><em style="left:${t01(db,-60,6)*100}%"></em></div></div>`;
+  return `<div class="phwrap"><div>
+   <div class="phone"><div class="stat"><span>9:41</span><span>●●●</span></div>
+    <div class="nb" style="--id:${ID.drums}"><i></i><div style="flex:1"><b>Mason</b><small>My mix</small></div><span class="dot ok" style="margin-right:16px"></span></div>
+    <div class="bd2">
+     <div class="mm"><span>MORE ME</span><b>+2.0</b><span style="margin-left:auto">More band · Even · More me</span></div>
+     <div class="sw" title="Hear Everlong's drums: puts the song's drums back in your headphones, for this song"><span>Hear Everlong's drums</span><span class="tg2"></span></div>
+     ${fr('Guitars','Yash',-6,ID.guitar)}
+     <div class="gh3">Song</div>
+     ${fr('Our takes','and tracks',-8,'var(--pt-text-3)')}
+     <div class="gh3" style="border-top:1px solid var(--pt-line-2);margin-top:4px;height:34px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--pt-text-3)">${flask(13)}Everlong</div>
+     ${fr('Drums','Off: you play drums · auto',0,ID.drums,{mu:true,dim:true})}
+     <div class="row" style="--id:${ID.bass}"><i></i><div class="t"><b>Bass</b><small>set by you · <span class="link">Reset</span></small></div><span class="v">+3.0</span><div class="fd"><b style="width:${t01(3,-60,6)*100}%"></b><em style="left:${t01(3,-60,6)*100}%"></em></div></div>
+     ${fr('Guitar','auto',0,ID.guitar)}${fr('Keys','auto',0,ID.keys)}
+    </div>
+    <div class="dock"><span style="padding:8px 12px;border-radius:8px;background:var(--pt-bg-4)">Mute me</span><span style="margin-left:auto">My headphones −4.0</span></div>
+    <div class="tabs"><span class="on">My mix</span><span>My sound</span><span>Kit</span><span>Song</span></div></div>
+   <div class="cap2">My mix, scrolled: More me shrunk to its bar, the Hear Everlong's drums switch right under it while the song has parts. The Song group follows the player's channel groups: Our takes, a divider, Everlong's parts. Vocals and Other are below (scroll). A row's M is in the row opened by tapping its name, as for channels.</div></div>
+   <div><div class="phone"><div class="stat"><span>9:41</span><span>●●●</span></div>
+    <div class="nb" style="--id:${ID.drums}"><i></i><div style="flex:1"><b>Mason</b><small>Song</small></div><span class="dot ok" style="margin-right:16px"></span></div>
+    <div class="bd2" style="padding-top:14px">
+     <div style="font-size:13px;color:var(--pt-text-3)">SONG</div><div style="font-size:20px;color:var(--pt-text-1);font-weight:600;margin:4px 0 10px">Tuesday jam</div>
+     <div class="job">${flask(15)}<span><b style="color:var(--pt-text-1)">Separating stopped at 60 % · finish it on the Mac</b><br><span style="color:var(--pt-text-3)">Everlong</span></span></div>
+     <div style="display:flex;justify-content:center;margin:26px 0 8px"><div class="bigrec" style="width:96px;height:96px"><i></i></div></div>
+     <div style="text-align:center;color:var(--pt-text-1);font-weight:600">Record take</div>
+     <div style="text-align:center;font-size:12px;color:var(--pt-text-3);margin-top:4px">Everyone is recorded at once. The backing song is not.</div>
+    </div>
+    <div class="tabs"><span>My mix</span><span>My sound</span><span>Kit</span><span class="on">Song</span></div></div>
+   <div class="cap2">Song tab: the job line, read only, while a separation runs, waits or has stopped (here: after Live Room was quit). Cancel and Carry on are on the Mac only.</div></div></div>`;
+}
+/* ---------- render ---------- */
+const SCREENS = {
+  empty:   {st:{song:'New song'}, main:()=>emptySong(), help:'<b>Import audio</b> A song to play along to. It can be separated into its instruments, so each player can leave their own part out. Shift Cmd I'},
+  import:  {st:{}, main:()=>arrange({})+importSheet(false), help:'<b>Import</b> Copies the file into the song. Your own file is not changed.'},
+  separate:{st:{}, main:()=>arrange({selOrig:true})+separateSheet(), help:'<b>Separate instruments</b> A track for each instrument of Everlong. Each player\'s own part is left out of their headphones.'},
+  running: {st:{undo:'Import Everlong'}, main:()=>arrange({sep:'running', selOrig:true}), help:'<b>Everlong imported.</b> You can play along to it now. It is separated while nobody plays.', msg:()=>`${flask(13)}Separating Everlong · 62 %<span class="bar"><b style="width:62%"></b></span><span class="link">Cancel</span>`},
+  paused:  {st:{playing:true, undo:'Import Everlong'}, main:()=>arrange({sep:'paused', playing:true}), help:'<b>Paused while you play</b> So nothing disturbs the band\'s sound. It carries on 20 seconds after the last sound.', msg:()=>`${flask(13)}Paused while you play · Everlong 42 %`},
+  pausedlong:{st:{undo:'Import Everlong'}, main:()=>arrange({sep:'pausedlong'}), help:'<b>Paused: Lee\'s mic is picking up sound.</b> Separating waits while anyone plays; it carries on 20 seconds after the last sound.', msg:()=>`${flask(13)}Paused: Lee\'s mic is picking up sound · Everlong 42 %`},
+  take:    {st:{recording:true, undo:'Import Everlong'}, main:()=>arrange({sep:'queued', recording:true}), help:'<b>Take 4</b> Recording the band. The backing song plays along and is not recorded.', msg:()=>`${flask(13)}Starts when the take ends · Everlong`},
+  done:    {st:{insp:true, undo:'Separate Everlong'}, main:()=>arrange({done:true, insp:true, selPart:'drums'}), help:'<b>Everlong is separated: 12 parts.</b> Each player\'s own part is off in their headphones.'},
+  menu:    {st:{xmenu:true, undo:'Separate Everlong'}, main:()=>arrange({done:true})+xmenu(), help:'<b>Experimental</b> Separate instruments, and what it made. Made by the computer: it may be wrong in places.'},
+  folder:  {st:{undo:'Separate Everlong'}, main:()=>arrange({done:true, selFolder:true})+foldermenu(), help:'<b>Mix them like other tracks</b> Through buses and the Song master, heard by everyone. Nobody\'s part is left out. One undo step.'},
+  stopped: {st:{undo:'Import Everlong'}, main:()=>arrange({sep:'stopped', selOrig:true}), help:'<b>Separating stopped at 60 %</b> Live Room was quit. It never starts again by itself.'},
+  export:  {st:{undo:'Separate Everlong'}, main:()=>arrange({done:true})+exportSheet(), help:'<b>Include the backing song</b> Untick to export the band alone.'},
+  notset:  {st:{}, main:()=>arrange({})+importSheet(true), help:'<b>Separating isn\'t set up on this Mac.</b> Ask whoever installed Live Room. The song can still be imported and played along to.'},
+};
+function render(){
+  const win = document.getElementById('win');
+  if (S.screen==='mix' || S.screen==='phone'){
+    win.style.width = ''; win.style.height = ''; win.className = '';
+    win.innerHTML = S.screen==='mix' ? mixPage() : phone();
+    return;
+  }
+  win.className = 'win'; win.style.width = S.w+'px'; win.style.height = S.h+'px'; win.classList.toggle('narrow', S.w < 1400);
+  const sc = SCREENS[S.screen], st = sc.st;
+  win.innerHTML = topBar(st) + toolBar(st) + `<div class="main">${sc.main()}<div class="lz"><div class="lzbar"><span class="lzt">Song mixer<kbd>X</kbd></span><span class="lzt">Editor<kbd>E</kbd></span><span class="lzt">Effects<kbd>D</kbd></span></div></div></div>` + footer(sc.help, sc.msg?sc.msg():'', st);
+}
+const q = new URLSearchParams(location.search);
+if (q.get('screen')) S.screen = q.get('screen');
+if (q.get('size')) { const [w,h] = q.get('size').split('x').map(Number); S.w = w; S.h = h; }
+if (q.has('bare')) document.body.classList.add('bare');
+document.getElementById('rscreen').value = S.screen;
+document.getElementById('rsize').value = S.w+'x'+S.h;
+document.getElementById('rscreen').onchange = e => { S.screen = e.target.value; render(); };
+document.getElementById('rsize').onchange = e => { const [w,h] = e.target.value.split('x').map(Number); S.w = w; S.h = h; render(); };
+render();
+</script>
+</body></html>
