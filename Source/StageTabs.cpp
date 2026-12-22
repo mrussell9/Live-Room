@@ -3364,7 +3364,29 @@ public:
 class StageTabs::BandPage final : public Component
 {
 public:
-    explicit BandPage (StageTabs& s)  : stage (s)   {}
+    explicit BandPage (StageTabs& s)  : stage (s)
+    {
+        // nobody in the band (the owner, 2026-12-22): the page's middle says so, with the one next step
+        addPlayer.text = "Add player";
+        addPlayer.lit = true;
+        addPlayer.onClick = [this] { stage.showTab (addTab); };
+        ui::setHelp (addPlayer, "Add player", "Say what they play, then plug them in");
+        addChildComponent (addPlayer);
+    }
+
+    pt::Button addPlayer;
+    Rectangle<int> emptyArea;   // (the message's; none while anyone is in the band)
+
+    void paint (Graphics& g) override
+    {
+        if (emptyArea.isEmpty())
+            return;
+
+        pt::drawLabel (g, "No players yet", emptyArea.withHeight (30), pt::text1, Justification::centred, pt::font (24.0f, ui::Weight::bold).withExtraKerningFactor (0.14f));
+        g.setColour (pt::text2);
+        g.setFont (pt::font (15.0f));
+        g.drawText ("Add the first player: say what they play, then plug them in.", emptyArea.withTrimmedTop (42).withHeight (22), Justification::centred, true);
+    }
 
     /** A player's headphone level: a vertical fader, -40 to +6 dB drawn evenly (lower squeezed into the bottom tenth), with the mix's meter. */
     class Fader final : public pt::Tipped
@@ -4077,6 +4099,10 @@ public:
     {
         auto r = getLocalBounds().reduced (24, 0).withTrimmedBottom (20).withTrimmedTop (4);
         const auto n = cards.size();
+        emptyArea = n == 0 ? getLocalBounds().withSizeKeepingCentre (jmin (560, r.getWidth()), 136) : Rectangle<int>();
+        addPlayer.setVisible (n == 0);
+        addPlayer.setBounds (emptyArea.withTrimmedTop (92).withSizeKeepingCentre (200, 44));
+        repaint();
 
         if (n == 0)
             return;
@@ -4332,7 +4358,7 @@ public:
     {
         setRepaintsOnMouseActivity (true);
         cancel.text = "Cancel";
-        cancel.onClick = [this] { stage.showTab (stage.players().isEmpty() ? mainTab : stage.players().getLast()->id); };
+        cancel.onClick = [this] { stage.showTab (stage.players().isEmpty() ? bandTab : stage.players().getLast()->id); };
         addAndMakeVisible (cancel);
     }
 
@@ -5616,7 +5642,7 @@ void StageTabs::update()
         if (tabName.isNotEmpty())
             say (tabName + " is not in the band now.");
 
-        tab = mainTab, page = Page::mix;
+        tab = engine.members.isEmpty() ? bandTab : mainTab, page = Page::mix;   // (the last one gone: the Band says what to do next)
     }
 
     tabName = tab > 0 && engine.find (tab) != nullptr ? engine.find (tab)->name : String();
@@ -6468,6 +6494,13 @@ String StageTabs::test (const StringArray& w)
         else if (w[2] == "name")    showTab (card->playerId);
         else return "no such part: " + w[2];
     }
+    else if (verb == "bandadd")     // the empty band's Add player in the middle of the Band tab
+    {
+        if (! bandPage->isVisible() || ! bandPage->addPlayer.isVisible())
+            return "no Add player showing";
+
+        bandPage->addPlayer.onClick();
+    }
     else if (verb == "advanced")    { showAdvanced (nullptr); }
     else if (verb == "knob")        // knob page|output <dB>: the Main mix's Speaker volume (page row) or its Output page's knob
     {
@@ -6850,6 +6883,8 @@ String StageTabs::test (const StringArray& w)
 
         auto* band = new DynamicObject();
         band->setProperty ("visible", bandPage->isVisible());
+        band->setProperty ("empty", ! bandPage->emptyArea.isEmpty());
+        band->setProperty ("addPlayer", bandPage->addPlayer.isVisible() ? boxOf (bandPage->addPlayer.getBounds() + bandPage->getPosition()) : var());
         Array<var> cards, counters;
 
         for (auto* c : bandPage->cards)

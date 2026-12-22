@@ -190,7 +190,7 @@ Page row: **MAIN MIX**, "What the room hears. Takes start at these levels." (rev
 
 **+ Add player** opens a temporary tab **NEW PLAYER** selected at the end of the row: "What do they play?" with six tiles (Guitar, Bass, Drums, Keys, Vocals, Audio source: `addPlayer`) and the saved players as links (`addSavedMember`), and **Cancel**. Choosing makes the player, names them as today (`defaultMemberName`) and opens their tab on **Input**, with the amber dots on the pages that still need something (input, plugin, headphones) and the page row's sub-lines saying what. "Play something: the bar should move." until sound comes in, then "Sam is ready to play." in the help line. No step is forced: the tab works with anything missing, and the tab's amber second line says the first thing missing.
 
-**Empty band:** only the Main mix tab and a prominent **+ Add player**; the Main mix page reads "**No players yet.** Add the first player: say what they play, then plug them in." with **Add player**. (Screenshot 11.)
+**Empty band:** only the Main mix tab and a prominent **+ Add player**; the Main mix page reads "**No players yet.** Add the first player: say what they play, then plug them in." with **Add player**. (Screenshot 11.) The **Band** tab, which opens first, says the same in the middle of its page with a large white **Add player** (the owner, 2026-12-22; `Tests/stage_empty_band.py`); Cancel on New player, and the last player leaving, come back to it.
 
 ## 7. States
 
