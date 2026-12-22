@@ -43,7 +43,7 @@ struct ClipBox
     bool heard = true;                 // false for a take lying beneath another
     bool doubled = false;              // recorded with the player's Doubler on (Project::markDoubled)
     bool adds = false;                 // a stretch moved here from another part (Project.h, CLIP adds)
-    std::vector<std::pair<int64, int64>> gaps;   // on the timeline: stretches moved out of it to another part (GAP)
+    std::vector<std::tuple<int64, int64, int64>> gaps;   // on the timeline: stretches moved out of it to another part (GAP), with their crossover
 
     int64 end() const   { return start + length; }
 };

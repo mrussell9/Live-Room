@@ -11,14 +11,15 @@
 #     3. heard, with Guitar muted: Backing vocals and Other before and after the stretch and not inside it;
 #     4. the two moves are two undo steps, and undoing them puts the song back as it was.
 #
-# A silent test copy with a band of its own; every sound is made up here.  python3 Tests/move_stretch.py
+# A silent test copy with a band of its own; every sound is made up here.  python3 Tests/move_stretch.py [--shot <folder>]
+#   --shot: also a picture of the Studio after the two moves (moves.png): the parts drawn whole, the stretches seamless
 import array, math, os, struct, sys, time, wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
 TURNS = dict(vocals=17, guitar=11, other=19)   # whole turns in WINDOW samples: each tone is blind to the others there
 WINDOW = 4800
-LEVEL = 0.05
+LEVEL = 0.3 if '--shot' in sys.argv else 0.05   # (louder for the picture, so the waves can be seen)
 R = [48000]
 def db(x): return 20 * math.log10(abs(x) + 1e-12)
 
@@ -132,6 +133,16 @@ try:
               len(moved) == 1 and moved[0]['adds'] and moved[0]['start'] == r - half and moved[0]['length'] == r + 2 * half
               and moved[0]['offset'] == r - half and moved[0]['fadeIn'] == 2 * half and moved[0]['fadeOut'] == 2 * half, moved)
     check('...each move one undo step, "Move to Guitar"', st.get('undo') == 'Move to Guitar', st.get('undo'))
+    if '--shot' in sys.argv:
+        out = sys.argv[sys.argv.index('--shot') + 1]; os.makedirs(out, exist_ok=True)
+        lr.studio('arrange', verb='zoom', pps=300, wait=0.2); lr.studio('arrange', verb='select', wait=0.2)
+        done = DRIVE + '/done.txt'
+        if os.path.exists(done): os.remove(done)
+        open(DRIVE + '/run.tmp', 'w').write('wait 600\nshot %s/moves.png\n' % out); os.replace(DRIVE + '/run.tmp', DRIVE + '/run.txt')
+        for _ in range(100):
+            time.sleep(0.1)
+            if os.path.exists(done): break
+        print('   picture %s/moves.png' % out)
 
     x = capture()
     # (lined up by the song itself: the lag, within 20 ms, at which a stretch before the move matches best; the first

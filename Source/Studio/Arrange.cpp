@@ -463,7 +463,7 @@ void Arrange::layOut()
 
             for (const auto& gap : node)
                 if (gap.hasType (ids::GAP))
-                    clip.gaps.push_back ({ clip.start + numberIn (gap, ids::from) - clip.offset, clip.start + numberIn (gap, ids::to) - clip.offset });
+                    clip.gaps.push_back ({ clip.start + numberIn (gap, ids::from) - clip.offset, clip.start + numberIn (gap, ids::to) - clip.offset, numberIn (gap, ids::fadeIn) });
 
             if (row.midi)
             {
