@@ -169,11 +169,13 @@ try:
     names = [t['name'] for t in st['tracks']]
     check('...one undo step, "Separate Everlong"', st['undo'] == 'Separate Everlong', st['undo'])
     folder = by_name(st, 'Parts of Everlong'); drums = by_name(st, 'Drums')
-    check('..."Parts of Everlong" straight under the Original', folder is not None and names.index('Parts of Everlong') == names.index('Everlong') + 1, names)
+    # (owner, 2026-12-21: the Original goes inside the folder, at its top, where it stood; Design/05-studio.md U5)
+    check('..."Parts of Everlong" where the Original stood, the Original first inside it', folder is not None and names.index('Parts of Everlong') == names.index('Everlong') - 1
+          and by_name(st, 'Everlong')['parent'] == folder['id'], names)
     check('...a "Drums" folder inside it, closed, holding Kick and Snare', drums is not None and drums['parent'] == folder['id'] and not drums['open']
           and by_name(st, 'Kick')['parent'] == drums['id'] and by_name(st, 'Snare')['parent'] == drums['id'], drums)
-    check('...the other parts in the folder in the manifest\'s order',
-          [t['name'] for t in st['tracks'] if t['parent'] == folder['id']] == ['Lead vocals', 'Backing vocals', 'Drums', 'Bass', 'Guitar', 'Other'],
+    check('...then the parts in the folder: vocals, drums, bass, guitar, keys, other',
+          [t['name'] for t in st['tracks'] if t['parent'] == folder['id']] == ['Everlong', 'Lead vocals', 'Backing vocals', 'Drums', 'Bass', 'Guitar', 'Other'],
           [t['name'] for t in st['tracks'] if t['parent'] == folder['id']])
     o = by_name(st, 'Everlong'); oc = o['clips'][0]; good = True; detail = []
     for part_name, part, stem in PARTS:
@@ -214,7 +216,7 @@ try:
         lr.studio('undo', wait=0.3)
     lr.studio('undo', wait=0.5); st = state()
     check('undo: no folder, no parts, the Original heard again', by_name(st, 'Parts of Everlong') is None and by_name(st, 'Kick') is None and not by_name(st, 'Everlong')['mute'])
-    check('...and its clip free again', by_name(st, 'Everlong')['clips'][0]['fixed'] == '')
+    check('...and its clip free again, out of the folder where it was', by_name(st, 'Everlong')['clips'][0]['fixed'] == '' and not by_name(st, 'Everlong')['parent'], by_name(st, 'Everlong')['parent'])
     check('...the part files stay', os.path.exists(st['folder'] + '/media/Everlong - Kick.wav'))
     lr.studio('redo', wait=0.5); st = state()
     check('redo: all back', by_name(st, 'Parts of Everlong') is not None and by_name(st, 'Kick')['part'] == 'drums' and by_name(st, 'Everlong')['mute'])

@@ -1290,7 +1290,7 @@ void MediaJobs::tick()
     const auto open = host.openSong();
 
     for (auto& j : line)
-        if (j->song == open && j->separate && j->importLaid && ! j->cancelling && host.importIdOf (j->song, j->originalFile()) == 0)
+        if (j->song == open && j->separate && (! j->import || j->importLaid) && ! j->cancelling && host.importIdOf (j->song, j->originalFile()) == 0)
         {
             cancel (j->song, j->originalFile());
             break;

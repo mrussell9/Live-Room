@@ -590,9 +590,11 @@ void Lanes::drawSeparating (Graphics& g, const ClipBox& clip, Rectangle<int> r)
         width += GlyphArrangement::getStringWidthInt (font, dot) + GlyphArrangement::getStringWidthInt (actionFont, act);
 
     const auto visibleLeft = jmax (r.getX(), getLocalBounds().getX());
-    auto label = Rectangle<int> (visibleLeft + 4, r.getY() + titleOf (r) + 4, jmin (width, r.getRight() - visibleLeft - 8), 20);
+    // (under the name row, as tall as the clip lets it be: 18 px, no less than 13)
+    const auto top = r.getY() + titleOf (r) + 2;
+    auto label = Rectangle<int> (visibleLeft + 4, top, jmin (width, r.getRight() - visibleLeft - 8), jmin (18, r.getBottom() - top - 1));
 
-    if (label.getWidth() < 40 || label.getBottom() > r.getBottom())
+    if (label.getWidth() < 40 || label.getHeight() < 13)
         return;
 
     g.setColour (pt::bg0.withAlpha (0.88f));

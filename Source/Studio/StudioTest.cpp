@@ -19,6 +19,7 @@
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
       stats <file.json> [reset]     how long drawing has been taking
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
+      do import <file>              the import sheet for that file (Design/05-studio.md U2); do separate: Separate instruments... (U3)
       do quit                       the app's own Quit (the windows close, the engine ends in order); no done.txt follows
       do zone <mixer|editor|effects|close> [max]    the lower zone, as X, E, D (Shift: max) and closing do
       do panel <inspector|browser> <on|off>         a side panel
@@ -427,6 +428,8 @@ private:
             if (verb == "fit")               a.zoomToFit();
             else if (verb == "fitsel")       a.zoomToSelection();
             else if (verb == "export")       view.showExport();
+            else if (verb == "import")       view.showImport (File (words.joinIntoString (" ", 2)));   // import <file>: the import sheet (U2)
+            else if (verb == "separate")     view.separateChosen();                                    // Separate instruments... on the selection (U3)
             else if (verb == "settings")     view.showSettings();
             else if (verb == "mixer")        view.showMixer (true);
             else if (verb == "zone")         // zone <mixer|editor|effects|close> [max]: as its keys do

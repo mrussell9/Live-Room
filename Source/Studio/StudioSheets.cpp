@@ -994,7 +994,7 @@ public:
         }
 
         tickRow = area.removeFromTop (ui::controlHeight);
-        separateTick.setBounds (tickRow.withTrimmedLeft (labelWidth).withWidth (180));
+        separateTick.setBounds (tickRow.withTrimmedLeft (labelWidth).withWidth (pt::width (ui::body(), separateTick.getButtonText()) + 34));
         tickLine = area.removeFromTop (20).withTrimmedLeft (labelWidth + 24);
         area.removeFromTop (4);
         problemArea = area.removeFromTop (36).withTrimmedLeft (labelWidth);

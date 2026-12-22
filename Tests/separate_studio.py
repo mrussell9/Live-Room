@@ -173,14 +173,232 @@ def part_backend():
     check('no job folder left: %s' % job_folders(st), job_folders(st) == [])
     return st
 
-lr.own_band()
+def helper_pids():
+    out = subprocess.run(['ps', '-axo', 'pid,stat,command'], capture_output=True, text=True).stdout
+    return [(int(l.split()[0]), l.split()[1]) for l in out.splitlines() if 'liveroom-media run' in l and lr.DATA in l]
+
+def imported(name='Everlong', seconds=3.0, new=True, song=None):
+    """a song file imported without separating; returns (state, import id, the Original's clip id)"""
+    src = song_wav(lr.WORK + '/%s.wav' % name, seconds, 44100, seed=len(name))
+    lr.studio('importAudio', file=src, newSong=new, name=song or name, separate=False, wait=0.3)
+    st = wait_for(lambda st: not st['jobs']['jobs'] and st['imports'], 60, what='the import')
+    imp = st['imports'][-1]
+    orig = by_id(st, imp['original'])
+    return st, imp['id'], (orig['clips'][0]['id'] if orig and orig['clips'] else 0)
+
+def parts_of(st, name='Everlong'):
+    folder = by_name(st, 'Parts of ' + name)
+    return folder, ([t for t in st['tracks'] if folder and t.get('parent') == folder['id']] if folder else [])
+
+def part_states():
+    say('== 4. cancel; Undo of the import while it separates')
+    write_pack(sleep_ms=150)   # (slow: a few seconds a stage, to be caught in each state)
+    st, imp, clip = imported('Cancel me')
+    lr.studio('separateImport', **{'import': imp}, wait=0.3)
+    st = wait_for(lambda st: job_state(st) == 'running' and st['separatingNow']['percent'] > 0, 30, what='running')
+    check('running, with a percent (%s)' % st['separatingNow'], job_state(st) == 'running')
+    lr.studio('cancelSeparating', **{'import': imp}, wait=0.3)
+    st = wait_for(lambda st: not st['jobs']['jobs'], 20, what='the cancel')
+    check('cancelled: no job, no parts, the Original stays (%r)' % st['notice'], 'Separation cancelled. Nothing was changed.' in st['notice']
+          and parts_of(st, 'Cancel me')[0] is None and by_name(st, 'Cancel me') is not None)
+    check('cancelled: no job folder, nothing made in media (%s)' % media_files(st), job_folders(st) == [] and not [f for f in media_files(st) if ' - ' in f])
+
+    lr.studio('separateImport', **{'import': imp}, wait=0.3)
+    wait_for(lambda st: job_state(st) == 'running', 30, what='running')
+    lr.studio('undo', wait=0.3)   # (the import's own step: the Original goes, so the separation is cancelled)
+    st = wait_for(lambda st: not st['jobs']['jobs'], 20, what='undo cancels')
+    check('Undo of the import cancels its separation (%r)' % st['notice'], not st['jobs']['jobs'] and by_name(st, 'Cancel me') is None and 'Separation cancelled' in st['notice'])
+    lr.studio('redo', wait=0.5)
+
+    say('== 5. paused while the song plays; held for a take')
+    st, imp, clip = imported('Paused one')
+    lr.studio('separateImport', **{'import': imp}, wait=0.3)
+    wait_for(lambda st: job_state(st) == 'running', 30, what='running')
+    lr.studio('play', wait=0.3)
+    st = wait_for(lambda st: job_state(st) == 'paused', 10, what='paused')
+    check('paused while the song plays', job_state(st) == 'paused')
+    lr.studio('stop', wait=0.3)
+    st = wait_for(lambda st: job_state(st) == 'running', 15, what='going on 1 s after the stop')
+    check('carries on after the song stops (quiet time 1 s in a test copy)', job_state(st) == 'running')
+    lr.studio('recordTake', wait=0.8)
+    st = state()
+    pids = helper_pids()
+    check('held for a take: state held, the helper stopped (recording %s, %s, %s)' % (st['recording'], job_state(st), pids), st['recording'] and job_state(st) == 'held' and pids and all(stat.startswith('T') for _, stat in pids))
+    lr.studio('stop', wait=0.6)
+    st = wait_for(lambda st: job_state(st) in ('running', 'none'), 20, what='going on after the take')
+    pids = helper_pids()
+    check('after the take it runs again (%s)' % pids, job_state(st) in ('running', 'none') and all(not stat.startswith('T') for _, stat in pids))
+    lr.studio('cancelSeparating', **{'import': imp}, wait=0.3)
+    wait_for(lambda st: not st['jobs']['jobs'], 20, what='the cancel')
+
+    say('== 6. asked for during a take: starts when it ends')
+    lr.studio('recordTake', wait=0.8)
+    lr.studio('separateImport', **{'import': imp}, wait=0.4)
+    st = state()
+    check('during a take: "Starts when the take ends" (%s)' % job_state(st), job_state(st) == 'takeQueued' and not helper_pids())
+    lr.studio('stop', wait=0.6)
+    st = wait_for(lambda st: job_state(st) in ('running', 'reading'), 20, what='the start after the take')
+    check('it starts when the take ends', job_state(st) in ('running', 'reading'))
+
+    say('== 7. the helper killed: stopped; Carry on; Remove; Start again')
+    wait_for(lambda st: st['separatingNow']['percent'] > 30, 60, what='30 %')
+    lr.studio('killHelper', wait=1.0)
+    st = wait_for(lambda st: job_state(st) == 'stopped', 15, what='stopped')
+    at = st['separatingNow']['percent']
+    check('killed: "Separating stopped at %d %%" (%r)' % (at, st['notice']), job_state(st) == 'stopped' and 'Separating stopped at' in st['notice'])
+    lr.studio('carryOn', **{'import': imp}, wait=0.5)
+    st = wait_for(lambda st: not st['jobs']['jobs'], 120, what='carried on to the end')
+    check('Carry on finishes it: Parts of Paused one laid', parts_of(st, 'Paused one')[0] is not None)
+
+    st, imp2, clip2 = imported('Kept apart')
+    lr.studio('separateImport', **{'import': imp2}, wait=0.3)
+    wait_for(lambda st: st['separatingNow']['percent'] > 20, 60, what='20 %')
+    lr.studio('killHelper', wait=1.0)
+    wait_for(lambda st: job_state(st) == 'stopped', 15, what='stopped')
+    lr.studio('removeSeparating', **{'import': imp2}, wait=0.5)
+    st = state()
+    check('Remove: nothing made is left, the Original stays (%s)' % job_folders(st), job_state(st) == 'none' and job_folders(st) == []
+          and by_name(st, 'Kept apart') is not None and parts_of(st, 'Kept apart')[0] is None)
+
+    say('== 8. the app stopped mid-way: found stopped, never started by itself; Carry on')
+    lr.studio('separateImport', **{'import': imp2}, wait=0.3)
+    wait_for(lambda st: st['separatingNow']['percent'] > 20, 60, what='20 %')
+    lr.stop(); time.sleep(1.0)
+    check('no helper left after the app stopped (%s)' % helper_pids(), not helper_pids())
+    start_copy()
+    st = wait_for(lambda st: job_state(st) == 'stopped', 15, what='found stopped')
+    check('after a restart: stopped at %d %%, not started by itself' % st['separatingNow']['percent'], job_state(st) == 'stopped' and not helper_pids())
+    lr.studio('carryOn', **{'import': imp2}, wait=0.5)
+    st = wait_for(lambda st: not st['jobs']['jobs'], 120, what='carried on')
+    folder, inside = parts_of(st, 'Kept apart')
+    check('Carry on after a restart: Parts of Kept apart laid', folder is not None)
+
+    say('== 9. parts not wanted stay in Other')
+    write_pack()
+    st, imp3, _ = imported('Fewer')
+    lr.studio('separateImport', **{'import': imp3, 'parts': {'vocals': True, 'leadApart': False, 'drums': True, 'kitApart': False,
+                                                              'bass': True, 'guitar': False, 'keys': False}}, wait=0.3)
+    st = wait_for(lambda st: not st['jobs']['jobs'], 120, what='the separation')
+    folder, inside = parts_of(st, 'Fewer')
+    names = [t['name'] for t in inside]
+    check('Vocals, Drums, Bass and Other only (%s)' % names, names == ['Fewer', 'Vocals', 'Drums', 'Bass', 'Other'], names)
+    return st
+
+def part_errors():
+    say('== 10. errors')
+    src = song_wav(lr.WORK + '/Broken.wav', 2.0)
+    shutil.move(lr.DATA + '/Models', lr.WORK + '/Models-away')
+    try:
+        lr.studio('importAudio', file=src, newSong=True, name='Not set up', separate=True, wait=0.5)
+        st = state()
+        check('no separation files: "Separating isn\'t set up on this Mac" (%r)' % st['notice'], "Separating isn't set up on this Mac. Ask whoever installed Live Room." in st['notice'])
+        os.makedirs(lr.DATA + '/Models'); write_pack(damaged=True)
+        lr.studio('importAudio', file=src, newSong=True, name='Damaged', separate=True, wait=0.5)
+        st = state()
+        check('a damaged file: "A separation file is damaged" (%r)' % st['notice'], 'A separation file is damaged' in st['notice'])
+    finally:
+        shutil.rmtree(lr.DATA + '/Models', ignore_errors=True)
+        shutil.move(lr.WORK + '/Models-away', lr.DATA + '/Models')
+    junk = lr.WORK + '/Song.xyz'; open(junk, 'wb').write(b'not a sound at all' * 100)
+    lr.studio('importAudio', file=junk, newSong=False, name='Song', separate=False, wait=0.5)
+    st = wait_for(lambda st: not st['jobs']['jobs'], 20, what='the refusal')
+    check('a file it can\'t read: "Can\'t open Song.xyz" and nothing added (%r)' % st['notice'], "Can't open Song.xyz" in st['notice'] and by_name(st, 'Song') is None)
+
+def peak_of(path):
+    import struct
+    data = open(path, 'rb').read(); i = data.index(b'data'); size = int.from_bytes(data[i + 4:i + 8], 'little')
+    fmt = data.index(b'fmt '); bits = int.from_bytes(data[fmt + 22:fmt + 24], 'little'); body = data[i + 8:i + 8 + size]
+    if bits == 32: vals = struct.unpack('<%df' % (len(body) // 4), body)
+    elif bits == 24: vals = [int.from_bytes(body[k:k + 3], 'little', signed=True) / 8388608.0 for k in range(0, len(body) - 2, 3 * 50)]
+    else: vals = [v / 32768.0 for v in struct.unpack('<%dh' % (len(body) // 2), body)]
+    return max(abs(v) for v in vals) if vals else 0.0
+
+def part_export(st):
+    say('== 11. export with and without the backing song')
+    length = max((c['start'] + c['length'] for t in st['tracks'] for c in t['clips']), default=0)
+    results = {}
+    for backing in (True, False):
+        out = lr.WORK + '/export-%d' % backing
+        shutil.rmtree(out, ignore_errors=True); os.makedirs(out)
+        lr.studio('export', folder=out, **{'from': 0, 'to': length, 'stems': False, 'backing': backing}, wait=0.5)
+        wait_for(lambda st: not st['exporting'], 60, what='the export')
+        files = [f for f in os.listdir(out) if f.endswith('.wav')]
+        results[backing] = peak_of(out + '/' + files[0]) if files else -1
+    say('   peaks: with %.4f, without %.4f' % (results[True], results[False]))
+    check('with the backing song the mix has it; without, the mix is silent (the song has nothing else)', results[True] > 0.01 and 0 <= results[False] < 1e-4)
+
+def part_mix_page(st):
+    say('== 12. a player\'s Mix page with parts')
+    rows = st['partMixes']
+    drummer = next((r['owner'] for r in rows if r['part'] == 'drums' and r['byRule']), None)
+    check('the drummer\'s own part is off by the rule (owner %s)' % drummer, drummer is not None)
+    if drummer is None: return
+    drive('do tab stage', 'wait 300', 'do mixertab mix %d' % drummer, 'wait 400')
+    f = DRIVE + '/mixer.json'
+    def dump():
+        if os.path.exists(f): os.remove(f)
+        drive('do mixertab dump ' + f); return json.load(open(f))
+    d = dump()
+    strips = [(s['id'], s['name'], s['sub']) for s in d['strips'] if s.get('visible', True)]
+    say('   strips: %s' % strips)
+    ids = [i for i, _, _ in strips]
+    check('"Our takes" · and tracks, then the six parts after it', -2 in ids and ids[ids.index(-2):] == [-2, -10, -11, -12, -13, -14, -15]
+          and strips[ids.index(-2)][1:] == ('Our takes', 'and tracks'))
+    drums = next((x for x in strips if x[0] == -10), None)
+    check('Drums: auto (%s)' % (drums,), drums and drums[2] == 'auto')
+    drive('do mixertab mute %d' % drums[0], 'wait 300')
+    r = next(r for r in state()['partMixes'] if r['owner'] == drummer and r['part'] == 'drums')
+    check('M on Drums turns it back on for that player, set by hand (%s)' % r, not r['muted'] and not r['auto'])
+    d = dump(); drums = next(s for s in d['strips'] if s['id'] == drums[0])
+    check('the strip says "set by you" (%s)' % drums['sub'], drums['sub'] == 'set by you')
+    shot('mix-page-parts.png')
+    drive('do mixertab note %d' % drums['id'], 'wait 300')
+    r = next(r for r in state()['partMixes'] if r['owner'] == drummer and r['part'] == 'drums')
+    check('Reset: automatic again, off (%s)' % r, r['muted'] and r['auto'])
+
+def part_shots():
+    say('== pictures')
+    write_pack(sleep_ms=150)
+    src = song_wav(lr.WORK + '/Everlong.wav', 4.0, 44100)
+    lr.studio('new', name='Song 9', wait=0.6)
+    lr.studio('addTrack', name='Guitar', kind='audio', member=0, source='wet', wait=0.3)
+    drive('do import ' + src, 'wait 1500')
+    shot('import-sheet.png')
+    sheet = json.load(open(DRIVE + '/sheet.json'))
+    say('   sheet: %s' % {k: sheet[k] for k in ('facts', 'tickWords', 'problem', 'caution', 'askWhere')})
+    check('the import sheet read the file and gives the time and disk (%s)' % sheet['tickWords'], sheet['facts'].startswith('0:04') and 'only while nobody plays' in sheet['tickWords'])
+    drive('key escape', 'wait 300')
+    st, imp, clip = imported('Everlong', 4.0, new=True)
+    drive('do fit', 'do select %d' % clip, 'do separate', 'wait 500')
+    shot('separate-sheet.png')
+    sheet = json.load(open(DRIVE + '/sheet.json'))
+    say('   sheet: %s' % {k: sheet[k] for k in ('foot', 'problem', 'offFor')})
+    check('the Separate sheet names whose headphones leave each part out (%s)' % sheet['offFor'], any(x.startswith('drums:') and len(x) > 6 for x in sheet['offFor']))
+    drive('key escape', 'wait 300')
+    lr.studio('separateImport', **{'import': imp}, wait=0.3)
+    wait_for(lambda st: st['separatingNow']['percent'] > 25, 60, what='25 %')
+    drive('do fit', 'wait 300')
+    shot('clip-separating.png')
+    st = wait_for(lambda st: not st['jobs']['jobs'], 120, what='the end')
+    drive('do fit', 'wait 300')
+    shot('parts-folder.png')
+    return st
+
+lr.made_up_band()
 write_pack()
 start_copy()
 try:
     if not SHOTS_ONLY:
         part_backend()
+        part_states()
+        part_errors()
+    st = part_shots()
+    if not SHOTS_ONLY:
+        part_export(state())
+        part_mix_page(state())
 finally:
     lr.stop()
+    if helper_pids(): say('helpers left: %s' % helper_pids())
 
 say('%d checks, %d failed' % (count[0], len(failures)))
 if failures: say('FAILED:\n  ' + '\n  '.join(failures))

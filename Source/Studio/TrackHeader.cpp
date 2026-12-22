@@ -969,9 +969,24 @@ void TrackHeader::paint (Graphics& g)
         g.setColour (pt::bg1);
         g.fillEllipse (iconArea.toFloat());
         const auto* m = member();
+        // (an imported song's Original: a note; a part of it: its instrument's icon, U2 and U5)
+        const auto part = a.project.hasBacking (track) ? a.project.partOf (track).isNotEmpty() ? a.project.partOf (track) : textIn (track, ids::partWas) : String();
         const auto icon = isMaster() ? pt::Icon::mix : isBus() ? pt::Icon::module : m != nullptr ? pt::iconFor (*m) : isMidi() ? pt::Icon::keys
+                        : part == "drums" ? pt::Icon::drums : part == "bass" ? pt::Icon::bass : part == "guitar" ? pt::Icon::guitar
+                        : part == "keys" ? pt::Icon::keys : part == "vocals" ? pt::Icon::voice : part == "other" ? pt::Icon::wave
                         : isAudioTrack() ? pt::Icon::socket : pt::Icon::wave;   // (an audio track: the input socket, T3)
-        pt::drawIcon (g, icon, iconArea.toFloat().reduced (iconArea.getWidth() * 0.24f), colour.withMultipliedAlpha (muted ? 0.5f : 1.0f), 1.7f);
+
+        if (a.project.hasBacking (track) && textIn (track, ids::stem).isEmpty())
+        {
+            g.setColour (colour.withMultipliedAlpha (muted ? 0.5f : 1.0f));
+            auto note = icons::songNote();
+            note.applyTransform (note.getTransformToScaleToFit (iconArea.toFloat().reduced (iconArea.getWidth() * 0.27f), true));
+            g.fillPath (note);
+        }
+        else
+        {
+            pt::drawIcon (g, icon, iconArea.toFloat().reduced (iconArea.getWidth() * 0.24f), colour.withMultipliedAlpha (muted ? 0.5f : 1.0f), 1.7f);
+        }
     }
 
     // the NAME, then the player in grey
@@ -991,7 +1006,32 @@ void TrackHeader::paint (Graphics& g)
         const auto* holder = m != nullptr && m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
         const auto second = isFolder() ? kindLine() : holder != nullptr ? holder->name : String();
 
-        if (second.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
+        if (isFolder() && importInside().isValid())
+        {
+            // what separating made (U5): "Parts of Everlong ⚗ 13 PARTS" (or MIXED LIKE OTHER TRACKS); its Drums folder
+            // "folder · 7 tracks" and, led by a headphones mark, OFF FOR MASON
+            auto rest = nameArea.withTrimmedLeft (nameWidth + 8);
+            const auto label = pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f);
+            const auto grey = muted ? pt::textOff : pt::text3;
+
+            if (isPartsFolder())
+            {
+                const auto import = importInside();
+                const auto parts = a.project.partTracksOf (import).size();
+                drawFlask (g, rest.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), grey);
+                rest.removeFromLeft (5);
+                pt::drawLabel (g, a.project.partsInForce (import) ? String (parts) + (parts == 1 ? " part" : " parts") : String ("Mixed like other tracks"),
+                               rest, grey, Justification::centredLeft, label);
+            }
+            else if (const auto off = partOffFor(); off.isNotEmpty() && rest.getWidth() > 60)
+            {
+                g.setColour (grey);
+                icons::draw (g, icons::headphones(), rest.removeFromLeft (13).toFloat(), 11.0f);
+                rest.removeFromLeft (4);
+                pt::drawLabel (g, off, rest, grey, Justification::centredLeft, label);
+            }
+        }
+        else if (second.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
         {
             g.setColour (pt::text3);
             g.setFont (pt::font (13.0f));
@@ -999,20 +1039,8 @@ void TrackHeader::paint (Graphics& g)
         }
     }
 
-    // row 2 of a Parts folder: the flask and "12 PARTS", or "MIXED LIKE OTHER TRACKS" (U5); no chain
-    if (! chainArea.isEmpty() && isPartsFolder())
-    {
-        const auto import = importInside();
-        const auto parts = a.project.partTracksOf (import).size();
-        const auto inForce = a.project.partsInForce (import);
-        auto area = chainArea;
-        drawFlask (g, area.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), muted ? pt::textOff : pt::text3);
-        area.removeFromLeft (5);
-        const auto words = inForce ? String (parts) + (parts == 1 ? " part" : " parts") : String ("Mixed like other tracks");
-        pt::drawLabel (g, words, area, muted ? pt::textOff : pt::text3, Justification::centredLeft, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f));
-        chainHit = statusArea = {};
-    }
-    else if (! chainArea.isEmpty())
+    // row 2: the small chain, and one word after it when something is wrong (a Parts folder's "13 PARTS" is on its name row)
+    if (! chainArea.isEmpty() && ! isFolder())
     {
         const auto source = isMaster() ? String ("All") : isBus() ? String ("In") : isMidi() ? String ("MIDI")
                           : textIn (track, ids::source) == "dry" ? String ("Dry") : textIn (track, ids::member).isNotEmpty() ? String ("Wet") : String ("Audio");

@@ -1681,12 +1681,14 @@ struct Studio::Impl final : private ValueTree::Listener,
     bool takeGoing() const override                         { return recording != nullptr; }
     bool songPlaying() const override
     {
-        // the song plays, or a Studio track of no one has its input heard (Engine::bandHeard does not cover those)
+        // the song plays, or a Studio track of no one with an input of its own is armed or heard (Engine::bandHeard does
+        // not cover those: the architect, 2026-12-21)
         if (playing)
             return true;
 
         for (const auto& t : project.tree)
-            if (t.hasType (ids::TRACK) && project.takesInput (t) && project.inputOf (t) >= 0 && owner.trackInputHeard ((int) t.getProperty (ids::id)))
+            if (t.hasType (ids::TRACK) && project.takesInput (t) && project.inputOf (t) >= 0
+                && ((bool) t.getProperty (ids::armed, false) || owner.trackInputHeard ((int) t.getProperty (ids::id))))
                 return true;
 
         return false;
@@ -1705,12 +1707,12 @@ struct Studio::Impl final : private ValueTree::Listener,
         return false;
     }
 
-    /** Someone is playing, above a threshold (not hum or hiss), and who. G1 adds Engine::bandHeard (struct BandHeard {
-        heard, who, what, heldFor }, message thread): until it is merged this stands in for it and hears nobody, so the
-        helper pauses only while the song plays, a track's own input is heard, an export runs, and for 20 seconds after
-        any of them, and stops outright for a take. After the merge:
-            const auto b = engine.bandHeard();  return { b.heard, b.who, b.what, b.heldFor }; */
-    Heard bandHeard() override                              { return {}; }
+    /** Someone in the band is playing (Engine::bandHeard, G1: an instrument in use or a mic played within 20 s). */
+    Heard bandHeard() override
+    {
+        const auto b = engine.bandHeard();
+        return { b.heard, b.who, b.what, b.heldFor };
+    }
 
     int layImport (const File& song, const var& facts, const String& name, const String& sourceName) override
     {

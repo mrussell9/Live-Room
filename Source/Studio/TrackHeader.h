@@ -102,7 +102,7 @@ private:
     bool isBandFolder() const;
     bool hasEffects() const;             // an audio track (wet or dry): its sound can pass through plugins of its own
     bool hasLevel() const                { return ! isFolder() && ! isMidi(); }
-    bool canArm() const                  { return ! isFolder() && ! a.project.isBus (track); }
+    bool canArm() const                  { return ! isFolder() && ! a.project.isBus (track) && ! a.project.hasBacking (track); }   // (an imported song's tracks record nothing: no R, U2)
     void showMenu();
     void showEffectsMenu();
     void showBandTakeMenu();

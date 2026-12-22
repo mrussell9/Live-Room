@@ -2538,6 +2538,9 @@ void MainComponent::timerCallback()
     if (ticks % 5 == 0)   // (the count-in ends without a change message, and the recording clock runs)
         studioChanged();
 
+    if (ticks % 5 == 2 && engine.studio().separatingNow().state != studio::Separating::State::none)
+        updateHelpLine();   // (a separation's percent in the help line: its words change without a change message)
+
     engine.updateMeters();
 
     if (stage->isVisible())
