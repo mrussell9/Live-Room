@@ -87,6 +87,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         syncTabs();
 
         project.undo.clearUndoHistory();
+        layFoundSeparations();   // (a separation finished while this song was not open: one undo step of its own)
         engine.addChangeListener (this);
         engine.onBandChanging = [this] (int memberId) { bandChanging (memberId); };
         timeline.describe = [this] { return describe(); };
@@ -408,6 +409,10 @@ struct Studio::Impl final : private ValueTree::Listener,
     {
         recover();
         project.undo.clearUndoHistory();
+
+        if (byTheUser)              // (at launch the constructor does it, after it has cleared the history itself)
+            layFoundSeparations();
+
         writeSettings();
 
         if (! heldForBand)
@@ -1228,6 +1233,277 @@ struct Studio::Impl final : private ValueTree::Listener,
         return project.setMonitor (track, monitor);
     }
 
+    //==========================================================================
+    // BACKING: a song brought in from outside and separated into parts (Studio.h; docs/stem-split-plan.md, step M1)
+    int importSong (const Studio::Import& in, bool intoNewSong)
+    {
+        if (busy())
+            return 0;
+
+        const auto name = in.name.trim().isNotEmpty() ? in.name.trim() : in.file.getFileNameWithoutExtension().trim();
+        int64 length = 0;
+        double fileRate = 0.0;
+
+        if (std::unique_ptr<AudioFormatReader> reader (in.file.existsAsFile() ? formats.createReaderFor (in.file) : nullptr); reader != nullptr)
+        {
+            length = reader->lengthInSamples;
+            fileRate = reader->sampleRate;
+        }
+
+        if (name.isEmpty() || length <= 0)
+        {
+            tell ("\"" + (name.isNotEmpty() ? name : in.file.getFileName()) + "\" could not be read.");
+            return 0;
+        }
+
+        // (the helper converts the file to the song's rate: a clip at another rate would not play in step)
+        const auto songRate = intoNewSong ? (deviceRate() > 0.0 ? deviceRate() : 48000.0) : project.sampleRate();
+
+        if (std::abs (fileRate - songRate) > 0.5)
+        {
+            tell ("\"" + name + "\" is at " + String (fileRate, 0) + " Hz and the song at " + String (songRate, 0) + " Hz: it was not brought in.");
+            return 0;
+        }
+
+        if (intoNewSong ? ! newSong (name) : ! giveProjectAHome())
+            return 0;
+
+        auto fileName = in.file.getFileName();
+
+        if (in.file.getParentDirectory() != project.mediaFolder())   // (a copy: the file given is never moved or kept)
+        {
+            project.mediaFolder().createDirectory();
+            const auto copy = project.newMediaFile (in.file.getFileName());
+
+            if (copy == File() || ! in.file.copyFileTo (copy))
+            {
+                tell ("\"" + name + "\" could not be copied into the song's folder.");
+                return 0;
+            }
+
+            fileName = copy.getFileName();
+        }
+
+        Project::ImportInfo info;
+        info.name = name;
+        info.file = fileName;
+        info.sourceName = in.sourceName.isNotEmpty() ? in.sourceName : in.file.getFileName();
+        info.sourceRate = in.sourceRate;
+        info.sourceChannels = in.sourceChannels;
+        info.lufs = in.lufs;
+        info.peak = in.peak;
+        info.gainDb = jlimit (-144.0, 24.0, std::isfinite (in.gainDb) ? in.gainDb : 0.0);
+
+        project.beginEdit ("Import " + name);
+        const auto import = project.addImport (info);
+
+        if (! import.isValid())
+            return 0;
+
+        const auto id = (int) intOf (import, ids::id);
+        const auto track = project.addTrack (name, "audio", {}, "wet");
+        project.set (track, ids::backing, id);
+        project.set (track, ids::gainDb, info.gainDb);
+        project.addAudioClip (track, fileName, 0, length, 0);   // (at the song's start, where Record take starts: not the playhead)
+        return id;
+    }
+
+    /** A separation's manifest, as the helper writes it (Studio::laySeparation): only what laying needs. */
+    struct Manifest
+    {
+        struct Part { String file, name, part, stem; };
+        String original;
+        std::vector<Part> parts;
+    };
+
+    static bool readManifest (const File& file, Manifest& out)
+    {
+        const auto json = JSON::parse (file.loadFileAsString());
+
+        if (! (bool) json.getProperty ("complete", false))
+            return false;
+
+        out.original = json.getProperty ("original", {}).toString();
+
+        if (const auto* parts = json.getProperty ("parts", {}).getArray())
+            for (const auto& p : *parts)
+            {
+                Manifest::Part part;
+                part.file = p.getProperty ("file", {}).toString();
+                part.name = p.getProperty ("name", {}).toString().trim();
+                part.part = p.getProperty ("part", {}).toString();
+                part.stem = p.getProperty ("stem", {}).toString().trim();
+
+                if (part.name.isEmpty())
+                    part.name = File::createFileWithoutCheckingPath (part.file).getFileNameWithoutExtension();
+
+                if (part.stem.isEmpty())
+                    part.stem = part.name;
+
+                out.parts.push_back (part);
+            }
+
+        return out.original.isNotEmpty() && ! out.parts.empty();
+    }
+
+    /** Lays a separation into the open song now, as one undo step (Studio::laySeparation). False, nothing changed: see there.
+        evenIfSeparated: also for an import whose parts were laid once (and since undone). */
+    bool laySeparationNow (const File& manifestFile, bool evenIfSeparated)
+    {
+        Manifest m;
+
+        if (project.folder() == File() || manifestFile.getParentDirectory() != project.mediaFolder() || ! readManifest (manifestFile, m))
+            return false;
+
+        ValueTree import;
+
+        for (const auto& one : project.imports())
+            if (textOf (one, ids::file) == m.original)
+                import = one;
+
+        const auto original = project.originalOf (import);
+
+        if (! original.isValid() || ! project.partTracksOf (import).isEmpty() || (! evenIfSeparated && import.hasProperty (ids::separated)))
+            return false;
+
+        for (const auto& part : m.parts)
+            if (part.file.isEmpty() || part.file.containsAnyOf ("/\\:") || ! project.mediaFile (part.file).existsAsFile())
+                return false;
+
+        const auto importId = (int) intOf (import, ids::id);
+        const auto name = textOf (import, ids::name);
+        const auto gain = (double) import.getProperty (ids::gainDb, 0.0);
+
+        project.beginEdit ("Separate " + name);
+
+        // "Parts of <name>" straight under the Original, in the folder the Original is in
+        auto folder = project.addFolder ("Parts of " + name);
+
+        if (const auto outer = project.folderOf (original); outer.isValid())
+            project.setParent (folder, outer);
+
+        project.moveTrack (folder, project.tree.indexOf (original) + 1);
+        ValueTree drums;
+
+        for (const auto& p : m.parts)
+        {
+            const auto part = Project::partNames().contains (p.part) ? p.part : String ("other");
+            const auto kitPiece = part == "drums" && p.stem != "drums";
+
+            if (kitPiece && ! drums.isValid())   // (the kit pieces fold away: closed at first)
+            {
+                drums = project.addFolder ("Drums");
+                project.setParent (drums, folder);
+                project.set (drums, ids::open, false);
+            }
+
+            const auto track = project.addTrack (p.name, "audio", {}, "wet");
+            project.setParent (track, kitPiece ? drums : folder);
+            project.set (track, ids::backing, importId);
+            project.setPart (track, part);
+            project.set (track, ids::stem, p.stem);
+            project.set (track, ids::gainDb, gain);
+
+            for (const auto& clip : original)   // (each of the Original's clips, sample for sample)
+                if (clip.hasType (ids::CLIP) && textOf (clip, ids::file) == textOf (import, ids::file))
+                    if (const auto made = project.addAudioClip (track, p.file, intOf (clip, ids::start), intOf (clip, ids::length), intOf (clip, ids::offset)); made.isValid())
+                    {
+                        project.setFades (made, intOf (clip, ids::fadeIn), intOf (clip, ids::fadeOut));
+                        project.set (made, ids::gainDb, (double) clip.getProperty (ids::gainDb, 0.0));
+                        project.set (made, ids::mute, flagOf (clip, ids::mute));
+                    }
+        }
+
+        project.set (original, ids::mute, true);
+        import.setProperty (ids::separated, manifestFile.getFileName(), nullptr);   // (not undone: see Project.h, IMPORT)
+        return true;
+    }
+
+    Studio::Laid laySeparation (const File& manifest)
+    {
+        const auto song = manifest.getParentDirectory().getParentDirectory();
+
+        if (project.folder() == File() || song != project.folder())
+            return song.getChildFile ("project.xml").existsAsFile() && manifest.existsAsFile() ? Studio::Laid::whenOpened : Studio::Laid::refused;
+
+        if (busy())
+        {
+            Manifest m;
+
+            if (! readManifest (manifest, m))
+                return Studio::Laid::refused;
+
+            waitingSeparations.addIfNotAlreadyThere (manifest);
+            return Studio::Laid::afterTake;
+        }
+
+        return laySeparationNow (manifest, true) ? Studio::Laid::now : Studio::Laid::refused;
+    }
+
+    /** What waited for a take or an export to end (timerCallback), and what a song opened has waiting for it (opened). */
+    void layWaitingSeparations()
+    {
+        if (busy() || waitingSeparations.isEmpty())
+            return;
+
+        const auto waiting = std::exchange (waitingSeparations, {});
+
+        for (const auto& manifest : waiting)
+            laySeparationNow (manifest, false);   // (another song now: it is laid when that one is opened)
+    }
+
+    void layFoundSeparations()
+    {
+        if (busy() || project.folder() == File())
+            return;
+
+        auto found = project.mediaFolder().findChildFiles (File::findFiles, false, "*.split.json");
+        found.sort();
+
+        for (const auto& manifest : found)
+            laySeparationNow (manifest, false);
+    }
+
+    bool mixPartsLikeOtherTracks (int importId)
+    {
+        const auto import = project.importWithId (importId);
+
+        if (busy() || ! project.partsInForce (import))
+            return false;
+
+        project.beginEdit ("Mix them like other tracks");
+        return project.mixLikeOtherTracks (import);
+    }
+
+    bool leavePartsOutAgain (int importId)
+    {
+        const auto import = project.importWithId (importId);
+        auto any = false;
+
+        for (const auto& track : project.tree)
+            any = any || (track.hasType (ids::TRACK) && (int) intOf (track, ids::backing) == importId && track.hasProperty (ids::partWas));
+
+        if (busy() || ! import.isValid() || ! any)
+            return false;
+
+        project.beginEdit ("Leave each player's part out again");
+        return project.leavePartsOutAgain (import);
+    }
+
+    bool setTrackPart (int trackId, const String& part)
+    {
+        const auto track = project.trackWithId (trackId);
+
+        if (busy() || ! project.takesPart (track))
+            return false;
+
+        if (project.partOf (track) == (part == "none" ? String() : part))
+            return true;
+
+        project.beginEdit ("Part");
+        return project.setPart (track, part);
+    }
+
     /** Arming a track of no one (a player's tracks are armed together: armMember). Not an edit, like all arming. */
     bool armTrack (int trackId, bool armed)
     {
@@ -1501,8 +1777,13 @@ struct Studio::Impl final : private ValueTree::Listener,
         auto anySolo = false;
         const auto bandFolderId = (int) intOf (bandFolder (false), ids::id);
 
+        // An export without the backing song (exportMix): every track of an imported song is left out of the snapshot
+        // altogether, not made silent (a silenced track would fade out over its gate's first moments), and its solo
+        // counts for nothing.
+        const auto leftOut = [this] (const ValueTree& track) { return leavingOutBacking && project.hasBacking (track); };
+
         for (const auto& track : project.tree)
-            anySolo = anySolo || (track.hasType (ids::TRACK) && soloed (track));
+            anySolo = anySolo || (track.hasType (ids::TRACK) && ! leftOut (track) && soloed (track));
 
         // Buses (see Project.h): each has a slot in the mix, where what plays into it is collected. With a solo
         // somewhere, a bus is heard if it is soloed or anything that plays into it is; a track, if it or the bus
@@ -1546,7 +1827,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         for (const auto& track : project.tree)
         {
-            if (! track.hasType (ids::TRACK) || ! playable || isFolder (track))
+            if (! track.hasType (ids::TRACK) || ! playable || isFolder (track) || leftOut (track))
                 continue;
 
             TrackPlan plan;
@@ -3741,7 +4022,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     };
 
     bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
-                    std::function<bool (double)> progress, std::function<void (bool, String)> finished)
+                    std::function<bool (double)> progress, std::function<void (bool, String)> finished, bool includeBacking = true)
     {
         auto* device = engine.deviceManager.getCurrentAudioDevice();
 
@@ -3751,7 +4032,7 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         endAudition();   // (the whole song is exported, never a take heard alone)
         handleUpdateNowIfNeeded();
-        const auto snap = timeline.snapshot();
+        auto snap = timeline.snapshot();
         const auto rate = device->getCurrentSampleRate();
         const auto blockSize = device->getCurrentBufferSizeSamples();
 
@@ -3759,6 +4040,21 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         for (int i = 0; i < 500 && timeline.isBusy(); ++i)   // let the timeline fade out and stop
             Thread::sleep (1);
+
+        // Without the backing song: the export's own snapshot leaves out every track of an imported song (rebuild), so
+        // it is in neither the mix nor a file of its own. Made once the timeline has stopped (nothing is cut off under
+        // anyone's ears), and put back in finishExport. A song with no such track is exported exactly as before.
+        auto anyBacking = false;
+
+        for (const auto& track : project.tree)
+            anyBacking = anyBacking || (track.hasType (ids::TRACK) && project.hasBacking (track));
+
+        if (! includeBacking && anyBacking)
+        {
+            leavingOutBacking = true;
+            rebuild();
+            snap = timeline.snapshot();
+        }
 
         auto job = std::make_unique<Export> (timeline);
         job->askedAt = Time::getMillisecondCounter();
@@ -3910,6 +4206,9 @@ struct Studio::Impl final : private ValueTree::Listener,
         back.pos = job->restoreTo;
         timeline.go (back);
 
+        if (std::exchange (leavingOutBacking, false))   // (the song as it plays has its backing again)
+            triggerAsyncUpdate();
+
         const auto seconds = [] (uint32 from, uint32 to) { return String ((double) (to - from) * 0.001, 2) + " s"; };
         const auto timing = " (getting the plugins ready " + seconds (job->askedAt, job->startedAt) + ", rendering "
                           + seconds (job->startedAt, job->renderedAt) + ", back to playing " + seconds (job->renderedAt, Time::getMillisecondCounter()) + ")";
@@ -4042,6 +4341,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
 
         readInputMeters();
+        layWaitingSeparations();   // (a separation that finished during a take or an export: laid once it has ended)
 
         if (exporting != nullptr)
         {
@@ -4266,6 +4566,25 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (root, "firstFreeInput", firstFreeInput());
             set (root, "inputTaps", mixer().inputTapsInUse());
             set (root, "trackInput", trackInputAnswer);
+            set (root, "backingAnswer", backingAnswer);
+            Array<var> list;
+
+            for (const auto& import : project.imports())
+            {
+                auto o = object();
+                set (o, "id", (int) intOf (import, ids::id));
+                set (o, "name", textOf (import, ids::name));
+                set (o, "file", textOf (import, ids::file));
+                set (o, "sourceName", textOf (import, ids::sourceName));
+                set (o, "gainDb", (double) import.getProperty (ids::gainDb, 0.0));
+                set (o, "separated", textOf (import, ids::separated));
+                set (o, "partsInForce", project.partsInForce (import));
+                set (o, "original", (int) intOf (project.originalOf (import), ids::id));
+                list.add (o);
+            }
+
+            set (root, "imports", list);
+            set (root, "waitingSeparations", waitingSeparations.size());
             set (root, "mainMixWired", engine.mainMixIsWired());
             set (root, "inputsCut", mixer().heardInputsCut.load());       // blocks of a heard input silenced because an effect was passed over: 0 is expected
             set (root, "inputHoldsGivenUp", inputHoldsGivenUp);
@@ -4381,6 +4700,10 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (t, "inputClipped", inputClipped (project.inputOf (track)) || inputClipped (project.inputRightOf (track)));
             set (t, "inputDelay", project.takesInput (track) ? effectLatencyOf (track) : 0);
             set (t, "doubled", project.isDoubled (track));
+            set (t, "backing", (int) intOf (track, ids::backing));   // (docs/stem-split-plan.md: the IMPORT it came from, its part, the part it had, its stem)
+            set (t, "part", project.partOf (track));
+            set (t, "partWas", textOf (track, ids::partWas));
+            set (t, "stem", textOf (track, ids::stem));
             set (t, "level", trackStates.count (id) != 0 ? trackStates[id]->peak.load() : 0.0f);   // (a look: the screen's meters empty it)
 
             Array<var> clips;
@@ -4404,6 +4727,7 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (c, "fadeIn", intOf (clip, ids::fadeIn));
                 set (c, "fadeOut", intOf (clip, ids::fadeOut));
                 set (c, "notes", clip.getNumChildren());
+                set (c, "fixed", project.whyFixed (clip));
                 clips.add (c);
             }
 
@@ -4495,8 +4819,25 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "tempo")           project.setTempo ((double) c["bpm"], (int) c["beats"]);
         else if (what == "export")
         {
-            owner.exportMix (File (c["folder"].toString()), number ("from"), number ("to"), (bool) c["stems"], nullptr, nullptr);
+            owner.exportMix (File (c["folder"].toString()), number ("from"), number ("to"), (bool) c["stems"], nullptr, nullptr,
+                             ! c.hasProperty ("backing") || (bool) c["backing"]);
         }
+        else if (what == "importSong")
+        {
+            // backing (docs/stem-split-plan.md, M1): {file, name, sourceName, gainDb, newSong}; the answer is the IMPORT's id or 0
+            Studio::Import in;
+            in.file = File (c["file"].toString());
+            in.name = c["name"].toString();
+            in.sourceName = c["sourceName"].toString();
+            in.gainDb = c.hasProperty ("gainDb") ? (double) c["gainDb"] : 0.0;
+            backingAnswer = importSong (in, (bool) c["newSong"]);
+        }
+        else if (what == "laySeparation")   backingAnswer = (int) laySeparation (File (c["manifest"].toString()));   // {manifest}: 0 refused, 1 now, 2 after the take, 3 when opened
+        else if (what == "mixParts")        backingAnswer = mixPartsLikeOtherTracks ((int) c["import"]) ? 1 : 0;
+        else if (what == "partsOutAgain")   backingAnswer = leavePartsOutAgain ((int) c["import"]) ? 1 : 0;
+        else if (what == "trackPart")       backingAnswer = setTrackPart ((int) c["track"], c["part"].toString()) ? 1 : 0;
+        else if (what == "moveClip")        { project.beginEdit ("Move clip"); project.moveClip (clip, number ("start"), c.hasProperty ("track") ? track : ValueTree()); }
+        else if (what == "trimClip")        { project.beginEdit ("Trim clip"); project.trimClip (clip, number ("from"), number ("to")); }
         else if (what == "addTrack")
         {
             auto* m = engine.find ((int) c["member"]);
@@ -4792,6 +5133,9 @@ struct Studio::Impl final : private ValueTree::Listener,
     bool closing = false;            // the Studio is going: a recording still ends cleanly, and nothing is located after it
     int trackMixAnswer = -1;         // test copies: what the one door said to the last "trackMix" (1 done, 0 refused, -1 never asked)
     int pretendInputs = 0;           // test copies: this many interface inputs are taken as there (channelOf)
+    bool leavingOutBacking = false;  // an export without the backing song is being made: rebuild leaves out every track with `backing`
+    Array<File> waitingSeparations;  // manifests to lay in this song once its take or export has ended (laySeparation)
+    int backingAnswer = -1;          // test copies: what the last backing command said (importSong: the IMPORT's id; laySeparation: Studio::Laid; others 1 or 0)
     int trackInputAnswer = -1;       // test copies: what the last "trackInput", "trackMonitor", "armTrack" or "inputSignal" said (1 done, 0 refused), or the track "addAudioTrack" made
     bool anyInputHeard = false;      // some track's own input is heard in the snapshot in use (rebuild)
     bool inputsHeldByCaller = false; // the inputs' hold is the caller's (readyEffectsFor): rebuild takes none of its own
@@ -4954,10 +5298,18 @@ AudioThumbnailCache& Studio::thumbnails()      { return impl->thumbnails; }
 AudioFormatManager& Studio::formats()          { return impl->formats; }
 
 bool Studio::exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
-                        std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished)
+                        std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished,
+                        bool includeBacking)
 {
-    return impl->exportMix (folder, from, to, stemsToo, std::move (progress), std::move (finished));
+    return impl->exportMix (folder, from, to, stemsToo, std::move (progress), std::move (finished), includeBacking);
 }
+
+int Studio::importSong (const Import& file, bool intoNewSong)      { return impl->importSong (file, intoNewSong); }
+Studio::Laid Studio::laySeparation (const File& manifest)            { return impl->laySeparation (manifest); }
+bool Studio::mixPartsLikeOtherTracks (int importId)                 { return impl->mixPartsLikeOtherTracks (importId); }
+bool Studio::leavePartsOutAgain (int importId)                      { return impl->leavePartsOutAgain (importId); }
+bool Studio::setTrackPart (int trackId, const String& part)         { return impl->setTrackPart (trackId, part); }
+String Studio::whyClipFixed (int clipId) const                      { return impl->project.whyFixed (impl->project.clipWithId (clipId)); }
 
 bool Studio::isExporting() const               { return impl->exporting != nullptr; }
 

@@ -755,6 +755,20 @@ bool Arrange::locked (bool tell)
     return true;
 }
 
+bool Arrange::fixedSelected()
+{
+    // A separated song's clips move together (Project::whyFixed): until they can be moved as one, none of them is moved,
+    // trimmed or split alone, and the help line says why. Nothing is begun, so no empty undo step is left.
+    for (const auto& id : selected)
+        if (const auto why = project.whyFixed (project.clipWithId (id)); why.isNotEmpty())
+        {
+            say (why);
+            return true;
+        }
+
+    return false;
+}
+
 void Arrange::say (const String& text)
 {
     statusText = text;
@@ -870,7 +884,7 @@ void Arrange::duplicateSelected()
 
 void Arrange::splitSelectedAt (int64 position)
 {
-    if (locked())
+    if (locked() || fixedSelected())
         return;
 
     struct Cut { ValueTree node; bool seen; };
@@ -977,7 +991,7 @@ bool Arrange::canMoveRows (int rowDelta)
 
 void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
 {
-    if (locked())
+    if (locked() || fixedSelected())
         return;
 
     if (! canMoveRows (rowDelta))
@@ -1040,7 +1054,7 @@ void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
 
 void Arrange::trimSelected (bool startEdge, int64 delta)
 {
-    if (locked())
+    if (locked() || fixedSelected())
         return;
 
     struct Trim { ValueTree node; int64 start, end; };

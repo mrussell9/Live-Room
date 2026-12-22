@@ -322,6 +322,7 @@ public:
     void redo();
     String statusText;                   // what was just done or undone, for the line at the bottom
     bool locked (bool tell = true);      // recording: the project may not be edited (says so in the status line, unless told not to)
+    bool fixedSelected();                // a selected clip may not be moved, trimmed or split alone (Project::whyFixed): says why
     void say (const String& text);
 
     /** THE ONE DOOR that stays open during a take (docs/stage4-plan.md 1.2): a track's level, pan, mute and solo.

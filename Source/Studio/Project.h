@@ -64,6 +64,24 @@
                  entirely, so the whole band changes take at once.
           LEFTOUT  member, name ("Mason's vocals"), why ("No input chosen": Studio::notChosen's words)
                    an instrument in use that this band take left out, and why (written by recordBand)
+        IMPORT   id, name ("Everlong"), file (the Original in media/, at the song's rate), sourceName (the file's own
+                 name, never its path), sourceRate, sourceChannels, lufs, peak (absent when not measured), when (ISO),
+                 gainDb (the starting level the Original and every part of it were given), separated (written when its
+                 parts were laid, the manifest's file name; NOT undone with them, so a song opened again does not lay
+                 them a second time). A song brought in from outside (docs/stem-split-plan.md appendix A 2).
+
+    BACKING (docs/stem-split-plan.md appendix A 2; all optional: a song without them is read and written as before)
+      TRACK backing   the id of the IMPORT this track came from: its Original (no `stem`) or one of its parts (`stem`)
+            part      "drums" | "bass" | "guitar" | "keys" | "vocals" | "other": who leaves it out of their headphones
+                      (the engine's part channels, step E1). Only on an audio track of no one with no input of its own,
+                      not a bus or a folder (takesPart); dropped when a song is opened elsewhere and when the track is
+                      given a player. Absent: none (the track plays through its bus and the Song master as any other)
+            partWas   the part it had before "Mix them like other tracks" cleared it, for "Leave each player's part out
+                      again" to give back
+            stem      the leaf's own name ("kick", "leadVocals"), for the chart and for display
+      THE PARTS MOVE TOGETHER  While any track of an IMPORT has a part, the clips of all its tracks (the Original's too) are
+                      an edit group: moving, trimming and splitting one alone would stop them adding up, so until the
+                      views move them together the model refuses it (whyFixed).
 
     THE SONG MASTER  Every song has one (a bus with `master`, named "Song master"): made with the song, given to a song
                  opened without one (not an undo step), never removed and never put in a folder.
@@ -92,6 +110,8 @@ namespace ids
     STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan) STUDIO_ID (doubled)
     STUDIO_ID (showCopy) STUDIO_ID (LEFTOUT) STUDIO_ID (why)
     STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
+    STUDIO_ID (IMPORT) STUDIO_ID (sourceName) STUDIO_ID (sourceRate) STUDIO_ID (sourceChannels) STUDIO_ID (lufs)
+    STUDIO_ID (peak) STUDIO_ID (separated) STUDIO_ID (backing) STUDIO_ID (part) STUDIO_ID (partWas) STUDIO_ID (stem)
     #undef STUDIO_ID
 }
 
@@ -144,7 +164,7 @@ public:
 
     /** Sets one property of a track, clip, note, point or marker, undoably and checked: a track's name, gainDb,
         pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only), input, inputRight or
-        monitor (see setInput); a clip's name, gainDb
+        monitor (see setInput), part (see setPart), stem, backing (an IMPORT's id, 0 for none); a clip's name, gainDb
         or mute; a marker's name or t. Anything
         that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
         any property the node doesn't have. Returns false if refused.
@@ -312,6 +332,38 @@ public:
     // ---- markers
     ValueTree addMarker (int64 t, const String& name);
     void removeMarker (const ValueTree& marker);
+
+    // ---- backing: a song brought in from outside and the parts separated from it (see BACKING above). Each change is
+    //      undoable (the caller's beginEdit). Studio.h has the calls the screens use; these are the model's own rules.
+    static const StringArray& partNames();                                   // drums, bass, guitar, keys, vocals, other
+    struct ImportInfo
+    {
+        String name, file, sourceName;                                       // file: a plain name in media/
+        double sourceRate = 0.0, lufs = std::numeric_limits<double>::quiet_NaN(), peak = std::numeric_limits<double>::quiet_NaN();
+        int sourceChannels = 0;
+        double gainDb = 0.0;
+    };
+    ValueTree addImport (const ImportInfo&);                                 // invalid if the name or file is not usable
+    Array<ValueTree> imports() const;
+    ValueTree importWithId (int id) const;
+    ValueTree importOf (const ValueTree& track) const;                       // the IMPORT its `backing` names, or invalid
+    ValueTree originalOf (const ValueTree& import) const;                    // its track with `backing` and no `stem`, or invalid
+    Array<ValueTree> partTracksOf (const ValueTree& import) const;           // its tracks with a `stem`, in order
+    bool hasBacking (const ValueTree& track) const;                          // it came from an IMPORT (its `backing`)
+    bool takesPart (const ValueTree& track) const;                           // an audio track of no one with no input, not a bus
+    /** Gives a track its part, or takes it away ("" or "none"). False, nothing changed: not such a track, or not one of
+        partNames(). Also through set (track, "part", ...). */
+    bool setPart (const ValueTree& track, const String& part);
+    String partOf (const ValueTree& track) const;                            // "" for none
+    /** "Mix them like other tracks": every track of the import loses its part (kept as partWas), so they play through
+        their buses and the Song master and every player hears them in the Song channel. False if none had a part. */
+    bool mixLikeOtherTracks (const ValueTree& import);
+    /** "Leave each player's part out again": gives back the parts mixLikeOtherTracks took. False if none was taken. */
+    bool leavePartsOutAgain (const ValueTree& import);
+    bool partsInForce (const ValueTree& import) const;                       // some track of it has a part: its clips move together
+    /** Why this clip may not be moved, trimmed or split on its own now, in words for the help line, or empty when it may:
+        "The parts move together: not yet." (THE PARTS MOVE TOGETHER). moveClip, trimClip and splitClip refuse it. */
+    String whyFixed (const ValueTree& clip) const;
 
 private:
     int takeId();

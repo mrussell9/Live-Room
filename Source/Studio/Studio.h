@@ -228,6 +228,50 @@ public:
     void endAudition();
     int auditionedTrack() const;                 // 0 when no take is heard alone
 
+    // ---- backing: a song brought in from outside and separated into parts (docs/stem-split-plan.md; step M1, the model
+    //      only: the helper that decodes and separates, the screens, and the engine's part channels (E1) come later).
+    //      Message thread. Each refuses while a take is recorded (or counted in) or an export runs, as other edits do,
+    //      with nothing changed and no undo step; laySeparation waits instead.
+    struct Import
+    {
+        File file;                      // the Original, already at the song's rate (the helper converts it): copied into the
+                                        // song's media/ unless it is there already. Never kept: only sourceName is
+        String name;                    // "Everlong": the track's name, the IMPORT's, a new song's
+        String sourceName;              // the file's own name as the user had it ("Everlong.m4a"), never its path
+        double sourceRate = 0.0, lufs = std::numeric_limits<double>::quiet_NaN(), peak = std::numeric_limits<double>::quiet_NaN();
+        int sourceChannels = 0;
+        double gainDb = 0.0;            // the starting level (target minus measured, -12..0 dB: the helper's figure) for the Original and every part
+    };
+    /** One undo step, "Import <name>": the IMPORT, an audio track of no one named after it (`backing`, the starting level,
+        no part) and a clip of the whole file at the song's start. Into the open song, or (intoNewSong) into a new song
+        named after it, in a tab of its own, which is opened. Returns the IMPORT's id; 0, nothing changed: busy, a file
+        that cannot be read, or one not at the song's rate (newSong: the device's), with message() saying which. */
+    int importSong (const Import&, bool intoNewSong);
+    /** Lays a finished separation from its manifest (`<media>/<Original's name>.split.json`, written by the helper):
+          { "complete": true, "original": "Everlong.wav",
+            "parts": [ { "file": "Everlong - Kick.wav", "name": "Kick", "part": "drums", "stem": "kick" }, ... ] }
+        (other fields are the helper's and are not read here; a part's `part` that is no part name is laid as "other").
+        As one undo step, "Separate <name>": a folder "Parts of <name>" straight under the Original (in the folder the
+        Original is in), a closed folder "Drums" inside it for the kit pieces (part "drums" with any stem but "drums"), one
+        track per part in the manifest's order (`backing`, `part`, `stem`, the import's starting level, the centre) with a
+        copy of each of the Original's clips (same place, trims, fades, gain, mute) playing the part's file, and the
+        Original muted. The IMPORT is marked `separated` outside the undo step.
+        Answers: `now`; `afterTake` (a take or an export is running in this song: laid when it ends); `whenOpened` (the
+        manifest is another song's: laid when that song is next opened, if its IMPORT is there, not yet `separated` and
+        without part tracks: undone parts are not laid again by opening); `refused` (no such import in the song, not
+        complete, a part file missing, or its parts already laid). Called again for an import already `separated` whose
+        parts are not in the song, it lays them again ("Add its parts" after Undo). */
+    enum class Laid { refused, now, afterTake, whenOpened };
+    Laid laySeparation (const File& manifest);
+    /** "Mix them like other tracks" / "Leave each player's part out again": every track of the import loses its part (kept
+        as partWas) or gets it back. One undo step each. False, nothing changed: busy, no such import, nothing to change. */
+    bool mixPartsLikeOtherTracks (int importId);
+    bool leavePartsOutAgain (int importId);
+    /** A track's part by hand ("" for none): one undo step. False, nothing changed: busy, or Project::setPart refuses. */
+    bool setTrackPart (int trackId, const String& part);
+    /** Why a clip cannot be moved, trimmed or split alone now (Project::whyFixed), for the help line; empty when it can. */
+    String whyClipFixed (int clipId) const;
+
     /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
         test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
         (Arrange::setTrackMix, which puts itself here for as long as it lives). Nothing else calls it. */
@@ -286,9 +330,13 @@ public:
     /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
         and optionally a file per track. `progress` is called on the message thread with 0..1; returning false
         from it cancels. Returns false if it could not start (already exporting, or recording).
+        includeBacking false: every track that came from an imported song (`backing`, the Original and its parts, whether
+        mixed like other tracks or not) is left out of the export's own snapshot, so it is not in the mix and has no file
+        of its own. The song has it again when the export ends. A song with no such track is exported as before.
     */
     bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
-                    std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished);
+                    std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished,
+                    bool includeBacking = true);
     bool isExporting() const;
 
 private:

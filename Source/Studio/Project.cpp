@@ -116,6 +116,31 @@ void tidyInput (ValueTree& track, UndoManager* undoManager)
     if (const auto monitor = textOf (track, ids::monitor); ! mayMonitor (track) || (monitor != "on" && monitor != "off"))
         track.removeProperty (ids::monitor, undoManager);
 }
+
+// Backing (docs/stem-split-plan.md appendix A 2): the six parts a track of a separated song can be, and who may have one.
+const char* const partWords[] = { "drums", "bass", "guitar", "keys", "vocals", "other" };
+bool isPartName (const String& word)
+{
+    for (auto* part : partWords)
+        if (word == part)
+            return true;
+
+    return false;
+}
+
+// An audio track of no one, not a bus, with no input of its own (tidyInput has already dropped one it may not have).
+bool mayHavePart (const ValueTree& t)     { return mayHaveInput (t) && inputNumber (t, ids::input) < 0; }
+
+/*  Drops `part` and `partWas` from a track that may not have them, or that holds a word that is no part. As tidyInput:
+    what is kept stays where it was. undoManager: nullptr when mending a song being opened. */
+void tidyPart (ValueTree& track, UndoManager* undoManager)
+{
+    if (! mayHavePart (track) || ! isPartName (textOf (track, ids::part)))
+        track.removeProperty (ids::part, undoManager);
+
+    if (! mayHavePart (track) || ! isPartName (textOf (track, ids::partWas)))
+        track.removeProperty (ids::partWas, undoManager);
+}
 bool isStatus (const String& status)                                { return status == "polyAftertouch" || status == "aftertouch" || status == "pitchBend" || status == "program"; }
 
 double sensibleBpm (double bpm)                                     { return std::isfinite (bpm) ? jlimit (minBpm, maxBpm, bpm) : 120.0; }
@@ -537,6 +562,7 @@ struct Mender
                               in.hasProperty (ids::height) ? jlimit (minTrackHeight, maxTrackHeight, smallIntOf (in, ids::height)) : defaultTrackHeight);
         carryOverUnknown (in, out);
         tidyInput (out, nullptr);
+        tidyPart (out, nullptr);
         noteIfNeedsId (out);
 
         StringArray parametersSeen;
@@ -594,6 +620,10 @@ struct Mender
             }
             else if (! child.hasType (ids::TRACK))
             {
+                // (an IMPORT's id came from nextId like every other: no id given out from here on may be its)
+                if (child.hasType (ids::IMPORT) && intOf (child, ids::id) > 0 && intOf (child, ids::id) < highestSensibleId)
+                    highest = jmax (highest, (int) intOf (child, ids::id));
+
                 out.appendChild (child.createCopy(), nullptr);
             }
         }
@@ -1151,6 +1181,36 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
         {
             node.setProperty (property, value.toString(), &undo);
             tidyInput (node, &undo);   // (a track given a player records through the player: its own input goes, in this step)
+            tidyPart (node, &undo);    // (and a player's track is no backing part)
+            return true;
+        }
+
+        // Backing (see Project.h, BACKING): a part by its own rules, the stem's name, the IMPORT it came from (0: none).
+        if (property == ids::part && value.isString())
+            return setPart (node, value.toString());
+
+        if (property == ids::stem && value.isString() && ! isMidiTrack (node))
+        {
+            if (value.toString().trim().isEmpty())  node.removeProperty (property, &undo);
+            else                                    node.setProperty (property, value.toString().trim(), &undo);
+
+            return true;
+        }
+
+        if (property == ids::backing && isNumber (value) && ! isMidiTrack (node) && ! boolOf (node, ids::bus))
+        {
+            const auto id = (int) value;
+
+            if (id == 0)
+            {
+                node.removeProperty (property, &undo);
+                return true;
+            }
+
+            if (! importWithId (id).isValid())
+                return false;
+
+            node.setProperty (property, id, &undo);
             return true;
         }
 
@@ -1979,6 +2039,9 @@ bool Project::setInput (const ValueTree& trackToChange, int left, int right)
     if (! takesInput (track) || left > highestInput || right > highestInput || (left >= 0 && right == left))
         return false;
 
+    if (left >= 0 && track.hasProperty (ids::part))   // (a backing part plays a file and nothing else: takesPart)
+        return false;
+
     if (left < 0)
     {
         track.removeProperty (ids::input, &undo);
@@ -2188,7 +2251,11 @@ void Project::removeClip (const ValueTree& clip)
 
 void Project::moveClip (const ValueTree& clipToMove, int64 newStart, const ValueTree& toTrack)
 {
-    if (! isClipOf (tree, clipToMove))
+    if (! isClipOf (tree, clipToMove) || whyFixed (clipToMove).isNotEmpty())
+        return;
+
+    // (nor onto a track of a separated song: it would be taken into its edit group)
+    if (toTrack.isValid() && toTrack != clipToMove.getParent() && partsInForce (importOf (toTrack)))
         return;
 
     auto clip = clipToMove;
@@ -2209,7 +2276,7 @@ void Project::moveClip (const ValueTree& clipToMove, int64 newStart, const Value
 
 void Project::trimClip (const ValueTree& clipToTrim, int64 newStart, int64 newEnd)
 {
-    if (! isClipOf (tree, clipToTrim))
+    if (! isClipOf (tree, clipToTrim) || whyFixed (clipToTrim).isNotEmpty())
         return;
 
     auto clip = clipToTrim;
@@ -2276,7 +2343,7 @@ void Project::trimClip (const ValueTree& clipToTrim, int64 newStart, int64 newEn
 
 ValueTree Project::splitClip (const ValueTree& clipToSplit, int64 at)
 {
-    if (! isClipOf (tree, clipToSplit))
+    if (! isClipOf (tree, clipToSplit) || whyFixed (clipToSplit).isNotEmpty())
         return {};
 
     auto left = clipToSplit;
@@ -2719,6 +2786,167 @@ void Project::removeMarker (const ValueTree& marker)
 {
     if (marker.hasType (ids::MARKER) && marker.getParent() == tree)
         tree.removeChild (marker, &undo);
+}
+
+//==============================================================================
+// BACKING (Project.h): a song brought in from outside, and the parts separated from it
+const StringArray& Project::partNames()
+{
+    static const StringArray all (partWords, (int) std::size (partWords));
+    return all;
+}
+
+ValueTree Project::addImport (const ImportInfo& info)
+{
+    if (info.name.trim().isEmpty() || ! isPlainFileName (info.file))
+        return {};
+
+    ValueTree v (ids::IMPORT);
+    v.setProperty (ids::id, takeNextId (tree), nullptr);
+    v.setProperty (ids::name, info.name.trim(), nullptr);
+    v.setProperty (ids::file, info.file, nullptr);
+    v.setProperty (ids::sourceName, File::createFileWithoutCheckingPath (info.sourceName).getFileName(), nullptr);   // (never a path)
+
+    if (info.sourceRate > 0.0 && std::isfinite (info.sourceRate))   v.setProperty (ids::sourceRate, info.sourceRate, nullptr);
+    if (info.sourceChannels > 0)                                    v.setProperty (ids::sourceChannels, info.sourceChannels, nullptr);
+    if (std::isfinite (info.lufs))                                  v.setProperty (ids::lufs, info.lufs, nullptr);
+    if (std::isfinite (info.peak))                                  v.setProperty (ids::peak, info.peak, nullptr);
+
+    v.setProperty (ids::when, Time::getCurrentTime().toISO8601 (true), nullptr);
+    v.setProperty (ids::gainDb, std::isfinite (info.gainDb) ? jlimit (minGainDb, maxGainDb, info.gainDb) : 0.0, nullptr);
+    tree.appendChild (v, &undo);   // (after the tracks, as markers and band takes are)
+    return v;
+}
+
+Array<ValueTree> Project::imports() const
+{
+    Array<ValueTree> all;
+
+    for (const auto& child : tree)
+        if (child.hasType (ids::IMPORT))
+            all.add (child);
+
+    return all;
+}
+
+ValueTree Project::importWithId (int id) const
+{
+    if (id > 0)
+        for (const auto& child : tree)
+            if (child.hasType (ids::IMPORT) && smallIntOf (child, ids::id) == id)
+                return child;
+
+    return {};
+}
+
+bool Project::hasBacking (const ValueTree& track) const   { return isTrackOf (tree, track) && smallIntOf (track, ids::backing) > 0; }
+
+ValueTree Project::importOf (const ValueTree& track) const
+{
+    return hasBacking (track) ? importWithId (smallIntOf (track, ids::backing)) : ValueTree();
+}
+
+ValueTree Project::originalOf (const ValueTree& import) const
+{
+    if (import.hasType (ids::IMPORT) && import.getParent() == tree)
+        for (const auto& child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::backing) == smallIntOf (import, ids::id) && ! child.hasProperty (ids::stem))
+                return child;
+
+    return {};
+}
+
+Array<ValueTree> Project::partTracksOf (const ValueTree& import) const
+{
+    Array<ValueTree> parts;
+
+    if (import.hasType (ids::IMPORT) && import.getParent() == tree)
+        for (const auto& child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::backing) == smallIntOf (import, ids::id) && child.hasProperty (ids::stem))
+                parts.add (child);
+
+    return parts;
+}
+
+bool Project::takesPart (const ValueTree& track) const   { return isTrackOf (tree, track) && mayHavePart (track); }
+
+bool Project::setPart (const ValueTree& trackToChange, const String& part)
+{
+    auto track = trackToChange;
+
+    if (! takesPart (track))
+        return false;
+
+    if (part.isEmpty() || part == "none")
+    {
+        track.removeProperty (ids::part, &undo);
+        return true;
+    }
+
+    if (! isPartName (part))
+        return false;
+
+    track.setProperty (ids::part, part, &undo);
+    track.removeProperty (ids::partWas, &undo);   // (given one by hand: nothing to give back any more)
+    return true;
+}
+
+String Project::partOf (const ValueTree& track) const
+{
+    const auto part = textOf (track, ids::part);
+    return isTrackOf (tree, track) && mayHavePart (track) && isPartName (part) ? part : String();
+}
+
+bool Project::mixLikeOtherTracks (const ValueTree& import)
+{
+    auto any = false;
+
+    if (import.hasType (ids::IMPORT) && import.getParent() == tree)
+        for (auto child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::backing) == smallIntOf (import, ids::id) && partOf (child).isNotEmpty())
+            {
+                child.setProperty (ids::partWas, partOf (child), &undo);
+                child.removeProperty (ids::part, &undo);
+                any = true;
+            }
+
+    return any;
+}
+
+bool Project::leavePartsOutAgain (const ValueTree& import)
+{
+    auto any = false;
+
+    if (import.hasType (ids::IMPORT) && import.getParent() == tree)
+        for (auto child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::backing) == smallIntOf (import, ids::id)
+                && mayHavePart (child) && isPartName (textOf (child, ids::partWas)))
+            {
+                child.setProperty (ids::part, textOf (child, ids::partWas), &undo);
+                child.removeProperty (ids::partWas, &undo);
+                any = true;
+            }
+
+    return any;
+}
+
+bool Project::partsInForce (const ValueTree& import) const
+{
+    if (import.hasType (ids::IMPORT) && import.getParent() == tree)
+        for (const auto& child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::backing) == smallIntOf (import, ids::id) && partOf (child).isNotEmpty())
+                return true;
+
+    return false;
+}
+
+String Project::whyFixed (const ValueTree& clip) const
+{
+    // (until the views move an edit group together: docs/stem-split-plan.md appendix A 3, "The backing clips move as one")
+    if (isClipOf (tree, clip) && partsInForce (importOf (clip.getParent())))
+        return "The parts move together: not yet.";
+
+    return {};
 }
 
 //==============================================================================
