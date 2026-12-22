@@ -1902,6 +1902,9 @@ void StudioView::mixChosenParts (bool likeOtherTracks)
 PopupMenu StudioView::experimentalMenu()
 {
     PopupMenu menu;
+    // (Import first: it is where separating starts, and the band looks for it here as well as under File)
+    menu.addItem ("Import audio...", ! arrange.daw.isRecording() && arrange.daw.canImport(), false, [this] { chooseImportFile(); });
+    menu.addSeparator();
     const auto why = whyNoSeparate();
     const auto import = arrange.project.importWithId (chosenImport());
     PopupMenu::Item separate ("Separate instruments...");

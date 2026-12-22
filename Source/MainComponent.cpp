@@ -3260,7 +3260,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Experimental")
     {
-        add ({ cmdSeparate, cmdCancelSeparating, 0, cmdMixParts, cmdPartsOut });
+        add ({ cmdImportAudio, 0, cmdSeparate, cmdCancelSeparating, 0, cmdMixParts, cmdPartsOut });
     }
     else if (name == "Window")
     {
