@@ -371,7 +371,7 @@ What the Stopwatch does not see, by reading (not measured apart): the graph clea
 **Not checked:** the band's interface and a band with real plugins (the test bands are plain players; no plugin in them reports a delay, so the graph's delay ops on the new wires were never run); the thread sanitizer and the hold; a real third-party effect on a bus or the Song master; a `TapDelay` longer than a few hundred samples; more than eight players; Windows. qa-tester's full round is owed after this change (an audio-thread change), and the architect has not reviewed it.
 
 
-### 3.15 Is the band playing (built 2026-12-21, step G1 of `docs/stem-split-plan.md`: `Engine::bandHeard`; NOT YET REVIEWED by the architect)
+### 3.15 Is the band playing (built 2026-12-21, step G1 of `docs/stem-split-plan.md`: `Engine::bandHeard`; reviewed by the architect 2026-12-21: accepted, merge; owed: whole-block timing in qa-tester's round on the UMC1820; the job runner must itself pause while a Studio track's own input is armed or heard)
 
 What it is for: separating a song is paused while the band plays (appendix A 4.2 of that plan, the governor; `Design/05-studio.md` U4 and U13). The Studio's job runner asks `Engine::bandHeard()` on its message-thread timer. The answer, the rule and its thresholds are in `Source/Heard.h` and `docs/architecture.md` section 4; this section is what the audio thread was given to do for it, and what it was not.
 
