@@ -5,8 +5,9 @@ converted weights of the stem-split trial: the four .safetensors files that the 
 passes weights on. The pack goes into a data folder (<data>/Models/<pack id>/), never into the repository or the app.
 
     python3 tools/stem-models/make_pack.py --from <trial>/out/mlx --to <data>/Models/personal-1
-        [--karaoke-input song|vocals]   what the lead-vocal model is given (default song: the trial's made-up voice
-                                        was found only that way; real songs and ears decide)
+        [--karaoke-input song|vocals]   what the lead-vocal model is given (default vocals: on a real song, R U Mine,
+                                        feeding it the whole song left the guitar in Backing vocals, about -38 dB
+                                        between phrases against -60 to -77 dB fed the vocals; owner, 2026-12-22)
         [--link]                        link the weights instead of copying them (2.3 GB), for a pack on the same disk
         [--sums <trial>/SHA256SUMS.txt] also note the SHA-256 of each download the weights were converted from
         [--id personal-1] [--version 1]
@@ -50,7 +51,7 @@ def main():
     ap = argparse.ArgumentParser(description='Build a liveroom-media model pack from the trial\'s converted weights.')
     ap.add_argument('--from', dest='source', required=True, help='the folder that holds kim, karaoke, sw and drumsep .safetensors')
     ap.add_argument('--to', required=True, help='the pack folder to make: <data>/Models/<pack id>')
-    ap.add_argument('--karaoke-input', choices=['song', 'vocals'], default='song')
+    ap.add_argument('--karaoke-input', choices=['song', 'vocals'], default='vocals')
     ap.add_argument('--link', action='store_true')
     ap.add_argument('--sums')
     ap.add_argument('--id', default='personal-1')
