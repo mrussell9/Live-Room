@@ -105,6 +105,13 @@ public:
     bool isMeteringInput() const  { return metersInput.load (std::memory_order_relaxed); }   // (as last set: tests)
     float readInputPeak()         { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
 
+    /*  How loud that input pair is, 20 ms at a time, for Engine::bandHeard (Heard.h; docs/realtime-rules.md 3.15):
+        measured with the input meter, so only while metersInput is set, on the samples as they arrive, before the
+        trim and the mute, the louder of the two sides. Read by Engine::listenForBand alone (message thread). Everyone
+        else's is their feed's (studio::MemberFeed::played).
+    */
+    heard::PlayMeter played;
+
     /*  For the Studio. `wetSink` records what comes in (after the plugin, before any volume); `stemSink` takes
         what goes out, when the timeline is exported track by track. The trim is the volume and pan of the
         recorded track that is playing through this member's plugin (1, 1 when none is).
@@ -632,6 +639,16 @@ struct Member
     float inputLevel = 0.0f;
     bool inputClipped = false;
     static constexpr float inputClipAt = 0.999f;   // (a converter at full scale gives 1 - 2^-23 at 24 bits, 1 - 2^-15 at 16)
+
+    /*  Whether it is being played, for Engine::bandHeard: the judge of its input (heard::PlayJudge in Heard.h, fed by
+        Engine::listenForBand from the feed's or the volume stage's PlayMeter; started afresh by
+        Engine::forgetInputMeter when another socket is chosen), and for an instrument played over MIDI the count of
+        note-ons its feed had when last looked at and when that count last moved (Engine::listenForBand's clock, in
+        milliseconds; -1: never). Message thread.
+    */
+    heard::PlayJudge playing;
+    uint32 notesSeen = 0;
+    double notesPlayedAt = -1.0;
 
     bool isInstrumentPlugin() const      { return plugin && plugin->isInstrument; }
 
@@ -1197,6 +1214,39 @@ public:
 
     void updateMeters();
 
+    /*  IS THE BAND PLAYING? For work that must never disturb the band's sound and can wait: separating a song is
+        paused while this says yes (docs/stem-split-plan.md appendix A 4.2, the governor; Design/05-studio.md U4).
+
+        `heard`: an instrument in use or a microphone has been PLAYED within the last bandHeardHoldSeconds. Played is
+        more than "has a signal": a hum, an amp's hiss, a quiet room and a fan are not playing (the rule, its
+        thresholds and what it does not catch: heard::PlayJudge in Heard.h). An instrument played over MIDI (drums,
+        keys, any instrument plugin) is played by any note-on that arrives for it. In use: not on standby and not
+        muted for everyone (nothing of either is heard by anybody; their inputs are listened to all the same, so that
+        they count from the moment they are switched to or unmuted).
+        `who`, `what`: the player and the instrument whose playing holds it, as a sentence wants them: "Lee" and
+        "mic" for "Paused: Lee's mic is picking up sound." (`what`: mic, audio source, guitar, acoustic guitar, bass,
+        keyboard, kit, or the name its player gave the instrument). The one who played last; it changes only when
+        that one has not played for two seconds. Empty while `heard` is false.
+        `heldFor`: for how many seconds `heard` has been true without a break (0 while it is false).
+
+        Only the inputs: the song playing, a take being recorded or counted in and an export are the asker's to know.
+        A Studio track's own input (a track of no one) is not listened to here.
+        Message thread only. Each call takes what the audio thread has measured since the last (the meters' one
+        reading thread, as updateMeters, which calls the same listening thirty times a second so that each input's
+        noise floor is known before anybody asks). Nothing is waited for; the audio thread is not touched.
+    */
+    struct BandHeard
+    {
+        bool heard = false;
+        String who;
+        String what;
+        double heldFor = 0.0;   // seconds
+    };
+
+    BandHeard bandHeard();
+    static constexpr double bandHeardHoldSeconds = 20.0;
+    var describeBandHeard();             // developer aid (a test copy's /state): bandHeard and what each input's judge has
+
     void playTestNote (int midiNote);    // developer aid: sends one note to every instrument plugin
     String describeLevels() const;       // developer aid: each member's output level and the master's
     void saveIfDirty()                   { if (dirty) save(); }
@@ -1276,6 +1326,14 @@ private:
     void effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance>, const String& error);
     void wireEffect (Member&, Member::Effect&, std::unique_ptr<AudioPluginInstance>);
     void wireArrivedEffects();                       // those that loaded during a take, once it is over (updateMeters asks)
+
+    // bandHeard
+    void listenForBand (double nowMs);               // takes the inputs' play meters and note counts, and works out who holds it
+    static bool playedOverMidi (const Member&);
+    static double lastPlayedAt (const Member&);      // the later of its input's and its notes' (listenForBand's clock; -1: never)
+    String heardAs (const Member&) const;            // BandHeard::what
+    double bandHeardSince = -1.0;                    // when it last became true (-1: it is false)
+    int bandHeardHolder = 0;                         // the member's id whose playing holds it (0: nobody)
     bool effectsWaiting = false;
     void effectGoing (Member&, Member::Effect&);     // its editor goes (before any hold); the node stays until takeOut
     AudioProcessorGraph::Node::Ptr takeOut (Member::Effect&);   // out of the graph; the caller keeps the node past its hold

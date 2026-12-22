@@ -986,6 +986,292 @@ public:
             return;
         }
 
+        // `--test-heard` tries the rule of Engine::bandHeard for one input (heard::PlayMeter and heard::PlayJudge, Heard.h)
+        // on made-up sound with a made-up clock: no audio device, no band, no sound, and minutes of it in a moment. The
+        // meter is given blocks of 64 at 48 kHz as the audio thread would give them and is read thirty times a second, as
+        // Engine::updateMeters reads it. Lines of its own (HEARD), read by Tests/band_heard.py.
+        if (args.contains ("--test-heard"))
+        {
+            const auto rate = 48000.0;
+            const auto says = [] (const String& what, bool good, const String& detail = {})
+            {
+                std::cout << "HEARD " << what << (detail.isNotEmpty() ? " (" + detail + ")" : String()) << ": " << (good ? "ok" : "WRONG") << std::endl;
+            };
+
+            struct Input
+            {
+                explicit Input (bool microphone = false)   { judge.listensToMicrophone (microphone); }   // (a microphone, or what comes down a cable)
+                heard::PlayMeter meter;
+                heard::PlayJudge judge;
+                int64 samples = 0;      // the made-up clock
+                int sinceReading = 0;
+            };
+
+            struct Result { int played = 0; double first = -1.0, longestGap = 0.0; };   // seconds from the run's start; the longest time without "played", its ends included
+            using Sound = std::function<void (float*, int)>;
+
+            const auto run = [rate] (Input& in, double seconds, const Sound& sound, int block = 64)
+            {
+                Result result;
+                HeapBlock<float> buffer ((size_t) block);
+                const auto start = in.samples;
+                auto lastPlayed = 0.0;
+
+                while ((double) (in.samples - start) < seconds * rate)
+                {
+                    sound (buffer.get(), block);
+                    in.meter.add (buffer.get(), block);
+                    in.samples += block;
+
+                    if ((in.sinceReading += block) >= 1600)
+                    {
+                        in.sinceReading -= 1600;
+                        const auto loudest = in.meter.takeLoudest(), latest = in.meter.takeLatest();
+
+                        if (in.judge.take (loudest, latest, (double) in.samples * 1000.0 / rate))
+                        {
+                            const auto at = (double) (in.samples - start) / rate;
+                            ++result.played;
+                            result.first = result.first < 0.0 ? at : result.first;
+                            result.longestGap = jmax (result.longestGap, at - lastPlayed);
+                            lastPlayed = at;
+                        }
+                    }
+                }
+
+                result.longestGap = jmax (result.longestGap, seconds - lastPlayed);
+                return result;
+            };
+
+            const auto rms = [] (float db) { return Decibels::decibelsToGain (db); };
+            const auto silence = [] (float* out, int n) { FloatVectorOperations::clear (out, n); };
+            const auto made = [rate] (int mode, float level, float frequency = 196.0f, int64 period = 24000)
+            {
+                return Sound ([sounds = studio::TestSounds(), mode, level, frequency, period, rate] (float* out, int n) mutable
+                              { sounds.render (mode, out, n, rate, level, frequency, period); });
+            };
+            const auto tone = [rate] (float frequency, float rmsLevel)
+            {
+                return Sound ([phase = 0.0, step = MathConstants<double>::twoPi * (double) frequency / rate, peak = rmsLevel * 1.41421356f] (float* out, int n) mutable
+                              {
+                                  for (int i = 0; i < n; ++i, phase += step)
+                                      out[i] = peak * (float) std::sin (phase);
+                              });
+            };
+            const auto both = [] (Sound a, Sound b)
+            {
+                return Sound ([a, b, other = std::vector<float> (4096)] (float* out, int n) mutable
+                              {
+                                  a (out, n);
+                                  b (other.data(), n);
+                                  FloatVectorOperations::add (out, other.data(), n);
+                              });
+            };
+            const auto offAndOn = [rate] (Sound a, double everySeconds)   // on for that long, off for that long, from "on"
+            {
+                return Sound ([a, every = (int64) (everySeconds * rate), at = (int64) 0] (float* out, int n) mutable
+                              {
+                                  a (out, n);
+
+                                  for (int i = 0; i < n; ++i, ++at)
+                                      if ((at / every) % 2 == 1)
+                                          out[i] = 0.0f;
+                              });
+            };
+            const auto figures = [] (const Result& r)
+            {
+                return "played at " + String (r.played) + " readings" + (r.played > 0 ? ", first after " + String (r.first, 2) + " s, longest without " + String (r.longestGap, 2) + " s" : String());
+            };
+
+            // The meter itself
+            for (const auto block : { 64, 480, 1024 })
+            {
+                Input in;
+                run (in, 1.0, tone (440.0f, rms (-15.0f)), block);
+                says ("the meter reads a tone of -15 dB RMS as -15 dB, in blocks of " + String (block),
+                      std::abs (in.judge.levelDb() + 15.0f) < 0.15f, String (in.judge.levelDb(), 2) + " dB");
+            }
+
+            {
+                heard::PlayMeter pair;
+                std::vector<float> left (960), right (960, 0.0f);
+                tone (440.0f, rms (-20.0f)) (left.data(), 960);
+                pair.add (left.data(), right.data(), 960);
+                const auto louder = heard::PlayJudge::toDb (pair.takeLoudest());
+                says ("a pair is as loud as its louder side, and a reading takes it", std::abs (louder + 20.0f) < 0.15f && pair.takeLoudest() == 0.0f && pair.takeLatest() >= 0.0f && pair.takeLatest() == -1.0f,
+                      String (louder, 2) + " dB");
+            }
+
+            // What the audio thread pays for it: the meter given blocks of a hiss, timed here. A figure (HEARDCOST), not a check.
+            for (const auto block : { 64, 256, 1024 })
+            {
+                heard::PlayMeter meter;
+                meter.prepare (rate);
+                std::vector<float> hiss ((size_t) block + 64);
+                made (studio::TestSignal::noise, 0.01f) (hiss.data(), block + 64);
+                const auto blocks = 4000000 * 64 / block;
+                auto kept = 0.0f;
+                const auto start = Time::getHighResolutionTicks();
+
+                for (int i = 0; i < blocks; ++i)
+                {
+                    meter.add (hiss.data() + (i & 15) * 4, block);
+
+                    if ((i & 1023) == 0)
+                        kept += meter.takeLoudest() + meter.takeLatest();
+                }
+
+                const auto nanos = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - start) * 1.0e9 / (double) blocks;
+                std::cout << "HEARDCOST the meter, a block of " << block << " samples: " << String (nanos, 1) << " ns" << (kept > 1.0e9f ? " " : "") << std::endl;
+            }
+
+            {
+                MidiBuffer none, some;
+                some.addEvent (MidiMessage::noteOn (10, 38, (uint8) 100), 0);
+                some.addEvent (MidiMessage::noteOff (10, 38), 10);
+                uint32 notes = 0;
+
+                for (const auto* midi : { &none, &some })
+                {
+                    const auto start = Time::getHighResolutionTicks();
+
+                    for (int i = 0; i < 4000000; ++i)
+                        for (const auto meta : *midi)
+                            if (meta.numBytes == 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] != 0)
+                                notes += (uint32) (i & 1) + 1;
+
+                    const auto nanos = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - start) * 1.0e9 / 4.0e6;
+                    std::cout << "HEARDCOST looking through a block's MIDI for a note-on, " << (midi == &none ? "none in it" : "a note on and off in it") << ": "
+                              << String (nanos, 1) << " ns" << (notes == 1 ? " " : "") << std::endl;
+                }
+            }
+
+            // What is not playing
+            {
+                Input in;
+                const auto r = run (in, 30.0, silence);
+                says ("silence for 30 s is not playing", r.played == 0, figures (r));
+            }
+
+            for (const auto level : { -60.0f, -52.0f, -45.0f, -38.0f })
+            {
+                Input in;
+                const auto r = run (in, 120.0, made (studio::TestSignal::noise, rms (level)));
+                says ("a hiss of " + String ((int) level) + " dB from the start, 2 minutes, is not playing, and becomes the input's floor",
+                      r.played == 0 && in.judge.knowsFloor() && std::abs (in.judge.floorDb() - level) <= 1.5f, figures (r) + ", floor " + String (in.judge.floorDb(), 0) + " dB");
+            }
+
+            {
+                Input in (true);
+                const auto r = run (in, 120.0, made (studio::TestSignal::noise, rms (-48.0f)));
+                says ("a microphone's hiss of -48 dB from the start is not playing", r.played == 0, figures (r) + ", floor " + String (in.judge.floorDb(), 0) + " dB");
+            }
+
+            {
+                Input in (true);
+                run (in, 5.0, silence);
+                const auto r = run (in, 120.0, made (studio::TestSignal::talk, rms (-56.0f)));
+                says ("talking across the room (-56 dB on a microphone) is not playing: a microphone's quiet line is -50 dB", r.played == 0, figures (r));
+            }
+
+            {
+                Input in;
+                run (in, 10.0, silence);
+                auto r = run (in, 120.0, tone (50.0f, rms (-40.0f)));
+                says ("a 50 Hz hum of -40 dB switched on after silence is not playing, in its first minute or after", r.played == 0, figures (r) + ", floor " + String (in.judge.floorDb(), 0) + " dB");
+                r = run (in, 60.0, offAndOn (tone (50.0f, rms (-40.0f)), 5.0));
+                says ("...nor when it is switched off and on every 5 s", r.played == 0, figures (r));
+            }
+
+            {
+                Input in;
+                run (in, 10.0, silence);
+                const auto r = run (in, 120.0, offAndOn (made (studio::TestSignal::noise, rms (-45.0f)), 5.0));
+                says ("a hiss of -45 dB switched on and off every 5 s after silence is not playing", r.played == 0, figures (r));
+            }
+
+            {
+                Input in;
+                const auto r = run (in, 120.0, both (tone (60.0f, rms (-46.0f)), made (studio::TestSignal::noise, rms (-55.0f))));
+                says ("a 60 Hz hum of -46 dB with a hiss of -55 dB is not playing", r.played == 0, figures (r));
+            }
+
+            {
+                Input in;
+                Sound click = [at = (int64) 0] (float* out, int n) mutable
+                {
+                    for (int i = 0; i < n; ++i, ++at)
+                        out[i] = at == 48000 * 5 ? 0.5f : 0.0f;
+                };
+                const auto r = run (in, 10.0, click);
+                says ("one click of half full scale in silence is not playing", r.played == 0, figures (r));
+            }
+
+            // What is
+            for (const auto level : { 0.25f, 0.05f, 0.01f })
+            {
+                Input in;
+                run (in, 5.0, silence);
+                auto r = run (in, 30.0, made (studio::TestSignal::plucks, level));
+                says ("notes struck at " + String (roundToInt (Decibels::gainToDecibels (level))) + " dB twice a second after silence are playing, at once and for as long as they last",
+                      r.played > 0 && r.first < 0.3 && r.longestGap < 1.0, figures (r));
+                r = run (in, 30.0, silence);
+                says ("...and not after they stop", r.played == 0, figures (r));
+            }
+
+            {
+                Input in;
+                run (in, 70.0, made (studio::TestSignal::noise, rms (-60.0f)));
+                const auto r = run (in, 30.0, both (made (studio::TestSignal::plucks, 0.01f), made (studio::TestSignal::noise, rms (-60.0f))));
+                says ("soft notes (-40 dB) over a hiss of -60 dB that has been there for a minute are playing", r.played > 0 && r.first < 0.5 && r.longestGap < 1.0,
+                      figures (r) + ", floor " + String (in.judge.floorDb(), 0) + " dB");
+            }
+
+            {
+                Input in (true);
+                run (in, 5.0, silence);
+                const auto r = run (in, 180.0, made (studio::TestSignal::talk, rms (-34.0f)));
+                says ("talking at -34 dB into a microphone is playing, at once and still after 3 minutes of it", r.played > 0 && r.first < 0.5 && r.longestGap < 2.0, figures (r));
+            }
+
+            {
+                Input in;
+                run (in, 5.0, silence);
+                const auto dense = made (studio::TestSignal::plucks, 0.02f, 110.0f, 7200);   // (a note every 0.15 s: the level moves by 5 dB)
+                auto r = run (in, 300.0, dense);
+                const auto whole = r;
+                r = run (in, 60.0, dense);
+                says ("dense soft playing (a note of -34 dB every 0.15 s) is playing for 6 minutes without a break: the floor is not learned from it",
+                      whole.played > 0 && whole.first < 0.5 && whole.longestGap < 2.0 && r.longestGap < 2.0, figures (whole) + "; the sixth minute: " + figures (r));
+            }
+
+            {
+                Input in;
+                run (in, 5.0, silence);
+                const auto r = run (in, 60.0, tone (440.0f, rms (-20.0f)));
+                says ("a note held at -20 dB for a minute is playing all the time (certain: no hum is that loud)", r.played > 0 && r.first < 0.1 && r.longestGap < 0.2, figures (r));
+            }
+
+            // The stated limits
+            {
+                Input in;
+                run (in, 5.0, silence);
+                const auto r = run (in, 60.0, tone (440.0f, rms (-40.0f)));
+                says ("the stated limit: a soft note (-40 dB) that holds still for a minute is taken for a hum", r.played == 0, figures (r));
+            }
+
+            {
+                Input in;
+                run (in, 70.0, made (studio::TestSignal::noise, rms (-45.0f)));
+                const auto r = run (in, 30.0, both (made (studio::TestSignal::plucks, 0.01f), made (studio::TestSignal::noise, rms (-45.0f))));
+                says ("the stated limit: notes that stay within 8 dB of the input's own hiss (-40 dB over -45 dB) are not heard", r.played == 0,
+                      figures (r) + ", floor " + String (in.judge.floorDb(), 0) + " dB");
+            }
+
+            quit();
+            return;
+        }
+
         // `--test-mix` checks the monitor mixer silently: a signal in one slot must come out of exactly the right mix.
         if (args.contains ("--test-mix"))
         {
