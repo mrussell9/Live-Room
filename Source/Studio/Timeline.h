@@ -4,6 +4,7 @@
 #if JUCE_WINDOWS
  #include <bitset>   // (std::bitset, MidiNotes below: the Mac's standard library brings it in with JuceHeader.h, Microsoft's does not)
 #endif
+#include "../Heard.h"   // (heard::PlayMeter: how loud a player's input is, for Engine::bandHeard)
 
 class Transport;        // Engine.h: the band's clock, which the timeline drives
 class GainProcessor;
@@ -322,10 +323,88 @@ void markNotes (Snapshot& next, const Snapshot* previous);
 */
 struct TestSignal
 {
-    enum Mode { off, silence, impulses, sine };
+    /*  noise, plucks and talk are for Engine::bandHeard (Tests/band_heard.py): a hiss, something played, somebody
+        talking (TestSounds below). They run whether or not the timeline does, and only a member's `signal` has them. */
+    enum Mode { off, silence, impulses, sine, noise, plucks, talk };
     std::atomic<int> mode { off };
-    std::atomic<int64> period { 24000 }, delay { 0 };   // impulses: one every `period` samples of timeline, `delay` samples late
+    std::atomic<int64> period { 24000 }, delay { 0 };   // impulses: one every `period` samples of timeline, `delay` samples late; plucks: a note every `period` samples
     std::atomic<float> level { 0.5f }, frequency { 440.0f };
+
+    static Mode modeNamed (const String& name)
+    {
+        return name == "silence" ? silence : name == "impulses" ? impulses : name == "sine" ? sine
+             : name == "noise" ? noise : name == "plucks" ? plucks : name == "talk" ? talk : off;
+    }
+};
+
+/** The made-up sounds that stand for what a player's input may carry when it is not silent (test aid; also what
+    `--test-heard` tries Engine::bandHeard's rule on, with no audio device). Its state is the audio thread's own;
+    nothing here allocates.
+      noise    a hiss: white noise, about gaussian, `level` its RMS
+      plucks   something played: a note with two overtones every `period` samples, struck at `level` (its peak) and
+               dying away (to a third in 0.25 s)
+      talk     somebody talking: low-passed noise in syllables, four a second, a breath of 0.4 s after every 1.2 s;
+               `level` is the RMS at a syllable's loudest
+*/
+struct TestSounds
+{
+    uint32 seed = 0x2545f491u;
+    int64 clock = 0;        // samples made so far
+    double phase = 0.0;     // plucks: the note's
+    float low = 0.0f;       // talk: the low-pass
+
+    float hiss() noexcept   // RMS 1: four uniform numbers summed
+    {
+        auto sum = 0.0f;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            seed ^= seed << 13;  seed ^= seed >> 17;  seed ^= seed << 5;
+            sum += (float) (int32) seed * (1.0f / 2147483648.0f);
+        }
+
+        return sum * 0.8660254f;
+    }
+
+    void render (int mode, float* out, int n, double sampleRate, float level, float frequency, int64 period) noexcept
+    {
+        if (mode == TestSignal::noise)
+        {
+            for (int i = 0; i < n; ++i)
+                out[i] = level * hiss();
+        }
+        else if (mode == TestSignal::plucks)
+        {
+            const auto every = jmax ((int64) 1, period);
+            const auto step = MathConstants<double>::twoPi * (double) frequency / sampleRate;
+            const auto fall = 1.0 / (0.25 * sampleRate);
+
+            for (int i = 0; i < n; ++i, phase += step)
+            {
+                const auto since = (double) ((clock + i) % every);
+                const auto strength = (double) level * std::exp (-since * fall);
+                out[i] = (float) (strength * (0.6 * std::sin (phase) + 0.3 * std::sin (2.0 * phase) + 0.1 * std::sin (3.0 * phase)));
+            }
+
+            phase = std::fmod (phase, MathConstants<double>::twoPi);
+        }
+        else if (mode == TestSignal::talk)
+        {
+            const auto pole = 1.0f - std::exp (-MathConstants<float>::twoPi * 1500.0f / (float) sampleRate);
+            const auto evenOut = level / std::sqrt (pole / (2.0f - pole));   // (the low-pass's own loss, so that `level` is what is heard)
+
+            for (int i = 0; i < n; ++i)
+            {
+                const auto t = (double) (clock + i) / sampleRate;
+                const auto speaking = std::fmod (t, 1.6) < 1.2;
+                const auto syllable = std::sin (MathConstants<double>::pi * 4.0 * t);
+                low += pole * (hiss() - low);
+                out[i] = speaking ? evenOut * (float) (syllable * syllable) * low : 0.0f;
+            }
+        }
+
+        clock += n;
+    }
 };
 
 struct TestNotes   // immutable once handed over
@@ -767,6 +846,17 @@ public:
     */
     float readInputPeak()                         { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
 
+    /** For Engine::bandHeard ("is somebody playing?", Heard.h; docs/realtime-rules.md 3.15), both measured where the
+        input meter is, on the audio thread, and read by Engine::listenForBand alone, on the message thread.
+        `played`: how loud the member's input is, 20 ms at a time (a made-up test signal counts as the input it stands
+        for; nothing for a member whose input pair goes past the feed: GainProcessor::played).
+        notesPlayed(): how many note-ons have arrived live for this member so far, from its MIDI device or from every
+        device, before a recorded track takes their place (a track's own notes and a note tried from the piano roll
+        are not counted: nobody played them). It only goes up, and wraps.
+    */
+    heard::PlayMeter played;
+    uint32 notesPlayed() const noexcept           { return liveNotes.load (std::memory_order_relaxed); }
+
     // test aids
     TestSignal test;
     void setTestNotes (Timeline&, std::shared_ptr<const TestNotes>);
@@ -798,6 +888,7 @@ private:
     void noteSent (const uint8* bytes) noexcept;
     void log (int64 at, const uint8* bytes, bool fromTrack) noexcept;
     void meterInput (const float* in, int n) noexcept;
+    void countPlayed (const MidiBuffer&) noexcept;
 
     Timeline& timeline;
     const int memberId;
@@ -807,6 +898,7 @@ private:
     std::atomic<const HatPedalTable*> hatPedalTable { nullptr };
     std::shared_ptr<const HatPedalTable> heldHatPedalTable;
     std::atomic<float> inputPeak { 0.0f };     // audio thread: load, compare, store; message thread: exchange (readInputPeak)
+    std::atomic<uint32> liveNotes { 0 };       // audio thread: counts up (countPlayed); message thread: load (notesPlayed)
     std::atomic<uint32> auditionAsked { 0 };
     int auditionNote = -1;                     // the note being tried, and how many samples until it is let go
     int64 auditionLeft = 0;
@@ -819,6 +911,7 @@ private:
     int grabsToLetGo = 0;                      // blocks until they are
     uint16 used = 0, bent = 0, pressured = 0;              // channels played on, with the pitch wheel moved, with channel pressure
     double sinePhase = 0.0;
+    TestSounds testSounds;                     // test aid: the audio thread's own
     std::atomic<const TestNotes*> testNotes { nullptr };
     std::shared_ptr<const TestNotes> heldTestNotes;
     MidiBuffer outgoing;

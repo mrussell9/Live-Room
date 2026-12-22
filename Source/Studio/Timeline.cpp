@@ -1952,6 +1952,9 @@ void MemberFeed::prepareToPlay (double sampleRate, int blockSize)
 
     scratch.setSize (5, jmax (8192, blockSize));
     outgoing.ensureSize (16384);
+
+    if (sampleRate > 0.0)
+        played.prepare (sampleRate);
 }
 
 void MemberFeed::setTestNotes (Timeline& t, std::shared_ptr<const TestNotes> notes)
@@ -2085,6 +2088,8 @@ void MemberFeed::endNotes (MidiBuffer& out, bool everyChannel)
 
 /*  The input meter (readInputPeak). Audio thread: one pass over the block's samples and one atomic, nothing else.
     A not-a-number never passes the comparison; an infinity does, and the reader shows it as nothing.
+    And how loud the input is, for Engine::bandHeard (`played`, heard::PlayMeter in Heard.h): a second pass over the
+    samples, and two atomics when one of its 20 ms windows ends.
 */
 void MemberFeed::meterInput (const float* in, int n) noexcept
 {
@@ -2093,6 +2098,24 @@ void MemberFeed::meterInput (const float* in, int n) noexcept
 
     if (loudest > inputPeak.load (std::memory_order_relaxed))
         inputPeak.store (loudest, std::memory_order_relaxed);
+
+    played.add (in, n);
+}
+
+/*  The note-ons that arrived live in this block (notesPlayed, for Engine::bandHeard: an electronic kit or a keyboard
+    is being played). Audio thread: the block's MIDI is looked through, usually none, and one atomic is counted up if
+    a note-on was among it. A note-on with velocity 0 is a note let go.
+*/
+void MemberFeed::countPlayed (const MidiBuffer& midi) noexcept
+{
+    uint32 notes = 0;
+
+    for (const auto meta : midi)
+        if (meta.numBytes == 3 && (meta.data[0] & 0xf0) == 0x90 && meta.data[2] != 0)
+            ++notes;
+
+    if (notes != 0)
+        liveNotes.fetch_add (notes, std::memory_order_relaxed);
 }
 
 void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
@@ -2121,6 +2144,7 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         && drySink.load (std::memory_order_relaxed) == nullptr && midiSink.load (std::memory_order_relaxed) == nullptr)
     {
         meterInput (in, n);
+        countPlayed (midi);
         buffer.copyFrom (1, 0, in, n);
         lastSnapshot = b.snapshot;
         shapeVelocities (midi);
@@ -2150,6 +2174,10 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
                 in[i] = level * (float) std::sin (sinePhase);
 
             sinePhase = std::fmod (sinePhase, MathConstants<double>::twoPi);
+        }
+        else if (testMode == TestSignal::noise || testMode == TestSignal::plucks || testMode == TestSignal::talk)
+        {
+            testSounds.render (testMode, in, n, getSampleRate(), level, test.frequency.load(), test.period.load());
         }
     }
 
@@ -2205,6 +2233,8 @@ void MemberFeed::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         for (auto e = first; e != notes->events.end() && e->t < b.pos + n; ++e)
             midi.addEvent (e->bytes, midiSize (e->bytes[0]), (int) (e->t - b.pos));
     }
+
+    countPlayed (midi);   // (what arrived live, and a test's notes "as if played": before a recorded track takes its place below)
 
     if (auto* sink = midiSink.load (std::memory_order_acquire))
         for (const auto meta : midi)
