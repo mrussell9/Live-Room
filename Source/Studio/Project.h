@@ -79,6 +79,14 @@
             partWas   the part it had before "Mix them like other tracks" cleared it, for "Leave each player's part out
                       again" to give back
             stem      the leaf's own name ("kick", "leadVocals"), for the chart and for display
+      CLIP adds       on a part's track: a stretch moved here from another part (moveStretch). It plays together with
+                      whatever lies beneath it on the track, and nothing laid over it later cuts it away (elsewhere the newer
+                      of two overlapping clips is the one heard). Clips of different files on one part's track never cut
+                      each other either, for the songs moved before `adds` was written.
+        GAP           from, to (samples in the clip's FILE, so trimming and splitting keep it in place): a stretch moved out
+                      of this clip to another part. Not heard; at each end the clip crosses over with the moved stretch
+                      linearly in `fadeIn` samples (one fades out as the other fades in, so the parts still add up).
+                      The clip itself stays whole: the part keeps the song's length (owner, 2026-12-22).
       THE PARTS MOVE TOGETHER  While any track of an IMPORT has a part, the clips of all its tracks (the Original's too) are
                       an edit group: moving, trimming and splitting one alone would stop them adding up, so until the
                       views move them together the model refuses it (whyFixed).
@@ -120,7 +128,7 @@ namespace ids
     STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
     STUDIO_ID (IMPORT) STUDIO_ID (sourceName) STUDIO_ID (sourceRate) STUDIO_ID (sourceChannels) STUDIO_ID (lufs)
     STUDIO_ID (peak) STUDIO_ID (separated) STUDIO_ID (backing) STUDIO_ID (part) STUDIO_ID (partWas) STUDIO_ID (stem)
-    STUDIO_ID (PARTSENDS) STUDIO_ID (PARTSEND)
+    STUDIO_ID (PARTSENDS) STUDIO_ID (PARTSEND) STUDIO_ID (GAP) STUDIO_ID (from) STUDIO_ID (adds)
     #undef STUDIO_ID
 }
 
@@ -375,13 +383,12 @@ public:
     String whyFixed (const ValueTree& clip) const;
     /** "Move the looped stretch to": what the separation put in the wrong part (owner, 2026-12-22: R U Mine's opening
         guitar in Backing vocals) is moved by hand to another part of the same song. Every clip heard on `fromTrack`
-        (not muted) over [from, to) is cut there and the stretch goes to `toTrack` as a clip of its own, at the same
-        place, from the same file, with the same gain. At each cut the two sides cross over linearly in `crossfade`
-        samples (one fades out exactly as the other fades in), so the parts still add up to the Original sample for
-        sample and neither part clicks when heard alone. Clips on `toTrack` stay as they are: the two play together.
-        Both tracks must be parts (`stem`) of the same IMPORT and audio. The parts' edit group is kept: this is the one
-        cut the model makes in it. False, nothing changed: not such tracks, nothing heard there, or from >= to.
-        The caller's beginEdit makes it one undo step. */
+        (not muted) over [from, to) is given a GAP there and stays whole; the stretch goes to `toTrack` as a clip of its
+        own (`adds`), at the same place, from the same file, with the same gain, playing together with what is there.
+        At each end the two cross over linearly in `crossfade` samples, so the parts still add up to the Original
+        sample for sample and neither part clicks when heard alone. Both tracks must be parts (`stem`) of the same
+        IMPORT and audio. False, nothing changed: not such tracks, nothing heard there, or from >= to. The caller's
+        beginEdit makes it one undo step. */
     bool moveStretch (const ValueTree& fromTrack, const ValueTree& toTrack, int64 from, int64 to, int64 crossfade);
 
 private:

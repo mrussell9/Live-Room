@@ -2397,7 +2397,70 @@ struct Studio::Impl final : private ValueTree::Listener,
                     clip.fadeIn = jlimit ((int64) 0, end - start, intOf (child, ids::fadeIn));
                     clip.fadeOut = jlimit ((int64) 0, end - start, intOf (child, ids::fadeOut));
                     clip.source = source;
-                    plan.clips.push_back (clip);
+                    clip.adds = flagOf (child, ids::adds);
+
+                    // A clip with gaps (stretches moved to another part: Project.h, GAP) plays as the pieces between
+                    // them, each crossing over with the moved stretch across the gap's ends; touching gaps are one.
+                    std::vector<std::tuple<int64, int64, int64>> gaps;   // timeline from, to, crossover
+
+                    for (const auto& gap : child)
+                        if (gap.hasType (ids::GAP))
+                        {
+                            const auto from = start + (intOf (gap, ids::from) - clip.fileStart), to = start + (intOf (gap, ids::to) - clip.fileStart);
+
+                            if (to > from && to > start && from < end)
+                                gaps.push_back ({ jmax (start, from), jmin (end, to), jmax ((int64) 0, intOf (gap, ids::fadeIn)) });
+                        }
+
+                    std::sort (gaps.begin(), gaps.end());
+                    std::vector<std::tuple<int64, int64, int64, int64>> joined;   // from, to, crossover at from, at to
+
+                    for (const auto& [from, to, fade] : gaps)
+                    {
+                        if (! joined.empty() && from <= std::get<1> (joined.back()))
+                        {
+                            if (to > std::get<1> (joined.back()))
+                            {
+                                std::get<1> (joined.back()) = to;
+                                std::get<3> (joined.back()) = fade;
+                            }
+                        }
+                        else
+                        {
+                            joined.push_back ({ from, to, fade, fade });
+                        }
+                    }
+
+                    auto pieceStart = start, pieceFadeIn = clip.fadeIn;
+
+                    for (const auto& [from, to, fadeAtFrom, fadeAtTo] : joined)
+                    {
+                        if (from > start)
+                        {
+                            auto piece = clip;
+                            piece.start = pieceStart;
+                            piece.end = jmin (end, from + fadeAtFrom / 2);
+                            piece.fileStart = clip.fileStart + (pieceStart - start);
+                            piece.fadeIn = jmin (pieceFadeIn, piece.end - piece.start);
+                            piece.fadeOut = jmin (piece.end - jmax (piece.start, from - fadeAtFrom / 2), piece.end - piece.start);
+
+                            if (piece.end > piece.start)
+                                plan.clips.push_back (piece);
+                        }
+
+                        pieceStart = to < end ? jmax (start, to - fadeAtTo / 2) : end;
+                        pieceFadeIn = to < end ? (to + fadeAtTo / 2) - pieceStart : 0;
+                    }
+
+                    if (pieceStart < end)
+                    {
+                        auto piece = clip;
+                        piece.start = pieceStart;
+                        piece.fileStart = clip.fileStart + (pieceStart - start);
+                        piece.fadeIn = jmin (pieceFadeIn, end - pieceStart);
+                        piece.fadeOut = jmin (clip.fadeOut, end - pieceStart);
+                        plan.clips.push_back (piece);
+                    }
 
                     if (std::find (snap->sources.begin(), snap->sources.end(), source) == snap->sources.end())
                         snap->sources.push_back (source);
@@ -2468,6 +2531,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                 plan.pan.points.clear();
             }
 
+            const auto partTrack = track.hasProperty (ids::stem);
+
             // Where two clips of a track overlap, the later one in the track's list (the newer) is the one
             // heard; the other is cut away beneath it. Only under the newer clip's own fade in and fade out are
             // both heard, the older one fading the opposite way: a crossfade. (So a punched-in take, which
@@ -2482,6 +2547,13 @@ struct Studio::Impl final : private ValueTree::Listener,
                     for (size_t j = i + 1; j < plan.clips.size(); ++j)
                     {
                         const auto& top = plan.clips[j];
+
+                        // (a stretch moved here from another part plays with what lies beneath it, and is not cut away
+                        //  by what is laid over it: nor are two clips of different files on a part's track, so songs
+                        //  moved before `adds` was written play as they should)
+                        if (top.adds || plan.clips[i].adds || (partTrack && top.source != plan.clips[i].source))
+                            continue;
+
                         const auto coreFrom = top.start + top.fadeIn, coreTo = top.end - top.fadeOut;
                         std::vector<ClipPlan> left;
 
@@ -5258,6 +5330,14 @@ struct Studio::Impl final : private ValueTree::Listener,
                 set (c, "fadeOut", intOf (clip, ids::fadeOut));
                 set (c, "notes", clip.getNumChildren());
                 set (c, "fixed", project.whyFixed (clip));
+                set (c, "adds", flagOf (clip, ids::adds));
+                Array<var> gaps;
+
+                for (const auto& gap : clip)
+                    if (gap.hasType (ids::GAP))
+                        gaps.add (Array<var> { (int64) intOf (gap, ids::from), (int64) intOf (gap, ids::to), (int64) intOf (gap, ids::fadeIn) });
+
+                set (c, "gaps", gaps);
                 clips.add (c);
             }
 

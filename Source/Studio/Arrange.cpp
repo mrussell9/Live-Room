@@ -459,6 +459,11 @@ void Arrange::layOut()
             clip.takeGroup = (int) numberIn (node, ids::take);
             clip.name = textIn (node, ids::name);
             clip.file = textIn (node, ids::file);
+            clip.adds = flagIn (node, ids::adds);
+
+            for (const auto& gap : node)
+                if (gap.hasType (ids::GAP))
+                    clip.gaps.push_back ({ clip.start + numberIn (gap, ids::from) - clip.offset, clip.start + numberIn (gap, ids::to) - clip.offset });
 
             if (row.midi)
             {

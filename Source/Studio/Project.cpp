@@ -2973,52 +2973,69 @@ bool Project::moveStretch (const ValueTree& fromTrack, const ValueTree& toTrack,
     if (clips.isEmpty())
         return false;
 
-    // A piece of `clip` over [start, end) with these fades: the same file, gain and name, its offset moved with its start.
-    auto piece = [this] (const ValueTree& clip, int64 start, int64 end, int64 fadeIn, int64 fadeOut)
-    {
-        auto copy = clip.createCopy();
-        copy.setProperty (ids::id, takeNextId (tree), nullptr);
-        copy.setProperty (ids::take, takeId(), nullptr);   // (a take group of its own: it is no take of anything beneath it)
-        copy.setProperty (ids::start, start, nullptr);
-        copy.setProperty (ids::length, end - start, nullptr);
-        copy.setProperty (ids::offset, intOf (clip, ids::offset) + (start - intOf (clip, ids::start)), nullptr);
-        copy.setProperty (ids::fadeIn, jlimit ((int64) 0, end - start, fadeIn), nullptr);
-        copy.setProperty (ids::fadeOut, jlimit ((int64) 0, end - start, fadeOut), nullptr);
-        return copy;
-    };
+    auto moved = false;
 
     for (auto clip : clips)
     {
-        const auto start = intOf (clip, ids::start), end = endOf (clip);
-        const auto fadeIn = intOf (clip, ids::fadeIn), fadeOut = intOf (clip, ids::fadeOut);
+        const auto start = intOf (clip, ids::start), end = endOf (clip), offset = intOf (clip, ids::offset);
+        auto lo = jmax (start, from), hi = jmin (end, to);
 
-        // Each cut is a crossover [lo, hi) inside the clip; at an edge of the clip itself there is no cut.
-        const auto cutsLeft = from > start, cutsRight = to < end;
-        const auto leftLo = cutsLeft ? jmax (start, from - half) : start,  leftHi = cutsLeft ? jmin (end, from + half) : start;
-        const auto rightLo = cutsRight ? jmax (start, to - half) : end,    rightHi = cutsRight ? jmin (end, to + half) : end;
+        // (an end nearer the clip's own edge than half a crossover goes to that edge: no crossover is squeezed in there)
+        if (lo - start < half)   lo = start;
+        if (end - hi < half)     hi = end;
 
-        const auto movedStart = cutsLeft ? leftLo : start, movedEnd = cutsRight ? rightHi : end;
-        auto moved = piece (clip, movedStart, movedEnd, cutsLeft ? leftHi - leftLo : fadeIn, cutsRight ? rightHi - rightLo : fadeOut);
+        // What was moved out of it before is not moved again: only the stretches between its gaps. Where one of them
+        // meets an old gap, the two gaps join and the new stretch crosses over with the old one, at the old gap's end.
+        std::vector<std::pair<int64, int64>> wanted { { lo, hi } };
 
-        if (cutsRight)
-            ValueTree (fromTrack).appendChild (piece (clip, rightLo, end, rightHi - rightLo, fadeOut), &undo);
+        for (const auto& old : clip)
+            if (old.hasType (ids::GAP))
+            {
+                const auto g0 = start + (intOf (old, ids::from) - offset), g1 = start + (intOf (old, ids::to) - offset);
+                std::vector<std::pair<int64, int64>> left;
 
-        if (cutsLeft)
+                for (const auto& [a, b] : wanted)
+                {
+                    if (g1 <= a || g0 >= b)   { left.push_back ({ a, b }); continue; }
+                    if (a < g0)               left.push_back ({ a, g0 });
+                    if (g1 < b)               left.push_back ({ g1, b });
+                }
+
+                wanted.swap (left);
+            }
+
+        for (const auto& [a, b] : wanted)
         {
-            // What stays before the stretch is the clip itself, ending where the crossover does.
-            clip.setProperty (ids::length, leftHi - start, &undo);
-            clip.setProperty (ids::fadeIn, jmin (fadeIn, leftHi - start), &undo);
-            clip.setProperty (ids::fadeOut, leftHi - leftLo, &undo);
-        }
-        else
-        {
-            ValueTree (fromTrack).removeChild (clip, &undo);
-        }
+            if (b <= a)
+                continue;
 
-        ValueTree (toTrack).appendChild (moved, &undo);
+            const auto h = jmin (half, (b - a) / 2);   // half of each crossover, centred on the gap's ends
+
+            // The clip stays whole: the stretch becomes a gap in it, in the file's own samples.
+            ValueTree gap (ids::GAP);
+            gap.setProperty (ids::from, offset + (a - start), nullptr);
+            gap.setProperty (ids::to, offset + (b - start), nullptr);
+            gap.setProperty (ids::fadeIn, 2 * h, nullptr);
+            clip.appendChild (gap, &undo);
+
+            // The stretch on the other part, fading in and out across the same crossovers the gap's ends make.
+            const auto movedStart = a > start ? a - h : start, movedEnd = b < end ? b + h : end;
+            auto piece = clip.createCopy();
+            piece.removeAllChildren (nullptr);   // (none of the clip's own gaps: what it plays is the stretch, whole)
+            piece.setProperty (ids::id, takeNextId (tree), nullptr);
+            piece.setProperty (ids::take, takeId(), nullptr);   // (a take group of its own: it is no take of anything beneath it)
+            piece.setProperty (ids::start, movedStart, nullptr);
+            piece.setProperty (ids::length, movedEnd - movedStart, nullptr);
+            piece.setProperty (ids::offset, offset + (movedStart - start), nullptr);
+            piece.setProperty (ids::fadeIn, a > start ? 2 * h : intOf (clip, ids::fadeIn), nullptr);
+            piece.setProperty (ids::fadeOut, b < end ? 2 * h : intOf (clip, ids::fadeOut), nullptr);
+            piece.setProperty (ids::adds, true, nullptr);
+            ValueTree (toTrack).appendChild (piece, &undo);
+            moved = true;
+        }
     }
 
-    return true;
+    return moved;
 }
 
 //==============================================================================

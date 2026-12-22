@@ -42,6 +42,8 @@ struct ClipBox
     int pass = 0;                      // which recording pass it came from ("Take 2"), counted within its take group; 0 if it has no rivals
     bool heard = true;                 // false for a take lying beneath another
     bool doubled = false;              // recorded with the player's Doubler on (Project::markDoubled)
+    bool adds = false;                 // a stretch moved here from another part (Project.h, CLIP adds)
+    std::vector<std::pair<int64, int64>> gaps;   // on the timeline: stretches moved out of it to another part (GAP)
 
     int64 end() const   { return start + length; }
 };

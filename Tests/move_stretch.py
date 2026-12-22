@@ -1,21 +1,22 @@
-# "Move the looped stretch to" (owner, 2026-12-22: R U Mine's opening guitar was in Backing vocals; Project::moveStretch).
+# "Move the looped stretch to" (owner, 2026-12-22: R U Mine's opening guitar was in Backing vocals and Other; Project::moveStretch).
 #
-#   A song written by hand: a made-up import with two parts, Backing vocals (one tone) and Guitar (another), and the loop
-#   over 1.0-2.0 s. Backing vocals' stretch is moved to Guitar through the arrange view (as the clip menu does), then:
-#     1. the song's clips: Backing vocals keeps 0-1 s and 2-4 s, Guitar gains a clip of Backing vocals' file over the
-#        stretch, the cuts cross over in 10 ms;
-#     2. worked out from the clips, sample by sample, with the engine's own linear fades: the two parts still add up to
-#        what they did before (the Original), and Backing vocals alone has no step at either cut;
-#     3. heard: with Guitar muted, the Main mix has the Backing tone before and after the stretch and not inside it;
-#        with Guitar on, it has it throughout;
-#     4. one undo step ("Move to Guitar") puts the song back as it was.
+#   A song written by hand: a made-up import with three parts, Backing vocals, Guitar and Other, each its own tone, and
+#   the loop over 1.0-2.0 s. As the owner did: Backing vocals' stretch is moved to Guitar, then Other's (the arrange
+#   view's own edit, as the clip menu makes it). Then:
+#     1. the parts moved from stay one clip each, the song's length, with the stretch as a gap (owner: "it should stay
+#        the full song length"); Guitar gains the two stretches, each from its own file, crossing over in 10 ms;
+#     2. heard, the Main mix sample by sample against the three files added up: the parts still add up to the song,
+#        at the crossovers too (the first build let the newer clip on Guitar cut away what lay beneath it: Guitar's own
+#        sound and the first stretch, which this catches);
+#     3. heard, with Guitar muted: Backing vocals and Other before and after the stretch and not inside it;
+#     4. the two moves are two undo steps, and undoing them puts the song back as it was.
 #
 # A silent test copy with a band of its own; every sound is made up here.  python3 Tests/move_stretch.py
 import array, math, os, struct, sys, time, wave
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lr
 
-TURNS = dict(vocals=17, guitar=11)   # whole turns in WINDOW samples: each tone is blind to the other there
+TURNS = dict(vocals=17, guitar=11, other=19)   # whole turns in WINDOW samples: each tone is blind to the others there
 WINDOW = 4800
 LEVEL = 0.05
 R = [48000]
@@ -75,38 +76,25 @@ def write_song(name, tracks, seconds=4.0, import_id=90, extra=''):
 
 failures = []
 def check(what, ok, detail=''):
-    print(('ok    ' if ok else 'FAIL  ') + what + ('' if ok else '   ' + repr(detail)[:400])); sys.stdout.flush()
+    print(('ok    ' if ok else 'FAIL  ') + what + ('' if ok else '   ' + repr(detail)[:500])); sys.stdout.flush()
     if not ok: failures.append(what)
 
 def studio(): return lr.get('/state')['studio']
 def track(st, name): return next(t for t in st['tracks'] if t['name'] == name)
+PARTS = ('Backing vocals', 'Guitar', 'Other')
 
-def render(clips, files, n):
-    """a track as the engine plays it (Timeline.cpp renderClips): every clip not muted, its file from offset, linear fades"""
-    out = [0.0] * n
-    for c in clips:
-        if c['mute']: continue
-        x = files[c['file']]; s, L, off, fi, fo = int(c['start']), int(c['length']), int(c['offset']), int(c['fadeIn']), int(c['fadeOut'])
-        for i in range(max(0, s), min(n, s + L)):
-            g = 1.0
-            if fi > 0 and i < s + fi: g *= (i - s) / fi
-            if fo > 0 and i >= s + L - fo: g *= (s + L - i) / fo
-            out[i] += x[off + i - s] * g
-    return out
-
-def heard():
-    """the Main mix (its own tap) from the top for 3 s: the Backing tone's size around 0.4, 1.4 and 2.4 s"""
+def capture(seconds=3.0):
+    """the Main mix (its own tap) played from the top: left side, from the song's first sound"""
     f = lr.WORK + '/move-heard.wav'
     if os.path.exists(f): os.remove(f)
-    lr.studio('locate', pos=0, wait=0.1); lr.studio('capture', seconds=7.0); lr.studio('play'); time.sleep(3.0); lr.studio('stop', wait=0.35)
+    lr.studio('locate', pos=0, wait=0.1); lr.studio('capture', seconds=seconds + 4.0); lr.studio('play'); time.sleep(seconds); lr.studio('stop', wait=0.35)
     lr.studio('capture', file=f, wait=0.4)
     x = read_wav(f)[1][0]
-    # (the capture starts a little before the song does: find the song's start by the first sound)
-    start = next((i for i, v in enumerate(x) if abs(v) > 1e-4), 0)
-    return {at: size_of(x, TURNS['vocals'], start + int(at * R[0])) for at in (0.4, 1.4, 2.4)}
+    first = next((i for i, v in enumerate(x) if abs(v) > 1e-6), 0)
+    return x[max(0, first - 1):]   # (the song's first sample is a zero: every tone starts at its own zero)
 
-def clips_of(st): return {t['name']: sorted((c['file'], c['start'], c['length'], c['offset'], c['fadeIn'], c['fadeOut']) for c in t['clips'])
-                          for t in st['tracks'] if t['name'] in ('Backing vocals', 'Guitar')}
+def clips_of(st): return {name: sorted((c['file'], c['start'], c['length'], c['offset'], c['fadeIn'], c['fadeOut'], tuple(map(tuple, c.get('gaps', []))))
+                                         for c in track(st, name)['clips']) for name in PARTS}
 
 lr.own_band()
 DRIVE = lr.WORK + '/drive-move-stretch'   # (the Studio's own view is made in a test copy with a driver folder: the arrange view's edits)
@@ -116,50 +104,58 @@ lr.start(wait_for_kit=False)
 time.sleep(2.5)
 try:
     lr.studio('new', name='Rate', wait=1.0); R[0] = r = int(studio()['sampleRate'])
-    folder = write_song('Moves', [('Backing vocals', 'vocals', 'vocals'), ('Guitar', 'guitar', 'guitar')], seconds=4.0)
+    folder = write_song('Moves', [('Backing vocals', 'vocals', 'vocals'), ('Guitar', 'guitar', 'guitar'), ('Other', 'other', 'other')], seconds=4.0)
     lr.studio('switchSong', name='Moves', wait=1.5); lr.studio('countIn', bars=0)
-    files = {f: read_wav(folder + '/media/' + f)[1][0] for f in ('Backing vocals.wav', 'Guitar.wav')}
+    files = {name: read_wav(folder + '/media/' + name + '.wav')[1][0] for name in PARTS}
     n = 4 * r
+    song = [a + b + c for a, b, c in zip(*(files[p] for p in PARTS))]
     before = studio()
-    sum_before = [a + b for a, b in zip(render(track(before, 'Backing vocals')['clips'], files, n), render(track(before, 'Guitar')['clips'], files, n))]
 
     lr.studio('loop', **{'from': r, 'to': 2 * r, 'on': False}, wait=0.2)
-    lr.studio('arrange', verb='moveStretch', clip=track(before, 'Backing vocals')['clips'][0]['id'], to=track(before, 'Guitar')['id'], wait=0.4)
+    for name in ('Backing vocals', 'Other'):
+        lr.studio('arrange', verb='moveStretch', clip=track(before, name)['clips'][0]['id'], to=track(before, 'Guitar')['id'], wait=0.4)
+        a = studio().get('arrange'); print('   ' + (a.get('status') if isinstance(a, dict) else str(a)))
     st = studio()
-    a = st.get('arrange'); print('   arrange view:', a if not isinstance(a, dict) else (a.get('status'), a.get('verb')))
-    bv, gt = track(st, 'Backing vocals')['clips'], track(st, 'Guitar')['clips']
     half = round(0.010 * r) // 2
-    print('   Backing vocals: %s' % [(c['start'], c['start'] + c['length'], c['fadeIn'], c['fadeOut']) for c in bv])
-    print('   Guitar:         %s' % [(c['file'], c['start'], c['start'] + c['length'], c['fadeIn'], c['fadeOut']) for c in gt])
-    check('1. Backing vocals keeps the song either side of the stretch, crossing over at each cut',
-          sorted((c['start'], c['start'] + c['length']) for c in bv) == [(0, r + half), (2 * r - half, n)], bv)
-    moved = [c for c in gt if c['file'] == 'Backing vocals.wav']
-    check('...and Guitar gains the stretch, from Backing vocals\' file, at the same place, crossing over in 10 ms',
-          len(moved) == 1 and moved[0]['start'] == r - half and moved[0]['start'] + moved[0]['length'] == 2 * r + half
-          and moved[0]['offset'] == r - half and moved[0]['fadeIn'] == 2 * half and moved[0]['fadeOut'] == 2 * half, moved)
-    check('...in one undo step, "Move to Guitar"', st.get('undo') == 'Move to Guitar', st.get('undo'))
+    for name in PARTS:
+        print('   %-15s %s' % (name, [(c['file'][:7], c['start'], c['start'] + c['length'], c['fadeIn'], c['fadeOut'], c.get('adds'), c.get('gaps')) for c in track(st, name)['clips']]))
+    for name in ('Backing vocals', 'Other'):
+        cs = track(st, name)['clips']
+        check('1. %s stays one clip the song\'s length, with the stretch as a gap' % name,
+              len(cs) == 1 and cs[0]['start'] == 0 and cs[0]['length'] == n and cs[0]['gaps'] == [[r, 2 * r, 2 * half]], cs)
+    gt = track(st, 'Guitar')['clips']
+    own = [c for c in gt if c['file'] == 'Guitar.wav']
+    check('...and Guitar keeps its own clip whole', len(own) == 1 and own[0]['length'] == n and not own[0]['gaps'], own)
+    for name in ('Backing vocals', 'Other'):
+        moved = [c for c in gt if c['file'] == name + '.wav']
+        check('...and gains %s stretch, at the same place, crossing over in 10 ms' % (name + ("'" if name.endswith('s') else "'s")),
+              len(moved) == 1 and moved[0]['adds'] and moved[0]['start'] == r - half and moved[0]['length'] == r + 2 * half
+              and moved[0]['offset'] == r - half and moved[0]['fadeIn'] == 2 * half and moved[0]['fadeOut'] == 2 * half, moved)
+    check('...each move one undo step, "Move to Guitar"', st.get('undo') == 'Move to Guitar', st.get('undo'))
 
-    b_now, g_now = render(bv, files, n), render(gt, files, n)
-    worst = max(abs(a + b - c) for a, b, c in zip(b_now, g_now, sum_before))
-    check('2. the two parts still add up to what they did (largest difference %.1f dB)' % db(worst), worst < 1e-6, worst)
-    tone = files['Backing vocals.wav']
-    slope = max(abs(tone[i + 1] - tone[i]) for i in range(WINDOW))
-    steps = max(abs(b_now[i + 1] - b_now[i]) for i in list(range(r - 2 * half, r + 2 * half)) + list(range(2 * r - 2 * half, 2 * r + 2 * half)))
-    check('...and Backing vocals alone has no step at either cut (%.5f against the tone\'s own %.5f)' % (steps, slope), steps <= slope * 1.05, steps)
-    inside = max(abs(v) for v in b_now[r + half: 2 * r - half])
-    check('...and nothing of it is left inside the stretch', inside == 0.0, inside)
+    x = capture()
+    # (lined up by the song itself: the lag, within 20 ms, at which a stretch before the move matches best; the first
+    #  50 ms are left out, where starting to play may fade in)
+    probe = range(int(0.2 * r), int(0.2 * r) + 2000)
+    lag = min(range(-1000, 1000), key=lambda k: sum(abs(x[i + k] - song[i]) for i in probe[::10]) if all(0 <= i + k < len(x) for i in (probe[0], probe[-1])) else 9e9)
+    span = range(int(0.05 * r), 3 * r)
+    worst = max((abs(x[i + lag] - song[i]), i) for i in span) if len(x) > 3 * r + abs(lag) else (1.0, -1)
+    edges = max(abs(x[i + lag] - song[i]) for i in list(range(r - 4 * half, r + 4 * half)) + list(range(2 * r - 4 * half, 2 * r + 4 * half))) if worst[1] >= 0 else 1.0
+    check('2. heard: the Main mix is the three parts added up, sample by sample from 50 ms (largest difference %.1f dB at %.4f s; '
+          'around the crossovers %.1f dB; lag %d)' % (db(worst[0]), worst[1] / r, db(edges), lag), worst[0] < 1e-5, worst)
 
-    found = heard()
-    check('3. heard: the Backing tone throughout with Guitar on (%s)' % ' '.join('%.1f' % db(v) for v in found.values()),
-          all(abs(db(v) - db(LEVEL)) < 0.5 for v in found.values()), found)
     lr.studio('set', track=track(st, 'Guitar')['id'], name='mute', value=True, wait=0.3)
-    found = heard()
-    check('...and with Guitar muted, before and after the stretch but not inside it (%s)' % ' '.join('%.1f' % db(v) for v in found.values()),
-          abs(db(found[0.4]) - db(LEVEL)) < 0.5 and abs(db(found[2.4]) - db(LEVEL)) < 0.5 and db(found[1.4]) < -100, found)
+    x = capture()
+    sizes = {name: [size_of(x, TURNS[w], int(at * r)) for at in (0.4, 1.4, 2.4)] for name, w in (('Backing vocals', 'vocals'), ('Guitar', 'guitar'), ('Other', 'other'))}
+    show = '; '.join('%s %s' % (k, ' '.join('%.0f' % db(v) for v in vs)) for k, vs in sizes.items())
+    check('3. with Guitar muted, Backing vocals and Other before and after the stretch, not inside it, and no Guitar (%s)' % show,
+          all(abs(db(sizes[k][0]) - db(LEVEL)) < 0.5 and abs(db(sizes[k][2]) - db(LEVEL)) < 0.5 and db(sizes[k][1]) < -100 for k in ('Backing vocals', 'Other'))
+          and all(db(v) < -100 for v in sizes['Guitar']), sizes)
 
     lr.studio('undo', wait=0.3)   # (the mute)
-    lr.studio('undo', wait=0.4)   # (the move)
-    check('4. undo puts both parts back as they were', clips_of(studio()) == clips_of(before), (clips_of(studio()), clips_of(before)))
+    lr.studio('undo', wait=0.3)   # (Other's move)
+    lr.studio('undo', wait=0.4)   # (Backing vocals' move)
+    check('4. undo puts all three parts back as they were', clips_of(studio()) == clips_of(before), (clips_of(studio()), clips_of(before)))
 finally:
     lr.stop()
 print('%d failed' % len(failures) if failures else 'all passed')

@@ -175,6 +175,8 @@ struct ClipPlan
     float gain = 1.0f;
     int64 fadeIn = 0, fadeOut = 0;
     std::shared_ptr<Source> source;
+    bool adds = false;             // plays with what lies beneath it on the track (a moved stretch: Project.h, CLIP adds).
+                                   // Read only while the snapshot is made, never on the audio thread
 };
 
 /** How many bytes a channel message has, from its first: two for a program change or channel pressure, else three. */

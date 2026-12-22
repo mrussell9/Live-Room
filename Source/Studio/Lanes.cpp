@@ -35,7 +35,14 @@ Rectangle<int> Lanes::rectOf (const ClipBox& clip, const TrackRow& row) const
 {
     const auto x1 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (clip.start)));
     const auto x2 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (clip.end())));
-    return { x1, row.y - a.scrollY + padTop, jmax (2, x2 - x1 - 1), row.laneHeight - padTop - padBottom };
+    const Rectangle<int> whole (x1, row.y - a.scrollY + padTop, jmax (2, x2 - x1 - 1), row.laneHeight - padTop - padBottom);
+
+    // (a stretch moved here from another part lies over the part's own clip, in the lower half of the lane, so both
+    //  are seen: they play together)
+    if (clip.adds && whole.getHeight() >= 28)
+        return whole.withTrimmedTop (whole.getHeight() / 2);
+
+    return whole;
 }
 
 Rectangle<int> Lanes::gainBadge (Rectangle<int> r) const
@@ -427,6 +434,21 @@ void Lanes::drawClip (Graphics& g, const TrackRow& row, const ClipBox& clip, Rec
     else
     {
         drawNotes (g, clip, bodyArea.reduced (0, 3), ink, clipBounds);
+    }
+
+    // stretches moved out of it to another part: empty, the wave not drawn there
+    for (const auto& [from, to] : clip.gaps)
+    {
+        const auto x1 = (int) std::floor (jlimit (-1.0e7, 1.0e7, a.xOf (from))), x2 = (int) std::ceil (jlimit (-1.0e7, 1.0e7, a.xOf (to)));
+        const auto gap = bodyArea.withX (x1).withRight (x2).getIntersection (bodyArea);
+
+        if (! gap.isEmpty())
+        {
+            g.setColour (look::lanes.interpolatedWith (colour, 0.06f));
+            g.fillRect (gap);
+            g.setColour (ink.withAlpha (0.25f));
+            g.drawHorizontalLine (gap.getCentreY(), (float) gap.getX(), (float) gap.getRight());
+        }
     }
 
     // fades: the part that is faded is shaded, with a line showing the slope
