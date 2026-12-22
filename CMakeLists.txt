@@ -242,3 +242,62 @@ target_link_libraries(LiveRoom PRIVATE
     ${LIVEROOM_PLATFORM_LIBRARIES}
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+
+# liveroom-media, the helper program that imports a song and separates it into parts (docs/stem-split-plan.md,
+# section 5 and appendix A 4.1; Source/Media/Media.h says what it is). A command-line program of its own: Live Room
+# starts it and reads its lines, so that a damaged file or a model that runs out of memory can end only the helper.
+# Nothing of it is compiled into Live Room, and Live Room's own target is not changed by it.
+#
+# On a Mac its models run on MLX (Apple's array library, MIT), which is NOT in third_party/ yet (whether it is pinned
+# there is the owner's decision). Until then it is found through LIVEROOM_MLX_DIR: the folder that holds MLX's
+# include/, lib/libmlx.dylib (with mlx.metallib beside it) and share/cmake/MLX, for example the `mlx` folder of a
+# Python environment that has the mlx package:
+#     cmake -S . -B build-drums -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIVEROOM_MLX_DIR=<...>/site-packages/mlx
+# Without it, or where MLX is not found there, the helper is left out and everything else is built exactly as before.
+# The built helper finds libmlx.dylib where LIVEROOM_MLX_DIR says (its run path); putting it and the library into the
+# app's bundle, signed, is a later step (deploy.sh is not touched here). Windows: not built yet (appendix A 11).
+set(LIVEROOM_MLX_DIR "" CACHE PATH "MLX for liveroom-media: the folder holding include/, lib/libmlx.dylib and share/cmake/MLX (empty: the helper is not built)")
+set(LIVEROOM_MEDIA_BUILT FALSE)
+if(APPLE AND LIVEROOM_MLX_DIR)
+    if(EXISTS "${LIVEROOM_MLX_DIR}/share/cmake/MLX/MLXConfig.cmake" AND EXISTS "${LIVEROOM_MLX_DIR}/lib/libmlx.dylib"
+            AND EXISTS "${LIVEROOM_MLX_DIR}/lib/mlx.metallib" AND EXISTS "${LIVEROOM_MLX_DIR}/include/mlx/mlx.h")
+        find_package(MLX CONFIG QUIET PATHS "${LIVEROOM_MLX_DIR}" NO_DEFAULT_PATH)
+    endif()
+    if(MLX_FOUND AND TARGET mlx)
+        juce_add_console_app(LiveRoomMedia PRODUCT_NAME "liveroom-media")
+        juce_generate_juce_header(LiveRoomMedia)
+        target_sources(LiveRoomMedia PRIVATE
+            Source/Media/Main.cpp
+            Source/Media/Protocol.cpp
+            Source/Media/Files.cpp
+            Source/Media/Loudness.cpp
+            Source/Media/Stage.cpp
+            Source/Media/TestFir.cpp
+            Source/Media/MlxModels.cpp
+            Source/Media/Pack.cpp
+            Source/Media/Split.cpp
+            Source/mac/MediaMac.cpp)
+        target_compile_definitions(LiveRoomMedia PRIVATE
+            DONT_SET_USING_JUCE_NAMESPACE=1   # (MLX's and CoreAudio's names stay their own)
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_USE_FLAC=1
+            JUCE_USE_OGGVORBIS=1)
+        target_link_libraries(LiveRoomMedia PRIVATE
+            juce::juce_audio_formats
+            mlx
+            "-framework AudioToolbox" "-framework Accelerate"
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags)
+        # (the build folder's helper looks for libmlx.dylib in MLX's own folder, where mlx.metallib is beside it)
+        set_target_properties(LiveRoomMedia PROPERTIES OUTPUT_NAME "liveroom-media" BUILD_RPATH "${LIVEROOM_MLX_DIR}/lib")
+        set(LIVEROOM_MEDIA_BUILT TRUE)
+    endif()
+endif()
+if(LIVEROOM_MEDIA_BUILT)
+    message(STATUS "liveroom-media (imports and separates songs): built, with MLX from ${LIVEROOM_MLX_DIR}")
+elseif(LIVEROOM_MLX_DIR)
+    message(STATUS "liveroom-media (imports and separates songs): NOT built: no usable MLX in LIVEROOM_MLX_DIR (${LIVEROOM_MLX_DIR}); it must hold include/mlx/mlx.h, lib/libmlx.dylib, lib/mlx.metallib and share/cmake/MLX. Live Room itself is built as before.")
+else()
+    message(STATUS "liveroom-media (imports and separates songs): NOT built: LIVEROOM_MLX_DIR is not set. Live Room itself is built as before.")
+endif()

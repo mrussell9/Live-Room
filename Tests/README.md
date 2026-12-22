@@ -31,6 +31,23 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
     python3 Tests/backing_song_model.py       # backing songs, the model (docs/stem-split-plan.md M1): an old song saved again byte for byte; IMPORT, track and clip as one undo step, into the open song or a new one; the rules of part; a separation laid from a made-up manifest (Parts of <name>, a closed Drums folder, the Original muted), its parts refusing to move alone; Mix them like other tracks and back; save and open again; laid after a take, and when another song is opened (once); export without the backing; a band of its own (nobody in it)
     python3 Tests/export_same.py run <folder>  # a fixture song of ordinary tracks exported (mix and stems) by the copy LIVEROOM_TEST_APP names; `compare <a> <b>` compares two folders sample for sample (the track-inputs step: ordinary playback unchanged against the build before it)
 
+The helper program that imports a song and separates it into parts (`liveroom-media`, docs/stem-split-plan.md appendix A;
+built only when CMake was given `-DLIVEROOM_MLX_DIR=<folder of MLX>`, else these are skipped with exit 77). They start
+no test copy, open no device and make no sound: the helper is run as a command-line program on made-up sound, through
+`Tests/media.py`; the arithmetic and the made-up sound are `Tests/split_ref.cpp`, which the checks build with clang++.
+
+    python3 Tests/import_formats.py           # wav, aiff, flac, Apple Lossless at four rates and three depths, mono and stereo; AAC made with afconvert; an mp3 fixture (made-up); the right length to the sample; the file's own samples at its own rate; against a converter of the check's own at another; a sweep brought down leaves no alias; loudness and true peak on tones of known value
+    python3 Tests/split_sum.py                # the null test: thirteen parts add up to the Original within -120 dBFS, every length equal (test engine, no model file)
+    python3 Tests/split_align.py              # every part at the right sample: compared, sample for sample, with what the test engine must give (chunking, padding, delay removal, residuals, both rate conversions)
+    python3 Tests/split_edges.py              # the edge inputs: shorter than a chunk, one sample, a prime length, mono, six channels, 22.05 to 96 kHz, 16-bit to float, silence, DC, a full-scale square
+    python3 Tests/split_cancel.py             # cancel (the Original stays, no job folder); pause and resume; killed by its process id in each stage, then carried on: the same files byte for byte; stdin ended; Start again; another pack
+    python3 Tests/split_fail.py               # every refusal: unreadable, protected, tooLong, noSpace, modelMissing, modelDamaged (one byte changed), outOfMemory, internal; what each leaves behind
+    LIVEROOM_TEST_MODELS=<pack folder> python3 Tests/split_models.py   # the real models on made-up sound: the null test, lag 0, no rise at the joins between chunks, the helper's memory ceiling (two minutes of the graphics processor)
+    LIVEROOM_TEST_MODELS=<pack folder> LIVEROOM_TEST_TRIAL=<trial folder> python3 Tests/split_bench.py   # time and peak memory for the trial's made-up four-minute song, and every part against the trial's own (seven minutes)
+
+A pack is made from the trial's converted weights by `python3 tools/stem-models/make_pack.py --from <trial>/out/mlx --to <folder outside the repository>`
+(the weights are never in the repository).
+
 Don't rebuild while a copy is running: relinking the app stops the copy.
 
 On Windows (docs/windows-port-plan.md section 6; `python Tests\<name>.py`, the work folder is `%TEMP%\liveroom-tests`): the
