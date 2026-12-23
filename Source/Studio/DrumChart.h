@@ -13,7 +13,8 @@
     read at their real times through the chart's own tempo map, and nothing is lined up by ear.
 
     The drum part becomes General MIDI drums, which Superior Drummer's default map reads: kick 36, snare 38; yellow
-    cymbal hi-hat closed 42 (a chart does not say open or closed), blue cymbal ride 51, green cymbal crash 49; yellow,
+    cymbal hi-hat closed 42 (a chart does not say open or closed), blue cymbal ride 51 where it is ridden (a run of 4 or
+    more, each within 0.75 s) and crash 2 57 where it is not, green cymbal crash 49; yellow,
     blue and green toms 48, 45, 43. Velocity 96, accented 120, ghost 50.
       notes.chart  [SyncTrack] "tick = B milliBPM"; [ExpertDrums] "tick = N lane length": 0 kick, 1 red, 2 yellow,
                    3 blue, 4 green, 32 2x kick; 66/67/68 make yellow/blue/green cymbals (unmarked: toms); 34-38 accent,

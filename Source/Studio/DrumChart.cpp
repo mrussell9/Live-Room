@@ -8,7 +8,7 @@ namespace studio::drumchart
 {
 namespace
 {
-enum Note { kick = 36, snare = 38, hihat = 42, ride = 51, crash = 49, tomYellow = 48, tomBlue = 45, tomGreen = 43 };
+enum Note { kick = 36, snare = 38, hihat = 42, ride = 51, crash = 49, crash2 = 57, tomYellow = 48, tomBlue = 45, tomGreen = 43 };
 constexpr int normal = 96, accent = 120, ghost = 50;
 
 std::map<String, String> readIni (const File& file)
@@ -244,6 +244,28 @@ std::vector<Hit> readChart (const File& chart, double delaySeconds, String& prob
 {
     auto hits = chart.hasFileExtension ("chart") ? readDotChart (chart, delaySeconds, problem) : readDotMid (chart, delaySeconds, problem);
     std::stable_sort (hits.begin(), hits.end(), [] (const Hit& a, const Hit& b) { return a.seconds < b.seconds; });
+
+    // The blue cymbal is a ride only where it is ridden: a run of at least 4 hits, each within 0.75 s of the last. Alone
+    // or in twos and threes it is a second crash (owner, 2026-12-23: R U Mine has no ride; its blue cymbals are crashes).
+    std::vector<size_t> blue;
+
+    for (size_t i = 0; i < hits.size(); ++i)
+        if (hits[i].note == ride)
+            blue.push_back (i);
+
+    for (size_t a = 0; a < blue.size();)
+    {
+        auto b = a + 1;
+
+        while (b < blue.size() && hits[blue[b]].seconds - hits[blue[b - 1]].seconds <= 0.75)
+            ++b;
+
+        if (b - a < 4)
+            for (auto i = a; i < b; ++i)
+                hits[blue[i]].note = crash2;
+
+        a = b;
+    }
 
     if (problem.isEmpty() && hits.empty())
         problem = "The chart's drum part has no notes.";

@@ -46,9 +46,10 @@ def wait_for(test, seconds=90):
 #   384     1.0      red accented                            -> 38 120
 #   768     2.0      blue tom                                -> 45 96
 #   960     3.0      green cymbal + red ghost                -> 49 96, 38 50
-#   1152    4.0      blue cymbal + 2x kick                   -> 51 96, 36 96
+#   1152    4.0      blue cymbal alone + 2x kick             -> 57 96 (crash 2), 36 96
 #   1344    5.0      yellow tom                              -> 48 96
-WANT = [(0.0, 36, 96), (0.0, 42, 96), (1.0, 38, 120), (2.0, 45, 96), (3.0, 38, 50), (3.0, 49, 96), (4.0, 36, 96), (4.0, 51, 96), (5.0, 48, 96)]
+#   1440..  5.5-7.0  blue cymbal ridden, 4 hits 0.5 s apart  -> 51 96 each
+WANT = [(0.0, 36, 96), (0.0, 42, 96), (1.0, 38, 120), (2.0, 45, 96), (3.0, 38, 50), (3.0, 49, 96), (4.0, 36, 96), (4.0, 57, 96), (5.0, 48, 96)] + [(5.5 + 0.5 * i, 51, 96) for i in range(4)]
 
 CHART = '''\ufeff[Song]\r\n{\r\n  Name = "Test song"\r\n  Resolution = 192\r\n  Offset = 0\r\n}\r\n[SyncTrack]\r\n{\r\n  0 = TS 4\r\n  0 = B 120000\r\n  768 = B 60000\r\n}\r\n[ExpertDrums]\r\n{\r\n
   0 = N 0 0\r\n  0 = N 2 0\r\n  0 = N 66 0\r\n
@@ -56,7 +57,7 @@ CHART = '''\ufeff[Song]\r\n{\r\n  Name = "Test song"\r\n  Resolution = 192\r\n  
   768 = N 3 0\r\n
   960 = N 4 0\r\n  960 = N 68 0\r\n  960 = N 1 0\r\n  960 = N 41 0\r\n
   1152 = N 3 0\r\n  1152 = N 67 0\r\n  1152 = N 32 0\r\n
-  1344 = N 2 0\r\n  1344 = S 2 192\r\n}\r\n'''
+  1344 = N 2 0\r\n  1344 = S 2 192\r\n''' + ''.join('  %d = N 3 0\r\n  %d = N 67 0\r\n' % (t, t) for t in (1440, 1536, 1632, 1728)) + '''}\r\n'''
 
 def vlq(n):
     b = [n & 0x7f]; n >>= 7
@@ -80,6 +81,7 @@ def notes_mid(path):
     hit(2400, 100); hit(2400, 97, 1)
     hit(2880, 99); hit(2880, 95)
     mark(3360, 110); hit(3360, 98)
+    for t in (3600, 3840, 4080, 4320): hit(t, 99)
     open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 1, 2, 480) + tempo + mtrk(ev))
 
 def folder(name, chart=None, mid=False, pieces=False):
@@ -88,7 +90,7 @@ def folder(name, chart=None, mid=False, pieces=False):
     open(f + '/song.ini', 'w').write('[song]\r\nname = %s\r\nartist = Made up\r\npro_drums = True\r\ndelay = 0\r\n' % name)
     if mid: notes_mid(f + '/notes.mid')
     else: open(f + '/notes.chart', 'w', encoding='utf-8', newline='').write(CHART)
-    media.make(f + '/song.wav', 'song', 44100, 2, 44100 * 7, 'pcm24', seed=len(name))
+    media.make(f + '/song.wav', 'song', 44100, 2, 44100 * 8, 'pcm24', seed=len(name))
     if pieces:
         for p in ('drums', 'guitar'): media.make(f + '/%s.wav' % p, 'song', 44100, 2, 44100, 'pcm24', seed=2)
     return f
