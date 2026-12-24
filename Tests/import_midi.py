@@ -1,5 +1,4 @@
-# Import MIDI file... (owner, 2026-12-22: a song's drum part, from a chart, heard through the drummer's own kit;
-# Studio::importMidi, tools/chart-to-midi).
+# Import MIDI file... (owner, 2026-12-22: a song's drum part heard through the drummer's own kit; Studio::importMidi).
 #
 #   A made-up band: a drummer (a drum kit plays MIDI) and a guitarist (does not). A made-up MIDI file, two tracks
 #   (tempo and notes), 480 ticks a beat, 120 BPM for its first bar and then 60 BPM, so its tempo change must be

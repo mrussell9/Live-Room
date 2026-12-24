@@ -28,25 +28,19 @@ once to make the test band. Superior Drummer 3 and its core sound library must b
 
     python3 Tests/track_input_target.py       # what Record take says and does with tracks of no one (the refusal's words, "1 track", `recordBand` leaves them out and puts arming back), and a take put back after the copy is killed mid-take (journal, the track once, the track gone from the saved song, a count-in that wrote nothing); one copy, nobody in the band at first
     python3 Tests/track_input_heap.py         # heap calls on the device's own thread of a whole test copy while a track's input is heard and recorded (Tests/heap_audio_thread.c put into the copy by LIVEROOM_TEST_INSERT, which lr.start passes on as DYLD_INSERT_LIBRARIES to the copy alone); runs the track_input_* checks; exit 1 on any call from a place of ours or from JUCE's graph (docs/realtime-rules.md 3.13: the graph made about 4 a block until cmake/juce_changes.cmake changed three lines of JUCE, 2026-12-21)
-    python3 Tests/backing_song_model.py       # backing songs, the model (docs/stem-split-plan.md M1): an old song saved again byte for byte; IMPORT, track and clip as one undo step, into the open song or a new one; the rules of part; a separation laid from a made-up manifest (Parts of <name>, a closed Drums folder, the Original muted), its parts refusing to move alone; Mix them like other tracks and back; save and open again; laid after a take, and when another song is opened (once); export without the backing; a band of its own (nobody in it)
+    python3 Tests/import_song_model.py        # an imported song, the model: an old song saved again byte for byte; a hand-written song from when songs were split loses part, partWas and stem; IMPORT, track and clip as one undo step, into the open song or a new one; refused at another rate or unreadable; save and open again; export without the backing; a band of its own (nobody in it)
+    python3 Tests/import_studio.py            # Import audio through the app and its helper: probe; into this song and a new one; a take holds the helper (SIGSTOP); cancel; undo; the helper killed; the app stopped while it reads (what was left is cleaned up); one copy, a made-up band
+    python3 Tests/old_split_song_opens.py     # a song saved while the app split songs (parts, a stretch moved between parts, a drum chart flag, part sends) opens as ordinary tracks: the pieces, "(moved in)" tracks, no retired property, project.before-parts.xml, the Main mix the files added up sample for sample, opened again nothing changes
     python3 Tests/export_same.py run <folder>  # a fixture song of ordinary tracks exported (mix and stems) by the copy LIVEROOM_TEST_APP names; `compare <a> <b>` compares two folders sample for sample (the track-inputs step: ordinary playback unchanged against the build before it)
 
-The helper program that imports a song and separates it into parts (`liveroom-media`, docs/stem-split-plan.md appendix A;
-built only when CMake was given `-DLIVEROOM_MLX_DIR=<folder of MLX>`, else these are skipped with exit 77). They start
-no test copy, open no device and make no sound: the helper is run as a command-line program on made-up sound, through
-`Tests/media.py`; the arithmetic and the made-up sound are `Tests/split_ref.cpp`, which the checks build with clang++.
+The helper program that reads a song in for Import audio... (`liveroom-media`, Source/Media/Media.h; built on every Mac
+build, else these are skipped with exit 77). They start no test copy, open no device and make no sound: the helper is
+run as a command-line program on made-up sound, through `Tests/media.py`; the arithmetic and the made-up sound are
+`Tests/split_ref.cpp`, which the checks build with clang++.
 
-    python3 Tests/import_formats.py           # wav, aiff, flac, Apple Lossless at four rates and three depths, mono and stereo; AAC made with afconvert; an mp3 fixture (made-up); the right length to the sample; the file's own samples at its own rate; against a converter of the check's own at another; a sweep brought down leaves no alias; loudness and true peak on tones of known value
-    python3 Tests/split_sum.py                # the null test: thirteen parts add up to the Original within -120 dBFS, every length equal (test engine, no model file)
-    python3 Tests/split_align.py              # every part at the right sample: compared, sample for sample, with what the test engine must give (chunking, padding, delay removal, residuals, both rate conversions)
-    python3 Tests/split_edges.py              # the edge inputs: shorter than a chunk, one sample, a prime length, mono, six channels, 22.05 to 96 kHz, 16-bit to float, silence, DC, a full-scale square
-    python3 Tests/split_cancel.py             # cancel (the Original stays, no job folder); pause and resume; killed by its process id in each stage, then carried on: the same files byte for byte; stdin ended; Start again; another pack
-    python3 Tests/split_fail.py               # every refusal: unreadable, protected, tooLong, noSpace, modelMissing, modelDamaged (one byte changed), outOfMemory, internal; what each leaves behind
-    LIVEROOM_TEST_MODELS=<pack folder> python3 Tests/split_models.py   # the real models on made-up sound: the null test, lag 0, no rise at the joins between chunks, the helper's memory ceiling (two minutes of the graphics processor)
-    LIVEROOM_TEST_MODELS=<pack folder> LIVEROOM_TEST_TRIAL=<trial folder> python3 Tests/split_bench.py   # time and peak memory for the trial's made-up four-minute song, and every part against the trial's own (seven minutes)
-
-A pack is made from the trial's converted weights by `python3 tools/stem-models/make_pack.py --from <trial>/out/mlx --to <folder outside the repository>`
-(the weights are never in the repository).
+    python3 Tests/import_formats.py           # wav, aiff, flac, Apple Lossless at four rates and three depths, mono and stereo, six channels (the first two kept); AAC made with afconvert; an mp3 fixture (made-up); the right length to the sample; the file's own samples at its own rate; against a converter of the check's own at another; a sweep brought down leaves no alias; loudness and true peak on tones of known value
+    python3 Tests/import_cancel.py            # cancel (nothing left); pause and resume (the same file); killed by its process id, then run again (the same file, nothing else); stdin ended (status 3)
+    python3 Tests/import_fail.py              # every refusal: unreadable, protected, tooLong, noSpace, internal (a job that asks for a split among them); what each leaves behind
 
 Don't rebuild while a copy is running: relinking the app stops the copy.
 

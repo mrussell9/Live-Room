@@ -1,5 +1,5 @@
-# The import of a song file by liveroom-media (docs/stem-split-plan.md appendix A 3): wav, aiff and flac at four rates
-# and three depths, mono and stereo; m4a (AAC and Apple Lossless) made at test time from made-up sound with the Mac's
+# The import of a song file by liveroom-media (Import audio...; Source/Media/Main.cpp): wav, aiff and flac at four rates
+# and three depths, mono and stereo, and a six-channel file (its first two channels kept, exactly); m4a (AAC and Apple Lossless) made at test time from made-up sound with the Mac's
 # own afconvert; mp3 from a made-up fixture (afconvert cannot write mp3: Tests/fixtures/made_up_smooth.mp3 is two
 # seconds of split_ref's "smooth" sound, seed 11, written once with libsndfile). No test copy, no device, no sound.
 #     python3 Tests/import_formats.py
@@ -71,6 +71,14 @@ check(not bad, '%d lossless files (wav, aiff, aifc, flac, Apple Lossless; 22.05 
 check(worst['same'] < -150.0, 'at the file\'s own rate the Original holds the file\'s own samples (largest difference: %s)' % ('none' if worst['same'] <= -900 else '%.1f dBFS' % worst['same']))
 check(all(worst[d] < CONVERTED_DBFS[d] for d in CONVERTED_DBFS), 'at another rate it is within %.1f dBFS (24-bit), %.1f (float), %.1f (16-bit) of this check\'s own converter (pass: under -110, -110, -100)'
       % (worst['pcm24'], worst['float32'], worst['pcm16']))
+
+# six channels in: the first two are kept, exactly (from Tests/split_edges.py, which went with song splitting)
+six = media.make(W + '/six.wav', 'test', 44100, 6, 40009, 'pcm16', seed=5)
+job, lines, status = imported('six channels', six, 44100)
+if check(media.result_ok(lines, status), 'a six-channel file is imported (%s)' % ('ok' if status == 0 else media.last(lines))):
+    same = media.ref('rate', six, job.original())
+    check(same['sameChannels'] and same['frames'] == 40009 and same['format'] == 'float32' and same['errorDb'] < -150,
+          'six channels: the Original is its first two channels, its own samples (difference %.1f dBFS), 40009 samples, float' % same['errorDb'])
 
 # lossy files
 for rate in (44100, 48000):

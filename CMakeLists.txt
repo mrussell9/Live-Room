@@ -244,87 +244,47 @@ target_link_libraries(LiveRoom PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
 
-# liveroom-media, the helper program that imports a song and separates it into parts (docs/stem-split-plan.md,
-# section 5 and appendix A 4.1; Source/Media/Media.h says what it is). A command-line program of its own: Live Room
-# starts it and reads its lines, so that a damaged file or a model that runs out of memory can end only the helper.
-# Nothing of it is compiled into Live Room, and Live Room's own target is not changed by it.
-#
-# On a Mac its models run on MLX (Apple's array library, MIT). The owner said yes to shipping it with Live Room
-# (2026-12-22): it is pinned at third_party/mlx (version and source in third_party/mlx/VERSION; like the rest of
-# third_party/ it is not in git) and used from there by every build, the installed one included. It must hold
-# include/mlx/mlx.h, lib/libmlx.dylib, lib/mlx.metallib and share/cmake/MLX. LIVEROOM_MLX_DIR can point elsewhere
-# (for example the `mlx` folder of a Python environment that has the mlx package); LIVEROOM_MEDIA=OFF leaves the
-# helper out. Without a usable MLX the helper is left out and everything else is built exactly as before.
-# Windows: not built yet (appendix A 11).
-set(LIVEROOM_MLX_DIR "" CACHE PATH "MLX for liveroom-media, if not third_party/mlx: the folder holding include/, lib/libmlx.dylib and share/cmake/MLX")
-option(LIVEROOM_MEDIA "Build liveroom-media, the helper that imports and separates songs (needs MLX)" ON)
-set(LIVEROOM_MLX "${LIVEROOM_MLX_DIR}")
-if(NOT LIVEROOM_MLX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mlx/include/mlx/mlx.h")
-    set(LIVEROOM_MLX "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mlx")
-endif()
-if(NOT LIVEROOM_MEDIA)
-    set(LIVEROOM_MLX "")
-endif()
-set(LIVEROOM_MEDIA_BUILT FALSE)
-if(APPLE AND LIVEROOM_MLX)
-    if(EXISTS "${LIVEROOM_MLX}/share/cmake/MLX/MLXConfig.cmake" AND EXISTS "${LIVEROOM_MLX}/lib/libmlx.dylib"
-            AND EXISTS "${LIVEROOM_MLX}/lib/mlx.metallib" AND EXISTS "${LIVEROOM_MLX}/include/mlx/mlx.h")
-        find_package(MLX CONFIG QUIET PATHS "${LIVEROOM_MLX}" NO_DEFAULT_PATH)
-    endif()
-    if(MLX_FOUND AND TARGET mlx)
-        juce_add_console_app(LiveRoomMedia PRODUCT_NAME "liveroom-media")
-        juce_generate_juce_header(LiveRoomMedia)
-        target_sources(LiveRoomMedia PRIVATE
-            Source/Media/Main.cpp
-            Source/Media/Protocol.cpp
-            Source/Media/Files.cpp
-            Source/Media/Loudness.cpp
-            Source/Media/Stage.cpp
-            Source/Media/TestFir.cpp
-            Source/Media/MlxModels.cpp
-            Source/Media/Pack.cpp
-            Source/Media/Split.cpp
-            Source/mac/MediaMac.cpp)
-        target_compile_definitions(LiveRoomMedia PRIVATE
-            DONT_SET_USING_JUCE_NAMESPACE=1   # (MLX's and CoreAudio's names stay their own)
-            JUCE_WEB_BROWSER=0
-            JUCE_USE_CURL=0
-            JUCE_USE_FLAC=1
-            JUCE_USE_OGGVORBIS=1)
-        target_link_libraries(LiveRoomMedia PRIVATE
-            juce::juce_audio_formats
-            mlx
-            "-framework AudioToolbox" "-framework Accelerate"
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_warning_flags)
-        # (the build folder's helper looks for libmlx.dylib in MLX's own folder, where mlx.metallib is beside it)
-        set_target_properties(LiveRoomMedia PROPERTIES OUTPUT_NAME "liveroom-media" BUILD_RPATH "${LIVEROOM_MLX}/lib")
-        set(LIVEROOM_MEDIA_BUILT TRUE)
-    endif()
-endif()
-if(LIVEROOM_MEDIA_BUILT)
-    # Into the app's bundle (step H3: Live Room starts it from beside its own binary): Contents/MacOS/liveroom-media, with
-    # MLX's library and its Metal kernels in Contents/Frameworks (MLX finds mlx.metallib beside libmlx.dylib) and the
-    # copy's run path pointing there (and libjaccl.dylib, which libmlx.dylib needs, where MLX has it), signed again (ad hoc) after that change. Wherever the helper is built: the
-    # installed app too (deploy.sh signs these with the app's own identity before it signs the app).
+# liveroom-media, the helper program that reads a song in for Import audio... (Source/Media/Media.h says what it is).
+# A command-line program of its own: Live Room starts it and reads its lines, so that a damaged file or a hung decoder
+# can end only the helper. Nothing of it is compiled into Live Room, and Live Room's own target is not changed by it.
+# Built on every Mac build (it needs nothing beyond JUCE and the Mac's own frameworks) and put in the bundle as
+# Contents/MacOS/liveroom-media, signed ad hoc there (deploy.sh signs it again with the app's own identity).
+# LIVEROOM_MEDIA=OFF leaves it out (Import audio... then says it cannot import). Windows: not built yet.
+option(LIVEROOM_MEDIA "Build liveroom-media, the helper that imports songs" ON)
+if(APPLE AND LIVEROOM_MEDIA)
+    juce_add_console_app(LiveRoomMedia PRODUCT_NAME "liveroom-media")
+    juce_generate_juce_header(LiveRoomMedia)
+    target_sources(LiveRoomMedia PRIVATE
+        Source/Media/Main.cpp
+        Source/Media/Protocol.cpp
+        Source/Media/Files.cpp
+        Source/Media/Loudness.cpp
+        Source/mac/MediaMac.cpp)
+    target_compile_definitions(LiveRoomMedia PRIVATE
+        DONT_SET_USING_JUCE_NAMESPACE=1   # (CoreAudio's names stay their own)
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_USE_FLAC=1
+        JUCE_USE_OGGVORBIS=1)
+    target_link_libraries(LiveRoomMedia PRIVATE
+        juce::juce_audio_formats
+        "-framework AudioToolbox"
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+    set_target_properties(LiveRoomMedia PROPERTIES OUTPUT_NAME "liveroom-media")
+
+    # Into the app's bundle (Live Room starts it from beside its own binary), signed again (ad hoc) after the copy.
     set(LIVEROOM_MEDIA_STAMP "${CMAKE_CURRENT_BINARY_DIR}/liveroom-media-in-bundle.stamp")
-    # (libmlx.dylib asks for libjaccl.dylib, MLX's own, beside it in newer versions)
-    file(GLOB LIVEROOM_MLX_MORE "${LIVEROOM_MLX}/lib/libjaccl.dylib")
     set(LIVEROOM_BUNDLE "$<TARGET_BUNDLE_CONTENT_DIR:LiveRoom>")
     add_custom_command(OUTPUT "${LIVEROOM_MEDIA_STAMP}"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${LIVEROOM_BUNDLE}/Frameworks"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${LIVEROOM_MLX}/lib/libmlx.dylib" "${LIVEROOM_MLX}/lib/mlx.metallib" ${LIVEROOM_MLX_MORE} "${LIVEROOM_BUNDLE}/Frameworks/"
         COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:LiveRoomMedia>" "${LIVEROOM_BUNDLE}/MacOS/liveroom-media"
-        COMMAND install_name_tool -rpath "${LIVEROOM_MLX}/lib" "@executable_path/../Frameworks" "${LIVEROOM_BUNDLE}/MacOS/liveroom-media"
         COMMAND codesign --force --sign - "${LIVEROOM_BUNDLE}/MacOS/liveroom-media"
         COMMAND ${CMAKE_COMMAND} -E touch "${LIVEROOM_MEDIA_STAMP}"
         DEPENDS LiveRoomMedia "$<TARGET_FILE:LiveRoomMedia>" "$<TARGET_FILE:LiveRoom>"
-        COMMENT "liveroom-media and MLX into the Live Room bundle")
+        COMMENT "liveroom-media into the Live Room bundle")
     add_custom_target(LiveRoomMediaInBundle ALL DEPENDS "${LIVEROOM_MEDIA_STAMP}")
     add_dependencies(LiveRoomMediaInBundle LiveRoom LiveRoomMedia)
-    message(STATUS "liveroom-media (imports and separates songs): built, with MLX from ${LIVEROOM_MLX}, and put in the bundle")
-elseif(LIVEROOM_MLX)
-    message(STATUS "liveroom-media (imports and separates songs): NOT built: no usable MLX in ${LIVEROOM_MLX}; it must hold include/mlx/mlx.h, lib/libmlx.dylib, lib/mlx.metallib and share/cmake/MLX. Live Room itself is built as before.")
+    message(STATUS "liveroom-media (imports songs): built and put in the bundle")
 else()
-    message(STATUS "liveroom-media (imports and separates songs): NOT built: no MLX (third_party/mlx is missing and LIVEROOM_MLX_DIR is not set, or LIVEROOM_MEDIA is OFF). Live Room itself is built as before.")
+    message(STATUS "liveroom-media (imports songs): NOT built (not a Mac, or LIVEROOM_MEDIA is OFF). Live Room itself is built as before.")
 endif()

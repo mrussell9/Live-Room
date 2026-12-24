@@ -1,6 +1,5 @@
 #include "../Media/Media.h"
 
-#include <Accelerate/Accelerate.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <dispatch/dispatch.h>
@@ -10,7 +9,7 @@
 #include <sys/sysctl.h>
 
 /*  The Mac's bodies of media::platform (Source/Media/Media.h): what the helper asks of the system itself.
-    Rate conversion by AudioConverter at its best setting, SHA-256 by CommonCrypto, the FFT by Accelerate, memory by
+    Rate conversion by AudioConverter at its best setting, SHA-256 by CommonCrypto, memory by
     the kernel's own counters. Windows will have a file of its own beside Source/win/ (appendix A 11).
 */
 namespace media::platform
@@ -184,91 +183,6 @@ String sha256OfFile (const File& file, const std::function<void()>& tick)
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256_Final (digest, &context);
     return String::toHexString (digest, CC_SHA256_DIGEST_LENGTH, 0);
-}
-
-//==============================================================================
-// The FFT: Accelerate's real transform of `size` points in doubles. Its packing (even samples and odd samples as
-// the two halves; the Nyquist bin's real part where bin 0's imaginary part would be) is hidden here, and its
-// scale is MEASURED when the object is made (an impulse there, a constant back), not taken from a manual.
-struct Fft::Impl
-{
-    vDSP_DFT_SetupD there = nullptr, back = nullptr;
-    std::vector<double> a, b, c, d;
-    double scaleThere = 1.0, scaleBack = 1.0;
-};
-
-Fft::Fft (int n) : size (n), impl (new Impl())
-{
-    impl->there = vDSP_DFT_zrop_CreateSetupD (nullptr, (vDSP_Length) n, vDSP_DFT_FORWARD);
-    impl->back = vDSP_DFT_zrop_CreateSetupD (nullptr, (vDSP_Length) n, vDSP_DFT_INVERSE);
-
-    if (impl->there == nullptr || impl->back == nullptr)
-        fail ("internal", "no FFT of " + String (n) + " points");
-
-    const auto half = (size_t) n / 2;
-    impl->a.resize (half); impl->b.resize (half); impl->c.resize (half); impl->d.resize (half);
-
-    std::vector<double> x ((size_t) n, 0.0), re (half + 1), im (half + 1);
-    x[0] = 1.0;                                    // (an impulse: every bin of its true DFT is 1)
-    forward (x.data(), re.data(), im.data());
-    impl->scaleThere = 1.0 / re[1];
-    std::fill (re.begin(), re.end(), 0.0);
-    std::fill (im.begin(), im.end(), 0.0);
-    re[0] = (double) n;                            // (the DFT of a constant 1)
-    inverse (re.data(), im.data(), x.data());
-    impl->scaleBack = 1.0 / x[0];
-}
-
-Fft::~Fft()
-{
-    if (impl->there != nullptr) vDSP_DFT_DestroySetupD (impl->there);
-    if (impl->back != nullptr)  vDSP_DFT_DestroySetupD (impl->back);
-}
-
-void Fft::forward (const double* in, double* re, double* im) const
-{
-    const auto half = size / 2;
-
-    for (int i = 0; i < half; ++i)
-    {
-        impl->a[(size_t) i] = in[2 * i];
-        impl->b[(size_t) i] = in[2 * i + 1];
-    }
-
-    vDSP_DFT_ExecuteD (impl->there, impl->a.data(), impl->b.data(), impl->c.data(), impl->d.data());
-    const auto s = impl->scaleThere;
-    re[0] = impl->c[0] * s;
-    im[0] = 0.0;
-    re[half] = impl->d[0] * s;
-    im[half] = 0.0;
-
-    for (int k = 1; k < half; ++k)
-    {
-        re[k] = impl->c[(size_t) k] * s;
-        im[k] = impl->d[(size_t) k] * s;
-    }
-}
-
-void Fft::inverse (const double* re, const double* im, double* out) const
-{
-    const auto half = size / 2;
-    impl->a[0] = re[0];
-    impl->b[0] = re[half];
-
-    for (int k = 1; k < half; ++k)
-    {
-        impl->a[(size_t) k] = re[k];
-        impl->b[(size_t) k] = im[k];
-    }
-
-    vDSP_DFT_ExecuteD (impl->back, impl->a.data(), impl->b.data(), impl->c.data(), impl->d.data());
-    const auto s = impl->scaleBack;
-
-    for (int i = 0; i < half; ++i)
-    {
-        out[2 * i] = impl->c[(size_t) i] * s;
-        out[2 * i + 1] = impl->d[(size_t) i] * s;
-    }
 }
 
 //==============================================================================

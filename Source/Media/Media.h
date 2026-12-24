@@ -8,14 +8,16 @@
 #include <memory>
 #include <vector>
 
-/*  liveroom-media: THE HELPER PROGRAM (docs/stem-split-plan.md, section 5 and appendix A 4.1).
+/*  liveroom-media: THE HELPER PROGRAM.
 
-    A command-line program of its own. It does everything heavy that importing and separating a song needs (reading a
-    stranger's file, changing its rate, measuring it, running the models), so that a damaged file, a model that runs
-    out of memory or a hung decoder can end only this program, never the band's sound. Nothing here runs on, or is
-    reachable from, Live Room's audio thread: the app only starts this program and reads its lines.
+    A command-line program of its own that reads a song in for Import audio... (a stranger's file decoded, brought to
+    the song's rate, measured), so that a damaged file or a hung decoder can end only this program, never the band's
+    sound. Nothing here runs on, or is reachable from, Live Room's audio thread: the app only starts this program and
+    reads its lines. (It separated songs into parts too, until 2026-12-23: the owner took song splitting out.)
 
         liveroom-media run <job folder> [--fresh] [--no-stdin]
+        liveroom-media probe <sound file>
+        liveroom-media version
 
     In:   <job folder>/job.json (what to do; written by the app, described in Main.cpp)
     Out:  one JSON object a line on stdout: {"stage","done","overall","eta"}, {"event":...}, and one last line,
@@ -24,19 +26,13 @@
     Told: lines on stdin: pause, resume, cancel. THE END OF STDIN MEANS THE APP HAS GONE: the helper exits at once
           (so no helper outlives a crashed app). --no-stdin is for running it by hand from a shell.
 
-    Files are written whole: to a name ending in .tmp, then renamed. A journal in the job folder says which stages
-    are finished, so the same command run again ("Carry on") starts at the first unfinished stage.
+    Files are written whole: to a name ending in .tmp, then renamed.
 
     The files, by what they hold:
-      Main.cpp       the command line, job.json, the import stage, the order of the stages
+      Main.cpp       the command line, job.json, the import
       Protocol.cpp   lines out, lines in, pause and cancel, progress, the journal
-      Files.cpp      sound files in and out (JUCE's readers, 32-bit float WAV, the job folder's plain float files)
+      Files.cpp      sound files in and out (JUCE's readers, 32-bit float WAV)
       Loudness.cpp   integrated loudness (BS.1770) and true peak
-      Stage.cpp      the STFT (equal to torch.stft), the chunk plan, one model stage run over a whole file
-      TestFir.cpp    the test engine: a known band-split filter with a deliberate delay, no model
-      MlxModels.cpp  the three networks on MLX (Mac)
-      Pack.cpp       the model pack: pack.json and the SHA-256 of every file
-      Split.cpp      the chain with what is left at every step, the parts' files, the manifest
       ../mac/MediaMac.cpp   what only the Mac's own system does (media::platform, below)
 */
 namespace media
@@ -47,12 +43,10 @@ using juce::StringArray;
 using juce::int64;
 using juce::var;
 
-constexpr const char* helperVersion = "1";   // (written into every manifest: which helper made these parts)
-constexpr double modelRate = 44100.0;        // (every model of the chain works at this rate)
+constexpr const char* helperVersion = "2";   // (said by `version`; 2: import only)
 
 //==============================================================================
-/** What can go wrong, as the fixed list of appendix A 4.1:
-    unreadable, protected, tooLong, noSpace, modelMissing, modelDamaged, outOfMemory, cancelled, internal.
+/** What can go wrong, as a fixed list: unreadable, protected, tooLong, noSpace, outOfMemory, cancelled, internal.
     Thrown anywhere; main() turns it into the last line. `more` holds numbers the app's sentence may want. */
 struct Fail
 {
@@ -190,165 +184,6 @@ private:
 };
 
 //==============================================================================
-// Stage.cpp
-
-/** The STFT and its inverse as torch.stft / torch.istft give them: centre padding by reflection, periodic Hann,
-    onesided, not normalised. Spectra are laid out [frequency][frame]. */
-class Stft
-{
-public:
-    Stft (int fftSize, int hop);
-    ~Stft();
-
-    int bins() const                  { return size / 2 + 1; }
-    int framesFor (int samples) const { return 1 + samples / hop; }
-
-    void forward (const float* x, int samples, float* re, float* im);
-    void inverse (const float* re, const float* im, int frames, float* y, int samples);
-
-    const int size, hop;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl;
-};
-
-/** Where the chunks sit (the trial's make_plan, unchanged):
-
-        one chunk:   | marginLeft | fade in | ones ... ones | fade out | marginRight |
-
-    The window is zero in the margins (where an engine with a delay or a need for context has no valid output),
-    rises over `fade` and falls over `fade`; chunks step so that one's fade out lies on the next one's fade in and
-    the two add up to one. The song is padded with silence on both sides and the padding cut off afterwards: the same
-    number of samples out as in, at the same place. */
-struct Plan
-{
-    int64 n = 0;
-    int chunk = 0, marginLeft = 0, marginRight = 0, fade = 0, step = 0;
-    int64 padLeft = 0, padRight = 0, chunks = 0, total = 0;
-};
-
-Plan makePlan (int64 samples, int chunk, double overlap, int marginLeft, int marginRight);
-std::vector<float> makeWindow (const Plan&);
-
-/** What stands where a model stands (appendix A 4.3's Separator): one chunk of two channels in, each asked part's
-    chunk out, late by `delay` samples and right only inside the margins. Everything about place and length is the
-    stage's business (runStage), none of it the engine's. */
-struct Engine
-{
-    virtual ~Engine() = default;
-
-    /** in [2][chunk]; out [keep.size()][2][chunk] */
-    virtual void process (const float* const* in, const std::vector<int>& keep, float* const* const* out) = 0;
-    virtual var facts() const { return {}; }
-
-    int chunk = 0, marginLeft = 0, marginRight = 0, delay = 0;
-    StringArray parts;   // (the model's own parts, in its own order)
-};
-
-struct StageRun
-{
-    Source* input = nullptr;              // (what the engine hears; one channel is given to both of its sides)
-    Engine* engine = nullptr;
-    double overlap = 0.25;
-    std::vector<int> keep;                // (which of the engine's parts)
-    std::vector<Sink*> outputs;           // (one for each of `keep`)
-    Source* residualOf = nullptr;         // (if set: `residual` gets this minus the sum of the outputs)
-    Sink* residual = nullptr;
-    std::function<void (double)> progress;
-    int sleepMs = 0;                      // (a test pack's: so much rest after every chunk)
-    int64 chunksRun = 0;                  // (out)
-};
-
-/** One stage over a whole file, a chunk at a time, written as it goes: no part of the song is held in memory
-    beyond one chunk of each output. */
-void runStage (StageRun&);
-
-//==============================================================================
-// TestFir.cpp, MlxModels.cpp
-
-/** The test engine ("engine": "test-fir" in a pack): for the stage `role` (vocals, lead, parts, kit) a fixed
-    band-split filter, 255 taps behind 37 samples of pure delay. No model file. Tests/split_align.py computes what
-    every part must then be, another way. */
-std::unique_ptr<Engine> makeTestFir (const String& role, int chunk);
-int testFirDefaultChunk (const String& role);
-
-/** A network of the chain on MLX, full fp32. `settings` is the pack's stage (chunk, bandBatch). */
-std::unique_ptr<Engine> makeMlx (const File& weights, const var& settings, int64 memoryCeilingBytes);
-String mlxVersion();
-
-//==============================================================================
-// Pack.cpp
-
-struct Pack
-{
-    struct Stage
-    {
-        String role, file;
-        int chunk = 0, sleepMs = 0;
-        var settings;
-    };
-
-    const Stage* stage (const String& role) const;
-
-    File folder;
-    String id, version, name, engine, karaokeInput;
-    double overlap = 0.25;
-    std::vector<Stage> stages;
-    var files;
-};
-
-/** Reads <folder>/pack.json and looks that every file it names is there and of the size it says.
-    Fail "modelMissing" (no folder, no pack.json, a file not there) or "modelDamaged" (a size that differs,
-    a pack.json that cannot be read). */
-Pack readPack (const File& folder);
-
-/** The SHA-256 of one of the pack's files against pack.json, before the file is loaded. Fail "modelDamaged". */
-void checkPackFile (const Pack&, const String& file);
-
-//==============================================================================
-// Split.cpp
-
-struct Job
-{
-    File folder, source, media, packFolder;
-    String what, name;
-    bool doImport = false, doSplit = false, fresh = false;
-    double rate = 0.0, importMinutes = 60.0, splitMinutes = 20.0;
-    int64 headroomBytes = 200ll << 20, memoryBytes = 4096ll << 20, needFreeBytes = 6000ll << 20;
-    String priority;
-    /** Which parts are wanted ("parts" in job.json; absent: all). A part not wanted is not made and stays in Other, so
-        the parts still add up to the Original. Unwanted vocals or drums leave out the stage that splits them. */
-    bool vocals = true, leadApart = true, drums = true, kitApart = true, bass = true, guitar = true, keys = true;
-    bool wants (const String& part) const
-    {
-        return part == "vocals" ? vocals : part == "drums" ? drums : part == "bass" ? bass : part == "guitar" ? guitar : part == "keys" ? keys : true;
-    }
-    Journal journal;
-    Progress progress;
-
-    File original() const { return media.getChildFile (name + ".wav"); }
-    File manifest() const { return media.getChildFile (name + ".split.json"); }
-};
-
-/** The stages of a split in their order, and what each weighs in the job's time. */
-StringArray splitStages (const Pack&);
-/** What of a pack decides the sound: a job begun with one mark is not carried on with another. */
-String packMark (const Pack&);
-/** The pack's mark and the parts the job wants: what an earlier run must have had to be carried on. */
-String jobMark (const Job&, const Pack&);
-double stageWeight (const String& stage);
-
-/** Looks at the journal and the files: the first stage of `order` that must be run (order.size(): none). */
-int firstUnfinished (Job&, const StringArray& order);
-
-/** Runs the stages of the split from `first`. Returns what the last line holds about the parts. */
-var runSplit (Job&, const Pack&, const StringArray& order, int first);
-
-/** How many bytes a split of that many frames at the job's rate needs while it runs. */
-int64 splitBytes (const Job&, int64 framesAtSongRate, int channels);
-
-//==============================================================================
 /** What only the computer's own system does. One body for each system the helper is built for
     (Mac: Source/mac/MediaMac.cpp). */
 namespace platform
@@ -363,23 +198,6 @@ void convertRate (double from, double to, int channels, int64 framesOut,
 
 /** SHA-256 of a file as 64 small hex letters; `tick` is called now and then. Empty when it cannot be read. */
 String sha256OfFile (const File&, const std::function<void()>& tick = {});
-
-/** A real FFT of one size, in doubles: forward gives size/2 + 1 bins (the DFT as numpy's rfft), inverse is its
-    exact inverse (numpy's irfft). */
-class Fft
-{
-public:
-    explicit Fft (int size);
-    ~Fft();
-    void forward (const double* in, double* re, double* im) const;
-    void inverse (const double* re, const double* im, double* out) const;
-
-    const int size;
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl;
-};
 
 int64 footprintBytes();          // (this process, as Activity Monitor counts it: the graphics card's memory too)
 int64 peakFootprintBytes();

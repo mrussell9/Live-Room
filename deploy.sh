@@ -20,6 +20,9 @@ IDENTITY="Live Room Local Signing"
 
 cmake --build build
 
+# the import helper is part of the app: without it Import audio would not work, so nothing is installed
+[[ -f "$BUILT/Contents/MacOS/liveroom-media" ]] || { echo "No import helper (liveroom-media) in the build: Import audio would not work. Not installed."; exit 1; }
+
 # stop only the installed copy, not a test copy
 pkill -f "dist/Live Room.app/Contents/MacOS" 2>/dev/null || true
 for i in {1..20}; do pgrep -f "dist/Live Room.app/Contents/MacOS" >/dev/null || break; sleep 0.5; done
@@ -31,25 +34,16 @@ cp -R "$BUILT" "$INSTALLED"
 HELPER="$INSTALLED/Contents/MacOS/liveroom-media"
 if [[ -f "$KEYCHAIN" ]]; then
     security unlock-keychain -p "$(cat "$SIGNING/keychain-password")" "$KEYCHAIN"
-    # the separation helper and MLX's libraries first (inside out), each with the same identity, then the app
-    if [[ -f "$HELPER" ]]; then
-        for lib in "$INSTALLED"/Contents/Frameworks/*.dylib(N); do
-            codesign --force -s "$IDENTITY" --keychain "$KEYCHAIN" "$lib"
-        done
-        codesign --force -s "$IDENTITY" --keychain "$KEYCHAIN" --identifier com.local.liveroom.media "$HELPER"
-    fi
+    # the import helper first (inside out), with the same identity, then the app
+    codesign --force -s "$IDENTITY" --keychain "$KEYCHAIN" --identifier com.local.liveroom.media "$HELPER"
     codesign --force --deep -s "$IDENTITY" --keychain "$KEYCHAIN" --identifier com.local.liveroom "$INSTALLED"
     codesign --verify --deep --strict "$INSTALLED" || { echo "The installed app's signature does not check out."; exit 1; }
 else
     echo "No signing keychain found: installing unsigned (macOS may ask for the microphone again)."
 fi
 
-# the separation helper must start from inside the installed app (it loads MLX from Contents/Frameworks)
-if [[ -f "$HELPER" ]]; then
-    "$HELPER" version >/dev/null || { echo "The separation helper in the installed app does not start."; exit 1; }
-else
-    echo "No separation helper in this build (third_party/mlx missing?): Separate instruments will say it isn't set up."
-fi
+# the import helper must start from inside the installed app
+"$HELPER" version >/dev/null || { echo "The import helper in the installed app does not start: Import audio would not work."; exit 1; }
 
 # macOS sometimes refuses to open an app in the moment after it was closed; wait and try again
 open "$INSTALLED" || { sleep 3; open "$INSTALLED"; }

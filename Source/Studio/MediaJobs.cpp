@@ -511,7 +511,8 @@ void MediaJobs::onExit (Job& job, int status)
     if (job.cancelling)
     {
         host.inform ("Import cancelled. Nothing was changed.");
-        job.media().getChildFile (job.originalFile()).deleteFile();   // (half a file, if it got that far)
+        job.media().getChildFile (job.originalFile()).deleteFile();   // (half a file, if it got that far: the helper writes
+        job.media().getChildFile (job.originalFile() + ".tmp").deleteFile();   //  to <name>.wav.tmp and renames it when whole)
         drop (job, true);
         return;
     }
@@ -523,7 +524,8 @@ void MediaJobs::onExit (Job& job, int status)
     }
 
     host.inform ("Can't open " + job.sourceName + ": reading it stopped. Import it again.");
-    job.media().getChildFile (job.originalFile()).deleteFile();
+    job.media().getChildFile (job.originalFile()).deleteFile();   // (half a file, if it got that far: the helper writes
+    job.media().getChildFile (job.originalFile() + ".tmp").deleteFile();   //  to <name>.wav.tmp and renames it when whole)
     drop (job, true);
 }
 
@@ -584,7 +586,8 @@ void MediaJobs::failed (Job& job, const String& code, const var& said)
     else if (code == "noSpace")      host.inform ("Can't import " + file + ": the disk is full.");
     else                             host.inform ("Importing " + file + " stopped. Import it again.");
 
-    job.media().getChildFile (job.originalFile()).deleteFile();   // (the helper leaves none behind; nor a half one here)
+    job.media().getChildFile (job.originalFile()).deleteFile();   // (half a file, if it got that far: the helper writes
+    job.media().getChildFile (job.originalFile() + ".tmp").deleteFile();   //  to <name>.wav.tmp and renames it when whole)
     drop (job, true);
 }
 
@@ -821,6 +824,13 @@ void MediaJobs::cleanLeftovers()
         if (app.isObject() && (bool) app["import"] && ! (bool) app["importLaid"] && app["importFacts"].isObject()
             && host.importIdOf (song, originalFile) == 0)
             host.layImport (song, app["importFacts"], app["name"].toString(), app["sourceName"].toString());
+
+        // what it was writing, and a whole Original no import plays (the name was free when the job began: it is the job's own)
+        const auto media = folder.getParentDirectory().getParentDirectory();
+        media.getChildFile (originalFile + ".tmp").deleteFile();
+
+        if (host.importIdOf (song, originalFile) == 0)
+            media.getChildFile (originalFile).deleteFile();
 
         folder.deleteRecursively();   // (never run again: a job a quit or a crash cut short, or one that asked for a separation)
     }
