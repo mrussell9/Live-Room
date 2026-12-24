@@ -84,3 +84,4 @@ The owner has parked or ruled these out. Do not propose or build them.
 - More than one band on one computer, or one band spread over several rehearsal spaces or computers.
 - Automatic tone setting ("dial in a song"). It was built, ruled out and removed.
 - Recording each kit piece as its own MIDI track (judged not worth it).
+- Splitting a song into its instruments (stem separation) and importing game charts (Clone Hero). Built 2026-12-21 and 22, ruled out and removed 2026-12-23. Importing a song to play along to, and Import MIDI file..., stay.

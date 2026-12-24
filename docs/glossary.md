@@ -247,33 +247,22 @@ Player and instrument colours appear only as stripes on names, clips and strips.
 | **Copy mix from...** | The menu button in the side panel of a player's Mix page | Copy from (alone) |
 | **Add an instrument or microphone for** *Name* | The help of the dashed + chip after a player's chips; Add player's line says "...with the + beside their name" | Attach |
 
-## Import and separate (proposed, 2026-12-21; `Design/05-studio.md` Revision U, `Design/04-mixer-and-phone.md` revision 2026-12-21)
-
-Proposed: these become the app's words when the feature is built.
+## Import (2026-12-21; splitting removed 2026-12-23)
 
 | Use | Means | Do not use |
 |---|---|---|
-| **Import audio...** (File, Shift Cmd I) | Bring a song file into the Studio to play along to. Allowed here only: amp sounds and pedal files are still "Add" | Open file, Load, Add file |
+| **Import audio...** (File, Shift Cmd I) | Bring a song file into the Studio to play along to. Allowed here only: amp sounds and pedal files are still "Add" | Open file, Load, Add file, Split, Separate, Stems |
 | **Put it in**: **This song** / **New song** | The import sheet's question | Destination, Target |
-| **Backing song** | An imported song, with its parts: played along to, never in a take. Export's row: **Include the backing song** | Backing track, Stem, Guide |
-| **Original**, **ORIGINAL** (chain word) | The imported song as it was; muted once its parts exist | Source, Reference, Mix |
-| **Separate instruments...** | Make a track for each instrument of a recorded song | Split (the Split tool's word), Stem splitter, Demix, Unmix, Extract |
-| **Experimental** (menu, toolbar button, flask, tag) | Works, but made by the computer and may be wrong in places. The flask's tip: "Made by the computer from the song. It may be wrong in places: check by ear." | Beta, Labs, Preview, AI |
-| **Parts of** *song* | The folder of the parts ("Parts of Everlong") | Backing folder, Stems |
-| **Part**; **PART** (chain word) | One instrument separated from the song. In a player's mix the six parts are **Drums, Bass, Guitar, Keys, Vocals, Other**; in the Studio the tracks are also **Lead vocals, Backing vocals, Kick, Snare, Toms, Hi-hat, Ride, Crash, Drum room** ("The room sound around the kit") | Stem (on screen), Residual, Piano (say Keys), BV |
-| **Other** · what is left | What the other parts did not take; with them it adds up to the song | Residual, Rest |
-| **Lead and backing apart**, **Each drum on its own track** | The Separate sheet's two sub-ticks | Karaoke, DrumSep, kit pieces |
-| **OFF FOR** *NAME* (**OFF FOR YASH, MIKE**, **OFF FOR 3 PLAYERS**) | Grey status word on a part's Studio header, led by a small headphones mark: who does not hear it now in their headphones | NOT IN *NAME'S*, Muted for |
-| **Off:** *Name* **plays drums** | The state note on a part's lit M in that player's mix when the rule turned it off (phone: **Off: you play drums · auto**) | Auto-muted |
-| **auto**, **set by you** (phone), **Reset** | Whether a part in a player's mix follows the rule or was changed for this song; Reset goes back to the rule | Default, Override, Manual |
-| **Hear Everlong's drums** (phone; the song's own name) | The switch, right under More me, that puts a player's own part back in their headphones for this song | Hear the original drums, Unmute stem, Guide on |
-| **Our takes** · **and tracks** | The Song strip's name while the song has parts (Mix page and phone): everything the song plays except them. The parts follow a thin divider, under "⚗ Everlong" | Song (then), Playback, Rest of song |
-| **Mix them like other tracks** / **Leave each player's part out again** | The folder's two commands: through buses and the Song master for everyone, or back to each player's part left out | Use as ordinary tracks, Flatten, Convert |
-| **Separating 62 %**, **Paused while you play** (after 2 minutes: **Paused:** *Lee's mic* **is picking up sound.**), **Paused for the take**, **Starts when the take ends**, **Waiting: Song 2 first**, **Separation cancelled. Nothing was changed.** | The job's states and its cancel | Processing, Rendering, Analysing, Queued |
-| **Separating stopped at 60 %. Carry on · Start again · Remove** | After a quit or a crash; it never starts again by itself. On the phone: "Separating stopped at 60 % · finish it on the Mac" | Resume, Retry, Discard |
-| **Separating isn't set up on this Mac. Ask whoever installed Live Room.** / **Import without separating** | The separation files are not on this Mac; the import still works. A damaged one: "A separation file is damaged. Ask whoever installed Live Room to replace it." | Models missing, Download |
+| **Backing song** | An imported song: played along to, never in a take | Backing track, Stem, Guide |
+| **Original**, **ORIGINAL** (chain word) | The imported song as it was | Source, Reference, Mix |
 | **Include the backing song** | Export's tick box, on by default | Include stems |
-| **About 6 minutes, only while nobody plays · 1.6 GB** | The import tick's line; after import the help line adds "You can play along to it now." | Runs in the background |
-| **Needs about 1.6 GB free; there is 0.9 GB. Untick some parts or free up space.** | The Separate sheet when the disk is short | Insufficient disk space |
+| **Reading** *Everlong.mp3*... · **Cancel** | The footer while the file is read in | Processing, Decoding, Analysing |
+| **Importing** *Everlong.mp3* **starts in a moment**, **Waiting:** *Song 2* **first** | Waiting its turn | Queued |
+| **Importing starts when the take ends**, *Everlong* **is added when the take ends**, **Paused for the take** · *62 %* | A take holds it | Suspended |
+| **Import cancelled. Nothing was changed.** | After Cancel | Aborted |
+| *Everlong* **imported. You can play along to it now.** | It is in the song | Done, Complete |
+| **Importing isn't set up on this Mac. Ask whoever installed Live Room.** | The helper program is not there | Helper missing |
+| **Can't open** *Song.xyz*: **not a sound file Live Room can read. WAV, AIFF, FLAC, MP3 or M4A work.** (also: **it is copy-protected**; **Can't import** *x*: **Live Room takes songs up to 60 minutes.** / **the disk is full.**; **reading it stopped. Import it again.**) | Why a file was not imported | Unsupported format, Error |
+| **Import MIDI file...** | A .mid file's notes as one MIDI clip on a player's MIDI track | Load MIDI |
 
 Corrected 2026-12-21 (found in D2): the row that read **The song plays only in headphones, not the speakers** now reads **The song plays through the speakers too**: the Studio's playback is in the Main mix (`Source/Engine.cpp`, about line 909).
