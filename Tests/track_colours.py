@@ -20,7 +20,7 @@ def run(script):
         time.sleep(0.1)
 
 DRUM, GUITAR, BASS, KEYS, VOCALS, OTHER = range(6)
-LIVEROOM = ['e5647a', 'f7a64f', '4f9df7', 'b58cf2', '5fd38d', '8a94a6', '4fd3d9', 'e8d24a']
+LIVEROOM = ['e8d24a', 'f7a64f', '4fd3d9', 'b58cf2', '5fd38d', '8a94a6', 'f28cc8', 'c9a36b']
 BOLD = ['e53e3e', 'f6921e', '2f7fe6', '9b51e0', '27ae60', '7f8794', '00b8c4', 'f2c81d']
 NAMES = { 'Lead Guitar': GUITAR, 'Electric (dry)': GUITAR, 'Gtr 2': GUITAR, 'Bass': BASS, 'Bass DI': BASS, 'Bass drum': DRUM,
           'Snare top': DRUM, 'Hi-hat': DRUM, 'Lead vocals': VOCALS, 'Vox double': VOCALS, 'Piano': KEYS, 'That thing': OTHER }

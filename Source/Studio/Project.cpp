@@ -3052,7 +3052,8 @@ const std::vector<ColourScheme>& colourSchemes()
 {
     //                          drums       guitar      bass        keys        vocals      other       (two more players)
     static const std::vector<ColourScheme> all {
-        { "Live Room",      { 0xffe5647a, 0xfff7a64f, 0xff4f9df7, 0xffb58cf2, 0xff5fd38d, 0xff8a94a6, 0xff4fd3d9, 0xffe8d24a } },
+        { "Live Room",      { 0xffe8d24a, 0xfff7a64f, 0xff4fd3d9, 0xffb58cf2, 0xff5fd38d, 0xff8a94a6, 0xfff28cc8, 0xffc9a36b } },
+        // (drums yellow and bass teal, owner 2026-12-23: the old drums pink and bass blue sat close to record red and mute blue)
         { "Bold",           { 0xffe53e3e, 0xfff6921e, 0xff2f7fe6, 0xff9b51e0, 0xff27ae60, 0xff7f8794, 0xff00b8c4, 0xfff2c81d } },
         { "Pastel",         { 0xfff4a3b0, 0xfff8cf9c, 0xffa3c8f8, 0xffd0b8f5, 0xffa8e0bd, 0xffb4bac6, 0xffa3e3e6, 0xfff1e6a0 } },
         { "Neon",           { 0xffff3b6b, 0xffff9f1c, 0xff2ec4ff, 0xffc77dff, 0xff3dff9a, 0xff9aa3b5, 0xff00f5d4, 0xfffaff00 } },
