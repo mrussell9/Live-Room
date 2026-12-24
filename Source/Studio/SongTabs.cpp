@@ -450,7 +450,7 @@ void SongTabs::finish (bool keep)
 
 void SongTabs::showTabMenu (int index)
 {
-    enum { renameIt = 1, closeIt, reveal };
+    enum { renameIt = 1, closeIt, reveal, deleteIt };
     const auto name = tabs[(size_t) index].name;
     const auto isOpen = name == current;
     PopupMenu menu;
@@ -458,6 +458,8 @@ void SongTabs::showTabMenu (int index)
     menu.addItem (renameIt, "Rename...", isOpen);
     menu.addItem (closeIt, "Put this tab away (the song is kept)", tabs.size() > 1);
     menu.addItem (reveal, "Show its files in Finder", isOpen && daw.project().folder() != File());
+    menu.addSeparator();
+    menu.addItem (deleteIt, "Delete song...");
 
     menu.showMenuAsync (PopupMenu::Options(), [safe = SafePointer<SongTabs> (this), name] (int result)
     {
@@ -467,6 +469,7 @@ void SongTabs::showTabMenu (int index)
         if (result == renameIt)       safe->startRename();
         else if (result == closeIt)   safe->daw.closeSongTab (name);
         else if (result == reveal)    safe->daw.project().folder().revealToUser();
+        else if (result == deleteIt)  safe->askToDelete (name);
 
         safe->refresh();
     });
@@ -474,7 +477,7 @@ void SongTabs::showTabMenu (int index)
 
 void SongTabs::showSongMenu()
 {
-    enum { newSong = 1, renameIt, closeIt, reveal, firstTab = 100, firstOther = 1000 };
+    enum { newSong = 1, renameIt, closeIt, reveal, deleteIt, firstTab = 100, firstOther = 1000 };
     const auto open = daw.songTabs();
     StringArray others;
 
@@ -502,6 +505,8 @@ void SongTabs::showSongMenu()
     menu.addItem (renameIt, "Rename this song...");
     menu.addItem (closeIt, "Put this song away (it is kept)", open.size() > 1);
     menu.addItem (reveal, "Show its files in Finder", daw.project().folder() != File());
+    menu.addSeparator();
+    menu.addItem (deleteIt, "Delete song...");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (menuArea)),
                         [safe = SafePointer<SongTabs> (this), open, others] (int result)
@@ -515,6 +520,7 @@ void SongTabs::showSongMenu()
         else if (result == renameIt)    self.startRename();
         else if (result == closeIt)     self.daw.closeSongTab (self.current);
         else if (result == reveal)      self.daw.project().folder().revealToUser();
+        else if (result == deleteIt)    self.askToDelete (self.current);
         else if (result >= firstOther && result - firstOther < others.size())
         {
             if (! self.daw.switchSong (others[result - firstOther]) && self.say != nullptr)
@@ -528,6 +534,62 @@ void SongTabs::showSongMenu()
 
         if (safe != nullptr)
             safe->refresh();
+    });
+}
+
+String SongTabs::deleteQuestion (const String& name) const
+{
+    String words ("The song, its recordings, takes and imported files go to the Mac's Trash. This can't be undone in Live Room.");
+
+    if (name != current)
+        return words;
+
+    // what opens in its place: as Studio::deleteSong chooses it
+    const auto open = daw.songTabs();
+    const auto index = open.indexOf (name);
+    String next = index > 0 ? open[index - 1] : index + 1 < open.size() ? open[index + 1] : String();
+
+    if (next.isEmpty())
+        for (const auto& other : Project::namesIn (daw.projectsFolder()))
+            if (other != name)
+            {
+                next = other;
+                break;
+            }
+
+    return words + "\n\nIt is the song that is open: " + (next.isNotEmpty() ? "\"" + next + "\" opens in its place."
+                                                                             : String ("a new empty song opens in its place."));
+}
+
+void SongTabs::askToDelete (const String& name)
+{
+    if (busy)
+    {
+        if (say != nullptr)
+            say ("Songs can't be deleted while recording or exporting");
+        return;
+    }
+
+    const auto shown = name.isNotEmpty() ? name : String ("Untitled");
+    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon)
+                                               .withTitle ("Delete \"" + shown + "\"?")
+                                               .withMessage (deleteQuestion (name))
+                                               .withButton ("Delete", 1).withButton ("Cancel", 0)
+                                               .withAssociatedComponent (this),
+                            [safe = SafePointer<SongTabs> (this), name, shown] (int result)
+    {
+        if (safe == nullptr || result != 1)
+            return;
+
+        const auto done = safe->daw.deleteSong (name);
+
+        if (safe == nullptr)
+            return;
+
+        if (safe->say != nullptr)
+            safe->say (done ? "\"" + shown + "\" was deleted (it is in the Trash)" : safe->daw.message());
+
+        safe->refresh();
     });
 }
 
@@ -555,6 +617,16 @@ void SongTabs::showOtherSongs()
         if (safe != nullptr && result > 0 && ! safe->daw.switchSong (others[result - 1]) && safe->say != nullptr)
             safe->say ("Couldn't open " + others[result - 1]);
     });
+}
+
+void SongTabs::openMenuForTest()
+{
+    if (oneMenu)
+        return showSongMenu();
+
+    for (size_t i = 0; i < tabs.size(); ++i)
+        if (tabs[i].name == current)
+            return showTabMenu ((int) i);
 }
 
 var SongTabs::describe() const

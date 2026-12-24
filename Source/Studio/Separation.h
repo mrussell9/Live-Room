@@ -169,6 +169,7 @@ public:
     Failure lastFailure() const   { return failure; }
     static double clockSeconds();                  // the one running or first in line, from any song; else a stopped one of the open song
     bool any() const                         { return ! line.empty(); }
+    bool anyFor (const File& song) const;    // a job of that song's is running or waiting (Studio::deleteSong refuses then)
 
     /** Before a take's count-in (Studio::record, before Timeline::go): the helper is stopped now, not at the next tick. */
     void holdNow();

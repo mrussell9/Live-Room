@@ -14,6 +14,9 @@
       magnify <lanes|ruler> <x> <y> <scale>
       key <description>             e.g.  key cmd + d     key spacebar     key delete     key shift + cmd + z
       shot <file.png>               a picture of the whole window
+      songmenu <file.png>           the song menu dropped down, a picture with it over the window, and closed again
+      songask [name]                Delete song... for that song (default: the open one); its question shows a moment later
+      songanswer <Delete|Cancel> <file.png>   a picture with that question over the window, then that button pressed
       menubar <index> <file.png>    the window's own menu bar (Windows): that menu dropped down, a picture of the
                                     window with it open over it, and the menu closed again
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
@@ -350,6 +353,61 @@ private:
                 FileOutputStream out (file);
                 PNGImageFormat().writeImageToStream (image, out);
             }
+        }
+        else if (what == "songmenu" || what == "songanswer")
+        {
+            // songmenu <file.png>: the song menu (the compact form's, or the open song's tab menu) dropped down, a picture
+            // of the window with it over it, and the menu closed again.
+            // songask [name]: Delete song... for that song (the open one if none is named); the question shows a moment later.
+            // songanswer <Delete|Cancel> <file.png>: a picture of the window with the question over it, then that button pressed.
+            auto* top = view.getTopLevelComponent();
+            Component* front = nullptr;
+
+            if (what == "songmenu")
+            {
+                view.songs.openMenuForTest();
+                front = Component::getCurrentlyModalComponent();
+            }
+            else
+            {
+                for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+                    if (auto* alert = dynamic_cast<AlertWindow*> (Desktop::getInstance().getComponent (i)))
+                    {
+                        front = alert;
+                        break;
+                    }
+            }
+
+            const auto at = front != nullptr && front != top ? front->getScreenBounds() - top->getScreenPosition() : Rectangle<int>();
+            const auto whole = top->getLocalBounds().getUnion (at);
+            const auto scale = 2.0f;
+            Image image (Image::ARGB, roundToInt ((float) whole.getWidth() * scale), roundToInt ((float) whole.getHeight() * scale), true);
+            {
+                Graphics g (image);
+                g.drawImageAt (top->createComponentSnapshot (top->getLocalBounds(), true, scale),
+                               roundToInt ((float) -whole.getX() * scale), roundToInt ((float) -whole.getY() * scale));
+
+                if (! at.isEmpty())
+                    g.drawImageAt (front->createComponentSnapshot (front->getLocalBounds(), true, scale),
+                                   roundToInt ((float) (at.getX() - whole.getX()) * scale), roundToInt ((float) (at.getY() - whole.getY()) * scale));
+            }
+
+            const File file (what == "songmenu" ? words[1] : words[2]);
+            file.deleteFile();
+            FileOutputStream out (file);
+            PNGImageFormat().writeImageToStream (image, out);
+
+            if (what == "songmenu")
+                PopupMenu::dismissAllActiveMenus();
+
+            if (auto* alert = dynamic_cast<AlertWindow*> (front))
+                alert->triggerButtonClick (words[1]);
+            else if (at.isEmpty())
+                errors << what << ": nothing shown: " << line << "\n";
+        }
+        else if (what == "songask")
+        {
+            view.songs.askToDelete (words.size() > 1 ? words.joinIntoString (" ", 1) : view.arrange.daw.currentSong());
         }
         else if (what == "shotdialog")
         {

@@ -974,6 +974,15 @@ void MediaJobs::removeMade (const File& song, const String& originalFile, bool a
 
 //==============================================================================
 // WHAT THE SCREENS ASK
+bool MediaJobs::anyFor (const File& song) const
+{
+    for (auto& j : line)
+        if (j->song == song)
+            return true;
+
+    return false;
+}
+
 MediaJobs::Job* MediaJobs::jobFor (const File& song, const String& originalFile) const
 {
     for (auto& j : line)

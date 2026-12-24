@@ -357,6 +357,95 @@ struct Studio::Impl final : private ValueTree::Listener,
         owner.sendChangeMessage();
     }
 
+    bool deleteSong (const String& name)
+    {
+        if (busy())
+        {
+            tell ("Not while recording or exporting: press Stop first.");
+            return false;
+        }
+
+        syncTabs();
+        const auto folder = projectsFolder().getChildFile (name);
+        const auto isOpen = name == project.name();
+        const auto onDisk = name.isNotEmpty() && folder.isDirectory();
+
+        if (! onDisk && ! isOpen)
+        {
+            tell ("There is no song called \"" + name + "\".");
+            return false;
+        }
+
+        if (onDisk && jobs->anyFor (folder))
+        {
+            tell ("\"" + name + "\" is still being imported or separated. Cancel that first, then delete the song.");
+            return false;
+        }
+
+        if (isOpen)
+        {
+            // something else is opened first, so nothing of the song is in use when it goes
+            const auto index = tabs.indexOf (name);
+            StringArray next;
+
+            if (index > 0)                  next.add (tabs[index - 1]);
+            if (index + 1 < tabs.size())    next.add (tabs[index + 1]);
+
+            for (const auto& other : Project::namesIn (projectsFolder()))
+                if (other != name)
+                    next.addIfNotAlreadyThere (other);
+
+            auto moved = false;
+
+            for (const auto& other : next)
+                if (other != name && (moved = switchSong (other)))
+                    break;
+
+            if (! moved)
+            {
+                const auto taken = Project::namesIn (projectsFolder());
+                auto fresh = String ("Song 1");
+
+                for (int n = 1; taken.contains (fresh, true) || fresh == name; ++n)
+                    fresh = "Song " + String (n);
+
+                if (! newProject (fresh))
+                {
+                    tell ("\"" + name + "\" was not deleted: another song could not be opened in its place.");
+                    return false;
+                }
+            }
+        }
+
+        if (onDisk && ! throwAway (folder))
+        {
+            tell ("\"" + name + "\" could not be moved to the Trash, so it was not deleted.");
+            writeSettings();
+            owner.sendChangeMessage();
+            return false;
+        }
+
+        tabs.removeString (name);
+        syncTabs();
+        writeSettings();
+        owner.sendChangeMessage();
+        return true;
+    }
+
+    /** A deleted song's folder: to the Trash; in a test copy to <data>/Deleted songs, so the owner's Trash is left alone. */
+    bool throwAway (const File& folder) const
+    {
+        const auto testCopy = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty()
+                           && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty();
+
+        if (! testCopy)
+            return folder.moveToTrash();
+
+        const auto bin = engine.dataFolder().getChildFile ("Deleted songs");
+        bin.createDirectory();
+        return folder.moveFileTo (bin.getNonexistentChildFile (folder.getFileName(), {}, false));
+    }
+
     void moveSongTab (const String& name, int toIndex)
     {
         syncTabs();
@@ -5713,6 +5802,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         else if (what == "switchSong")     owner.switchSong (c["name"].toString());
         else if (what == "renameSong")     owner.renameSong (c["name"].toString());
         else if (what == "closeSongTab")   owner.closeSongTab (c["name"].toString());
+        else if (what == "deleteSong")     owner.deleteSong (c["name"].toString());
         else if (what == "moveSongTab")    owner.moveSongTab (c["name"].toString(), (int) c["to"]);
         else if (what == "recordBand")     owner.recordBand();
         else if (what == "recordTake")     owner.recordTake();   // the Studio's own Record take: the band, or the armed tracks
@@ -6222,6 +6312,7 @@ bool Studio::switchSong (const String& name)         { return impl->switchSong (
 bool Studio::renameSong (const String& newName)      { return impl->renameSong (newName); }
 void Studio::closeSongTab (const String& name)       { impl->closeSongTab (name); }
 void Studio::moveSongTab (const String& name, int toIndex)   { impl->moveSongTab (name, toIndex); }
+bool Studio::deleteSong (const String& name)         { return impl->deleteSong (name); }
 bool Studio::recordBand()                            { return impl->recordBand(); }
 Studio::RecordTarget Studio::recordTarget() const    { return impl->recordTarget(); }
 bool Studio::recordTake()                            { return impl->recordTake(); }

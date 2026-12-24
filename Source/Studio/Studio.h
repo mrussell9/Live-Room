@@ -61,6 +61,12 @@ public:
     bool renameSong (const String& newName);     // the open one
     void closeSongTab (const String& name);      // takes the tab away; the project stays on disk. Not the last tab.
     void moveSongTab (const String& name, int toIndex);
+    /** Deletes a song for good: its folder (project, recordings, takes, imported and separated files) goes to the
+        Trash (in a test copy, to <data>/Deleted songs instead), and its tab with it. Live Room cannot undo it. When it
+        is the open song, the tab beside it opens first; with no other tab, another song on the disk; with none, a fresh
+        empty song. False, with message() saying why: recording or exporting, a song import or separation of its own
+        still running or waiting, no such song, or the Mac refused to move it. */
+    bool deleteSong (const String& name);
 
     // ---- recording the whole band in one go, from anywhere in the app
     /** Records every band member at once as one band take: makes sure each has their tracks, inside the folder

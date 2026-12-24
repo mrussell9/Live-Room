@@ -31,9 +31,11 @@ public:
     void startNewSong();                 // opens the field for the new song's name
     void startRename();                  // the open song's name becomes a field
     bool typing() const                  { return box != nullptr; }
+    /** Delete song...: asks first (what goes, that it can't be undone, what opens in its place), then Studio::deleteSong. */
+    void askToDelete (const String& name);
 
     /** In a narrow window the tabs give way to one song menu (Design/05-studio.md section 2): the open song's name
-        and an arrow, and the menu holds every tab, New song, Open a song again, Rename and Put away. */
+        and an arrow, and the menu holds every tab, New song, Open a song again, Rename, Put away and Delete song. */
     void setCompact (bool);
     bool compact() const                 { return oneMenu; }
     int fullWidth() const;               // what the tabs, + and the arrow need across
@@ -46,6 +48,7 @@ public:
 
     /** For the developer's test driver: each tab's name and where it is. */
     var describe() const;
+    void openMenuForTest();              // the compact form's menu, or the open song's tab menu
 
 private:
     struct Tab { String name; Rectangle<int> area, cross; };
@@ -54,6 +57,7 @@ private:
     void showTabMenu (int index);
     void showOtherSongs();
     void showSongMenu();                 // the compact form's one menu
+    String deleteQuestion (const String& name) const;
     static int tabWidth (const String& name);
     void finish (bool keep);
 
