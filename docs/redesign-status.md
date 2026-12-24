@@ -117,9 +117,9 @@ Above the Mixes faders, the engine part (plan: `docs/mixes-headroom-plan.md`, al
 
 1. (Decided: locked in Perform, with a View switch to unlock.)
 2. (Decided: half brightness, as designed. Also decided for stage 3: no tuner for now, no docked drum kit editor since Superior Drummer 3 has its own, no preset chooser.)
-3. Dry and MIDI copies in a band take: slim rows under each player, or folded away until asked for.
-4. Every song gets a Song master automatically, or only when added (as today).
-5. Default colours: bass blue and drums pink sit close to mute blue and record red.
+3. (Decided, owner 2026-12-23: folded away until asked for, behind the Dry / MIDI button on the take's track, as built.)
+4. (Settled by the build: every song has its Song master from the start, `Project.cpp` makeMaster.)
+5. (Decided, owner 2026-12-23, "make them whatever you think is best": the Live Room scheme's drums are yellow and bass teal, a40ff95.)
 6. Whether room setup and "other rooms" stay on the phone page.
 7. Build order for the things that need new engine work (below).
 
