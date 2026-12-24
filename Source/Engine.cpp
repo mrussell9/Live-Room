@@ -909,20 +909,15 @@ Engine::Engine()
     secondIn = graph.addNode (std::make_unique<SecondInputNode> (secondInput));
     graph.setPlayHead (&transport);
 
-    // The Studio's recorded tracks: the whole song into the main mix; the Song channel's pair into its own slot of the
-    // monitor mixer; a pair for each part of a backing song into the part slots (docs/architecture.md section 2).
-    // Each of the master's send inputs has this one source: the graph hands the node's buffers over as they are.
+    // The Studio's recorded tracks: the node's one pair into the main mix, and the same pair into its own slot of
+    // the monitor mixer, the Song channel of the players' mixes (docs/architecture.md section 2).
     studioMix = graph.addNode (std::make_unique<studio::StudioMix> (timeline));
 
     for (int ch = 0; ch < 2; ++ch)
     {
         using Mix = studio::StudioMix;
         graph.addConnection ({ { studioMix->nodeID, Mix::mainPair + ch }, { master->nodeID, ch } });
-        graph.addConnection ({ { studioMix->nodeID, Mix::songPair + ch }, { master->nodeID, MasterProcessor::firstSendChannel + studioSlot * 2 + ch } });
-
-        for (int part = 0; part < parts; ++part)
-            graph.addConnection ({ { studioMix->nodeID, Mix::firstPartChannel + part * 2 + ch },
-                                   { master->nodeID, MasterProcessor::firstSendChannel + (firstPartSlot + part) * 2 + ch } });
+        graph.addConnection ({ { studioMix->nodeID, Mix::mainPair + ch }, { master->nodeID, MasterProcessor::firstSendChannel + studioSlot * 2 + ch } });
     }
 
     // (a test copy may ask to play through whatever is there when the band's interface is not)
@@ -1571,7 +1566,7 @@ Member* Engine::addSavedMember (const String& uid)
 
                 if (const auto to = newIdOf (old); to != 0)
                     send->setAttribute ("to", to);
-                else if (! isSongChannel (old) && find (old) == nullptr)   // (the song's playback belongs to nobody: kept as it is)
+                else if (old != studioChannelId && find (old) == nullptr)   // (the song's playback belongs to nobody: kept as it is)
                     copy.removeChildElement (send, true);
             }
 
@@ -3307,7 +3302,7 @@ void Engine::touch()
 
 int Engine::freeSlot() const
 {
-    for (int slot = 0; slot < studioSlot; ++slot)   // (the slots from there on are the song's and its parts')
+    for (int slot = 0; slot < studioSlot; ++slot)   // (the last slot is the Studio's)
     {
         auto taken = false;
 
@@ -3323,92 +3318,8 @@ int Engine::freeSlot() const
 
 Member::Send Engine::sendOf (const Member& owner, int channelId) const
 {
-    if (isPartChannel (channelId))   // a part of the backing song: what the player set for this song, or the rule
-    {
-        const auto part = partOfChannel (channelId);
-
-        if (const auto found = partSends.find (owner.uid); found != partSends.end())
-            if (const auto& stored = found->second[(size_t) part])
-                return { stored->db, 0.0f, stored->muted };
-
-        return { 0.0f, 0.0f, partMutedByRule (owner, part) };
-    }
-
     const auto found = owner.sends.find (channelId);
     return found != owner.sends.end() ? found->second : Member::Send();
-}
-
-bool Engine::partIsAutomatic (const Member& owner, int part) const
-{
-    const auto found = partSends.find (owner.uid);
-    return ! isPositiveAndBelow (part, parts) || found == partSends.end() || ! found->second[(size_t) part].has_value();
-}
-
-/*  The automatic rule (docs/stem-split-plan.md section 7; Design/05-studio.md U6): a player does not hear the record's
-    take of what they are playing themselves. Vocals and Other are never left out by it: someone singing harmonies
-    from behind the kit plays to the record's vocals. It follows the instrument in use, since updateMixer asks again
-    whenever the band changes. */
-bool Engine::partMutedByRule (const Member& owner, int part) const
-{
-    auto kind = InstrumentType::vocals;
-
-    switch (part)   // (Project::partNames' order: drums, bass, guitar, keys, vocals, other)
-    {
-        case 0:   kind = InstrumentType::drums;  break;
-        case 1:   kind = InstrumentType::bass;   break;
-        case 2:   kind = InstrumentType::guitar; break;
-        case 3:   kind = InstrumentType::keys;   break;
-        default:  return false;
-    }
-
-    for (auto* m : members)
-        if ((m == &owner || m->ownerId == owner.id) && ! m->standby && m->type == kind)
-            return true;
-
-    return false;
-}
-
-void Engine::setPartSend (Member& owner, int part, PartSend send)
-{
-    if (! isPositiveAndBelow (part, parts) || owner.uid.isEmpty())
-        return;
-
-    send.db = std::isfinite (send.db) ? send.db : 0.0f;
-    partSends[owner.uid][(size_t) part] = send;
-    updateMixer();
-
-    if (onPartSendChanged != nullptr)   // (kept with the song, not with the band: nothing here makes the band's file want saving)
-        onPartSendChanged (owner.uid, part, &send);
-}
-
-void Engine::resetPartSend (Member& owner, int part)
-{
-    if (partIsAutomatic (owner, part))
-        return;
-
-    partSends[owner.uid][(size_t) part].reset();
-    updateMixer();
-
-    if (onPartSendChanged != nullptr)
-        onPartSendChanged (owner.uid, part, nullptr);
-}
-
-void Engine::setSongParts (int partsInSong, PartSends stored)
-{
-    partSends = std::move (stored);
-    songParts = partsInSong & ((1 << parts) - 1);
-    updateMixer();
-    sendChangeMessage();
-}
-
-void Engine::setSongParts (int partsInSong)
-{
-    if (const auto now = partsInSong & ((1 << parts) - 1); now != songParts)
-    {
-        songParts = now;
-        updateMixer();
-        sendChangeMessage();
-    }
 }
 
 float Engine::sendDb (const Member& owner, int channelId) const      { return sendOf (owner, channelId).db; }
@@ -3427,12 +3338,6 @@ void Engine::rememberSend (const Member& owner, int channelId)
 
 void Engine::setSendDb (Member& owner, int channelId, float db)
 {
-    if (isPartChannel (channelId))   // (a part's level in a player's mix is the song's to keep: setPartSend)
-    {
-        const auto now = sendOf (owner, channelId);
-        return setPartSend (owner, partOfChannel (channelId), { db, now.muted });
-    }
-
     owner.sends[channelId].db = db;
     rememberSend (owner, channelId);
     updateMixer();
@@ -3441,7 +3346,7 @@ void Engine::setSendDb (Member& owner, int channelId, float db)
 
 void Engine::setSendPan (Member& owner, int channelId, float pan)
 {
-    if (isSongChannel (channelId))   // the song's playback and its parts are finished stereo sounds: they are not placed
+    if (channelId == studioChannelId)   // the song's playback is a finished stereo mix: it is not placed
         return;
 
     owner.sends[channelId].pan = clampedPan (pan);
@@ -3452,12 +3357,6 @@ void Engine::setSendPan (Member& owner, int channelId, float pan)
 
 void Engine::setSendMuted (Member& owner, int channelId, bool muted)
 {
-    if (isPartChannel (channelId))
-    {
-        const auto now = sendOf (owner, channelId);
-        return setPartSend (owner, partOfChannel (channelId), { now.db, muted });
-    }
-
     owner.sends[channelId].muted = muted;   // (not remembered between people: see rememberLevels)
     updateMixer();
     dirty = true;
@@ -3465,10 +3364,7 @@ void Engine::setSendMuted (Member& owner, int channelId, bool muted)
 
 void Engine::setSend (Member& owner, int channelId, Member::Send send)
 {
-    if (isPartChannel (channelId))
-        return setPartSend (owner, partOfChannel (channelId), { send.db, send.muted });
-
-    send.pan = isSongChannel (channelId) ? 0.0f : clampedPan (send.pan);
+    send.pan = channelId == studioChannelId ? 0.0f : clampedPan (send.pan);
     owner.sends[channelId] = send;
     rememberSend (owner, channelId);
     updateMixer();
@@ -3503,13 +3399,7 @@ void Engine::sendSides (const Member::Send& send, bool monoOutput, float& left, 
 
 void Engine::sendGains (const Member& owner, int channelId, float& left, float& right) const
 {
-    if (isPartChannel (channelId) && ! songHasPart (partOfChannel (channelId)))   // (a part the open song has no track of is given to no mix)
-    {
-        left = right = 0.0f;
-        return;
-    }
-
-    const auto* channel = isSongChannel (channelId) ? nullptr : find (channelId);
+    const auto* channel = channelId == studioChannelId ? nullptr : find (channelId);
     sendSides (sendOf (owner, channelId), mixIsMono (owner), left, right, channel != nullptr && isDoubled (*channel));
 }
 
@@ -3655,11 +3545,6 @@ void Engine::updateMixer()
             if (active && slot == studioSlot)   // the Studio's recorded tracks, heard like one more instrument
                 sendSides (sendOf (*owner, studioChannelId), mono, left, right);
 
-            // A part of the backing song: this player's own setting for this song if they made one, otherwise the
-            // rule (sendOf). A part the open song has no track of: nothing, and the stage passes the slot over.
-            if (const auto part = slot - firstPartSlot; active && songHasPart (part))
-                sendSides (sendOf (*owner, partChannelId (part)), mono, left, right);
-
             stage->setSend (mix, slot, left, right);
         }
 
@@ -3700,9 +3585,9 @@ studio::StudioMix& Engine::studioMixer()   { return *static_cast<studio::StudioM
     an input of its own (docs/track-inputs-plan.md 2.1). Done once for a device, never when a track's input is chosen:
     that changes only the Studio's snapshot. Each wire is one source into one input, which the graph gives the node
     as the source's own buffer: nothing is mixed, copied or delayed for it, and the graph's latency is what it was.
-    The inputs come in after the node's sixteen outputs (StudioMix::firstInputChannel): the channels below are wired
+    The inputs come in after the node's two outputs (StudioMix::firstInputChannel): the channels below are wired
     from nothing, which is why the graph gives the node buffers of its own there and clears them before every block.
-    The node relies on that and clears nothing itself (docs/realtime-rules.md 3.14): the two asserts below hold it.
+    The node relies on that and clears nothing itself (Timeline.h, THE NODE'S CHANNELS): the two asserts below hold it.
 */
 void Engine::wireStudioInputs()
 {
@@ -4021,15 +3906,6 @@ void Engine::updateMeters()
     }
 
     limiterDb = jmax (-Decibels::gainToDecibels (out->readReduction(), -60.0f), limiterDb * 0.8f);
-
-    for (int part = 0; part < parts; ++part)   // the part channels of a backing song (the one reader of these peaks)
-    {
-        const auto peak = studioMixer().readPartPeak (part);
-        partLevels[part] = jmax (std::isfinite (peak) ? peak : 0.0f, partLevels[part] * 0.85f);
-
-        if (partLevels[part] < 0.0005f)
-            partLevels[part] = 0.0f;
-    }
 
     if (masterLevel < 0.0005f)   masterLevel = 0.0f;
     if (limiterDb < 0.05f)       limiterDb = 0.0f;
@@ -4549,11 +4425,11 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     {
         const auto to = send->getIntAttribute ("to");
 
-        if (isPartChannel (to))   // (a part's setting is the song's, never the band's: none is written, and one met in a file is passed over)
+        if (to <= -10)   // (the part channels of a backing song, -10 to -15, removed 2026-12-23: a band file was never meant to hold one, and one met there is passed over)
             continue;
 
         m.sends[to] = { (float) send->getDoubleAttribute ("db", 0.0),
-                        isSongChannel (to) ? 0.0f : clampedPan ((float) send->getDoubleAttribute ("pan", 0.0)),
+                        to == studioChannelId ? 0.0f : clampedPan ((float) send->getDoubleAttribute ("pan", 0.0)),
                         send->getBoolAttribute ("muted") };
     }
 

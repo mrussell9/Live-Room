@@ -175,8 +175,6 @@ struct ClipPlan
     float gain = 1.0f;
     int64 fadeIn = 0, fadeOut = 0;
     std::shared_ptr<Source> source;
-    bool adds = false;             // plays with what lies beneath it on the track (a moved stretch: Project.h, CLIP adds).
-                                   // Read only while the snapshot is made, never on the audio thread
 };
 
 /** How many bytes a channel message has, from its first: two for a program change or channel pressure, else three. */
@@ -203,13 +201,6 @@ struct TrackState   // lives as long as the track does, across snapshots
     int sinceHeard = 1 << 30;      // samples since its input was last in what its effects were given,
     int owed = 0;                  // and how long they hold it: the most their delay was while it was heard (the inputs' hold waits for it)
     uint32 chunk = 0;              // the chunk it was last played in (StudioMix::chunkNow)
-    float tapGate = 0.0f;          // the players' mixes (StudioMix::tap): how much of it goes to the pair it is tapped into, 0..1, moved by time
-    int tapDest = -1;              // ...which pair that is: -1 the Song channel's, 0..5 a part's. Another is taken up only at rest at nothing
-    uint32 tapChunk = 0;           // ...and the chunk it was last tapped in
-    int tapLine = 0;               // ...the TapDelay it was last tapped through (TapDelay::id; 0: none)
-    int tapFill = 0;               // ...and how many samples that line must still be given before it is heard: a line begun under a playing track is heard only once it has filled
-    std::atomic<int> tapAwait { -1 };   // message thread (Studio::Impl::rebuild): the line the snapshot being made gives this track (0: none; -1: never said). While the
-                                        // plan being played has another, the tap is faded to nothing and kept there (the taps' hold, StudioMix::holdTapsNow)
     float gainL = 1.0f, gainR = 1.0f;
     bool primed = false;
     bool ringing = false;          // its effects may still be sounding (a reverb, a delay): they are run on after the timeline stops
@@ -224,28 +215,6 @@ struct EffectPlan
     std::shared_ptr<AudioPluginInstance> plugin;
     int ins = 2, outs = 2, channels = 2;   // channels: as many as its buffer must have
     int blockSize = 0;                     // the largest block it was made ready for
-};
-
-/** What holds a track's sound back on its way to the players' mixes, while the song has parts (StudioMix::tap). A
-    track's clips are read ahead by the delay of every effect on their way to the Main mix: its own, its bus's and the
-    Song master's. The players' mixes take the track after its own effects only, where it is still early by the bus's
-    and the master's delay: this holds it back by exactly that, so a part, the rest of the song, the Main mix and the
-    click stand on the same sample in everyone's headphones. Made on the message thread (Studio::Impl::rebuild) only
-    for a track that needs one, with its memory; what is in it is the audio thread's own. Freed like a TrackState:
-    never by the audio thread, which holds no reference of its own.
-
-    A line is never changed under a sound: a track given another line (another length, one where there was none, none
-    where there was one) is first faded to nothing on the one it has (the taps' hold), then kept at nothing until the
-    new one has been given its whole length, then faded in (TrackState::tapAwait, tapLine, tapFill; StudioMix::tap).
-*/
-struct TapDelay
-{
-    TapDelay (int samples, int number) : length (jmax (1, samples)), id (number), left ((size_t) length, 0.0f), right ((size_t) length, 0.0f) {}
-    const int length;              // how late it gives what it is given, in samples
-    const int id;                  // which line it is, from 1: no two the app makes have the same (the audio thread tells a new line by it, never by its address)
-    std::vector<float> left, right;
-    int at = 0;                    // the audio thread's own: where the next sample goes
-    int owed = 0;                  // ...and how many samples of sound it still holds (it is run on until they are out)
 };
 
 struct TrackPlan
@@ -288,24 +257,11 @@ struct TrackPlan
     */
     int inL = -1, inR = -1;
     bool monitor = false;
-
-    /** A part of a backing song (docs/stem-split-plan.md, step E1): -1, or which of StudioMix::parts it is (drums,
-        bass, guitar, keys, vocals, other: Project::partNames' order). In the Main mix and an export such a track is
-        any audio track: its effects, level, pan, sends, bus and the Song master. For the players' mixes it is taken
-        after its own effects, level and pan into its part's pair of the node's outputs, so that each player can have
-        that part or leave it out (StudioMix::tap). `tapHeard`: the bus it plays into and the Song master are not
-        muted or soloed away (their levels and effects do not reach a player's mix while the song has parts; their
-        mutes do). `tapDelay`: what holds it back by its bus's and the master's delay, or none. All three are the
-        message thread's (Studio::Impl::rebuild); the last two are set on every audio track of a song with parts. */
-    int part = -1;
-    bool tapHeard = true;
-    std::shared_ptr<TapDelay> tapDelay;
     std::shared_ptr<TrackState> state;
 };
 
 struct Snapshot
 {
-    bool hasParts = false;         // some track has a part: the players' mixes are given the tracks one by one (StudioMix::tap)
     std::vector<TrackPlan> tracks;
     std::vector<std::shared_ptr<Source>> sources;
     bool loopOn = false;
@@ -604,14 +560,9 @@ private:
 };
 
 //==============================================================================
-/** Plays the audio tracks, wet and dry alike. Sixteen outputs (docs/architecture.md sections 2 and 3):
-      0-1    the whole song, for the Main mix (and so for an export): every track through its effects, level, pan,
-             sends, bus and the Song master, a part of a backing song like any other;
-      2-3    the Song channel of the players' mixes: with no part in the song the same as 0-1; with parts, every
-             track that is not a part, taken after its own effects, level and pan (before any bus and the Song master);
-      4-15   a pair for each of the six parts (drums, bass, guitar, keys, vocals, other): that part's tracks, taken
-             at the same place, for the six part channels of the players' mixes, so that each player can have a
-             part or leave it out (docs/stem-split-plan.md, step E1).
+/** Plays the audio tracks, wet and dry alike, into one pair of outputs (docs/architecture.md sections 2 and 3): the
+    whole song, every track through its effects, level, pan, sends, bus and the Song master. The engine wires that
+    pair to the Main mix (so an export is it too) and to the Studio's slot of the players' mixes, the Song channel.
     (A dry track is the bare input as it was recorded: nothing is put on it but its own effects.)
 
     It is also where a track of no one gets its own input (docs/track-inputs-plan.md): every input of the interface
@@ -621,7 +572,7 @@ private:
     act on the live input as on its clips.
 
     THE NODE'S CHANNELS. The inputs come in AFTER the outputs: input n on channel firstInputChannel + n, so no output
-    shares a channel with a wired input. Channels 0 to 15 are inputs nobody is wired to (Engine::wireStudioInputs is
+    shares a channel with a wired input. Channels 0 and 1 are inputs nobody is wired to (Engine::wireStudioInputs is
     the only place that wires into this node, and never below firstInputChannel): the graph clears each of them
     before every block (JUCE's ClearChannelOp for an unconnected input below the node's outputs), and they are this
     node's to write. Channels from firstInputChannel on are the graph's own buffers, shared with whoever else reads
@@ -636,26 +587,8 @@ public:
 
     //==========================================================================
     // OUTPUTS
-    static constexpr int parts = 6;                // drums, bass, guitar, keys, vocals, other: Project::partNames' order
-    static constexpr int mainPair = 0;             // the whole song: the Main mix
-    static constexpr int songPair = 2;             // the Song channel of the players' mixes
-    static constexpr int firstPartChannel = 4;     // then a pair for each part: the part channels of the players' mixes
-    static constexpr int outputChannels = firstPartChannel + parts * 2;
-
-    /** The part channels' meters: the largest sample of a part's pair since it was last read (its tracks after their
-        own levels, before any player's level or mute). One reader: Engine::updateMeters, on the message thread.
-        Not run while a file is rendered. */
-    /** The taps' hold. A track's way to the players' mixes may be given another TapDelay by the next snapshot; the
-        sound it has there now would be cut. So before that snapshot is handed over the message thread writes the
-        line each track is to have into TrackState::tapAwait and then calls holdTapsNow; the audio thread fades every
-        track whose line is another to nothing (the usual jumpFadeSeconds) and keeps it there, and says so. The
-        numbered handshake of the chain's hold (docs/realtime-rules.md 3.9): the audio thread reads the number first
-        and the tracks' tapAwait second, and stores the number once a block that saw it left none of those tracks
-        heard. Nothing lets go: the snapshot that brings the awaited line does. Message thread: these two. */
-    void holdTapsNow()                 { tapHoldSerial.fetch_add (1); }
-    bool tapsAreQuiet() const          { return tapsQuietSerial.load (std::memory_order_acquire) == tapHoldSerial.load (std::memory_order_acquire); }
-
-    float readPartPeak (int part)                          { return isPositiveAndBelow (part, parts) ? partPeaks[(size_t) part].exchange (0.0f, std::memory_order_relaxed) : 0.0f; }
+    static constexpr int mainPair = 0;             // the whole song: the Main mix, and the Song channel of the players' mixes
+    static constexpr int outputChannels = 2;
 
     //==========================================================================
     // INTERFACE INPUTS
@@ -745,12 +678,10 @@ private:
     bool takeInputs (AudioBuffer<float>&, const Timeline::Block&, int numSamples, bool wanted);
     bool renderTrack (const TrackPlan&, const Timeline::Block&, int numSamples, const float* inL, const float* inR, float gateMove,
                       const float* const* inputs);
-    void tap (const TrackPlan&, bool rendered, int numSamples, float gateMove, float shareNow, bool fromNothing, AudioBuffer<float>&);
     AudioBuffer<float> scratch;   // 0-1: one track; 2-3: one clip
     AudioBuffer<float> busScratch;   // two channels for each bus slot, then two for the master: what plays into them in this block
     AudioBuffer<float> effectScratch;   // what an effect plugin is given: as many channels as it asks for, up to these
     AudioBuffer<float> inputScratch;    // 0: silence; then one for each test input
-    AudioBuffer<float> tapScratch;      // 0-1: a track on its way to the players' mixes, as its TapDelay gives it
     MidiBuffer noMidi;
     static constexpr int mostEffectChannels = 16;
 
@@ -758,7 +689,6 @@ private:
     std::atomic<int> tapsInUse { 0 };              // taps [0, tapsInUse) are looked at
     std::atomic<uint64> meteredInputs { 0 };
     std::atomic<float> inputPeaks[inputChannels] {};   // audio thread: load, compare, store; message thread: exchange
-    std::atomic<float> partPeaks[parts] {};            // the same, for each part's pair of outputs
     std::atomic<int> inputsOpen { 1 };             // 1 or 0: holdInputsNow, letInputsGoNow
     std::atomic<uint32> inputHoldSerial { 1 };     // message thread: the number of the latest hold
     std::atomic<uint32> inputsSilentSerial { 0 };  // audio thread: the hold after whose fade nothing is heard (never the number of a hold not yet taken)
@@ -768,11 +698,6 @@ private:
     bool openNow = true;                           // the hold, as read at the top of this block
     bool anyInputHeard = false;                    // some track's input is still in what is heard
     uint32 chunkNow = 0;                           // counts the chunks made (mix)
-    float tapShare = 0.0f;                         // the Song channel's pair: 0 the whole song as the Main mix has it, 1 the tracks that are no part, one by one; moved by time
-    std::atomic<uint32> tapHoldSerial { 1 };       // message thread: the number of the latest taps' hold
-    std::atomic<uint32> tapsQuietSerial { 0 };     // audio thread: the hold after whose fade no held track is heard
-    bool tapHeldHeard = false;                     // the audio thread's own: a track under the taps' hold still gave sound in this block
-    uint32 fedPairs = 0;                           // the pairs something was tapped into in this chunk: bit 0 the Song channel's, 1..6 the parts'
     float monitorStep = 1.0f / 480.0f;             // one sample's share of monitorSeconds
 
 public:

@@ -110,7 +110,6 @@ struct Studio::Impl final : private ValueTree::Listener,
         halt();
         finishRecording();
         engine.onBandChanging = nullptr;
-        engine.onPartSendChanged = nullptr;
         timeline.describe = nullptr;
         timeline.command = nullptr;
         engine.removeChangeListener (this);

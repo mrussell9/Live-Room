@@ -15,7 +15,7 @@ namespace amp { class Library; }
 enum class InstrumentType { drums, guitar, bass, keys, vocals };
 constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
 constexpr int guitarModels = 4, acousticModel = 3;   // the acoustic is the last guitar model, and plays without an amp
-constexpr int maxSlots = 30;   // the mixer's slots: 23 for instruments and microphones, the song's, and six for the parts of a backing song (Engine::studioSlot, firstPartSlot)
+constexpr int maxSlots = 24;   // the mixer's slots: 23 for instruments and microphones, and the song's (Engine::studioSlot)
 constexpr int maxMixes = 8;    // how many band members can have a personal monitor mix
 static_assert (2 + maxSlots * 2 <= widestGraphNode && 2 + maxMixes * 2 <= widestGraphNode,   // (MasterProcessor: Main and the sends in, Main and the mixes out)
                "the master stage is wider than the graph plays without the heap (docs/realtime-rules.md 3.13)");
@@ -757,43 +757,8 @@ public:
     studio::Studio& studio()             { return *studioPtr; }
     bool choosingDevice = false;         // the Audio Settings window is open: what is picked there is the band's device
     void doneChoosingDevice()            { watchDevice(); choosingDevice = false; }
-    static constexpr int studioSlot = 23;             // the mixer slot that carries the Studio's recorded tracks to the monitor mixes (instruments have 0..22: no saved band moves)
+    static constexpr int studioSlot = maxSlots - 1;   // the mixer slot that carries the Studio's recorded tracks to the monitor mixes (instruments have 0..22)
     static constexpr int studioChannelId = -2;        // its "member id" in a monitor mix's send levels
-
-    /*  THE PARTS OF A BACKING SONG (docs/stem-split-plan.md, step E1; docs/architecture.md section 3). Six more
-        channels of every player's mix, beside the song's: drums, bass, guitar, keys, vocals, other (the order of
-        studio::Project::partNames). Slots firstPartSlot.., fed by StudioMix's part pairs; in a mix's sends their
-        "member ids" are partChannelId (part) = -10 - part. Like the song's channel a part is a finished stereo
-        sound: a level and a mute in each mix, no pan.
-
-        Left alone, a part is AUTOMATIC in a player's mix: muted while one of that player's instruments in use (not on
-        standby) is of the part's kind, at 0 dB otherwise; Vocals and Other are never muted by themselves
-        (partMutedByRule). A player's own change (setSendDb, setSendMuted, setSend with a part's id) is kept WITH THE
-        SONG, not with the player: the Studio hands the open song's over (setSongParts) and writes each change into
-        it (onPartSendChanged), so another song starts automatic again and nothing of this is in the band's file, a
-        scene or a saved player. A part the open song has no track of is given to no mix (songHasPart).
-        sendOf, sendDb, sendMuted and sendGains answer for a part's id with what is in force, stored or automatic.
-        Message thread, all of it; the audio thread sees only the gains (MasterProcessor::setSend).
-    */
-    static constexpr int parts = studio::StudioMix::parts, firstPartSlot = studioSlot + 1;
-    static_assert (firstPartSlot + parts == maxSlots, "the part channels are the mixer's last slots");
-    static constexpr int partChannelId (int part)     { return -10 - part; }
-    static constexpr bool isPartChannel (int id)      { return id <= -10 && id > -10 - parts; }
-    static constexpr int partOfChannel (int id)       { return -10 - id; }
-    static constexpr bool isSongChannel (int id)      { return id == studioChannelId || isPartChannel (id); }   // the song's playback or one of its parts: nobody's instrument, no pan
-
-    struct PartSend { float db = 0.0f; bool muted = false; };
-    using PartSends = std::map<String, std::array<std::optional<PartSend>, parts>>;   // by the listener's uid; no value: automatic
-    void setSongParts (int partsInSong, PartSends stored);   // the Studio: another song stands here (bit n: it has a track of part n)
-    void setSongParts (int partsInSong);                     // the Studio: the open song's tracks changed
-    bool songHasPart (int part) const                 { return isPositiveAndBelow (part, parts) && (songParts & (1 << part)) != 0; }
-    bool partIsAutomatic (const Member& owner, int part) const;
-    bool partMutedByRule (const Member& owner, int part) const;
-    void resetPartSend (Member& owner, int part);     // back to automatic ("Reset")
-    float partLevels[parts] {};                       // the part channels' meters (updateMeters): a part's tracks before any player's level or mute
-    /** A player's own change of a part in their mix, to be kept with the open song: the listener's uid, the part, and
-        what it is now (nullptr: automatic again). Set by the Studio. */
-    std::function<void (const String& listenerUid, int part, const PartSend*)> onPartSendChanged;
 
     AudioProcessorGraph& audioGraph()    { return graph; }
     MasterProcessor& masterStage()       { return *static_cast<MasterProcessor*> (master->getProcessor()); }
@@ -1158,7 +1123,7 @@ public:
 
     /*  In a player's own mix, each channel also has a place (pan, -1..1, the same law as the Main mix) and a mute
         of its own ("mute in this mix"): both change that mix and nobody else's ears. The song's playback
-        (studioChannelId) and its parts (isSongChannel) are finished stereo sounds: they have no pan, and setSendPan refuses them. A mix that plays
+        (studioChannelId) is a finished stereo mix: it has no pan, and setSendPan refuses it. A mix that plays
         from a single output (mixIsMono) keeps its pans but uses the centre. A pan between two people is
         remembered like their level (levels.xml); a mute is not. None of these sends a change message.
     */
@@ -1337,9 +1302,6 @@ private:
     void updateMixer();
     void pushMainGain (Member&);         // hands the member's volume stage its Main mix gain for each side
     void rememberSend (const Member& owner, int channelId);
-    int songParts = 0;                   // which parts the open song has (setSongParts)
-    PartSends partSends;                 // the open song's: what each player changed of its parts in their own mix
-    void setPartSend (Member& owner, int part, PartSend);
     int freeSlot() const;
     void updateStandby();
     void applyMute (Member&);
