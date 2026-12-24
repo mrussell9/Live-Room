@@ -84,13 +84,13 @@ def notes_mid(path):
     for t in (3600, 3840, 4080, 4320): hit(t, 99)
     open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 1, 2, 480) + tempo + mtrk(ev))
 
-def folder(name, chart=None, mid=False, pieces=False):
+def folder(name, chart=None, mid=False, pieces=False, seconds=8):
     f = lr.WORK + '/charts/' + name
     shutil.rmtree(f, ignore_errors=True); os.makedirs(f)
     open(f + '/song.ini', 'w').write('[song]\r\nname = %s\r\nartist = Made up\r\npro_drums = True\r\ndelay = 0\r\n' % name)
     if mid: notes_mid(f + '/notes.mid')
     else: open(f + '/notes.chart', 'w', encoding='utf-8', newline='').write(CHART)
-    media.make(f + '/song.wav', 'song', 44100, 2, 44100 * 8, 'pcm24', seed=len(name))
+    media.make(f + '/song.wav', 'song', 44100, 2, 44100 * seconds, 'pcm24', seed=len(name))
     if pieces:
         for p in ('drums', 'guitar'): media.make(f + '/%s.wav' % p, 'song', 44100, 2, 44100, 'pcm24', seed=2)
     return f
@@ -143,6 +143,19 @@ try:
             print('   undone: %s' % steps)
             check('...undo takes the chart away again, as its own step "Import drum chart"', steps[-1] == 'Import drum chart' and  not any(t['clips'] for t in st['tracks'] if t.get('kind') == 'midi'),
                   [(t['name'], t['clips']) for t in st['tracks'] if t.get('kind') == 'midi'])
+
+    # 4. played at once: the drum chart is there before the song, and playing it must not hold the song back (owner,
+    #    2026-12-23: "it only seems to import the MIDI"; the helper paused reading the song while the song played)
+    f = folder('Played', seconds=240)
+    lr.studio('importCloneHero', folder=f, member=drummer, wait=0.05)
+    lr.studio('locate', pos=0, wait=0.05); lr.studio('play', wait=0.2)
+    st = wait_for(lambda st: any(t.get('kind') == 'audio' and t['clips'] and not t.get('part') for t in st['tracks']), seconds=30)
+    playing = state().get('playing')
+    lr.studio('stop', wait=0.3)
+    check('4. played as soon as the chart is in: the song itself arrives while it plays',
+          playing and any(t.get('kind') == 'audio' and t['clips'] and not t.get('part') for t in st['tracks']),
+          (playing, [(t['name'], t.get('kind'), len(t['clips'])) for t in st['tracks']]))
+    wait_for(lambda st: not st['jobs']['jobs'], seconds=120)
 
     songs = state()['project']
     lr.studio('importCloneHero', folder=folder('Pieces', pieces=True), member=drummer, wait=0.5)

@@ -1257,7 +1257,10 @@ void MediaJobs::govern (Job& job)
     if (host.songPlaying() || host.exportRunning())
         lastBusy = t;
 
-    const auto wantPause = heard.heard || t - lastBusy < quietSeconds;
+    // (reading the song in is never paused: it is short, and the song is not in the Studio until it is done. A Clone Hero
+    //  song's drum chart is there at once, and playing it held its song back for as long as it played: owner, 2026-12-23)
+    const auto reading = job.import && ! job.importLaid && ! job.importFacts.isObject();
+    const auto wantPause = ! reading && (heard.heard || t - lastBusy < quietSeconds);
 
     if (wantPause != job.pauseAsked)
     {
