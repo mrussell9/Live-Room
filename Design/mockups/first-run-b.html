@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Live Room: first-run guide, Revision B: captions at the controls (Design/11-first-run.md)</title>
+<link rel="stylesheet" href="tokens-tabs.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050505;font:400 var(--pt-fs-body)/1.3 var(--pt-font);color:var(--pt-text-2);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+svg{display:block}
+.ic{fill:none;stroke:currentColor;stroke-width:var(--pt-icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+/* review bar and captions: not part of the design */
+#review{position:sticky;top:0;z-index:50;font:12px -apple-system,sans-serif;color:#aaa;padding:8px 14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:#101010;border-bottom:1px solid #222}
+#review a{color:#ddd;text-decoration:none;border:1px solid #333;border-radius:4px;padding:2px 7px} #review a:hover{background:#222}
+.cap-out{width:1440px;margin:34px auto 8px;font:13px -apple-system,sans-serif;color:#9a9a9a}
+.cap-out b{color:#e6e6e6;font-weight:600;margin-right:8px}
+
+/* the window */
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--pt-bg-2);color:var(--pt-text-2);box-shadow:0 0 0 1px #000}
+.win.small{width:1240px;height:660px}
+.lbl{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1)}
+.capt{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3)}
+.btn{height:var(--pt-ctl-h);display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:1.5px solid var(--pt-line-2);border-radius:var(--pt-r-ctl);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.btn.main{background:var(--pt-text-1);color:var(--pt-bg-1);border-color:var(--pt-text-1)}
+.btn.main:hover{background:#fff}
+.btn:hover{background:var(--pt-bg-4)}
+.tbtn{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-2);padding:6px 4px;white-space:nowrap}
+.tbtn:hover{color:var(--pt-text-1)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dot.ok{background:var(--pt-ok);box-shadow:0 0 6px rgba(63,210,107,.6)}
+.dot.warn{background:var(--pt-warn)}
+.dot.rec{background:var(--pt-rec);box-shadow:0 0 8px rgba(255,59,48,.7)}
+.warnc{color:var(--pt-warn)} .okc{color:var(--pt-ok)}
+.kc{display:inline-block;min-width:20px;padding:0 5px;height:18px;line-height:17px;text-align:center;border:1px solid var(--pt-line-2);border-radius:4px;font-size:11px;font-weight:600;color:var(--pt-text-1);background:var(--pt-bg-4);margin:0 2px}
+
+/* THE RING: drawn by the Stage round the control the step names */
+.ringed{position:relative}
+.ringed:after{content:"";position:absolute;inset:-6px;border:2px solid #fff;border-radius:calc(var(--rr,6px) + 4px);box-shadow:0 0 12px 3px rgba(255,255,255,.25);pointer-events:none;animation:ring .8s ease-in-out 2;z-index:5}
+@keyframes ring{50%{opacity:.4}}
+
+/* top bar */
+.top{height:var(--pt-top-h);flex:none;display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--pt-bg-2);border-bottom:1px solid var(--pt-line)}
+.mark{font-size:13px;font-weight:700;letter-spacing:.28em;color:var(--pt-text-1)}
+.pill{display:flex;gap:2px}
+.pill span{padding:6px 14px;border-radius:6px;font-size:14px;font-weight:500;color:var(--pt-text-3)}
+.pill span.on{background:var(--pt-bg-4);color:var(--pt-text-1)}
+.scene{display:flex;flex-direction:column;gap:2px;margin-left:30px}
+.scene .f{display:flex;align-items:center;height:28px;width:300px;background:var(--pt-bg-4);border-radius:6px;color:var(--pt-text-3);padding:0 12px;gap:10px;font-size:13px}
+.top .sp{flex:1}
+.top>*{white-space:nowrap;flex:none}.small .top .scene .f{width:160px}.small .top .ttext{display:none}.small .top{gap:12px}.top>.sp{flex:1 1 0}.top .scene .f{width:240px}
+.ttext{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-off)}
+.playb{height:32px;display:flex;align-items:center;gap:8px;padding:0 16px;border:1.5px solid var(--pt-line-2);border-radius:6px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1)}
+.playb.on{border-color:var(--pt-ok);color:var(--pt-ok)}
+.song{display:flex;align-items:center;gap:8px;font-size:13px}
+.song .f{width:150px;height:28px;background:var(--pt-bg-0);border-radius:4px;display:flex;align-items:center;padding:0 8px;color:var(--pt-text-1)}
+.recb{height:32px;display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:6px;background:var(--pt-bg-4);font-size:13px;font-weight:500;color:var(--pt-text-1)}
+.recb .dot{width:10px;height:10px;background:var(--pt-rec)}
+.recb.off{color:var(--pt-text-off)} .recb.off .dot{background:var(--pt-rec-dim,#5e211d)}
+.recb.on{background:var(--pt-rec);color:#fff}.recb.on .dot{background:#fff;border-radius:2px}
+.clock{font:500 15px var(--pt-mono);color:var(--pt-rec);background:var(--pt-bg-0);border-radius:6px;padding:6px 10px}
+
+/* tab row */
+.tabs{height:var(--pt-tabs-h);flex:none;display:flex;align-items:flex-end;gap:6px;padding:0 12px;background:var(--pt-bg-1)}
+.tab{height:52px;width:200px;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--pt-bg-4);border-radius:8px 8px 0 0;position:relative;--rr:8px}
+.tab.on{background:var(--pt-bg-2);height:56px}
+.tab.on:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--id,var(--pt-text-1))}
+.tab .ti{width:30px;height:30px;border-radius:50%;background:var(--pt-bg-1);display:grid;place-items:center;color:var(--id,var(--pt-text-2))}
+.tab .nm{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-1);line-height:1.2}
+.tab .sub{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3)}
+.tab .sub.w{color:var(--pt-warn)}
+.tabs .sp{flex:1}
+.addt{height:48px;margin-bottom:4px;display:flex;align-items:center;gap:10px;padding:0 18px;border:1.5px dashed var(--pt-line-2);border-radius:8px;font-size:13px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1);--rr:8px}
+
+/* content */
+.content{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.empty h2{margin:0;font-size:22px;font-weight:500;letter-spacing:.18em;color:var(--pt-text-1)}
+.empty p{margin:0;color:var(--pt-text-2);font-size:14px}
+.bigadd{margin-top:14px;width:200px;height:44px;border-radius:6px;background:var(--pt-text-1);color:var(--pt-bg-1);font-size:13px;font-weight:600;letter-spacing:.06em;display:grid;place-items:center;--rr:6px}
+.ptitle{padding:20px 24px 0;font-size:20px;font-weight:500;letter-spacing:.06em;color:var(--pt-text-1);text-transform:uppercase}
+.prow{height:64px;flex:none;display:flex;align-items:center;gap:14px;padding:0 24px}
+.prow .pn{font-size:20px;font-weight:500;letter-spacing:.06em;color:var(--pt-text-1)}
+.chip{height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;border:2px solid var(--pt-text-1);border-radius:6px;color:var(--pt-text-1);font-size:14px}
+.chip .lv{font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--pt-ok);display:flex;gap:5px;align-items:center}
+.prow .adv{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--pt-text-3)}
+.stage{flex:1;min-height:0;display:flex;gap:0;padding:0 16px 14px 24px}
+.chain{width:236px;flex:none;display:flex;flex-direction:column;gap:0;padding-right:12px}
+.blk{background:var(--pt-bg-3);border-radius:8px;padding:12px 14px;--rr:8px}
+.blk.sel{background:var(--pt-bg-3);border-left:3px solid var(--pt-text-1);border-radius:0 8px 8px 0}
+.blk .bl{font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--pt-text-3);display:flex;gap:6px;align-items:center}
+.blk .bv{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--pt-text-1);font-size:24px;font-weight:600}
+.blk .bv small{font-size:11px;color:var(--pt-text-3);font-weight:500}
+.blk .bs{font-size:13px;color:var(--pt-text-2);margin-top:2px}
+.arrow{height:22px;margin-left:110px;border-left:1.5px solid var(--pt-line-2)}
+.thin{height:5px;margin-top:10px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.thin i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.node{width:44px;height:44px;border-radius:50%;background:var(--pt-bg-3);margin-left:88px;display:grid;place-items:center;color:var(--pt-text-1)}
+.wnd{flex:1;min-width:0;background:var(--pt-bg-3);border-radius:8px;padding:24px 30px;display:flex;flex-direction:column;align-items:center;gap:22px}
+.sockets{display:flex;gap:4px;background:var(--pt-bg-1);border-radius:8px;padding:14px 16px;--rr:8px}
+.sock{width:78px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.sock .n{font-size:12px;color:var(--pt-text-3);font-weight:600}
+.sock .j{width:34px;height:34px;border-radius:50%;border:2px solid var(--pt-text-3);display:grid;place-items:center;position:relative}
+.sock .j:after{content:"";width:10px;height:10px;border-radius:50%;border:1.5px solid var(--pt-text-3)}
+.sock .lt{width:22px;height:4px;border-radius:2px;background:var(--pt-bg-5)}
+.sock .lt.on{background:var(--pt-ok);box-shadow:0 0 8px rgba(63,210,107,.7)}
+.sock .who{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-3);text-transform:uppercase;height:22px;display:grid;place-items:center;padding:0 6px;border-radius:4px;border:1px dashed var(--pt-line-2);width:70px}
+.sock .who.t{border:1px solid var(--pt-line-2);color:var(--pt-text-1)}
+.sock.hot .j{border-color:var(--pt-text-1)} .sock.hot .j:after{border-color:var(--pt-text-1)}
+.sock.pair{width:120px}
+.sock.pair .js{display:flex;gap:10px}
+.bigmeter{width:100%;max-width:820px}
+.bigmeter .aim{margin-left:62%;width:30%;border:1.5px solid var(--pt-text-2);border-bottom:0;height:12px;text-align:center;font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--pt-text-1);line-height:0}
+.bigmeter .aim span{background:var(--pt-bg-3);padding:0 6px;position:relative;top:-1px}
+.bigmeter .bar{height:30px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.bigmeter .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.bigmeter .sc{display:flex;justify-content:space-between;font-size:11px;color:var(--pt-text-3);margin-top:6px}
+.oneline{font-size:13px;color:var(--pt-text-3)}
+
+/* band cards */
+.cards{flex:1;display:flex;gap:12px;padding:16px 24px}
+.card{flex:1;background:var(--pt-bg-3);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--id)}
+.card .h{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1);text-transform:uppercase}
+.card .h span{color:var(--id)}
+.card .row{display:flex;align-items:center;gap:8px;background:var(--pt-bg-2);border-radius:6px;padding:8px 10px;font-size:13px;color:var(--pt-text-1)}
+.card .row .m{flex:1;height:5px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.card .row .m i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.card .mute{height:36px;border:1.5px solid var(--pt-line-2);border-radius:6px;display:grid;place-items:center;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1)}
+.card .out{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pt-text-3);font-weight:600;letter-spacing:.06em}
+.card .fad{flex:1;display:flex;gap:10px;align-items:stretch;min-height:120px}
+.card .fad .slot{width:8px;background:var(--pt-fader-slot);border-radius:4px;position:relative;margin-left:20px}
+.card .fad .slot:after{content:"";position:absolute;left:-11px;width:30px;height:14px;top:35%;background:var(--pt-fader-cap);border-radius:3px;box-shadow:0 0 6px rgba(255,255,255,.25)}
+.card .fad .mm{width:5px;background:var(--pt-meter-well);border-radius:2px;position:relative;overflow:hidden}
+.card .fad .mm i{position:absolute;left:0;right:0;bottom:0;background:var(--pt-meter)}
+.card.rec .h:after{content:"";width:8px;height:8px;border-radius:50%;background:var(--pt-rec);margin-left:auto;box-shadow:0 0 8px rgba(255,59,48,.7)}
+
+/* ====== THE SETUP STRIP ====== */
+.fr{flex:none;height:76px;background:var(--pt-bg-3);border-top:1px solid var(--pt-line);display:flex;flex-direction:column;position:relative}
+.fr.slide.go{animation:slide .25s ease-out}@keyframes slide{from{transform:translateY(100%)}}
+.ptr{margin-top:6px;font-size:13px;color:var(--pt-text-3);display:flex;align-items:center;gap:6px}
+.fr.block{box-shadow:inset 3px 0 0 var(--pt-warn)}
+.fr .rail{height:22px;flex:none;display:flex;align-items:center;gap:0;padding:0 16px;border-bottom:1px solid var(--pt-line);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--pt-text-3)}
+.fr .rail .hd{color:var(--pt-text-2);margin-right:14px;letter-spacing:.1em}
+.fr .rail .st{display:flex;align-items:center;gap:6px;height:22px;padding:0 10px;position:relative;cursor:pointer}
+.fr .rail .st:hover{color:var(--pt-text-1)}
+.fr .rail .st .mk{width:12px;text-align:center;font-size:12px}
+.fr .rail .st.done{color:var(--pt-text-2)} .fr .rail .st.done .mk{color:var(--pt-ok)}
+.fr .rail .st.cur{color:var(--pt-text-1);background:var(--pt-bg-2)}
+.fr .rail .st.blk .mk{color:var(--pt-warn)} .fr .rail .st.blk{color:var(--pt-warn)}
+.fr .rail .st.na{color:var(--pt-text-off)}
+.fr .rail .st.rec .mk{color:var(--pt-rec)}
+.fr .rail .st.pl:after{content:"";position:absolute;left:28px;right:10px;bottom:2px;height:2px;background:var(--id)}
+.fr .rail .sep{color:var(--pt-text-off);padding:0 2px}
+.fr .rail .opt{color:var(--pt-text-off);text-transform:none;letter-spacing:0;font-weight:500;margin-left:4px}
+.fr .body{flex:1;display:flex;align-items:center;gap:22px;padding:0 12px 0 20px;min-width:0}
+.fr .txt{min-width:0;flex:1}
+.fr .t{font-size:14px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.fr .l{font-size:13px;line-height:17px;color:var(--pt-text-2);margin-top:1px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fr .rd{flex:none;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--pt-text-1)}
+.fr .btns{flex:none;display:flex;align-items:center;gap:10px}
+.fr .btns .gap{width:8px}
+.fr .col{width:26px;height:26px;display:grid;place-items:center;color:var(--pt-text-3);border-radius:4px;flex:none}
+.fr .col:hover{background:var(--pt-bg-4);color:var(--pt-text-1)}
+.mini{width:200px;height:6px;background:var(--pt-meter-well);border-radius:3px;position:relative}
+.mini .aimb{position:absolute;left:62%;width:30%;top:-3px;bottom:-3px;background:var(--pt-aim);border-radius:2px}
+.mini i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter);border-radius:3px}
+.clipl{width:14px;height:14px;border-radius:50%;background:#3a1512;flex:none}
+.lights{display:flex;align-items:center;gap:8px}
+.lights .lt{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3);padding:5px 10px;border-radius:5px;background:var(--pt-bg-2)}
+.lights .lt.on{color:var(--pt-ok)}
+.lights .lt .lm{width:34px;height:5px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.lights .lt.on .lm i{position:absolute;left:0;top:0;bottom:0;width:70%;background:var(--pt-ok)}
+.lights .ar{color:var(--pt-text-off)}
+/* compact (below 760 tall) */
+.fr.compact{height:56px}
+.fr.compact .body{padding-left:14px;gap:16px}
+.fr .cnt{flex:none;display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--pt-text-2)}
+.fr .cnt .ds{display:flex;gap:4px}
+.fr .cnt .ds i{width:6px;height:6px;border-radius:50%;background:var(--pt-bg-5)}
+.fr .cnt .ds i.d{background:var(--pt-ok)} .fr .cnt .ds i.c{background:var(--pt-text-1)}
+/* collapsed line */
+.fr.fold{height:26px;flex-direction:row;align-items:center;padding:0 12px 0 16px;gap:12px;font-size:12px;color:var(--pt-text-2)}
+.fr.fold b{font-weight:600;letter-spacing:.1em;font-size:11px;color:var(--pt-text-2)}
+/* expanded "Not yet" */
+.fr.tall{height:150px}
+.fr .why{padding:0 20px 12px 20px;display:grid;grid-template-columns:1fr 1fr;gap:4px 40px;font-size:13px}
+.fr .why div{display:flex;align-items:center;gap:8px;height:24px;color:var(--pt-text-2)}
+.fr .why div b{font-weight:500;color:var(--pt-text-1)}
+.fr .why a{color:var(--pt-text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--pt-text-3);margin-left:auto}
+
+/* footer */
+.foot{height:var(--pt-foot-h);flex:none;background:var(--pt-bg-0);display:flex;align-items:center;gap:14px;padding:0 14px;font-size:12px;color:var(--pt-text-3)}
+.foot .k{font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-2);display:flex;align-items:center;gap:6px}
+.foot .vs{width:1px;height:14px;background:var(--pt-line-2)}
+.foot .help{flex:1;color:var(--pt-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot .aud{display:flex;align-items:center;gap:7px;color:var(--pt-text-2);padding:3px 6px;border-radius:4px;--rr:4px}
+.foot .aud.w{color:var(--pt-warn)}
+
+/* ====== REVISION B: the guide rail (what is left of the strip) ====== */
+.gr{flex:none;height:30px;background:var(--pt-bg-3);border-top:1px solid var(--pt-line);display:flex;align-items:center;padding:0 10px 0 16px;gap:0;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--pt-text-3);position:relative}
+.gr.slide.go{animation:slide .25s ease-out}
+.gr .hd{color:var(--pt-text-2);margin-right:10px;letter-spacing:.1em;white-space:nowrap}
+.gr>*{white-space:nowrap;flex:none}.gr>.sp{flex:1}
+.gr .st{display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;position:relative;white-space:nowrap}
+.gr .st .mk{width:12px;text-align:center;font-size:12px}
+.gr .st.done{color:var(--pt-text-2)} .gr .st.done .mk{color:var(--pt-ok)}
+.gr .st.cur{color:var(--pt-text-1);background:var(--pt-bg-2)}
+.gr .st.lit{background:#ececec;color:#161616}.gr .st.lit .mk{color:#161616}.gr .st.lit .pt{color:#444}
+.bigadd.outl{background:none;color:var(--pt-text-1);border:1.5px solid var(--pt-line-2)}
+.cap.moving{transition:left .3s ease-in-out,top .3s ease-in-out}
+.gr .st.cur .pt{color:var(--pt-text-2);font-weight:500;text-transform:none;letter-spacing:0;font-size:12px}
+.gr .st.blk,.gr .st.blk .mk{color:var(--pt-warn)}
+.gr .st.na{color:var(--pt-text-off)}
+.gr .st.rec .mk{color:var(--pt-rec)}
+.gr .st.pl:after{content:"";position:absolute;left:28px;right:9px;bottom:3px;height:2px;background:var(--id)}
+.gr .opt{color:var(--pt-text-off);text-transform:none;letter-spacing:0;font-weight:500;margin-left:4px}
+.gr .sp{flex:1}
+.gr .tb{padding:0 8px;color:var(--pt-text-2)} .gr .tb.w{color:var(--pt-text-1)}
+.gr.block{box-shadow:inset 3px 0 0 var(--pt-warn)}
+.gr .ask{color:var(--pt-text-1);text-transform:none;letter-spacing:0;font-size:13px;font-weight:500;margin-right:12px}
+.gr .rb{height:22px;display:inline-flex;align-items:center;padding:0 10px;border:1.5px solid var(--pt-line-2);border-radius:4px;color:var(--pt-text-1);margin-left:6px}
+.gr .rb.main{background:var(--pt-text-1);color:var(--pt-bg-1);border-color:var(--pt-text-1)}
+
+/* ====== THE CAPTION ====== */
+.cap{position:absolute;z-index:20;width:320px;background:#ececec;color:#161616;border-radius:6px;padding:11px 14px 12px;box-shadow:0 10px 28px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5);font-size:13px;line-height:18px;visibility:hidden}
+.cap.placed{visibility:visible;animation:capin .18s ease-out}
+@keyframes capin{from{opacity:0}}
+.cap.block{box-shadow:inset 4px 0 0 var(--pt-warn),0 10px 28px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5);padding-left:18px}
+.cap .k{font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#6b6b6b;margin-bottom:3px;padding-right:18px}
+.cap .t{font-size:14px;font-weight:600;color:#111;line-height:19px;padding-right:18px}
+.cap .l{margin-top:3px;color:#2b2b2b}
+.cap .n{margin-top:6px;color:#5c5c5c;font-size:12px;line-height:16px}
+.cap .x{position:absolute;right:8px;top:7px;width:18px;height:18px;display:grid;place-items:center;color:#777;font-size:14px;border-radius:3px}
+.cap .x:hover{background:#d6d6d6;color:#111}
+.cap .bs{display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap}
+.cap .cb{height:26px;display:inline-flex;align-items:center;padding:0 11px;border:1.5px solid #2a2a2a;border-radius:4px;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#161616;white-space:nowrap}
+.cap .cb.main{background:#161616;color:#f2f2f2;border-color:#161616}
+.cap .sm{font-size:12px;font-weight:600;color:#161616;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#888;margin-left:auto}
+.cap .kc{background:#fff;border-color:#9a9a9a;color:#111}
+.cap .ok{color:#178a3a;font-weight:600}
+.cap .arw{position:absolute;width:14px;height:14px;background:#ececec;transform:rotate(45deg)}
+.cap .lights2{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.cap .lights2 span{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#777}
+.cap .lights2 span i{width:9px;height:9px;border-radius:50%;background:#c4c4c4;flex:none}
+.cap .lights2 span.on{color:#111} .cap .lights2 span.on i{background:#2fb35a;box-shadow:0 0 6px rgba(47,179,90,.7)}
+.cap .lights2 span.off i{background:#c4c4c4}
+.cap .why{margin-top:8px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;line-height:16px}
+.cap .why div{display:flex;gap:8px;align-items:baseline}
+.cap .why .d{width:7px;height:7px;border-radius:50%;flex:none;transform:translateY(-1px)}
+.cap .why .d.w{background:var(--pt-warn)} .cap .why .d.g{background:#aaa}
+.cap .why a{margin-left:auto;font-weight:600;color:#111;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#888;white-space:nowrap}
+.cap .hop{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#777}
+.cap .hop b{color:#111;font-weight:700} .cap .hop i{font-style:normal;color:#aaa}
+
+/* the review's own notes: not the design */
+.keepnote{outline:1px dashed rgba(98,200,232,.0)}
+body.showkeep .keep{outline:1px dashed #62c8e8;outline-offset:2px}
+/* things this mockup adds to the Stage drawing (all exist in the app) */
+.addsheet{flex:1;padding:22px 24px;display:flex;flex-direction:column;gap:14px}
+.tiles{display:grid;grid-template-columns:repeat(3,230px);gap:10px}
+.tile{height:64px;background:var(--pt-bg-3);border-radius:8px;display:flex;align-items:center;gap:12px;padding:0 16px;color:var(--pt-text-1);font-size:14px;font-weight:500}
+.tile svg{color:var(--pt-text-2)}
+.plugview{flex:1;min-width:0;border-radius:8px;background:repeating-linear-gradient(135deg,#2c2620 0 14px,#2a241e 14px 28px);display:grid;place-items:center;color:#a8957d;font-size:13px;letter-spacing:.04em;position:relative}
+.plugview b{display:block;color:#d9c3a0;font-size:15px;letter-spacing:.12em;margin-bottom:6px}
+.frontp{display:flex;gap:26px;align-items:center;background:var(--pt-bg-1);border-radius:8px;padding:12px 22px}
+.frontp .g{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--pt-text-2)}
+.frontp .knob{width:30px;height:30px;border-radius:50%;background:var(--pt-knob-face,#3a3a3a);border:2px solid #555;position:relative}
+.frontp .knob:after{content:"";position:absolute;left:13px;top:2px;width:2px;height:9px;background:#ddd;transform:rotate(30deg);transform-origin:1px 11px}
+.frontp .clip{width:14px;height:14px;border-radius:50%;background:#3a1512}
+.frontp .clip.on{background:var(--pt-rec);box-shadow:0 0 8px rgba(255,59,48,.8)}
+.frontp .inst{height:20px;padding:0 8px;border:1.5px solid #666;border-radius:3px;display:grid;place-items:center}
+.fixsign{height:26px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:5px;color:var(--pt-warn);border:1.5px solid var(--pt-warn);font-size:12px;font-weight:600;--rr:5px}
+.dlg{position:absolute;z-index:15;left:50%;top:120px;transform:translateX(-50%);width:560px;background:#262626;border-radius:10px;box-shadow:0 24px 60px rgba(0,0,0,.7),0 0 0 1px #000;overflow:visible}
+.dlg .tbar{height:28px;display:flex;align-items:center;gap:7px;padding:0 10px;border-bottom:1px solid #111;font-size:12px;color:#bbb;justify-content:center;position:relative}
+.dlg .tbar i{position:absolute;left:10px;top:9px;display:flex;gap:7px}
+.dlg .tbar i b{width:11px;height:11px;border-radius:50%;background:#555;display:block}
+.dlg .bd{padding:18px 22px 20px;display:flex;flex-direction:column;gap:6px}
+.dlg .row{height:34px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:5px;font-size:13px;color:var(--pt-text-1);background:var(--pt-bg-2)}
+.dlg .row small{margin-left:auto;color:var(--pt-text-3);font-size:12px}
+.dlg .row.sel{background:#2f3b40}
+.qrpop{position:absolute;z-index:15;bottom:66px;left:300px;width:300px;background:var(--pt-bg-3);border-radius:8px;box-shadow:0 18px 40px rgba(0,0,0,.6),0 0 0 1px #000;padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:13px;color:var(--pt-text-2)}
+.qr{width:150px;height:150px;background:
+ linear-gradient(90deg,#fff 50%,transparent 0) 0 0/20px 20px,
+ linear-gradient(#111 50%,#fff 0) 0 0/20px 20px;--rr:4px}
+</style></head><body>
+
+<div id="review"><b style="color:#ddd">First-run guide, Revision B: captions at the controls</b> · Design/11-first-run.md (Revision B) · states:
+ <a href="#c1">1 First launch</a><a href="#c2">2 Add sheet</a><a href="#c3">3 Anyone else?</a><a href="#c4">4 Trail: Mike's tab</a><a href="#c5">5 Trail: INPUT</a><a href="#c6">6 The socket</a><a href="#c7">7 Too loud</a><a href="#c8">8 Headphones 1240x660</a><a href="#c9">9 Hear yourself over a plugin</a><a href="#c10">10 Not yet</a><a href="#c11">11 Record</a><a href="#c12">12 Recording</a><a href="#c13">13 Played back</a><a href="#c13b">13b In the Studio</a><a href="#c14">14 Phone app</a><a href="#c15">15 QR code</a><a href="#c16">16 No interface</a><a href="#c17">17 Audio settings</a><a href="#c18">18 Refused</a><a href="#c19">19 Finished</a><a href="#c20">20 Skip</a><a href="#c21">21 Hidden for now</a>
+ <label style="margin-left:auto;color:#888"><input type="checkbox" onchange="document.body.classList.toggle('showkeep',this.checked)"> show keep-clear areas</label>
+ <a href="#" onclick="placeAll(true);return false">replay captions</a>
+ <a href="first-run.html">Revision A (built)</a></div>
+
+<div id="out"></div>
+<script>
+const I = {
+ grid:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
+ spk:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="7.5" r="1"/></svg>',
+ gtr:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><circle cx="8" cy="16" r="4"/><path d="M10.5 13.5 19 5M17 4l3 3M7 16l2 0"/></svg>',
+ bass:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><circle cx="7.5" cy="16.5" r="3.5"/><path d="M10 14 20 4M18.5 3l2.5 2.5"/></svg>',
+ drm:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><path d="M5 9v7c0 2 3 4 7 4s7-2 7-4V9"/><ellipse cx="12" cy="9" rx="7" ry="3"/><path d="M8 3l3 5M16 3l-3 5"/></svg>',
+ sock:'<svg width="22" height="22" viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg>',
+ amp:'<svg width="26" height="26" viewBox="0 0 24 24" class="ic"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M6 7.5h.01M8.5 7.5h.01M11 7.5h.01M6 13h12M6 16h12"/></svg>',
+ hp:'<svg width="22" height="22" viewBox="0 0 24 24" class="ic"><path d="M4 16v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="15" width="4" height="6" rx="1.5"/><rect x="17" y="15" width="4" height="6" rx="1.5"/></svg>',
+ vol:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+ phone:'<svg width="12" height="14" viewBox="0 0 24 24" class="ic"><rect x="6" y="2" width="12" height="20" rx="2"/></svg>',
+ met:'<svg width="12" height="14" viewBox="0 0 24 24" class="ic"><path d="M8 21h8L13 3h-2zM12 14l5-7"/></svg>',
+ plus:'<svg width="14" height="14" viewBox="0 0 24 24" class="ic"><path d="M12 5v14M5 12h14"/></svg>',
+ down:'<svg width="14" height="14" viewBox="0 0 24 24" class="ic"><path d="M6 9l6 6 6-6"/></svg>',
+ up:'<svg width="12" height="12" viewBox="0 0 24 24" class="ic"><path d="M6 15l6-6 6 6"/></svg>',
+ play:'<svg width="12" height="12" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" fill="currentColor"/></svg>',
+ stop:'<svg width="11" height="11" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor"/></svg>',
+};
+const P = {mike:{n:'Mike',id:'var(--pt-id-guitar)',ic:I.gtr,inst:'Electric'}, sam:{n:'Sam',id:'var(--pt-id-bass)',ic:I.bass,inst:'Bass'}, mason:{n:'Mason',id:'var(--pt-id-drums)',ic:I.drm,inst:'Drums'}};
+P.guit = {...P.mike, n:'Guitarist'};
+const R = (on) => on ? ' ringed' : '';
+
+function topBar(o={}){
+ const rec = o.rec ? `<span class="clock">0:42.1</span><div class="recb on${R(o.ring==='stop')}"><span class="dot"></span>Stop · Take 1</div>`
+  : `<div class="recb${o.players?'':' off'}${R(o.ring==='rec')}"><span class="dot"></span>Record take</div>`;
+ return `<div class="top"><span class="mark">LIVE ROOM</span><div class="pill"><span class="on">Stage</span><span>Studio</span></div>
+ <div class="scene"><span class="capt" style="font-size:10px;letter-spacing:.1em">SCENE</span><div class="f">≡ &nbsp;No scenes yet</div></div>
+ <span class="ttext">Update scene</span><span class="ttext" style="color:var(--pt-text-1)">${o.players?'Save as new scene':''}</span>
+ <span class="sp"></span>
+ <div class="playb${o.playing?' on':''}${R(o.ring==='play')}">${o.playing?I.stop+' STOP':I.play+' PLAY'}</div>
+ <div class="song">Song <span class="f">Untitled</span></div>${rec}</div>`;
+}
+function tabs(o={}){
+ const ps = o.players||[];
+ let h = `<div class="tabs"><div class="tab${o.cur==='band'?' on':''}"><span class="ti">${I.grid}</span><div><div class="nm">Band</div><div class="sub">${ps.length} player${ps.length===1?'':'s'}</div></div></div>
+ <div class="tab"><span class="ti">${I.spk}</span><div><div class="nm">Main mix</div><div class="sub">Speakers</div></div></div>`;
+ for (const k of ps){ const p=P[k]; const sub=(o.subs&&o.subs[k])||'';
+  h += `<div class="tab${o.cur===k?' on':''}${R(o.ring==='tab-'+k)}" style="--id:${p.id}"><span class="ti">${p.ic}</span><div><div class="nm">${p.n}</div><div class="sub${sub&&sub.startsWith('!')?' w':''}">${sub.replace('!','')}</div></div></div>`; }
+ h += `<span class="sp"></span><div class="addt${R(o.ring==='addtab')}">${I.plus} ADD PLAYER</div></div>`;
+ return h;
+}
+function foot(o={}){
+ const aud = o.mac ? `<span class="aud w${R(o.ring==='audio')}"><span class="dot warn"></span>MacBook Pro Speakers · 48 kHz · 21.3 ms</span>`
+  : o.nodev ? `<span class="aud w"><span class="dot warn"></span>No sound: device not connected</span>`
+  : `<span class="aud${R(o.ring==='audio')}"><span class="dot ok"></span>UMC1820 · 48 kHz · 5.3 ms</span>`;
+ return `<div class="foot"><span class="k${R(o.ring==='click')}">${I.met} Click <span style="color:var(--pt-text-3)">off</span></span><span class="vs"></span><span class="k">Tap</span><b style="color:var(--pt-text-1)">120.0</b> BPM<span class="vs"></span>4/4 · · · ·<span class="vs"></span><span class="k${R(o.ring==='phones')}">${I.phone} ${o.phones||'No phones connected'}</span><span class="vs"></span><span class="help">${o.help||''}</span>${aud}<span style="color:var(--pt-text-2)">⚙</span></div>`;
+}
+function rail(o){
+ // o.steps: [ [state, word, playerKey?] ]
+ let h = `<div class="rail"><span class="hd">Setting up</span>`;
+ const mk = {done:'✓',cur:'●',todo:'○',blk:'●',na:'–',rec:'●'};
+ o.steps.forEach((s,i)=>{ const [st,w,pk,opt]=s; const id = pk?P[pk].id:'';
+  h += `<span class="st ${st}${pk?' pl':''}" style="${pk?'--id:'+id:''}"><span class="mk">${mk[st.split(' ')[0]]}</span>${w}${opt?'<span class="opt">optional</span>':''}</span>`; });
+ return h + `</div>`;
+}
+function strip(o){
+ if (o.fold) return `<div class="fr fold"><b>SETTING UP</b><span>3 of 8</span><span style="color:var(--pt-text-1)">Mike: plug in the electric</span><span style="flex:1"></span><span class="tbtn" style="display:inline-flex;gap:6px;align-items:center">Show ${I.up}</span></div>`;
+ const btns = (o.btns||[]).map(b => b.startsWith('*') ? `<button class="btn main">${b.slice(1)}</button>` : b.startsWith('~') ? `<button class="tbtn">${b.slice(1)}</button>` : `<button class="btn">${b}</button>`).join('');
+ const nav = o.nonav ? '' : `<button class="tbtn">Back</button><button class="tbtn">Skip setup</button><span class="gap"></span>`;
+ if (o.compact) {
+  return `<div class="fr compact${o.block?' block':''}"><div class="body"><div class="cnt">${o.count}<div class="ds">${o.dots}</div></div><div class="txt"><div class="t">${o.t}</div><div class="l">${o.l}</div></div>${o.rd?`<div class="rd">${o.rd}</div>`:''}<div class="btns">${nav}${btns}</div><button class="col">${I.down}</button></div></div>`;
+ }
+ return `<div class="fr${o.block?' block':''}${o.tall?' tall':''}${o.slide?' slide':''}">${o.rail?rail(o.rail):''}<div class="body" style="${o.tall?'flex:none;height:54px':''}"><div class="txt"><div class="t">${o.t}</div><div class="l">${o.l}</div></div>${o.rd?`<div class="rd">${o.rd}</div>`:''}<div class="btns">${nav}${btns}</div><button class="col" title="Fold the guide">${I.down}</button></div>${o.why||''}</div>`;
+}
+function emptyBand(ring,ptr=true){ return `<div class="content"><div class="ptitle">Band</div><div class="empty"><h2>NO PLAYERS YET</h2><p>Add the first player: say what they play, then plug them in.</p><div class="bigadd${R(ring)}">ADD PLAYER</div>${ptr?'<div class="ptr">The setup guide below takes you through it. <span style="font-size:15px">↓</span></div>':''}</div></div>`; }
+
+function chain(o){
+ const p = P[o.who];
+ const inp = o.midi ? `<div class="blk${o.sel==='in'?' sel':''}${R(o.ring==='in')}"><div class="bl">INPUT</div><div class="bv" style="font-size:16px">MIDI · EFNOTE</div><div class="bs okc">● Notes arriving</div></div>`
+  : `<div class="blk${o.sel==='in'?' sel':''}${R(o.ring==='in')}"><div class="bl">INPUT ${o.inNo?'':'<span class="warnc">● Not chosen</span>'}</div><div class="bv">${I.sock} ${o.inNo||'–'}</div><div class="thin"><i style="width:${o.lvl||0}%"></i></div></div>`;
+ const amp = o.midi ? `<div class="blk${o.sel==='amp'?' sel':''}${R(o.ring==='amp')}"><div class="bl">PLUGIN ${o.noPlug?'<span class="warnc">● None</span>':''}</div><div class="bv" style="font-size:15px">${I.drm}${o.noPlug?'<span class="warnc" style="font-weight:500">No plugin</span>':'Superior Drummer 3'}</div></div>`
+  : `<div class="blk"><div class="bv" style="margin:0;font-size:20px">${I.amp} AMP</div><div class="bs" style="margin-left:36px">Neural Amp Modeler</div></div>`;
+ const out = o.pair ? `${I.sock} ${o.pair}` : `<span class="warnc" style="font-size:14px">Off</span>`;
+ return `<div class="chain">${inp}<div class="arrow"></div>${amp}<div class="arrow"></div><div class="node">${I.vol}</div><div class="arrow"></div>
+ <div class="blk"><div class="bl">SPEAKERS OUTPUT</div><div class="bv">${I.spk} 0.0<small>dB</small> <span style="margin-left:auto;font-size:14px">${I.sock}</span><span style="font-size:15px">1-2</span></div></div>
+ <div style="height:8px"></div>
+ <div class="blk${o.sel==='out'?' sel':''}${R(o.ring==='out')}"><div class="bl" style="color:${p.id}">${p.n.toUpperCase()}'S OUTPUT ${o.pair?'':'<span class="dot warn"></span>'}</div><div class="bv">${I.hp} 0.0<small>dB</small><span style="margin-left:auto;font-size:15px;display:flex;gap:6px;align-items:center">${out}</span></div></div></div>`;
+}
+function inputWindow(o){
+ const s = [['1','Electric',1],['2','',2],['3','',3],['4','',4],['5','',5],['6','',6],['7','',7],['8','',8]];
+ const socks = s.map(([n,w,i]) => { const lit = o.lit===i; const mine = o.chosen===i;
+   return `<div class="sock${lit?' hot':''}${R(o.ringSock===i)}"><span class="n">${n}</span><span class="j"></span><span class="lt${lit?' on':''}"></span><span class="who${mine?' t':''}">${mine?'Electric':'Free'}</span></div>`; }).join('');
+ return `<div class="wnd"><div class="oneline">The interface's inputs. Play: the socket that lights up is where the cable is.</div><div class="sockets${R(o.ringStrip)}">${socks}</div>
+ <div class="bigmeter"><div class="aim"><span>AIM</span></div><div style="height:6px"></div><div class="bar"><i style="width:${o.lvl||0}%"></i></div><div class="sc"><span>-40</span><span>-30</span><span>-20</span><span>-12</span><span>-6</span><span>0</span></div></div></div>`;
+}
+function outputWindow(o){
+ const pairs = [['1-2','Speakers','t'],['3-4',o.mine?'Mike':'Free',o.mine?'t':''],['5-6','Free',''],['7-8','Free',''],['9-10','Free','']];
+ const socks = pairs.map(([n,w,c],i) => `<div class="sock pair${i===1&&o.mine?' hot':''}"><span class="n">${n}</span><span class="js"><span class="j"></span><span class="j"></span></span><span class="who ${c}" style="width:100px">${w}</span></div>`).join('');
+ return `<div class="wnd"><div class="oneline">Where Mike's headphones plug in. Click the pair.</div><div class="sockets${R(o.ringStrip)}">${socks}<div class="sock pair"><span class="n">&nbsp;</span><span class="j" style="border-style:dashed"></span><span class="who" style="width:60px">Off</span></div></div>
+ <div class="oneline" style="margin-top:auto">Mike's mix: Electric · Bass · Drums · Song · Headphones · More me (as today)</div></div>`;
+}
+function playerTab(o){
+ const p = P[o.who];
+ return `<div class="content"><div class="prow"><span class="pn">${p.n.toUpperCase()}</span><span class="chip" style="color:${p.id}">${p.ic}<span style="color:var(--pt-text-1)">${p.inst}</span></span><span style="width:40px;height:34px;border:1.5px dashed var(--pt-line-2);border-radius:6px;display:grid;place-items:center;color:var(--pt-text-2)">${I.plus}</span><span class="adv">ADVANCED ›</span></div>
+ <div class="stage">${chain(o)}${o.win||'<div class="wnd"></div>'}</div></div>`;
+}
+function band(o={}){
+ const ks = o.only || ['mike','sam','mason'];
+ const cards = ks.map(k => { const p = P[k]; return `<div class="card${o.rec?' rec':''}" style="--id:${p.id}"><div class="h"><span>${p.ic}</span>${p.n}</div>
+  <div class="row">${k==='guit'||o.none?(k==='mason'?'MIDI –':I.sock+' –'):k==='mason'?'MIDI':I.sock+' '+(k==='mike'?3:4)}<span class="m"><i style="width:${o.quiet?8:[62,55,70][ks.indexOf(k)]}%"></i></span>${o.none&&k==='mason'?'<span class="warnc">?</span>':k==='mason'?'SD3':k==='mike'||k==='guit'?'AMP':'DI'}</div>
+  <div class="mute">MUTE</div><div class="out">${I.hp} OUTPUT ${k==='guit'?'<span class="warnc">Off</span>':I.sock+' '+['3-4','5-6','7-8'][ks.indexOf(k)]}</div>
+  <div class="fad"><span class="slot"></span><span class="mm"><i style="height:${o.quiet?5:55}%"></i></span></div></div>`; }).join('');
+ return `<div class="content"><div class="ptitle">Band</div><div class="cards"${o.only?' style="max-width:'+(o.only.length*340)+'px"':''}>${cards}</div></div>`;
+}
+function frame(id, title, note, o){
+ return `<div class="cap-out" id="${id}"><b>${title}</b>${note}</div><div class="win${o.small?' small':''}">${topBar(o.top||{})}${tabs(o.tabs||{})}${o.content}${strip(o.strip)}${foot(o.foot||{})}</div>`;
+}
+
+
+/* ================= REVISION B ================= */
+/* The top bar, with two more ring targets the guide uses: the Studio tab (Played back) and the orange sign beside
+   Record take (Refused). Both exist in the app. */
+function topBar(o={}){
+ const rec = o.rec ? `<span class="clock keep">0:42.1</span><div class="recb on${R(o.ring==='stop')}"><span class="dot"></span>Stop · Take 1</div>`
+  : `${o.fix?`<span class="fixsign${R(o.ring==='fix')}">● 3 not recorded</span>`:''}<div class="recb${o.players?'':' off'}${R(o.ring==='rec')}"><span class="dot"></span>Record take</div>`;
+ return `<div class="top"><span class="mark">LIVE ROOM</span><div class="pill"><span class="${o.studio?'':'on'}${R(o.ring==='stage')}" style="--rr:6px">Stage</span><span class="${o.studio?'on':''}${R(o.ring==='studio')}" style="--rr:6px">Studio</span></div>
+ <div class="scene"><span class="capt" style="font-size:10px;letter-spacing:.1em">SCENE</span><div class="f">≡ &nbsp;No scenes yet</div></div>
+ <span class="ttext">Update scene</span><span class="ttext" style="color:var(--pt-text-1)">${o.players?'Save as new scene':''}</span>
+ <span class="sp"></span>
+ <div class="playb${o.playing?' on':''}${R(o.ring==='play')}">${o.playing?I.stop+' STOP':I.play+' PLAY'}</div>
+ <div class="song keep">Song <span class="f">Untitled</span></div>${rec}</div>`;
+}
+/* The INPUT window as built (10.8): sockets with level lights (U1), the drawing of the interface's input (GAIN, INST,
+   CLIP) and the wide meter with AIM. Socket lights, plates, the drawing and the meter are readings: keep clear. */
+function inputWindow(o){
+ const K = (o.lit||o.chosen) ? ' keep' : '';   // readings of the plug-in step only
+ const socks = [1,2,3,4,5,6,7,8].map(i => { const lit = o.lit===i, mine = o.chosen===i;
+   return `<div class="sock${lit?' hot':''}${R(o.ringSock===i)}" style="--rr:6px"><span class="n">${i}</span><span class="j"></span><span class="lt${K}${lit?' on':''}"></span><span class="who${K}${mine?' t':''}">${mine?'Electric':'Free'}</span></div>`; }).join('');
+ const hot = o.clip;
+ return `<div class="wnd"><div class="sockets${R(o.ringStrip)}">${socks}</div>
+ <div style="margin-top:auto;width:100%;display:flex;gap:28px;align-items:flex-end;justify-content:center">
+ <div class="frontp${K}"><span class="g">IN ${o.chosen||o.lit||'–'}</span><span class="g"><span class="knob"></span>GAIN</span><span class="g"><span class="inst">INST</span></span>
+  <span class="g"><span class="clip${hot?' on':''}${R(o.ringClip)}" style="--rr:7px"></span>CLIP</span></div>
+ <div class="bigmeter${K}" style="flex:1"><div class="aim${R(o.ringAim)}"><span>AIM</span></div><div style="height:6px"></div><div class="bar"><i style="width:${o.lvl||0}%;${hot?'background:linear-gradient(90deg,var(--pt-meter) 85%,var(--pt-meter-hot) 85%,var(--pt-meter-hot) 95%,var(--pt-meter-clip) 95%)':''}"></i></div><div class="sc"><span>-40</span><span>-30</span><span>-20</span><span>-12</span><span>-6</span><span>0</span></div></div></div></div>`;
+}
+function outputWindow(o){
+ const who = o.who||'Mike';
+ const pairs = [['1-2','Speakers','t'],['3-4',o.mine?who:'Free',o.mine?'t':''],['5-6','Free',''],['7-8','Free',''],['9-10','Free','']];
+ const socks = pairs.map(([n,w,c],i) => `<div class="sock pair${i===1&&o.mine?' hot':''}"><span class="n">${n}</span><span class="js"><span class="j"></span><span class="j"></span></span><span class="who${o.ringStrip?' keep':''} ${c}" style="width:100px">${w}</span></div>`).join('');
+ return `<div class="wnd"><div class="sockets${R(o.ringStrip)}">${socks}<div class="sock pair"><span class="n">&nbsp;</span><span class="j" style="border-style:dashed"></span><span class="who" style="width:60px">Off</span></div></div>
+ <div class="oneline" style="margin-top:auto">${who}'s mix: Electric · Bass · Drums · Song · Headphones · More me (as today)</div></div>`;
+}
+const plugView = `<div class="plugview"><div style="text-align:center"><b>SUPERIOR DRUMMER 3</b>the plugin's own drawing, a native view in the Stage</div></div>`;
+
+/* THE RAIL: the strip, cut to one 30 pt row. Steps; the current one names its part. Back, Skip setup, Next when offered. */
+function guideRail(o){
+ if (o.ask) return `<div class="gr"><span class="hd">Setting up</span><span class="sp"></span><span class="ask">Skip setup? Help › Set up the band... brings it back any time.</span><span class="rb">Keep going</span><span class="rb main">Skip</span></div>`;
+ return `<div class="gr${o.block?' block':''}${o.slide?' slide':''}">${railSteps(o)}<span class="sp"></span><span class="tb">Back</span><span class="tb">Skip setup</span>${o.next?'<span class="tb w">Next ›</span>':''}</div>`;
+}
+function railSteps(o){
+ const mk = {done:'✓',cur:'●',todo:'○',blk:'●',na:'–',rec:'●'};
+ let h = `<span class="hd">Setting up</span>`;
+ o.steps.forEach(([st,w,pk,opt,part]) => { const id = pk?P[pk].id:'';
+  h += `<span class="st ${st}${o.lit&&st==='cur'?' lit':''}${pk?' pl':''}" style="${pk?'--id:'+id:''}"><span class="mk">${mk[st.split(' ')[0]]}</span>${w}${part?`<span class="pt">· ${part}</span>`:''}${opt?'<span class="opt">optional</span>':''}</span>`; });
+ return h;
+}
+const early = (st, extra={}) => ({steps:[['done','Interface'],[st,'Band'],['todo','Players'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]], ...extra});
+const R3 = (m,s,ma,rec,pb,ph,part,extra={}) => ({steps:[['done','Interface'],['done','Band · 3'],[m,'Mike','mike',false,m==='cur'?part:''],[s,'Sam','sam'],[ma,'Mason','mason',false,ma==='cur'?part:''],[rec,'Record',null,false,rec==='cur'||rec==='rec'?part:''],[pb,'Play back'],[ph,'Phone app',null,true]], ...extra});
+
+/* The chain's blocks are the map the trail teaches: keep clear of them too. */
+const chainA = chain; chain = o => chainA(o).replace(/class="blk/g,'class="keep blk').replace(/class="node/g,'class="keep node');
+/* A player tab's second line is status (No input chosen): keep clear. */
+const tabsA = tabs; tabs = o => tabsA(o).replace(/class="tab([^"]*)" style="--id/g,'class="keep tab$1" style="--id');
+/* THE CAPTION */
+function cap(o){
+ const btns = (o.btns||[]).map(b => b.startsWith('*') ? `<span class="cb main">${b.slice(1)}</span>` : `<span class="cb">${b}</span>`).join('');
+ const hop = o.hop ? `<div class="hop">${o.hop.map((h,i)=> i===o.hopAt ? `<b>${h}</b>` : h).join(' <i>›</i> ')}</div>` : '';
+ const bs = (btns || o.show) ? `<div class="bs">${btns}${o.show?'<span class="sm">Show me</span>':''}</div>` : '';
+ return `<div class="cap${o.block?' block':''}" data-side="${o.side||'below,above,right,left'}" ${o.intro?'data-intro="1"':''} ${o.anchor?`data-anchor="${o.anchor}"`:''} style="${o.w?'width:'+o.w+'px':''}"><span class="arw"></span><span class="x" title="Hide this for now. Click ${o.who||'MIKE'} under Setting up, at the bottom of the window, to show it again.">×</span>
+ <div class="k">${o.k}</div><div class="t">${o.t}</div>${o.l?`<div class="l">${o.l}</div>`:''}${o.mid||''}${o.n?`<div class="n">${o.n}</div>`:''}${hop}${bs}</div>`;
+}
+function frame(id, title, note, o){
+ return `<div class="cap-out" id="${id}"><b>${title}</b>${note}</div><div class="win${o.small?' small':''}">${topBar(o.top||{})}${o.tabsHtml||tabs(o.tabs||{})}${o.content}${o.rail?guideRail(o.rail):''}${foot(o.foot||{})}${o.over||''}${o.cap?cap(o.cap):''}</div>`;
+}
+const lights2 = (a,b,c,mid,last) => `<div class="lights2"><span class="${a?'on':''}"><i></i>Coming in</span><span class="${b?'on':''}"><i></i>${mid}</span><span class="${c?'on':''}"><i></i>${last}</span></div>`;
+const three = {players:['mike','sam','mason']};
+const subsOK = {mike:'Electric',sam:'Bass',mason:'Drums'};
+const subsNew = {mike:'!No input chosen',sam:'!No input chosen',mason:'!Kit not chosen'};
+
+let H = '';
+
+H += frame('c1','1. First launch: the interface was found (E2), so the guide opens on Band',
+ 'The caption is the brightest thing in the window, on the button in the middle of the empty page, where the eye already is. It has no Add player button of its own: the ringed one is the button. The rail slides in once (250 ms). The old pointer line ("The setup guide below...") is gone.',{
+ tabs:{cur:'band',players:[]}, content: emptyBand(true,false),
+ rail: early('cur',{slide:true}),
+ cap:{k:'Setting up · step 2 · Band', t:'Add everyone who is playing', l:'Click Add player, then what the first person plays. One at a time: you can add more later.', n:'Your UMC1820 is connected: its name is at the bottom right.', side:'below,right'},
+ foot:{help:'Click Add player: then choose what the first person plays.'}});
+
+const newTab = `<div class="tab on ringed2" style="--id:var(--pt-text-1)"><span class="ti">${I.plus}</span><div><div class="nm">New player</div><div class="sub">What do they play?</div></div></div>`;
+const T = (n,ic)=>`<div class="tile">${ic}${n}</div>`;
+H += frame('c2','2. The Add player page is open: the caption moves to the tiles',
+ 'The person clicked Add player, so the caption follows to the next thing to click. (Tiles sketched; the page is today\'s.)',{
+ tabsHtml: tabs({cur:'',players:[]}).replace('<span class="sp"></span>', newTab+'<span class="sp"></span>'),
+ content:`<div class="content"><div class="addsheet"><div class="ptitle" style="padding:0">New player</div><div class="tiles ringed" style="--rr:10px">${T('Electric guitar',I.gtr)}${T('Acoustic guitar',I.gtr)}${T('Bass',I.bass)}${T('Drums',I.drm)}${T('Keys',I.grid)}${T('Vocals',I.spk)}</div></div></div>`,
+ rail: early('cur'),
+ cap:{k:'Setting up · step 2 · Band', t:'Add everyone who is playing', l:'Click what this person plays. Their tab opens, ready to plug in.', side:'right,below'}});
+
+H += frame('c3','3. One player added: anyone else?',
+ 'The new tab opened on INPUT (as built). The caption sits on + Add player, below it and pulled in from the window\'s right edge; its arrow still points at the tab. Only the answers the person alone can give are buttons in the caption.',{
+ top:{players:1}, tabs:{cur:'guit',players:['guit'],subs:{guit:'!No input chosen'},ring:'addtab'},
+ content: playerTab({who:'guit',sel:'in',inNo:'',win:inputWindow({})}),
+ rail: early('cur'),
+ cap:{k:'Setting up · step 2 · Band', t:'Guitarist is in the band. Anyone else?', l:'Click + Add player for the next person, or carry on if that is everyone.', btns:['Give them a name...','That\'s everyone'], side:'below,left'}});
+
+H += frame('c4','4. Mike: plug in, seen from the Band page: the trail starts on Mike\'s tab',
+ 'The control is on another screen, so the caption sits on the first thing to click to get there. The trail line under it shows the way (the place it is now in bold); Show me does the clicks for you. Next week the same path works without the guide.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:subsNew,ring:'tab-mike'}, content: band({quiet:true,none:true}),
+ rail: R3('cur','todo','todo','todo','todo','todo','plug in'),
+ cap:{k:'Setting up · step 3 · Mike · plug in', t:'Mike: plug in the electric guitar', l:'Click Mike\'s tab.', hop:['Mike\'s tab','Input','The socket'], hopAt:0, show:true}});
+
+H += frame('c5','5. On Mike\'s tab, but on his OUTPUT page: the trail goes on to INPUT',
+ 'Wherever the person is, the caption sits on the next click from there. The INPUT block\'s level bar is a reading: the caption is to its right, never over it.',{
+ top:{players:1}, tabs:{cur:'mike',...three,subs:subsNew},
+ content: playerTab({who:'mike',sel:'out',ring:'in',inNo:'',win:outputWindow({})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','plug in'),
+ cap:{k:'Setting up · step 3 · Mike · plug in', t:'Mike: plug in the electric guitar', l:'Click INPUT: it shows the interface\'s inputs.', hop:['Mike\'s tab','Input','The socket'], hopAt:1, show:true, side:'right,below'}});
+
+H += frame('c6','6. At the control: the socket that lights up',
+ 'The step\'s whole instruction, now beside the thing it talks about. Socket 3 lights because Mike is playing (U1); the ring is on it. The caption avoids the socket lights, plates, the drawing and the meter (tick "show keep-clear areas" above).',{
+ top:{players:1}, tabs:{cur:'mike',...three,subs:subsNew},
+ content: playerTab({who:'mike',sel:'in',inNo:'',win:inputWindow({lit:3,ringSock:3,lvl:58})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','plug in'),
+ cap:{k:'Setting up · step 3 · Mike · plug in', t:'Mike: plug in the electric guitar', l:'Everyone else, stop playing for a moment. Mike, play: the socket that lights up is yours. Click it.', n:'A guitar or bass goes in an input with an INST button: press it in.', hop:['Mike\'s tab','Input','The socket'], hopAt:2, side:'below,right,above,left'}});
+
+H += frame('c7','7. Too loud: the caption moves to CLIP',
+ 'The hint is about CLIP, so the caption points at CLIP. The part has ticked (sound came in); Next is offered.',{
+ top:{players:1}, tabs:{cur:'mike',...three,subs:{...subsNew,mike:'!No headphones'}},
+ content: playerTab({who:'mike',sel:'in',inNo:'3',lvl:97,win:inputWindow({lit:3,chosen:3,lvl:97,clip:true,ringClip:true})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','plug in',{next:true}),
+ cap:{k:'Setting up · step 3 · Mike · plug in <span style="color:#178a3a">✓ coming in</span>', t:'Too loud', l:'Turn input 3\'s GAIN knob down a little, then click CLIP to clear it. If it lights again, turn down a little more.', btns:['Next'], side:'above,right,left'}});
+
+H += frame('c8','8. Mike: headphones, at the smallest window (1240 x 660)',
+ 'No compact strip any more: the rail is 30 pt at every size and the words are in the caption. The caption keeps off the pair plates (who is on each pair).',{
+ small:true, top:{players:1}, tabs:{cur:'mike',...three,subs:{...subsNew,mike:'!No headphones'}},
+ content: playerTab({who:'mike',sel:'out',inNo:'3',lvl:55,win:outputWindow({ringStrip:true})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','headphones'),
+ cap:{k:'Setting up · step 3 · Mike · headphones', t:'Mike: headphones', l:'Find the headphone socket Mike will use: the interface\'s PHONES socket, or a headphone amp plugged into its outputs. Then click the outputs that socket plays.', n:'More players than headphone sockets? A headphone amp plugged into free outputs gives each player their own.', hop:['Mike\'s tab','Output','The outputs'], hopAt:2, side:'below,above,right,left', w:340}});
+
+H += frame('c9','9. Mason: can you hear yourself? Superior Drummer 3 fills the Stage',
+ 'The plugin is a native view: the ring cannot be painted over it, but the target (OUTPUT, in the chain) never is. The caption floats over the plugin\'s left edge, as a menu or popover does; × hides it until the next step. The three lights moved into the caption, beside the block they follow.',{
+ top:{players:1}, tabs:{cur:'mason',...three,subs:subsOK},
+ content: playerTab({who:'mason',midi:true,sel:'out',ring:'out',pair:'7-8',win:plugView}),
+ rail: {steps:[['done','Interface'],['done','Band · 3'],['done','Mike','mike'],['done','Sam','sam'],['cur','Mason','mason',false,'hear yourself'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]]},
+ cap:{k:'Setting up · step 5 · Mason · hear yourself', t:'Mason: can you hear yourself?', l:'Put the headphones on and play. Turn the headphone knob up slowly.', mid:lights2(1,1,1,'Through Superior Drummer 3','To Mason\'s headphones'), btns:['Not yet','*Yes, I hear it'], side:'right,above'}});
+
+H += frame('c10','10. Not yet: the list opens in the caption',
+ 'Causes Live Room can see first (amber dot, Show me, which moves the caption to that control with "‹ Back to the list"), then the ones it cannot. Here Mike\'s mix level is at the bottom, so the third light stays grey.',{
+ top:{players:1}, tabs:{cur:'mike',...three,subs:{...subsOK}},
+ content: playerTab({who:'mike',sel:'out',ring:'out',inNo:'3',lvl:58,pair:'3-4',win:outputWindow({mine:true})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','hear yourself'),
+ cap:{k:'Setting up · step 3 · Mike · hear yourself', t:'Not hearing it? Check these', w:360,
+  mid:lights2(1,1,0,'Through the amp','To Mike\'s headphones')+`<div class="why">
+   <div><span class="d w"></span><span><b>Mix level at the bottom:</b> Mike's mix is turned all the way down.</span><a>Show me</a></div>
+   <div><span class="d g"></span><span>The headphone knob may be turned down (on the interface or the headphone amp).</span></div>
+   <div><span class="d g"></span><span>Check the headphones are in the socket that plays outputs 3-4.</span></div>
+   <div><span class="d g"></span><span>Press <span class="kc">K</span>, then <span class="kc">Space</span>: you should hear a click. Press <span class="kc">Space</span> again to stop.</span></div></div>`,
+  btns:['Close the list','*Yes, I hear it'], side:'right,above'}});
+
+H += frame('c11','11. Record a take',
+ 'Record take is near the right edge: the caption opens below it, pulled in to 8 pt from the edge, the arrow under the button. The song name beside the button is the reading, so the caption does not repeat it.',{
+ top:{players:1,ring:'rec'}, tabs:{cur:'band',...three,subs:subsOK}, content: band({}),
+ rail: R3('done','done','done','cur','todo','todo',''),
+ cap:{k:'Setting up · step 6 · Record', t:'Record a take', l:'When everyone is ready, press Record take (or R). You hear 1 bar of clicks first, then play. Press Stop when the song ends.', n:'The click stops after the count-in: press K to keep it going.', side:'below,left'}});
+
+H += frame('c12','12. Recording: the caption moves to Stop',
+ 'The clock beside it is a reading and stays clear. Red mark on the rail.',{
+ top:{players:1,rec:true,ring:'stop'}, tabs:{cur:'band',...three,subs:subsOK}, content: band({rec:true}),
+ rail: {steps:[['done','Interface'],['done','Band · 3'],['done','Mike','mike'],['done','Sam','sam'],['done','Mason','mason'],['rec','Record',null,false,'take 1'],['todo','Play back'],['todo','Phone app',null,true]]},
+ cap:{k:'Setting up · step 6 · Record', t:'Recording take 1', l:'Play the song. Press Stop when you are done (or Space).', side:'below,left'}});
+
+H += frame('c13','13. Played back: the caption points to where takes live',
+ 'Before this the caption sat on Play ("Take 1 kept. Press Play to hear it (or Space)."). After two seconds of playing it moves to the Studio tab, so the person learns where every take goes.',{
+ top:{players:1,playing:true,ring:'studio'}, tabs:{cur:'band',...three,subs:subsOK}, content: band({}),
+ rail: {steps:[['done','Interface'],['done','Band · 3'],['done','Mike','mike'],['done','Sam','sam'],['done','Mason','mason'],['done','Record'],['cur','Play back'],['todo','Phone app',null,true]], next:true},
+ cap:{k:'Setting up · step 7 · Play back <span style="color:#178a3a">✓</span>', t:'Take 1 is playing', l:'Every take is kept in the Studio, to edit and mix later. Click Studio to see it, or carry on.', btns:['Next'], side:'below,right'}});
+
+H += frame('c14','14. Phone app (optional): the caption above the footer\'s phones',
+ 'Footer targets open the caption upward. A click on the ringed read-out is what shows the code, so the caption has only Not now.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:subsOK}, content: band({}),
+ rail: R3('done','done','done','done','done','cur',''),
+ cap:{k:'Setting up · step 8 · Phone app · optional', t:'Control it from your phone', l:'Each player can set their own headphone mix and sound from their phone. For the code, click \'No phones connected\' below.', btns:['Not now'], side:'above'},
+ foot:{ring:'phones'}});
+
+H += frame('c15','15. The code is open: the caption moves beside it',
+ 'Room and phones opens as today (a callout). The caption sits beside it and points at the code.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:subsOK}, content: band({}),
+ over:`<div class="qrpop"><div class="lbl">Room and phones</div><div class="qr ringed"></div><span class="keep">No phones connected</span></div>`,
+ rail: R3('done','done','done','done','done','cur',''),
+ cap:{k:'Setting up · step 8 · Phone app · optional', t:'Scan this with your phone', l:'Put your phone on the same Wi-Fi as this Mac, then point its camera at the code.', btns:['Not now'], side:'right'}});
+
+H += frame('c16','16. Blocked: no audio interface (what the owner saw on 2026-12-24)',
+ 'The caption first shows in the middle of the empty page for 0.6 s, then moves down onto the footer read-out (<a href="#c16" style="color:#ddd" onclick="placeAll(true);return false">play it</a>). Add player is drawn outlined while this is blocked, so the caption is the brightest thing. Plugging the interface in moves on by itself. Amber edge on the caption and the rail entry. The caption is on the footer read-out, where the device\'s name lives every day; a click on it opens Audio settings, so there is no Choose the interface button. One ring at a time: Add player is not ringed until this step is done or carried on.',{
+ tabs:{cur:'band',players:[]}, content: emptyBand(false,false).replace('class="bigadd','class="bigadd outl'),
+ rail: {steps:[['blk','Interface'],['todo','Band'],['todo','Players'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]], block:true, slide:true},
+ cap:{k:'Setting up · step 1 · Interface', t:'No audio interface found', l:'Sound is going through MacBook Pro Speakers. Plug the interface into this Mac by USB and switch it on: this goes on by itself. Or click the name below to choose it.', btns:['Carry on without one'], block:true, intro:true, side:'above,left'},
+ foot:{mac:true, ring:'audio', help:'Sound is going through the Mac\'s own speakers or microphone, not an audio interface.'}});
+
+H += frame('c17','17. Audio settings is open (its own window): the caption goes with it',
+ 'Audio settings is a window of Live Room\'s own drawing, so it can carry the ring and the caption on its plain list (E1). The caption on the footer is hidden while it is open, and comes back reading "UMC1820 connected." when it closes.',{
+ tabs:{cur:'band',players:[]}, content: emptyBand(false,false),
+ over:`<div class="dlg"><div class="tbar"><i><b></b><b></b><b></b></i>Audio settings</div><div class="bd"><div class="lbl" style="margin-bottom:4px">Audio interface</div>
+  <div class="row ringed" style="--rr:5px">UMC1820<small>Behringer · 18 in, 20 out</small></div><div class="row sel">MacBook Air Speakers and Microphone<small>this Mac</small></div>
+  <div class="tbtn" style="margin-top:8px;align-self:flex-start">More ›</div></div></div>`,
+ rail: {steps:[['blk','Interface'],['todo','Band'],['todo','Players'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]], block:true},
+ cap:{k:'Setting up · step 1 · Interface', t:'Choose the interface', l:'Click its name. Not listed? Check its USB cable and that it is switched on.', side:'right,below'},
+ foot:{mac:true}});
+
+H += frame('c18','18. Record refused: the caption on the orange sign beside Record take',
+ 'The sign already says what would be left out; the caption carries Studio::nothingToRecord()\'s words and Fix (goToFix). Does not tick.',{
+ top:{players:1,fix:true,ring:'fix'}, tabs:{cur:'band',...three,subs:subsNew}, content: band({quiet:true,none:true}),
+ rail: {steps:[['done','Interface'],['done','Band · 3'],['todo','Mike','mike'],['todo','Sam','sam'],['todo','Mason','mason'],['blk','Record'],['todo','Play back'],['todo','Phone app',null,true]], block:true},
+ cap:{k:'Setting up · step 6 · Record', t:'Nothing can be recorded yet', l:'Mike\'s electric (no input chosen), Sam\'s bass (no input chosen), Mason\'s drums (electronic kit not chosen).', btns:['*Fix'], block:true, side:'below,left'}});
+
+H += frame('c19','19. Finished: nothing to point at, so the caption stands on the rail',
+ 'A step with no control in the window (finished; the microphone refused, whose fix is in macOS) puts its caption on its own rail entry.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:subsOK}, content: band({}),
+ rail: {steps:[['done','Interface'],['done','Band · 3'],['done','Mike','mike'],['done','Sam','sam'],['done','Mason','mason'],['done','Record'],['done','Play back'],['done','Phone app',null,true]]},
+ cap:{k:'Setting up', t:'The band is set up.', l:'Press Record take whenever you want to record. Help › Set up the band... brings this guide back.', btns:['*Done'], anchor:'.gr .hd', side:'above'},
+ foot:{phones:'2 phones connected'}});
+
+H += frame('c20','20. Skip setup: the confirm, in the rail',
+ 'No dialog: the rail\'s right end asks. While it asks, the caption and ring are hidden. Escape means Keep going.',{
+ top:{players:1}, tabs:{cur:'mike',...three,subs:subsNew},
+ content: playerTab({who:'mike',sel:'in',inNo:'',win:inputWindow({lit:3})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','plug in',{ask:true})});
+
+
+const studioView = `<div class="content" style="padding:0"><div style="display:flex;flex-direction:column;gap:1px;padding:14px 0">${[['Mike · Electric','var(--pt-id-guitar)'],['Sam · Bass','var(--pt-id-bass)'],['Mason · Drums','var(--pt-id-drums)']].map(([n,c])=>`<div style="display:flex;height:64px;background:var(--pt-bg-2)"><div style="width:220px;border-left:3px solid ${c};padding:10px 12px;color:var(--pt-text-1);font-size:13px;background:var(--pt-bg-3)">${n}</div><div style="flex:1;position:relative"><div style="position:absolute;left:30px;width:420px;top:8px;bottom:8px;background:${c};opacity:.35;border-radius:3px"></div><div style="position:absolute;left:36px;top:12px;font-size:11px;color:var(--pt-text-1)">Take 1</div></div></div>`).join('')}</div></div>`;
+H += frame('c13b','13b. In the Studio, arrived from the Play back caption',
+ 'One caption on the Stage pill, then the guide steps back: no ring or caption on the Studio\'s own controls. (Studio sketched.)',{
+ top:{players:1,studio:true,ring:'stage'}, tabsHtml:' ', content: studioView,
+ rail: {steps:[['done','Interface'],['done','Band · 3'],['done','Mike','mike'],['done','Sam','sam'],['done','Mason','mason'],['done','Record'],['cur','Play back'],['todo','Phone app',null,true]], next:true},
+ cap:{k:'Setting up · step 7 · Play back', t:'Take 1 is kept here', l:'Take 1 is kept here, one row per instrument. Click Stage to go back to the band.', side:'below,right'}});
+
+H += frame('c21','21. Hidden for now (the × on the caption)',
+ 'Caption and ring are gone until the next step. The step\'s entry under Setting up turns the caption\'s light colour; a click on it brings them back. Hover help on ×: "Hide this for now. Click MIKE under Setting up, at the bottom of the window, to show it again."',{
+ top:{players:1}, tabs:{cur:'mike',...three,subs:subsNew},
+ content: playerTab({who:'mike',sel:'in',inNo:'',win:inputWindow({lit:3,lvl:58})}),
+ rail: R3('cur','todo','todo','todo','todo','todo','plug in',{lit:true}),
+ foot:{help:'Mike: plug in the electric guitar. Click MIKE under Setting up to show the steps again.'}});
+
+document.getElementById('out').innerHTML = H + '<div style="height:80px"></div>';
+
+/* PLACEMENT, as the app would do it: the preferred sides in order; a side is taken only if the caption fits inside the
+   window there (8 pt margin), keeps its arrow on the target, and covers neither the ring nor any reading (.keep). */
+function placeAll(replay){
+ document.querySelectorAll('.win').forEach(win => {
+  const c = win.querySelector('.cap'); if (!c) return;
+  if (replay){ c.classList.remove('placed'); void c.offsetWidth; }
+  const W = win.clientWidth, Hh = win.clientHeight, wr = win.getBoundingClientRect();
+  const rel = el => { const r = el.getBoundingClientRect(); return {l:r.left-wr.left, t:r.top-wr.top, r:r.right-wr.left, b:r.bottom-wr.top}; };
+  const tg = c.dataset.anchor ? win.querySelector(c.dataset.anchor) : win.querySelector('.ringed');
+  if (!tg) return;
+  const t0 = rel(tg), ring = c.dataset.anchor ? t0 : {l:t0.l-6,t:t0.t-6,r:t0.r+6,b:t0.b+6};
+  const keeps = [ring, ...[...win.querySelectorAll('.keep')].filter(k => !c.contains(k) && !k.contains(tg)).map(rel)];
+  const w = c.offsetWidth, h = c.offsetHeight, G = 10, M = 8;
+  const cx = (ring.l+ring.r)/2, cy = (ring.t+ring.b)/2;
+  const hit = (a,b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+  const clampX = x => Math.max(M, Math.min(W-w-M, x)), clampY = y => Math.max(M, Math.min(Hh-h-M, y));
+  const at = side => {
+   let x, y;
+   if (side==='below'){ x = clampX(cx-w/2); y = ring.b+G; if (y+h > Hh-M) return null; if (cx-x<16||cx-x>w-16) return null; }
+   if (side==='above'){ x = clampX(cx-w/2); y = ring.t-G-h; if (y < M) return null; if (cx-x<16||cx-x>w-16) return null; }
+   if (side==='right'){ x = ring.r+G; y = clampY(ring.t-14); if (x+w > W-M) return null; if (cy-y<16||cy-y>h-16) return null; }
+   if (side==='left'){ x = ring.l-G-w; y = clampY(ring.t-14); if (x < M) return null; if (cy-y<16||cy-y>h-16) return null; }
+   const box = {l:x,t:y,r:x+w,b:y+h};
+   if (keeps.some(k => hit(box,k))) return null;
+   return {x,y,side};
+  };
+  const sides = (c.dataset.side||'below').split(',');
+  let p = null; for (const s of sides){ p = at(s); if (p) break; }
+  if (!p){ const s = sides[0]; p = {side:s, x: s==='right'?ring.r+G : s==='left'?ring.l-G-w : clampX(cx-w/2), y: s==='below'?ring.b+G : s==='above'?ring.t-G-h : clampY(ring.t-14)}; c.title='(no side fitted: first side used)'; }
+  c.style.left = p.x+'px'; c.style.top = p.y+'px';
+  const a = c.querySelector('.arw'); a.style.cssText = '';
+  if (p.side==='below'){ a.style.top='-7px'; a.style.left=(cx-p.x-7)+'px'; }
+  if (p.side==='above'){ a.style.bottom='-7px'; a.style.left=(cx-p.x-7)+'px'; }
+  if (p.side==='right'){ a.style.left='-7px'; a.style.top=(cy-p.y-7)+'px'; }
+  if (p.side==='left'){ a.style.right='-7px'; a.style.top=(cy-p.y-7)+'px'; }
+  c.dataset.placed = p.side;
+  if (c.dataset.intro){   // B6: shown in the middle of the page first, then settles onto its control
+   clearTimeout(c._t); c.classList.remove('moving'); a.style.visibility='hidden';
+   const ba = win.querySelector('.bigadd'); c.style.left = ((W-w)/2)+'px'; c.style.top = (ba ? rel(ba).b+28 : (Hh-h)/2)+'px';
+   c._t = setTimeout(()=>{ c.classList.add('moving'); c.style.left = p.x+'px'; c.style.top = p.y+'px'; setTimeout(()=>a.style.visibility='', 300); }, 600);
+  }
+  c.classList.add('placed');
+ });
+}
+document.fonts && document.fonts.ready ? document.fonts.ready.then(()=>placeAll()) : placeAll();
+window.addEventListener('load', ()=>{ placeAll(); if (location.hash){ const e=document.querySelector(location.hash); if (e) e.scrollIntoView(); } });
+</script>
+</body></html>
