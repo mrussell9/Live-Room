@@ -333,7 +333,10 @@ try:
     print('        the sockets: %s' % plates)
     check('the OUTPUT panel lists the outputs as sockets and pairs', len(plates) >= 1 and d['headphones']['sockets'] >= 2, d['headphones'])
     do('socket -1', 500)
-    check('Off: Mike\'s mix plays nowhere, the block says Off', person(MIKE)['mix']['output'] == -1 and dump()['chain']['outputProblem'] == 'Off', (person(MIKE)['mix'], dump()['chain']))
+    # (on a device with one pair of outputs a player with no outputs hears the Main mix, and the block says so, not Off:
+    #  needs::hearsMainMix, Design/11-first-run.md "As built". The made-up sockets above do not change what the device has.)
+    unset = 'Main mix' if len([o for o in state()['outputs'] if o['code'] < 1000]) <= 2 else 'Off'
+    check('Off: Mike\'s mix has no outputs of its own, the block says %s' % unset, person(MIKE)['mix']['output'] == -1 and dump()['chain']['outputProblem'] == unset, (person(MIKE)['mix'], dump()['chain']))
     other = next((p for p in plates if p['code'] >= 0 and p['code'] != 1001), None)
     do('socket %d' % other['code'], 500)
     check('a socket chosen: Mike\'s mix plays from it (%d)' % other['code'], person(MIKE)['mix']['output'] == other['code'], person(MIKE)['mix'])
@@ -342,7 +345,7 @@ try:
     check('...back to 3-4', person(MIKE)['mix']['output'] == 1001, person(MIKE)['mix'])
     do('tab %d' % ANA, 300)
     d = dump()
-    check('Ana\'s OUTPUT block says Off', d['chain']['outputProblem'] == 'Off', d['chain'])
+    check('Ana\'s OUTPUT block says %s' % unset, d['chain']['outputProblem'] == unset, d['chain'])
 
     print('== AMP | DI')
     do('tab %d' % SAM, 300); do('chain amp', 400)
