@@ -51,12 +51,12 @@
   --pt-fader-cap:  #f4f4f4;  /* 26 x 14 cap with a 6 px glow of 25% white */
 
   /* ---- Identity colours: tokens.css's set, used only as a 2 px line (tab top, group head, plate) and on the tab icon ---- */
-  --pt-id-drums:  #e5677f;
-  --pt-id-guitar: #f2a44e;
-  --pt-id-bass:   #4f9bf2;
-  --pt-id-keys:   #b38bee;
-  --pt-id-vocals: #5fd193;
-  --pt-id-other:  #8e95a8;
+  --pt-id-drums:  #e8d24a;  /* the Live Room scheme's defaults since 2026-12-23 (a40ff95) */
+  --pt-id-guitar: #f7a64f;
+  --pt-id-bass:   #4fd3d9;
+  --pt-id-keys:   #b58cf2;
+  --pt-id-vocals: #5fd38d;
+  --pt-id-other:  #8a94a6;
 
   /* ---- Type: one sans, uppercase for labels ---- */
   --pt-font: Inter, -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif;

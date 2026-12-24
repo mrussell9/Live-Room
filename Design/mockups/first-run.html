@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Live Room: first-run setup guide (Design/11-first-run.md)</title>
+<link rel="stylesheet" href="tokens-tabs.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050505;font:400 var(--pt-fs-body)/1.3 var(--pt-font);color:var(--pt-text-2);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+svg{display:block}
+.ic{fill:none;stroke:currentColor;stroke-width:var(--pt-icon-stroke);stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+
+/* review bar and captions: not part of the design */
+#review{position:sticky;top:0;z-index:50;font:12px -apple-system,sans-serif;color:#aaa;padding:8px 14px;display:flex;gap:12px;flex-wrap:wrap;align-items:center;background:#101010;border-bottom:1px solid #222}
+#review a{color:#ddd;text-decoration:none;border:1px solid #333;border-radius:4px;padding:2px 7px} #review a:hover{background:#222}
+.cap-out{width:1440px;margin:34px auto 8px;font:13px -apple-system,sans-serif;color:#9a9a9a}
+.cap-out b{color:#e6e6e6;font-weight:600;margin-right:8px}
+
+/* the window */
+.win{position:relative;width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--pt-bg-2);color:var(--pt-text-2);box-shadow:0 0 0 1px #000}
+.win.small{width:1240px;height:660px}
+.lbl{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1)}
+.capt{font-size:var(--pt-fs-cap);font-weight:500;color:var(--pt-text-3)}
+.btn{height:var(--pt-ctl-h);display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:1.5px solid var(--pt-line-2);border-radius:var(--pt-r-ctl);font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-1);white-space:nowrap}
+.btn.main{background:var(--pt-text-1);color:var(--pt-bg-1);border-color:var(--pt-text-1)}
+.btn.main:hover{background:#fff}
+.btn:hover{background:var(--pt-bg-4)}
+.tbtn{font-size:var(--pt-fs-label);font-weight:600;letter-spacing:var(--pt-ls-label);text-transform:uppercase;color:var(--pt-text-2);padding:6px 4px;white-space:nowrap}
+.tbtn:hover{color:var(--pt-text-1)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.dot.ok{background:var(--pt-ok);box-shadow:0 0 6px rgba(63,210,107,.6)}
+.dot.warn{background:var(--pt-warn)}
+.dot.rec{background:var(--pt-rec);box-shadow:0 0 8px rgba(255,59,48,.7)}
+.warnc{color:var(--pt-warn)} .okc{color:var(--pt-ok)}
+.kc{display:inline-block;min-width:20px;padding:0 5px;height:18px;line-height:17px;text-align:center;border:1px solid var(--pt-line-2);border-radius:4px;font-size:11px;font-weight:600;color:var(--pt-text-1);background:var(--pt-bg-4);margin:0 2px}
+
+/* THE RING: drawn by the Stage round the control the step names */
+.ringed{position:relative}
+.ringed:after{content:"";position:absolute;inset:-6px;border:2px solid #fff;border-radius:calc(var(--rr,6px) + 4px);box-shadow:0 0 12px 3px rgba(255,255,255,.25);pointer-events:none;animation:ring .8s ease-in-out 2;z-index:5}
+@keyframes ring{50%{opacity:.4}}
+
+/* top bar */
+.top{height:var(--pt-top-h);flex:none;display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--pt-bg-2);border-bottom:1px solid var(--pt-line)}
+.mark{font-size:13px;font-weight:700;letter-spacing:.28em;color:var(--pt-text-1)}
+.pill{display:flex;gap:2px}
+.pill span{padding:6px 14px;border-radius:6px;font-size:14px;font-weight:500;color:var(--pt-text-3)}
+.pill span.on{background:var(--pt-bg-4);color:var(--pt-text-1)}
+.scene{display:flex;flex-direction:column;gap:2px;margin-left:30px}
+.scene .f{display:flex;align-items:center;height:28px;width:300px;background:var(--pt-bg-4);border-radius:6px;color:var(--pt-text-3);padding:0 12px;gap:10px;font-size:13px}
+.top .sp{flex:1}
+.top>*{white-space:nowrap;flex:none}.small .top .scene .f{width:160px}.small .top .ttext{display:none}.small .top{gap:12px}.top>.sp{flex:1 1 0}.top .scene .f{width:240px}
+.ttext{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--pt-text-off)}
+.playb{height:32px;display:flex;align-items:center;gap:8px;padding:0 16px;border:1.5px solid var(--pt-line-2);border-radius:6px;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1)}
+.playb.on{border-color:var(--pt-ok);color:var(--pt-ok)}
+.song{display:flex;align-items:center;gap:8px;font-size:13px}
+.song .f{width:150px;height:28px;background:var(--pt-bg-0);border-radius:4px;display:flex;align-items:center;padding:0 8px;color:var(--pt-text-1)}
+.recb{height:32px;display:flex;align-items:center;gap:8px;padding:0 16px;border-radius:6px;background:var(--pt-bg-4);font-size:13px;font-weight:500;color:var(--pt-text-1)}
+.recb .dot{width:10px;height:10px;background:var(--pt-rec)}
+.recb.off{color:var(--pt-text-off)} .recb.off .dot{background:var(--pt-rec-dim,#5e211d)}
+.recb.on{background:var(--pt-rec);color:#fff}.recb.on .dot{background:#fff;border-radius:2px}
+.clock{font:500 15px var(--pt-mono);color:var(--pt-rec);background:var(--pt-bg-0);border-radius:6px;padding:6px 10px}
+
+/* tab row */
+.tabs{height:var(--pt-tabs-h);flex:none;display:flex;align-items:flex-end;gap:6px;padding:0 12px;background:var(--pt-bg-1)}
+.tab{height:52px;width:200px;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--pt-bg-4);border-radius:8px 8px 0 0;position:relative;--rr:8px}
+.tab.on{background:var(--pt-bg-2);height:56px}
+.tab.on:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--id,var(--pt-text-1))}
+.tab .ti{width:30px;height:30px;border-radius:50%;background:var(--pt-bg-1);display:grid;place-items:center;color:var(--id,var(--pt-text-2))}
+.tab .nm{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-1);line-height:1.2}
+.tab .sub{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3)}
+.tab .sub.w{color:var(--pt-warn)}
+.tabs .sp{flex:1}
+.addt{height:48px;margin-bottom:4px;display:flex;align-items:center;gap:10px;padding:0 18px;border:1.5px dashed var(--pt-line-2);border-radius:8px;font-size:13px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1);--rr:8px}
+
+/* content */
+.content{flex:1;min-height:0;position:relative;display:flex;flex-direction:column}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.empty h2{margin:0;font-size:22px;font-weight:500;letter-spacing:.18em;color:var(--pt-text-1)}
+.empty p{margin:0;color:var(--pt-text-2);font-size:14px}
+.bigadd{margin-top:14px;width:200px;height:44px;border-radius:6px;background:var(--pt-text-1);color:var(--pt-bg-1);font-size:13px;font-weight:600;letter-spacing:.06em;display:grid;place-items:center;--rr:6px}
+.ptitle{padding:20px 24px 0;font-size:20px;font-weight:500;letter-spacing:.06em;color:var(--pt-text-1);text-transform:uppercase}
+.prow{height:64px;flex:none;display:flex;align-items:center;gap:14px;padding:0 24px}
+.prow .pn{font-size:20px;font-weight:500;letter-spacing:.06em;color:var(--pt-text-1)}
+.chip{height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;border:2px solid var(--pt-text-1);border-radius:6px;color:var(--pt-text-1);font-size:14px}
+.chip .lv{font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--pt-ok);display:flex;gap:5px;align-items:center}
+.prow .adv{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--pt-text-3)}
+.stage{flex:1;min-height:0;display:flex;gap:0;padding:0 16px 14px 24px}
+.chain{width:236px;flex:none;display:flex;flex-direction:column;gap:0;padding-right:12px}
+.blk{background:var(--pt-bg-3);border-radius:8px;padding:12px 14px;--rr:8px}
+.blk.sel{background:var(--pt-bg-3);border-left:3px solid var(--pt-text-1);border-radius:0 8px 8px 0}
+.blk .bl{font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--pt-text-3);display:flex;gap:6px;align-items:center}
+.blk .bv{display:flex;align-items:center;gap:10px;margin-top:6px;color:var(--pt-text-1);font-size:24px;font-weight:600}
+.blk .bv small{font-size:11px;color:var(--pt-text-3);font-weight:500}
+.blk .bs{font-size:13px;color:var(--pt-text-2);margin-top:2px}
+.arrow{height:22px;margin-left:110px;border-left:1.5px solid var(--pt-line-2)}
+.thin{height:5px;margin-top:10px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.thin i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.node{width:44px;height:44px;border-radius:50%;background:var(--pt-bg-3);margin-left:88px;display:grid;place-items:center;color:var(--pt-text-1)}
+.wnd{flex:1;min-width:0;background:var(--pt-bg-3);border-radius:8px;padding:24px 30px;display:flex;flex-direction:column;align-items:center;gap:22px}
+.sockets{display:flex;gap:4px;background:var(--pt-bg-1);border-radius:8px;padding:14px 16px;--rr:8px}
+.sock{width:78px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.sock .n{font-size:12px;color:var(--pt-text-3);font-weight:600}
+.sock .j{width:34px;height:34px;border-radius:50%;border:2px solid var(--pt-text-3);display:grid;place-items:center;position:relative}
+.sock .j:after{content:"";width:10px;height:10px;border-radius:50%;border:1.5px solid var(--pt-text-3)}
+.sock .lt{width:22px;height:4px;border-radius:2px;background:var(--pt-bg-5)}
+.sock .lt.on{background:var(--pt-ok);box-shadow:0 0 8px rgba(63,210,107,.7)}
+.sock .who{font-size:10.5px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-3);text-transform:uppercase;height:22px;display:grid;place-items:center;padding:0 6px;border-radius:4px;border:1px dashed var(--pt-line-2);width:70px}
+.sock .who.t{border:1px solid var(--pt-line-2);color:var(--pt-text-1)}
+.sock.hot .j{border-color:var(--pt-text-1)} .sock.hot .j:after{border-color:var(--pt-text-1)}
+.sock.pair{width:120px}
+.sock.pair .js{display:flex;gap:10px}
+.bigmeter{width:100%;max-width:820px}
+.bigmeter .aim{margin-left:62%;width:30%;border:1.5px solid var(--pt-text-2);border-bottom:0;height:12px;text-align:center;font-size:11px;font-weight:600;letter-spacing:.1em;color:var(--pt-text-1);line-height:0}
+.bigmeter .aim span{background:var(--pt-bg-3);padding:0 6px;position:relative;top:-1px}
+.bigmeter .bar{height:30px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.bigmeter .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.bigmeter .sc{display:flex;justify-content:space-between;font-size:11px;color:var(--pt-text-3);margin-top:6px}
+.oneline{font-size:13px;color:var(--pt-text-3)}
+
+/* band cards */
+.cards{flex:1;display:flex;gap:12px;padding:16px 24px}
+.card{flex:1;background:var(--pt-bg-3);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;border-top:2px solid var(--id)}
+.card .h{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1);text-transform:uppercase}
+.card .h span{color:var(--id)}
+.card .row{display:flex;align-items:center;gap:8px;background:var(--pt-bg-2);border-radius:6px;padding:8px 10px;font-size:13px;color:var(--pt-text-1)}
+.card .row .m{flex:1;height:5px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.card .row .m i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter)}
+.card .mute{height:36px;border:1.5px solid var(--pt-line-2);border-radius:6px;display:grid;place-items:center;font-size:12px;font-weight:600;letter-spacing:.06em;color:var(--pt-text-1)}
+.card .out{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pt-text-3);font-weight:600;letter-spacing:.06em}
+.card .fad{flex:1;display:flex;gap:10px;align-items:stretch;min-height:120px}
+.card .fad .slot{width:8px;background:var(--pt-fader-slot);border-radius:4px;position:relative;margin-left:20px}
+.card .fad .slot:after{content:"";position:absolute;left:-11px;width:30px;height:14px;top:35%;background:var(--pt-fader-cap);border-radius:3px;box-shadow:0 0 6px rgba(255,255,255,.25)}
+.card .fad .mm{width:5px;background:var(--pt-meter-well);border-radius:2px;position:relative;overflow:hidden}
+.card .fad .mm i{position:absolute;left:0;right:0;bottom:0;background:var(--pt-meter)}
+.card.rec .h:after{content:"";width:8px;height:8px;border-radius:50%;background:var(--pt-rec);margin-left:auto;box-shadow:0 0 8px rgba(255,59,48,.7)}
+
+/* ====== THE SETUP STRIP ====== */
+.fr{flex:none;height:76px;background:var(--pt-bg-3);border-top:1px solid var(--pt-line);display:flex;flex-direction:column;position:relative}
+.fr.slide.go{animation:slide .25s ease-out}@keyframes slide{from{transform:translateY(100%)}}
+.ptr{margin-top:6px;font-size:13px;color:var(--pt-text-3);display:flex;align-items:center;gap:6px}
+.fr.block{box-shadow:inset 3px 0 0 var(--pt-warn)}
+.fr .rail{height:22px;flex:none;display:flex;align-items:center;gap:0;padding:0 16px;border-bottom:1px solid var(--pt-line);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--pt-text-3)}
+.fr .rail .hd{color:var(--pt-text-2);margin-right:14px;letter-spacing:.1em}
+.fr .rail .st{display:flex;align-items:center;gap:6px;height:22px;padding:0 10px;position:relative;cursor:pointer}
+.fr .rail .st:hover{color:var(--pt-text-1)}
+.fr .rail .st .mk{width:12px;text-align:center;font-size:12px}
+.fr .rail .st.done{color:var(--pt-text-2)} .fr .rail .st.done .mk{color:var(--pt-ok)}
+.fr .rail .st.cur{color:var(--pt-text-1);background:var(--pt-bg-2)}
+.fr .rail .st.blk .mk{color:var(--pt-warn)} .fr .rail .st.blk{color:var(--pt-warn)}
+.fr .rail .st.na{color:var(--pt-text-off)}
+.fr .rail .st.rec .mk{color:var(--pt-rec)}
+.fr .rail .st.pl:after{content:"";position:absolute;left:28px;right:10px;bottom:2px;height:2px;background:var(--id)}
+.fr .rail .sep{color:var(--pt-text-off);padding:0 2px}
+.fr .rail .opt{color:var(--pt-text-off);text-transform:none;letter-spacing:0;font-weight:500;margin-left:4px}
+.fr .body{flex:1;display:flex;align-items:center;gap:22px;padding:0 12px 0 20px;min-width:0}
+.fr .txt{min-width:0;flex:1}
+.fr .t{font-size:14px;font-weight:600;color:var(--pt-text-1);white-space:nowrap}
+.fr .l{font-size:13px;line-height:17px;color:var(--pt-text-2);margin-top:1px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fr .rd{flex:none;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--pt-text-1)}
+.fr .btns{flex:none;display:flex;align-items:center;gap:10px}
+.fr .btns .gap{width:8px}
+.fr .col{width:26px;height:26px;display:grid;place-items:center;color:var(--pt-text-3);border-radius:4px;flex:none}
+.fr .col:hover{background:var(--pt-bg-4);color:var(--pt-text-1)}
+.mini{width:200px;height:6px;background:var(--pt-meter-well);border-radius:3px;position:relative}
+.mini .aimb{position:absolute;left:62%;width:30%;top:-3px;bottom:-3px;background:var(--pt-aim);border-radius:2px}
+.mini i{position:absolute;left:0;top:0;bottom:0;background:var(--pt-meter);border-radius:3px}
+.clipl{width:14px;height:14px;border-radius:50%;background:#3a1512;flex:none}
+.lights{display:flex;align-items:center;gap:8px}
+.lights .lt{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-3);padding:5px 10px;border-radius:5px;background:var(--pt-bg-2)}
+.lights .lt.on{color:var(--pt-ok)}
+.lights .lt .lm{width:34px;height:5px;background:var(--pt-meter-well);border-radius:3px;position:relative;overflow:hidden}
+.lights .lt.on .lm i{position:absolute;left:0;top:0;bottom:0;width:70%;background:var(--pt-ok)}
+.lights .ar{color:var(--pt-text-off)}
+/* compact (below 760 tall) */
+.fr.compact{height:56px}
+.fr.compact .body{padding-left:14px;gap:16px}
+.fr .cnt{flex:none;display:flex;flex-direction:column;gap:5px;font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--pt-text-2)}
+.fr .cnt .ds{display:flex;gap:4px}
+.fr .cnt .ds i{width:6px;height:6px;border-radius:50%;background:var(--pt-bg-5)}
+.fr .cnt .ds i.d{background:var(--pt-ok)} .fr .cnt .ds i.c{background:var(--pt-text-1)}
+/* collapsed line */
+.fr.fold{height:26px;flex-direction:row;align-items:center;padding:0 12px 0 16px;gap:12px;font-size:12px;color:var(--pt-text-2)}
+.fr.fold b{font-weight:600;letter-spacing:.1em;font-size:11px;color:var(--pt-text-2)}
+/* expanded "Not yet" */
+.fr.tall{height:150px}
+.fr .why{padding:0 20px 12px 20px;display:grid;grid-template-columns:1fr 1fr;gap:4px 40px;font-size:13px}
+.fr .why div{display:flex;align-items:center;gap:8px;height:24px;color:var(--pt-text-2)}
+.fr .why div b{font-weight:500;color:var(--pt-text-1)}
+.fr .why a{color:var(--pt-text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--pt-text-3);margin-left:auto}
+
+/* footer */
+.foot{height:var(--pt-foot-h);flex:none;background:var(--pt-bg-0);display:flex;align-items:center;gap:14px;padding:0 14px;font-size:12px;color:var(--pt-text-3)}
+.foot .k{font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pt-text-2);display:flex;align-items:center;gap:6px}
+.foot .vs{width:1px;height:14px;background:var(--pt-line-2)}
+.foot .help{flex:1;color:var(--pt-text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.foot .aud{display:flex;align-items:center;gap:7px;color:var(--pt-text-2);padding:3px 6px;border-radius:4px;--rr:4px}
+.foot .aud.w{color:var(--pt-warn)}
+</style></head><body>
+
+<div id="review"><b style="color:#ddd">First-run setup guide</b> · Design/11-first-run.md (Revision A) · states:
+ <a href="#s1">1 First launch: Band</a><a href="#s2">2 Anyone else?</a><a href="#s3">3 Plug in</a><a href="#s3b">3b Too loud</a><a href="#s4">4 Headphones (1240x660)</a><a href="#s5">5 Hear yourself</a><a href="#s5b">5b Not yet</a><a href="#s6">6 Record</a><a href="#s7">7 Recording</a><a href="#s8">8 Played back</a><a href="#s8b">8b Phone app</a><a href="#s9">9 Finished</a><a href="#b1">Blocked: no interface</a><a href="#b2">Blocked: microphone</a><a href="#b3">Blocked: nothing to record</a><a href="#b4">Drummer: no drum plugin</a><a href="#sk">Skip confirm and folded</a>
+ <span style="margin-left:auto;color:#777">Static. The ring pulses twice on load; state 1 has a link to play the slide-in. The strip and the pointer line are the only new parts.</span></div>
+
+<div id="out"></div>
+
+<script>
+const I = {
+ grid:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>',
+ spk:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="14" r="3"/><circle cx="12" cy="7.5" r="1"/></svg>',
+ gtr:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><circle cx="8" cy="16" r="4"/><path d="M10.5 13.5 19 5M17 4l3 3M7 16l2 0"/></svg>',
+ bass:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><circle cx="7.5" cy="16.5" r="3.5"/><path d="M10 14 20 4M18.5 3l2.5 2.5"/></svg>',
+ drm:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><path d="M5 9v7c0 2 3 4 7 4s7-2 7-4V9"/><ellipse cx="12" cy="9" rx="7" ry="3"/><path d="M8 3l3 5M16 3l-3 5"/></svg>',
+ sock:'<svg width="22" height="22" viewBox="0 0 24 24" class="ic"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg>',
+ amp:'<svg width="26" height="26" viewBox="0 0 24 24" class="ic"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M6 7.5h.01M8.5 7.5h.01M11 7.5h.01M6 13h12M6 16h12"/></svg>',
+ hp:'<svg width="22" height="22" viewBox="0 0 24 24" class="ic"><path d="M4 16v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="15" width="4" height="6" rx="1.5"/><rect x="17" y="15" width="4" height="6" rx="1.5"/></svg>',
+ vol:'<svg width="18" height="18" viewBox="0 0 24 24" class="ic"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+ phone:'<svg width="12" height="14" viewBox="0 0 24 24" class="ic"><rect x="6" y="2" width="12" height="20" rx="2"/></svg>',
+ met:'<svg width="12" height="14" viewBox="0 0 24 24" class="ic"><path d="M8 21h8L13 3h-2zM12 14l5-7"/></svg>',
+ plus:'<svg width="14" height="14" viewBox="0 0 24 24" class="ic"><path d="M12 5v14M5 12h14"/></svg>',
+ down:'<svg width="14" height="14" viewBox="0 0 24 24" class="ic"><path d="M6 9l6 6 6-6"/></svg>',
+ up:'<svg width="12" height="12" viewBox="0 0 24 24" class="ic"><path d="M6 15l6-6 6 6"/></svg>',
+ play:'<svg width="12" height="12" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" fill="currentColor"/></svg>',
+ stop:'<svg width="11" height="11" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor"/></svg>',
+};
+const P = {mike:{n:'Mike',id:'var(--pt-id-guitar)',ic:I.gtr,inst:'Electric'}, sam:{n:'Sam',id:'var(--pt-id-bass)',ic:I.bass,inst:'Bass'}, mason:{n:'Mason',id:'var(--pt-id-drums)',ic:I.drm,inst:'Drums'}};
+P.guit = {...P.mike, n:'Guitarist'};
+const R = (on) => on ? ' ringed' : '';
+
+function topBar(o={}){
+ const rec = o.rec ? `<span class="clock">0:42.1</span><div class="recb on${R(o.ring==='stop')}"><span class="dot"></span>Stop · Take 1</div>`
+  : `<div class="recb${o.players?'':' off'}${R(o.ring==='rec')}"><span class="dot"></span>Record take</div>`;
+ return `<div class="top"><span class="mark">LIVE ROOM</span><div class="pill"><span class="on">Stage</span><span>Studio</span></div>
+ <div class="scene"><span class="capt" style="font-size:10px;letter-spacing:.1em">SCENE</span><div class="f">≡ &nbsp;No scenes yet</div></div>
+ <span class="ttext">Update scene</span><span class="ttext" style="color:var(--pt-text-1)">${o.players?'Save as new scene':''}</span>
+ <span class="sp"></span>
+ <div class="playb${o.playing?' on':''}${R(o.ring==='play')}">${o.playing?I.stop+' STOP':I.play+' PLAY'}</div>
+ <div class="song">Song <span class="f">Untitled</span></div>${rec}</div>`;
+}
+function tabs(o={}){
+ const ps = o.players||[];
+ let h = `<div class="tabs"><div class="tab${o.cur==='band'?' on':''}"><span class="ti">${I.grid}</span><div><div class="nm">Band</div><div class="sub">${ps.length} player${ps.length===1?'':'s'}</div></div></div>
+ <div class="tab"><span class="ti">${I.spk}</span><div><div class="nm">Main mix</div><div class="sub">Speakers</div></div></div>`;
+ for (const k of ps){ const p=P[k]; const sub=(o.subs&&o.subs[k])||'';
+  h += `<div class="tab${o.cur===k?' on':''}${R(o.ring==='tab-'+k)}" style="--id:${p.id}"><span class="ti">${p.ic}</span><div><div class="nm">${p.n}</div><div class="sub${sub&&sub.startsWith('!')?' w':''}">${sub.replace('!','')}</div></div></div>`; }
+ h += `<span class="sp"></span><div class="addt${R(o.ring==='addtab')}">${I.plus} ADD PLAYER</div></div>`;
+ return h;
+}
+function foot(o={}){
+ const aud = o.mac ? `<span class="aud w${R(o.ring==='audio')}"><span class="dot warn"></span>MacBook Pro Speakers · 48 kHz · 21.3 ms</span>`
+  : o.nodev ? `<span class="aud w"><span class="dot warn"></span>No sound: device not connected</span>`
+  : `<span class="aud${R(o.ring==='audio')}"><span class="dot ok"></span>UMC1820 · 48 kHz · 5.3 ms</span>`;
+ return `<div class="foot"><span class="k${R(o.ring==='click')}">${I.met} Click <span style="color:var(--pt-text-3)">off</span></span><span class="vs"></span><span class="k">Tap</span><b style="color:var(--pt-text-1)">120.0</b> BPM<span class="vs"></span>4/4 · · · ·<span class="vs"></span><span class="k${R(o.ring==='phones')}">${I.phone} ${o.phones||'No phones connected'}</span><span class="vs"></span><span class="help">${o.help||''}</span>${aud}<span style="color:var(--pt-text-2)">⚙</span></div>`;
+}
+function rail(o){
+ // o.steps: [ [state, word, playerKey?] ]
+ let h = `<div class="rail"><span class="hd">Setting up</span>`;
+ const mk = {done:'✓',cur:'●',todo:'○',blk:'●',na:'–',rec:'●'};
+ o.steps.forEach((s,i)=>{ const [st,w,pk,opt]=s; const id = pk?P[pk].id:'';
+  h += `<span class="st ${st}${pk?' pl':''}" style="${pk?'--id:'+id:''}"><span class="mk">${mk[st.split(' ')[0]]}</span>${w}${opt?'<span class="opt">optional</span>':''}</span>`; });
+ return h + `</div>`;
+}
+function strip(o){
+ if (o.fold) return `<div class="fr fold"><b>SETTING UP</b><span>3 of 8</span><span style="color:var(--pt-text-1)">Mike: plug in the electric</span><span style="flex:1"></span><span class="tbtn" style="display:inline-flex;gap:6px;align-items:center">Show ${I.up}</span></div>`;
+ const btns = (o.btns||[]).map(b => b.startsWith('*') ? `<button class="btn main">${b.slice(1)}</button>` : b.startsWith('~') ? `<button class="tbtn">${b.slice(1)}</button>` : `<button class="btn">${b}</button>`).join('');
+ const nav = o.nonav ? '' : `<button class="tbtn">Back</button><button class="tbtn">Skip setup</button><span class="gap"></span>`;
+ if (o.compact) {
+  return `<div class="fr compact${o.block?' block':''}"><div class="body"><div class="cnt">${o.count}<div class="ds">${o.dots}</div></div><div class="txt"><div class="t">${o.t}</div><div class="l">${o.l}</div></div>${o.rd?`<div class="rd">${o.rd}</div>`:''}<div class="btns">${nav}${btns}</div><button class="col">${I.down}</button></div></div>`;
+ }
+ return `<div class="fr${o.block?' block':''}${o.tall?' tall':''}${o.slide?' slide':''}">${o.rail?rail(o.rail):''}<div class="body" style="${o.tall?'flex:none;height:54px':''}"><div class="txt"><div class="t">${o.t}</div><div class="l">${o.l}</div></div>${o.rd?`<div class="rd">${o.rd}</div>`:''}<div class="btns">${nav}${btns}</div><button class="col" title="Fold the guide">${I.down}</button></div>${o.why||''}</div>`;
+}
+function emptyBand(ring,ptr=true){ return `<div class="content"><div class="ptitle">Band</div><div class="empty"><h2>NO PLAYERS YET</h2><p>Add the first player: say what they play, then plug them in.</p><div class="bigadd${R(ring)}">ADD PLAYER</div>${ptr?'<div class="ptr">The setup guide below takes you through it. <span style="font-size:15px">↓</span></div>':''}</div></div>`; }
+
+function chain(o){
+ const p = P[o.who];
+ const inp = o.midi ? `<div class="blk${o.sel==='in'?' sel':''}${R(o.ring==='in')}"><div class="bl">INPUT</div><div class="bv" style="font-size:16px">MIDI · EFNOTE</div><div class="bs okc">● Notes arriving</div></div>`
+  : `<div class="blk${o.sel==='in'?' sel':''}${R(o.ring==='in')}"><div class="bl">INPUT ${o.inNo?'':'<span class="warnc">● Not chosen</span>'}</div><div class="bv">${I.sock} ${o.inNo||'–'}</div><div class="thin"><i style="width:${o.lvl||0}%"></i></div></div>`;
+ const amp = o.midi ? `<div class="blk${o.sel==='amp'?' sel':''}${R(o.ring==='amp')}"><div class="bl">PLUGIN ${o.noPlug?'<span class="warnc">● None</span>':''}</div><div class="bv" style="font-size:15px">${I.drm}${o.noPlug?'<span class="warnc" style="font-weight:500">No plugin</span>':'Superior Drummer 3'}</div></div>`
+  : `<div class="blk"><div class="bv" style="margin:0;font-size:20px">${I.amp} AMP</div><div class="bs" style="margin-left:36px">Neural Amp Modeler</div></div>`;
+ const out = o.pair ? `${I.sock} ${o.pair}` : `<span class="warnc" style="font-size:14px">Off</span>`;
+ return `<div class="chain">${inp}<div class="arrow"></div>${amp}<div class="arrow"></div><div class="node">${I.vol}</div><div class="arrow"></div>
+ <div class="blk"><div class="bl">SPEAKERS OUTPUT</div><div class="bv">${I.spk} 0.0<small>dB</small> <span style="margin-left:auto;font-size:14px">${I.sock}</span><span style="font-size:15px">1-2</span></div></div>
+ <div style="height:8px"></div>
+ <div class="blk${o.sel==='out'?' sel':''}${R(o.ring==='out')}"><div class="bl" style="color:${p.id}">${p.n.toUpperCase()}'S OUTPUT ${o.pair?'':'<span class="dot warn"></span>'}</div><div class="bv">${I.hp} 0.0<small>dB</small><span style="margin-left:auto;font-size:15px;display:flex;gap:6px;align-items:center">${out}</span></div></div></div>`;
+}
+function inputWindow(o){
+ const s = [['1','Electric',1],['2','',2],['3','',3],['4','',4],['5','',5],['6','',6],['7','',7],['8','',8]];
+ const socks = s.map(([n,w,i]) => { const lit = o.lit===i; const mine = o.chosen===i;
+   return `<div class="sock${lit?' hot':''}${R(o.ringSock===i)}"><span class="n">${n}</span><span class="j"></span><span class="lt${lit?' on':''}"></span><span class="who${mine?' t':''}">${mine?'Electric':'Free'}</span></div>`; }).join('');
+ return `<div class="wnd"><div class="oneline">The interface's inputs. Play: the socket that lights up is where the cable is.</div><div class="sockets${R(o.ringStrip)}">${socks}</div>
+ <div class="bigmeter"><div class="aim"><span>AIM</span></div><div style="height:6px"></div><div class="bar"><i style="width:${o.lvl||0}%"></i></div><div class="sc"><span>-40</span><span>-30</span><span>-20</span><span>-12</span><span>-6</span><span>0</span></div></div></div>`;
+}
+function outputWindow(o){
+ const pairs = [['1-2','Speakers','t'],['3-4',o.mine?'Mike':'Free',o.mine?'t':''],['5-6','Free',''],['7-8','Free',''],['9-10','Free','']];
+ const socks = pairs.map(([n,w,c],i) => `<div class="sock pair${i===1&&o.mine?' hot':''}"><span class="n">${n}</span><span class="js"><span class="j"></span><span class="j"></span></span><span class="who ${c}" style="width:100px">${w}</span></div>`).join('');
+ return `<div class="wnd"><div class="oneline">Where Mike's headphones plug in. Click the pair.</div><div class="sockets${R(o.ringStrip)}">${socks}<div class="sock pair"><span class="n">&nbsp;</span><span class="j" style="border-style:dashed"></span><span class="who" style="width:60px">Off</span></div></div>
+ <div class="oneline" style="margin-top:auto">Mike's mix: Electric · Bass · Drums · Song · Headphones · More me (as today)</div></div>`;
+}
+function playerTab(o){
+ const p = P[o.who];
+ return `<div class="content"><div class="prow"><span class="pn">${p.n.toUpperCase()}</span><span class="chip" style="color:${p.id}">${p.ic}<span style="color:var(--pt-text-1)">${p.inst}</span></span><span style="width:40px;height:34px;border:1.5px dashed var(--pt-line-2);border-radius:6px;display:grid;place-items:center;color:var(--pt-text-2)">${I.plus}</span><span class="adv">ADVANCED ›</span></div>
+ <div class="stage">${chain(o)}${o.win||'<div class="wnd"></div>'}</div></div>`;
+}
+function band(o={}){
+ const ks = o.only || ['mike','sam','mason'];
+ const cards = ks.map(k => { const p = P[k]; return `<div class="card${o.rec?' rec':''}" style="--id:${p.id}"><div class="h"><span>${p.ic}</span>${p.n}</div>
+  <div class="row">${k==='guit'||o.none?(k==='mason'?'MIDI –':I.sock+' –'):k==='mason'?'MIDI':I.sock+' '+(k==='mike'?3:4)}<span class="m"><i style="width:${o.quiet?8:[62,55,70][ks.indexOf(k)]}%"></i></span>${o.none&&k==='mason'?'<span class="warnc">?</span>':k==='mason'?'SD3':k==='mike'||k==='guit'?'AMP':'DI'}</div>
+  <div class="mute">MUTE</div><div class="out">${I.hp} OUTPUT ${k==='guit'?'<span class="warnc">Off</span>':I.sock+' '+['3-4','5-6','7-8'][ks.indexOf(k)]}</div>
+  <div class="fad"><span class="slot"></span><span class="mm"><i style="height:${o.quiet?5:55}%"></i></span></div></div>`; }).join('');
+ return `<div class="content"><div class="ptitle">Band</div><div class="cards"${o.only?' style="max-width:'+(o.only.length*340)+'px"':''}>${cards}</div></div>`;
+}
+function frame(id, title, note, o){
+ return `<div class="cap-out" id="${id}"><b>${title}</b>${note}</div><div class="win${o.small?' small':''}">${topBar(o.top||{})}${tabs(o.tabs||{})}${o.content}${strip(o.strip)}${foot(o.foot||{})}</div>`;
+}
+
+/* rails used below */
+const railA = s => ({steps:s});
+const base3 = (m,s,ma,rec,pb,ph) => railA([['done','Interface'],['done','Band · 3'],[m,'Mike',null],[s,'Sam'],[ma,'Mason'],[rec,'Record'],[pb,'Play back'],[ph,'Phone app',null,true]].map((x,i)=> i>=2&&i<=4 ? [x[0],x[1],['mike','sam','mason'][i-2]] : x));
+const three = {players:['mike','sam','mason']};
+
+let H = '';
+const early = (st) => railA([['done','Interface'],[st,'Band'],['todo','Players'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]]);
+const lights = (a,b,c,mid) => `<div class="lights"><span class="lt${a?' on':''}"><span class="lm"><i></i></span>Coming in</span><span class="ar">›</span><span class="lt${b?' on':''}"><span class="lm"><i></i></span>${mid}</span><span class="ar">›</span><span class="lt${c?' on':''}"><span class="lm"><i></i></span>To Mike's headphones</span></div>`;
+
+H += frame('s1','1. First launch: the interface was found (E2), so the guide opens on Band','The strip slides in once, 250 ms (<a href="#s1" style="color:#ddd" onclick="const f=document.querySelector(\'.fr.slide\');f.classList.remove(\'go\');void f.offsetWidth;f.classList.add(\'go\');return false">play the slide-in</a>). Interface is already ✓ on the rail. The empty Band page carries the pointer line under Add player; the ring is on Add player.',{
+ tabs:{cur:'band',players:[]}, content: emptyBand(true),
+ strip:{slide:true, rail:early('cur'), t:'Add everyone who is playing', l:'Click what each person plays, one at a time. You can add more later.', rd:'<span class="dot ok"></span>UMC1820 connected.', btns:['*Add player']},
+ foot:{help:'Add the first player with + Add player, at the right of the tabs.'}});
+
+H += frame('s2','2. Band: one player added, anyone else?','Default names are job words, so "Give them a name..." (the tab menu\'s existing Rename) is offered, outlined. The ring moves to the + Add player tab.',{
+ top:{players:1}, tabs:{cur:'band',players:['guit'],subs:{guit:'!No input chosen'},ring:'addtab'}, content: band({only:['guit'],quiet:true}),
+ strip:{rail:early('cur'), t:'Guitarist is in the band. Anyone else?', l:'Click what the next person plays, or carry on if that is everyone.', btns:['Give them a name...','Add another player','*That\'s everyone']},
+ foot:{help:''}});
+
+H += frame('s3','3. Mike: plug in, after Show me','Mike\'s tab on INPUT. Every socket has a level light (U1); socket 3 lights because Mike is playing into it, and the ring is on it. Before Show me the line read: "Everyone else, stop playing for a moment. Mike, play: the socket that lights up is yours. Click it."',{
+ top:{players:1}, tabs:{cur:'mike',players:['mike','sam','mason'],subs:{mike:'!No input chosen',sam:'!No input chosen',mason:'!Kit not chosen'}},
+ content: playerTab({who:'mike',sel:'in',inNo:'',lvl:0,win:inputWindow({lit:3,ringSock:3,lvl:0})}),
+ strip:{rail:base3('cur','todo','todo','todo','todo','todo'), t:'Mike: plug in the electric', l:'Your turn: click the ringed socket.<br>A guitar or bass goes in an input with an INST button: press it in.',
+  rd:`<span class="capt">IN 3</span><span class="mini"><span class="aimb"></span><i style="width:64%"></i></span><span class="clipl"></span>`, btns:['*Show me']},
+ foot:{help:'Input 3: sound is coming in. Click to choose it for Mike\'s electric.'}});
+
+H += frame('s3b','3b. Mike: plug in, too loud','Input 3 chosen; CLIP has latched. The step already ticked on sound (too loud or too quiet does not stop the tick); the hint stays while the part is shown.',{
+ top:{players:1}, tabs:{cur:'mike',players:['mike','sam','mason'],subs:{mike:'!No headphones',sam:'!No input chosen',mason:'!Kit not chosen'}},
+ content: playerTab({who:'mike',sel:'in',inNo:'3',lvl:97,win:inputWindow({lit:3,chosen:3,lvl:97,clip:true})}),
+ strip:{rail:base3('cur','todo','todo','todo','todo','todo'), t:'Mike: plug in the electric', l:'Too loud: turn that input\'s GAIN knob down a little, then click CLIP to clear it. If it lights again, turn down a little more.',
+  rd:`<span class="capt">IN 3</span><span class="mini"><span class="aimb"></span><i style="width:97%;background:linear-gradient(90deg,var(--pt-meter) 85%,var(--pt-meter-hot) 85%,var(--pt-meter-hot) 95%,var(--pt-meter-clip) 95%)"></i></span><span class="clipl" style="background:var(--pt-rec);box-shadow:0 0 8px rgba(255,59,48,.7)"></span>`, btns:['*Next']},
+ foot:{help:''}});
+
+H += frame('s4','4. Mike: headphones, compact strip at 1240 x 660','Below 760 tall the strip is 56 pt; the rail folds into "3 OF 8" and dots. No pair number is claimed for the PHONES sockets. In the compact strip the "More players than headphone sockets?" sentence moves to the help line (it shows from three players up).',{
+ small:true, top:{players:1}, tabs:{cur:'mike',players:['mike','sam','mason'],subs:{mike:'!No headphones',sam:'!No input chosen',mason:'!Kit not chosen'}},
+ content: playerTab({who:'mike',sel:'out',inNo:'3',lvl:55,win:outputWindow({ringStrip:true})}),
+ strip:{compact:true,count:'3 OF 8',dots:'<i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i>',t:'Mike: headphones',l:'Find the headphone socket Mike will use: the interface\'s PHONES socket, or a headphone amp plugged into its outputs. Then click the outputs that socket plays.',btns:['*Show me']},
+ foot:{help:'More players than headphone sockets? A headphone amp plugged into free outputs gives each player their own.'}});
+
+H += frame('s5','5. Mike: can you hear yourself?','Three real readings (inputLevel, sendLevel, mixMeter), green while sound passes. The middle one is named after Mike\'s chain (an amp). Only Mike can say it reaches his ears.',{
+ top:{players:1}, tabs:{cur:'mike',players:['mike','sam','mason'],subs:{mike:'Electric',sam:'!No input chosen',mason:'!Kit not chosen'}},
+ content: playerTab({who:'mike',sel:'out',ring:'out',inNo:'3',lvl:58,pair:'3-4',win:outputWindow({mine:true})}),
+ strip:{rail:base3('cur','todo','todo','todo','todo','todo'), t:'Mike: can you hear yourself?', l:'Put the headphones on and play. Turn the headphone knob up slowly.', rd:lights(1,1,1,'Through the amp'), btns:['Not yet','*Yes, I hear it']},
+ foot:{help:'Mike\'s output: Outputs 3-4. Sound is going out.'}});
+
+H += frame('s5b','5b. Not yet','Only the causes that apply are listed, each with the existing words and Show me; then the ones Live Room cannot see. Here the mix level is at the bottom, so the third light stays grey.',{
+ top:{players:1}, tabs:{cur:'mike',players:['mike','sam','mason'],subs:{mike:'Electric',sam:'!No input chosen',mason:'!Kit not chosen'}},
+ content: playerTab({who:'mike',sel:'out',inNo:'3',lvl:58,pair:'3-4',win:outputWindow({mine:true})}),
+ strip:{tall:true, rail:base3('cur','todo','todo','todo','todo','todo'), t:'Mike: can you hear yourself?', l:'Not yet? Check these, top first.', rd:lights(1,1,0,'Through the amp'), btns:['*Yes, I hear it'],
+  why:`<div class="why"><div><span class="dot warn"></span><span><b>Mix level at the bottom</b>: Mike's headphones are turned right down.</span> <a>Show me</a></div><div><span style="width:7px"></span><span>The headphone knob may be turned down (on the interface or the headphone amp).</span></div><div><span style="width:7px"></span><span>Check the headphones are in the socket that plays outputs 3-4.</span></div><div><span style="width:7px"></span><span>Press <span class="kc">K</span>, then <span class="kc">Space</span>: you should hear a click. Press <span class="kc">Space</span> again to stop.</span></div></div>`},
+ foot:{help:''}});
+
+H += frame('s6','6. Record a take (count-in 0 bars, the default)','The words follow the count-in setting: with none (the default) recording starts at the press. The ring is on Record take; the strip has no record button of its own.',{
+ top:{players:1,ring:'rec'}, tabs:{cur:'band',...three,subs:{mike:'Electric',sam:'Bass',mason:'Drums'}}, content: band(),
+ strip:{rail:base3('done','done','done','cur','todo','todo'), t:'Record a take', l:'When everyone is ready, press Record take. Recording starts at once: start playing after the press, and press Stop when the song ends.', rd:'<span class="capt">SONG:</span> Untitled', btns:['*Show me']},
+ foot:{help:'Record take (R): records everyone into Untitled.'}});
+
+H += frame('s7','7. Recording','Red dot on the rail\'s Record. Ring on Stop. Other Show me buttons are grey while recording.',{
+ top:{players:1,rec:true,ring:'stop'}, tabs:{cur:'band',...three,subs:{mike:'Electric',sam:'Bass',mason:'Drums'}}, content: band({rec:true}),
+ strip:{rail:base3('done','done','done','rec','todo','todo'), t:'Recording take 1', l:'Press Stop when you are done.', rd:'<span class="dot rec"></span><span style="font:500 14px var(--pt-mono);color:var(--pt-rec)">0:42</span>', btns:['*Show me']},
+ foot:{help:'Recording take 1 into Untitled.'}});
+
+H += frame('s8','8. Play it back','Take 1 kept (Studio::bandTakeCount, B2). After two seconds of playing the step ticks and offers the Studio.',{
+ top:{players:1,playing:true}, tabs:{cur:'band',...three,subs:{mike:'Electric',sam:'Bass',mason:'Drums'}}, content: band(),
+ strip:{rail:base3('done','done','done','done','done cur','todo'), t:'Take 1 is playing.', l:'Every take is kept in the Studio tab, to edit and mix later.', rd:'<span class="dot ok"></span> Playing', btns:['Open the Studio','*Next']},
+ foot:{help:'Take 1 kept. ▶ Play it back'}});
+
+H += frame('s8b','8b. Phone app (optional)','The ring is on the footer\'s phones read-out; Show the code opens Room and phones with the QR code.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:{mike:'Electric',sam:'Bass',mason:'Drums'}}, content: band({quiet:true}),
+ strip:{rail:base3('done','done','done','done','done','cur'), t:'Control it from your phone (optional)', l:'Each player can set their own headphone mix and sound from their phone. Put your phone on the same Wi-Fi as this Mac, then scan the code with its camera.', rd:'No phones connected', btns:['Not now','*Show the code']},
+ foot:{ring:'phones', help:''}});
+
+H += frame('s9','9. Finished','Every step ✓. The only words left: where the guide comes back from.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:{mike:'Electric',sam:'Bass',mason:'Drums'}}, content: band({quiet:true}),
+ strip:{rail:base3('done','done','done','done','done','done'), t:'The band is set up.', l:'Press Record take whenever you want to record. Help › Set up the band... brings this guide back.', btns:['*Done'], nonav:true},
+ foot:{phones:'2 phones connected', help:''}});
+
+H += frame('b1','Blocked: no audio interface','Amber left edge and rail mark; the device\'s own name, as the footer shows it. "Carry on without one" marks the step not needed. (The pointer line stays on the Band page.)',{
+ tabs:{cur:'band',players:[]}, content: emptyBand(false),
+ strip:{block:true, rail:railA([['blk','Interface'],['todo','Band'],['todo','Players'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]]),
+  t:'No audio interface found', l:'Sound is going through the MacBook Pro Speakers. Plug in the interface, or carry on without one: it works, with more delay.', btns:['Carry on without one','*Choose the interface']},
+ foot:{mac:true, ring:'audio', help:'Sound is going through the Mac\'s own speakers or microphone, not an audio interface.'}});
+
+H += frame('b2','Blocked: the Mac does not let Live Room hear the inputs (B1, U2)','"Then quit Live Room and open it again." is added only if plan G10 finds a restart is needed (open check).',{
+ tabs:{cur:'band',players:[]}, content: emptyBand(false),
+ strip:{block:true, rail:railA([['blk','Interface'],['todo','Band'],['todo','Players'],['todo','Record'],['todo','Play back'],['todo','Phone app',null,true]]),
+  t:'The Mac is not letting Live Room hear the inputs', l:'macOS calls every input \'the microphone\', guitars too. Open System Settings › Privacy & Security › Microphone and turn on Live Room.', btns:['*Open Microphone settings']},
+ foot:{help:''}});
+
+H += frame('b3','Blocked: Record take refused, nothing can be recorded','Studio::nothingToRecord()\'s own words, unchanged; Fix goes where the help line\'s link goes (goToFix). The step does not tick.',{
+ top:{players:1}, tabs:{cur:'band',...three,subs:{mike:'!No input chosen',sam:'!No input chosen',mason:'!Kit not chosen'}}, content: band({quiet:true,none:true}),
+ strip:{block:true, rail:railA([['done','Interface'],['done','Band · 3'],['todo','Mike','mike'],['todo','Sam','sam'],['todo','Mason','mason'],['blk','Record'],['todo','Play back'],['todo','Phone app',null,true]]),
+  t:'Nothing can be recorded yet', l:'Nothing can be recorded yet: Mike\'s electric (no input chosen), Sam\'s bass (no input chosen), Mason\'s drums (electronic kit not chosen).', btns:['*Fix']},
+ foot:{help:'Nothing can be recorded yet: Mike\'s electric (no input chosen), ...'}});
+
+H += frame('b4','Drummer: kit connected, no drum plugin on this Mac','Notes arrive (drumHits) but nothing plays them. The fallback is the kit module\'s own sound on two neighbouring inputs (setModuleSound), behind Advanced, which Show me opens.',{
+ top:{players:1}, tabs:{cur:'mason',...three,subs:{mike:'Electric',sam:'Bass',mason:'!No plugin chosen'}},
+ content: playerTab({who:'mason',midi:true,noPlug:true,sel:'amp',ring:'amp',pair:'7-8',win:'<div class="wnd" style="justify-content:center"><div class="lbl">No drum plugin on this Mac</div><div class="oneline">The plugin list is empty for drums. (Today\'s Plugins window, unchanged.)</div></div>'}),
+ strip:{block:true, rail:base3('done','done','blk','todo','todo','todo'), t:'Mason: choose the kit\'s sound', l:'No drum plugin is on this Mac. Use the kit module\'s own sound instead: plug the module\'s outputs into two inputs side by side.', rd:'<span class="dot ok"></span> Notes arriving', btns:['*Show me']},
+ foot:{help:'Mason\'s drums will not be recorded: no plugin chosen.'}});
+
+/* skip confirm and folded, without the whole window */
+H += `<div class="cap-out" id="sk"><b>Skip setup: the confirm in place, then the folded line</b>No dialog: the strip's body changes to one line. Escape means Keep going. Below it, the strip folded with ⌄ to 26 pt.</div>
+<div class="win" style="height:auto">${strip({rail:base3('cur','todo','todo','todo','todo','todo'), t:'Skip setup?', l:'Help › Set up the band... brings it back any time.', btns:['Keep going','*Skip'], nonav:true})}<div style="height:16px;background:var(--pt-bg-2)"></div>${strip({fold:true})}${foot({help:''})}</div><div style="height:60px"></div>`;
+
+document.getElementById('out').innerHTML = H;
+</script>
+</body></html>
