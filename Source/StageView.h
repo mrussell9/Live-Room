@@ -40,9 +40,15 @@ public:
     /** THE SETUP GUIDE (Design/11-first-run.md 2.2): where the control a step names is, in the Stage's own coordinates, while
         it is on screen (empty: not shown now, so no ring). memberId: the player or instrument it is for; input: a socket. */
     virtual Rectangle<int> ringArea (firstrun::Ring, int /*memberId*/, int /*input*/) const   { return {}; }
+    /** ...and the readings beside it that the caption must not cover (Design/11-first-run.md B3: its own readings, the
+        chain's blocks, the players' tabs), in the Stage's coordinates. */
+    virtual Array<Rectangle<int>> keepClear (firstrun::Ring, int /*memberId*/) const   { return {}; }
+    /** Where a plugin's own view is live in the Stage (a native view above all we paint, B7), or empty. */
+    virtual Rectangle<int> livePluginArea() const          { return {}; }
     virtual void renamePlayerNow (int /*playerId*/) {}   // the tab menu's Rename, for the guide's Give them a name...
-    int bottomReserve = 0;             // the setup strip's height, above the footer (the Stage's pages stop above it)
-    bool guideShown = false;           // the setup guide is open: the empty Band page points at it (spec 2.3)
+    int bottomReserve = 0;             // the setup guide's rail, above the footer (the Stage's pages stop above it)
+    bool guideShown = false;           // the setup guide is open
+    bool guideQuietAdd = false;        // the Interface step is blocked: the empty Band page's Add player is drawn outlined (B6)
 
     /** A small panel pointing at its button: inside the window, or in a window of its own while a plugin, which is above
         everything we draw, may be under it (Design/03-stage.md S5). */

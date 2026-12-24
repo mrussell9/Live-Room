@@ -267,14 +267,19 @@ Player and instrument colours appear only as stripes on names, clips and strips.
 
 Corrected 2026-12-21 (found in D2): the row that read **The song plays only in headphones, not the speakers** now reads **The song plays through the speakers too**: the Studio's playback is in the Main mix (`Source/Engine.cpp`, about line 909).
 
-## The setup guide (2026-12-24; Design/11-first-run.md)
+## The setup guide (2026-12-24; Design/11-first-run.md, Revision B: captions at the controls)
 
 | Use | Means | Do not use |
 |---|---|---|
-| **Setup guide** | The strip above the footer that takes a new band through the steps in order: **Interface**, **Band**, one entry per player, **Record**, **Play back**, **Phone app** (optional). It opens by itself on a first launch with an empty band; **Help › Set up the band...** brings it back | Wizard, onboarding, tutorial, tour |
-| **Setting up** | The rail's caption, at its left | Progress, Steps |
-| **Show me** | Opens the screen the step needs and puts a white ring on the thing to press; the line then begins **Your turn:** | Highlight, Help |
-| **Skip setup** / **Keep going** · **Skip** | Closes the guide for good on this computer, after asking in the strip itself: **Skip setup?** | Dismiss, Don't show again |
-| **Not yet** | On Hear yourself: the causes to check, most likely first | Troubleshoot |
-| **Coming in** (red **Too loud** while the clip mark is on) › **Plain sound** / **Through the amp** / **Through the effects** / **Through** *plugin* › **To** *Name*'s **headphones** (**To the speakers** on a device with one pair of outputs) | Hear yourself's three lights, green while sound has passed | Input, Insert, Send, Bus, As it comes in |
+| **Setup guide** | The captions that point at each control in turn, and the rail above the footer that lists the steps in order: **Interface**, **Band**, one entry per player, **Record**, **Play back**, **Phone app** (optional). It opens by itself on a first launch with an empty band; **Help › Set up the band...** brings it back | Wizard, onboarding, tutorial, tour, walkthrough |
+| **Caption**, **rail** (designers' words; never shown on screen, not even in help) | The light panel with an arrow beside the ringed control; the 30 pt row of steps above the footer | Tooltip, coach mark, bubble, callout; strip |
+| **Setting up** | The head of the rail, at its left, and the first words of every caption's label (**SETTING UP · STEP 3 · MIKE · PLUG IN**) | Progress, Steps |
+| **Show me** | On a caption that is still on the way to its control: does the remaining clicks for you | Highlight, Take me there |
+| **Your turn: click the ringed ...** | Retired (Revision B): the caption is at the control and says "Click it." | |
+| **Hide this for now** | The caption's ×: hides the step's words until the next step; the step's entry under Setting up (painted light) brings them back | Dismiss, Close |
+| **Skip setup** / **Keep going** · **Skip** | Closes the guide for good on this computer, after asking in the rail itself: **Skip setup?** | Dismiss, Don't show again |
+| **Not yet** | On Hear yourself: the causes to check, most likely first, in the caption (**Not hearing it? Check these**) | Troubleshoot |
+| **Close the list** | Closes Not yet's list | Back |
+| **Back to the list** | On a cause's caption after its Show me: back to Not yet's list | Back |
+| **Coming in** (red **Too loud** while the clip mark is on) › **Plain sound** / **Through the amp** / **Through the effects** / **Through** *plugin* › **To** *Name*'s **headphones** (**To the speakers** on a device with one pair of outputs; **Out of this Mac** on the Mac's own sound, with no interface) | Hear yourself's three lights, green while sound has passed | Input, Insert, Send, Bus, As it comes in |
 | **Main mix** (on a player's OUTPUT block) | On an audio device with one pair of outputs, every player hears the Main mix: the block reads **Main mix**, not an orange **Off** | No headphones chosen (there) |

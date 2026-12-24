@@ -56,6 +56,8 @@ public:
     int footerLeftWidth() const override;
     Rectangle<int> sceneBarArea() const override;
     Rectangle<int> ringArea (firstrun::Ring, int memberId, int input) const override;
+    Array<Rectangle<int>> keepClear (firstrun::Ring, int memberId) const override;
+    Rectangle<int> livePluginArea() const override;
     void renamePlayerNow (int playerId) override   { renamePlayer (playerId); }
 
     // what the window gives it

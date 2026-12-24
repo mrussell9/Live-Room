@@ -5,6 +5,8 @@
 #   4. A session.xml that cannot be read, no flag: nothing shows, nothing is written.
 #   5. Help > Set up the band... on the made-up band: every step listed, the done ones ticked; opening, stepping
 #      through, pressing Show me and closing leaves session.xml byte for byte as it was, and the flag as it was.
+#   Revision B (Design/11-first-run.md): the caption shows by itself on each step, at its control; the Skip question asks
+#   in the rail, and the caption hides while it does.
 #   python3 Tests/first_run_flag.py
 import time
 from first_run import *
@@ -21,11 +23,13 @@ check('before anyone is added: one Players entry', [x['kind'] for x in g['steps'
 both('flag-first-launch')
 run('do guide skip', 'wait 300')
 g = guide()
-check('Skip asks first: Keep going / Skip', g['confirmingSkip'] and g['shownButtons'] == ['Keep going', 'Skip'], g['shownButtons'])
+check('Skip asks first, in the rail: Keep going / Skip', g['confirmingSkip'] and g['railButtons'] == ['Keep going', 'Skip'], g['railButtons'])
+check('... and the caption and its ring hide meanwhile', not g['caption']['shown'] and g['ring'] == 'none', (g['caption'].get('shown'), g['ring']))
 check('... and writes nothing yet', flag() == 'started', flag())
 shot('flag-skip-confirm')
 run('do guide keep', 'wait 300')
 check('Keep going: still open', guide()['open'] and not guide()['confirmingSkip'])
+check('... and the caption is back', guide()['caption']['shown'], guide()['caption'])
 run('do guide skip', 'wait 200', 'do guide confirm', 'wait 300')
 check('Skip writes "skipped" and closes', flag() == 'skipped' and not guide()['open'], flag())
 lr.stop(); start()
@@ -83,9 +87,12 @@ for i in range(len(g['steps']) + 1):
     run('do guide show %d' % i, 'wait 500')
     d = guide(); s = shown(d)
     check('step %d shown: %s' % (i, s['title'] if s else d['finishedTitle']), d['index'] == i and (s is not None or d['finished']), d['index'])
-    if s is not None and 'Show me' in d['shownButtons']:
+    c = d['caption']
+    check('... its caption shows by itself (%s, %s, %s)' % (c.get('home'), c.get('side'), c.get('title')), c.get('shown') and c.get('home') in ('window', 'desktop', 'rail'), c)
+    if s is not None and c.get('showMe'):
         run('do guide press showMe', 'wait 700')
-        print('      Show me: ring %s at %r' % (guide()['ring'], guide().get('ringArea')))
+        d = guide()
+        print('      Show me: ring %s at %r, caption %s' % (d['ring'], d.get('ringArea'), d['caption'].get('title')))
 shot('flag-made-up-band-finished')
 run('do guide show 0', 'wait 200', 'do guide next', 'wait 200', 'do guide next', 'wait 200', 'do guide back', 'wait 300')
 run('do guide close', 'wait 500')

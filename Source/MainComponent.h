@@ -275,6 +275,7 @@ class RecordBandControl;
 class MixerPanel;
 class StageView;
 class FirstRunGuide;
+class GuideCaption;
 namespace studio { class StudioView; }
 
 //==============================================================================
@@ -350,16 +351,28 @@ private:
 
 //==============================================================================
 /** Shows how to open the phone remote: its web address, and a QR code to scan. */
-class RemotePanel final : public Component
+class RemotePanel final : public Component, private Timer
 {
 public:
     explicit RemotePanel (Remote&);
+    ~RemotePanel() override;
 
     void paint (Graphics&) override;
+    void paintOverChildren (Graphics&) override;
     void resized() override;
+
+    /** THE SETUP GUIDE (Design/11-first-run.md B7): the Phone app step's caption and ring, drawn in this panel (it is
+        a window of its own): the ring on the code, the caption under the address. */
+    void setGuide (std::function<bool (GuideCaption&)> fill, std::function<void (int action, int cause)> press);   // fill: sets its words, false for none
 
 private:
     void refresh();
+    void timerCallback() override;
+    std::function<bool (GuideCaption&)> guideFill;
+    std::unique_ptr<GuideCaption> cap;
+    Rectangle<int> qrBox;
+    String capKey;
+    int baseHeight = 0;
 
     Remote& remote;
     String address;
@@ -416,6 +429,7 @@ public:
     /** `strong` is drawn bright and bold, `text` plain, `number` bright with fixed-width digits; any may be empty. */
     void set (Colour light, const String& strong, const String& text, const String& number = {}, Colour textColour = ui::text2);
     int idealWidth() const;
+    int nameCentre() const;            // where the middle of its first words is (the device's name): the setup guide aims there
     String words() const               { return (strongText + "|" + plainText + "|" + numberText); }   // (a test copy)
     void paint (Graphics&) override;
     void mouseEnter (const MouseEvent&) override   { repaint(); }
@@ -610,17 +624,29 @@ private:
     bool takeWordsFixed = false;
     int ticks = 0;
 
-    // the setup guide: the strip above the footer, and the ring the window draws round the control a step names
+    // the setup guide (Design/11-first-run.md Revision B): the rail above the footer, the caption beside the control a step
+    // names, and the ring the window draws round that control
     std::unique_ptr<FirstRunGuide> guide;
+    std::unique_ptr<GuideCaption> caption;          // in the window, or (Mac, a plugin live in the Stage) a desktop window of its own
     void openGuide (bool slideIn);
     void guideAction (int action, int causeIndex);
     void guideStepShown();
-    Rectangle<int> guideRingArea() const;          // where the ring goes now, in the window (empty: none)
-    void updateGuideRing();
+    Rectangle<int> guideAreaOf (int ring, int memberId, int input) const;   // where a ring target is now, in the window (empty: not on screen)
+    void updateGuideRing();                         // (30 times a second) where the caption and the ring go now
+    void placeCaption (bool fade);
     Rectangle<int> ringShown;                       // as last drawn
     double ringStart = 0.0;
     bool recordingSeen = false;   // (to clear "Not while recording" at Stop)
     String guideHelpShown;
+    bool captionOnDesktop = false;                  // its home now (B7)
+    bool guideOwnsHelp = false;                     // a caption is up: the help line's idle words are the guide's (or none)
+    bool captionInWindowOnly = false;               // (a test copy: do guide home window) the in-window home and its fallback only
+    int studioPill = 0;                             // the one caption in the Studio, on the Stage pill: 1 from Play back, 2 a rail entry clicked there
+    String captionShownKey;                         // the step and hop the caption last appeared for (it fades in again when they change)
+    double introStart = 0.0;                        // (B6) no interface at the first launch: shown in the middle of the page first
+    bool introDone = false;
+    String captionHome;                             // "window", "desktop", "rail" (the fallback), "none": for the dump
+    Rectangle<int> captionRect;                     // the panel, in the window's coordinates, as last placed
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

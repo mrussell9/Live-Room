@@ -223,6 +223,7 @@ public:
     Rectangle<int> rowArea (int section, int row) const;   // where a row is drawn (for placing a menu)
     int sectionsHeight() const           { return sectionsEnd; }   // how much its sections take (in a panel: all it needs)
     Rectangle<int> faderBounds() const   { return faderArea; }     // where the fader runs (for a test, and for placing things beside it)
+    Rectangle<int> letterBounds (const String& letter) const;     // where a letter button is ("M"), empty if it has none (the setup guide rings it)
     Rectangle<int> washArea() const;     // where the wash is drawn (empty for none)
 
     /*  The name plate (strip and master): the identity stripe, the channel's name in plateName type on one or two

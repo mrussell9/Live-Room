@@ -53,6 +53,10 @@ public:
     /** More me of a player's mix (the Band cards): read, and moved as the knob moves it (at most 6 dB a move). */
     float moreMeOf (int mixId)                         { update(); return moreMe (mixId); }
     String setMoreMeOf (int mixId, float target)       { update(); auto text = setMoreMe (mixId, target); update(); return text; }
+    /** THE SETUP GUIDE (Design/11-first-run.md B8, Not yet): where a channel's M is in this mix, and the mix's own level
+        fader (the pinned strip), in this panel's coordinates; empty while not on screen. */
+    Rectangle<int> muteAreaOf (int channelId) const;
+    Rectangle<int> mixLevelArea() const;
     String test (const StringArray& words);   // developer aid (Studio/StudioTest.cpp, "do mixertab ..."): puts the tab in a given state
 
     std::function<void (int channelId)> onShowOnStage;   // "muted for everyone" was clicked: select that instrument on the Stage and show it

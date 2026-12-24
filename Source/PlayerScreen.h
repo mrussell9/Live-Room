@@ -29,6 +29,8 @@ public:
     void setTabbed();
     bool isTabbed() const                        { return tabbed; }
     bool listShown() const;                      // (tabbed) the plugin list stands in the body
+    Rectangle<int> listArea() const;             // ...where it stands, in this component (empty when it does not): the setup guide rings it
+    Rectangle<int> liveArea() const;             // where a plugin's own view is live in the window (a native view, above all we paint), or empty
     String presetName() const                    { return preset.name; }
     bool presetEdited() const                    { return preset.edited; }
     bool presetReadable() const                  { return preset.readable; }

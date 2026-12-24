@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "FirstRunGuide.h"
+#include "GuideCaption.h"
 #include "Hints.h"
 #include "Platform.h"
 #include "DrumNotesPanel.h"
@@ -569,7 +570,71 @@ RemotePanel::RemotePanel (Remote& r) : remote (r), address (r.address())
     clearPassword.onClick = [this] { remote.setPassword ({}); refresh(); };
 
     refresh();
-    setSize (300, (code.isValid() ? 392 : 150) + 168);
+    baseHeight = (code.isValid() ? 392 : 150) + 168;
+    setSize (300, baseHeight);
+}
+
+RemotePanel::~RemotePanel() = default;
+
+void RemotePanel::setGuide (std::function<bool (GuideCaption&)> fill, std::function<void (int, int)> press)
+{
+    guideFill = std::move (fill);
+    cap = std::make_unique<GuideCaption>();
+    cap->onPress = [press] (firstrun::Action a, int cause) { if (press != nullptr) press ((int) a, cause); };
+    addChildComponent (*cap);
+    timerCallback();
+    startTimer (250);   // (the guide's words, four times a second)
+}
+
+void RemotePanel::timerCallback()
+{
+    if (cap == nullptr || guideFill == nullptr || ! code.isValid() || ! guideFill (*cap))
+    {
+        if (cap != nullptr && cap->isVisible())
+        {
+            cap->setVisible (false);
+            setSize (300, baseHeight);
+            repaint();
+        }
+
+        return;
+    }
+
+    const auto size = cap->panelSize();
+    const auto& shown = cap->content();
+    const auto wanted = baseHeight + size.y + 24;
+
+    if (getHeight() != wanted)
+        setSize (300, wanted);   // (the call-out follows its content)
+
+    // under the address pill, arrow up at the code
+    GuideCaption::Placement p;
+    p.panel = { 16, baseHeight - 16 + 14, size.x, size.y };
+    p.side = GuideCaption::Side::below;
+    p.arrowAt = qrBox.getCentreX() - p.panel.getX();
+    cap->setPlacement (p);
+
+    if (! cap->isVisible())
+    {
+        cap->setVisible (true);
+        repaint();
+    }
+
+    if (const auto key = shown.title + shown.line; key != capKey)
+    {
+        capKey = key;
+        cap->fadeIn();
+        AccessibilityHandler::postAnnouncement (shown.title + ". " + shown.line, AccessibilityHandler::AnnouncementPriority::medium);
+    }
+}
+
+void RemotePanel::paintOverChildren (Graphics& g)
+{
+    if (cap == nullptr || ! cap->isVisible() || qrBox.isEmpty())
+        return;
+
+    g.setColour (Colours::white);   // (the ring, 4 pt outside the code)
+    g.drawRoundedRectangle (qrBox.toFloat().expanded (4.0f), 10.0f, 2.0f);
 }
 
 void RemotePanel::refresh()
@@ -604,6 +669,7 @@ void RemotePanel::resized()
     area.removeFromTop (12);
     noteArea = area.removeFromTop (address.isEmpty() ? 80 : 52);
     codeArea = area;
+    qrBox = code.isValid() ? codeArea.withHeight (252).withSizeKeepingCentre (240, 240) : Rectangle<int>();
 }
 
 void RemotePanel::paint (Graphics& g)
@@ -751,6 +817,14 @@ int StatusReadout::idealWidth() const
     if (numberText.isNotEmpty())   w += 6 + GlyphArrangement::getStringWidthInt (ui::numbers (11.0f, ui::Weight::medium), numberText) + 1;
 
     return w + 8;
+}
+
+int StatusReadout::nameCentre() const
+{
+    const auto bold = strongText.isNotEmpty();
+    const auto name = bold ? strongText : plainText.upToFirstOccurrenceOf (String::fromUTF8 (" \xc2\xb7 "), false, false);
+    const auto w = GlyphArrangement::getStringWidthInt (bold ? ui::font (11.0f, ui::Weight::bold) : ui::small(), name);
+    return jmin (getWidth() - 8, 8 + 8 + 6 + w / 2);
 }
 
 void StatusReadout::paint (Graphics& g)
@@ -1704,16 +1778,21 @@ MainComponent::MainComponent()
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
     stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { stage->showMix (playerId, withOutputMenu); };
 
-    // THE SETUP GUIDE (Design/11-first-run.md): a strip above the footer while the band is set up
+    // THE SETUP GUIDE (Design/11-first-run.md, Revision B): a rail above the footer while the band is set up, and a
+    // caption beside the control each step names
     guide = std::make_unique<FirstRunGuide> (engine);
     addChildComponent (*guide);
+    caption = std::make_unique<GuideCaption>();
+    addChildComponent (*caption);
+    caption->onPress = [this] (firstrun::Action a, int cause) { if (guide != nullptr) guide->press (a, cause); updateGuideRing(); };
     guide->playersInOrder = [this] { return stage->playersInOrder(); };
     guide->phonesSeen = [this] { return remote.phonesSeen(); };
     guide->missingDevice = [this] { return missingDevice(); };
+    guide->pointerOnCaption = [this] { return caption != nullptr && caption->pointerIsOver(); };
     guide->onAction = [this] (firstrun::Action a, const firstrun::Step&, int cause) { guideAction ((int) a, cause); };
     guide->onStepShown = [this] (const firstrun::Step*) { guideStepShown(); };
-    guide->onHeightChanged = [this] { stage->guideShown = guide->isOpen(); stage->repaint(); resized(); };
-    guide->onClosed = [this] { stage->guideShown = false; ringShown = {}; stage->repaint(); resized(); repaint(); };
+    guide->onHeightChanged = [this] { stage->guideShown = guide->isOpen(); stage->repaint(); resized(); updateGuideRing(); };
+    guide->onClosed = [this] { stage->guideShown = false; stage->guideQuietAdd = false; ringShown = {}; studioPill = 0; stage->repaint(); resized(); updateGuideRing(); repaint(); };
     guide->onSay = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
 
     showStage();
@@ -1763,6 +1842,7 @@ MainComponent::MainComponent()
 
 MainComponent::~MainComponent()
 {
+    caption.reset();   // (the setup guide's caption may be a window of its own associated with this one)
     amp::pageHost().hearing = nullptr;   // (it asks this engine)
     amp::pageHost().openHearsThrough = nullptr;
 
@@ -1872,9 +1952,6 @@ void MainComponent::resized()
     if (! studioShown)
         return layoutTabsMode();
 
-    if (guide != nullptr)   // (the setup strip is the Stage's: Show me brings the Stage back)
-        guide->setVisible (false);
-
     // the Studio (Revision S1, Design/05-studio.md): the view has the whole window above the footer; its top bar (drawn by
     // the view, with the transport in it) as tall as the Stage's. The window's own things stand over it: Stage / Studio at
     // the left, the Output master and, while something records, the recording clock and Stop at the right. The footer,
@@ -1917,6 +1994,15 @@ void MainComponent::resized()
 
     // the footer
     auto foot = area.removeFromBottom (pt::footHeight);
+
+    // the setup guide's rail stays over the Studio too (B4): above the footer, the view stops above it
+    if (guide != nullptr)
+    {
+        const auto h = guide->heightFor (getHeight());
+        guide->setVisible (h > 0);
+        guide->setBounds (area.removeFromBottom (h));
+    }
+
     foot.removeFromRight (10);
     settingsButton.setBounds (foot.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, 24));
     foot.removeFromRight (8);
@@ -1943,11 +2029,15 @@ void MainComponent::resized()
     if (signInShell)
         needsSign->toFront (false);
 
+    if (guide != nullptr && guide->isVisible())
+        guide->toFront (false);
+
     // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
 
     stage->setBounds (area);
     recordBandArea = area;
     placeRecordBand();
+    placeCaption (false);
 }
 
 void MainComponent::layoutTabsMode()
@@ -1955,7 +2045,7 @@ void MainComponent::layoutTabsMode()
     // The player tabs have the whole window (Design/10 D9): the window's own controls stand on their top bar and footer.
     auto& tabs = static_cast<StageTabs&> (*stage);
 
-    // the setup strip: docked above the footer, full width; the Stage's pages stop above it (Design/11-first-run.md 2)
+    // the setup guide's rail: docked above the footer, full width; the Stage's pages stop above it (Design/11-first-run.md B5)
     if (guide != nullptr)
     {
         const auto h = guide->heightFor (getHeight());
@@ -2032,6 +2122,7 @@ void MainComponent::layoutTabsMode()
 
     masterControls.setVisible (false);
     tabs.resized();
+    placeCaption (false);   // (re-placed when the window is resized: B3)
 }
 
 void MainComponent::placeRecordBand()
@@ -2223,7 +2314,8 @@ void MainComponent::updateHelpLine()
         helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
     }
 
-    helpLine.setIdleText (studioShown ? studioIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
+    // (while a setup-guide caption is up the idle words are its help line, or nothing: never the page's own hint beside it)
+    helpLine.setIdleText (studioShown ? studioIdle : stageIdle.isNotEmpty() || stage == nullptr || guideOwnsHelp ? stageIdle : stage->idleHelp());
 
     // a song being imported, from any song and tab: its words, bar and Cancel
     {
@@ -2677,6 +2769,7 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
 void MainComponent::showStage()
 {
     studioShown = false;
+    studioPill = 0;
 
     if (studioView != nullptr)
         studioView->setVisible (false);
@@ -3068,6 +3161,11 @@ String MainComponent::testStage (const StringArray& words)
 
 void MainComponent::showStudio()
 {
+    // arriving from the Play back caption ("Click Studio"): one caption on the Stage pill (B4)
+    if (guide != nullptr && guide->isOpen() && ! studioShown && caption != nullptr && caption->isVisible())
+        if (auto* s = guide->shown(); s != nullptr && s->kind == firstrun::Kind::playBack && s->ring == firstrun::Ring::studioTab)
+            studioPill = 1;
+
     studioShown = true;
     stage->setVisible (false);
 
@@ -3497,7 +3595,22 @@ bool MainComponent::perform (const InvocationInfo& info)
 //==============================================================================
 void MainComponent::showPhones()
 {
-    StageView::callOut (std::make_unique<RemotePanel> (remote), settingsButton, *this, stage->pluginMayShow());
+    auto panel = std::make_unique<RemotePanel> (remote);
+
+    if (guide != nullptr && guide->isOpen())   // (B7: it carries the Phone app step's ring and caption itself)
+        panel->setGuide ([safe = SafePointer<MainComponent> (this)] (GuideCaption& c)
+                         {
+                             if (safe == nullptr || safe->guide == nullptr || ! safe->guide->isOpen())
+                                 return false;
+
+                             auto words = safe->guide->windowCaption (firstrun::Ring::phonesCode);
+                             words.width = 300 - 32;
+                             c.setContent (words);
+                             return ! words.empty();
+                         },
+                         [safe = SafePointer<MainComponent> (this)] (int a, int cause) { if (safe != nullptr && safe->guide != nullptr) safe->guide->press ((firstrun::Action) a, cause); });
+
+    StageView::callOut (std::move (panel), settingsButton, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showMidi (Component* from)
@@ -3733,9 +3846,41 @@ struct AudioSettingsPage final : public Component, private Timer
         ui::setHelp (more, "More", "Every setting of the audio device: other devices for input and for output, which channels are on, the sample rate and the buffer size.");
         more.onClick = [this] { showMore (more.getToggleState()); };
         addAndMakeVisible (more);
+        addChildComponent (cap);
+        cap.onPress = [this] (firstrun::Action a, int cause) { if (onGuidePress != nullptr) onGuidePress (a, cause); place(); };
         read();
         showMore (withMore);
         startTimer (1000);
+    }
+
+    /*  THE SETUP GUIDE (Design/11-first-run.md B7): this is a modal window of Live Room's own drawing, so it carries the
+        ring and the caption itself, on its plain list: the interface's row if it is listed, else the list. The caption is
+        below the list, arrow up; the page grows to hold it while the guide wants it. */
+    std::function<GuideCaption::Content()> guideWords;
+    std::function<void (firstrun::Action, int)> onGuidePress;
+    GuideCaption cap;
+    Rectangle<int> ringBox;
+    String capKey;
+
+    Rectangle<int> guideTarget() const
+    {
+        if (rows.isEmpty())
+            return saysNoInterface() ? Rectangle<int> (edge, edge + 22, width - 2 * edge, 36) : Rectangle<int>();
+
+        for (auto* row : rows)
+            if (row->device.isInterface)
+                return row->getBounds();
+
+        return rows.getFirst()->getBounds().getUnion (rows.getLast()->getBounds());
+    }
+
+    void paintOverChildren (Graphics& g) override
+    {
+        if (ringBox.isEmpty())
+            return;
+
+        g.setColour (Colours::white);
+        g.drawRoundedRectangle (ringBox.toFloat().expanded (4.0f), 10.0f, 2.0f);
     }
 
     ~AudioSettingsPage() override   { engine.doneChoosingDevice(); }
@@ -3755,7 +3900,7 @@ struct AudioSettingsPage final : public Component, private Timer
 
     void timerCallback() override
     {
-        startTimer (1000);
+        startTimer (guideWords != nullptr ? 250 : 1000);   // (the guide's words are read four times a second, as the rail's)
         read();
         place();
     }
@@ -3874,6 +4019,57 @@ struct AudioSettingsPage final : public Component, private Timer
 
         footY = y + 4;
         y += footLine().isNotEmpty() ? 26 : 8;
+
+        // the guide's caption, under the list (and its foot line), arrow up at the interface's row
+        const auto words = guideWords != nullptr ? guideWords() : GuideCaption::Content();
+        const auto target = guideTarget();
+        ringBox = {};
+
+        if (! words.empty() && ! target.isEmpty())
+        {
+            auto shown = words;
+            shown.width = jmin (shown.width, width - 2 * edge);
+            const auto none = ! anyInterface();   // (nothing to click yet: no ring, and words for plugging it in)
+
+            if (none)
+            {
+                shown.title = "Plug in the interface";
+                shown.line = "It appears in this list by itself; then click its name. Not listed? Check its USB cable and that it is switched on.";
+            }
+
+            cap.setContent (shown);
+            const auto size = cap.panelSize();
+            const auto listBottom = rows.isEmpty() ? target.getBottom() : rows.getLast()->getBottom();
+            const auto aim = target.withBottom (jmax (target.getBottom(), listBottom)).expanded (6);
+            auto placed = GuideCaption::place (aim, { "below" }, {}, Rectangle<int> (0, 0, width, 100000), size);
+            placed.panel.setY (jmax (placed.panel.getY(), y - 4 + 10));
+
+            if (none)
+                placed.side = GuideCaption::Side::none;   // (no arrow: it points at nothing)
+
+            cap.setPlacement (placed);
+            ringBox = none ? Rectangle<int>() : target;
+
+            if (! cap.isVisible())
+            {
+                cap.setVisible (true);
+                cap.toFront (false);
+            }
+
+            if (const auto key = shown.title + shown.line; key != capKey)
+            {
+                capKey = key;
+                cap.fadeIn();
+                AccessibilityHandler::postAnnouncement (shown.title + ". " + shown.line, AccessibilityHandler::AnnouncementPriority::medium);
+            }
+
+            y = placed.panel.getBottom() + 10;
+        }
+        else if (cap.isVisible())
+        {
+            cap.setVisible (false);
+        }
+
         more.setBounds (edge, y, 84, 26);
         y += 26 + edge;
 
@@ -3934,7 +4130,22 @@ struct AudioSettingsPage final : public Component, private Timer
 void MainComponent::showAudioSettings (bool withMore)
 {
     DialogWindow::LaunchOptions options;
-    options.content.setOwned (new AudioSettingsPage (engine, withMore));
+    auto* page = new AudioSettingsPage (engine, withMore);
+
+    if (guide != nullptr && guide->isOpen())   // (B7: it carries the Interface step's ring and caption itself)
+    {
+        page->guideWords = [safe = SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr || safe->guide == nullptr || ! safe->guide->isOpen())
+                return GuideCaption::Content();
+
+            return safe->guide->windowCaption (firstrun::Ring::audioList);
+        };
+        page->onGuidePress = [safe = SafePointer<MainComponent> (this)] (firstrun::Action a, int cause) { if (safe != nullptr && safe->guide != nullptr) safe->guide->press (a, cause); };
+        page->place();
+    }
+
+    options.content.setOwned (page);
     options.dialogTitle = "Audio settings";
     options.dialogBackgroundColour = ui::bg2;
     options.escapeKeyTriggersCloseButton = true;
@@ -3955,22 +4166,24 @@ String MainComponent::NamedTips::getTipFor (Component& c)
 }
 
 //==============================================================================
-// THE SETUP GUIDE (Design/11-first-run.md; docs/first-run-plan.md): the strip, Show me, and the ring
+// THE SETUP GUIDE (Design/11-first-run.md Revision B; docs/first-run-plan.md): the rail, the caption, Show me and the ring
 void MainComponent::openGuide (bool slideIn)
 {
     if (studioShown)
         showStage();
 
+    introDone = false;   // (B6: the no-interface caption starts in the middle of the page, once per opening)
+    captionShownKey.clear();
     guide->open (slideIn);
     stage->guideShown = true;
     stage->repaint();
     resized();
-    guideStepShown();
+    updateGuideRing();
 }
 
 void MainComponent::setUpTheBand()
 {
-    // Help > Set up the band... (spec 6): the strip on the Stage whatever the flag says, without the slide-in
+    // Help > Set up the band... (spec 6): the guide on the Stage whatever the flag says, without the slide-in
     if (engine.studio().isRecording() || engine.studio().isCountingIn())
     {
         stageIdle = "Not while recording: press Stop first.";
@@ -3983,38 +4196,19 @@ void MainComponent::setUpTheBand()
 
 void MainComponent::guideStepShown()
 {
-    // another step shown: its screen (a player's: their tab; Record, Play back, the phone app: the Band)
-    auto& tabs = static_cast<StageTabs&> (*stage);
-    auto* s = guide->shown();
+    // Revision B (B4, decided): a new step no longer opens its screen by itself. Its caption appears on the first hop
+    // from where the person is, so they make the clicks themselves; only Show me does them. In the Studio, a rail entry
+    // clicked there puts one caption on the Stage pill.
+    if (studioShown)
+        studioPill = 2;
 
-    if (s == nullptr || studioShown)
-        return;
-
-    if (s->kind == firstrun::Kind::player && s->playerId == 0)   // (Players, before anyone is in the band)
-    {
-        tabs.showTab (StageTabs::bandTab);
-    }
-    else if (s->kind == firstrun::Kind::player)
-    {
-        if (stage->openPlayer() != s->playerId)
-            tabs.showTab (s->playerId);
-
-        if (s->part == firstrun::Part::hear || s->part == firstrun::Part::headphones)
-            stage->showMix (s->playerId, true);
-    }
-    else if (s->kind == firstrun::Kind::band && engine.playerCount() == 0)
-    {
-        tabs.showTab (StageTabs::bandTab);
-    }
-    else if ((s->kind == firstrun::Kind::record || s->kind == firstrun::Kind::playBack) && ! stage->recordingNow())
-    {
-        tabs.showTab (StageTabs::bandTab);
-    }
+    updateGuideRing();
 }
 
 void MainComponent::guideAction (int actionNumber, int cause)
 {
     using firstrun::Action;
+    using firstrun::Ring;
     const auto action = (Action) actionNumber;
     auto& tabs = static_cast<StageTabs&> (*stage);
     auto* s = guide->shown();
@@ -4053,65 +4247,343 @@ void MainComponent::guideAction (int actionNumber, int cause)
     if (s == nullptr)
         return;
 
+    // Show me: the remaining clicks at once, as a person following the trail would make them (B4)
     showStage();
 
     if (cause >= 0 && cause < (int) s->causes.size())   // "Not yet": that cause's home
     {
         const auto& c = s->causes[(size_t) cause];
 
-        if (c.ring == firstrun::Ring::soundBlock)       { tabs.chooseInstrument (c.memberId); tabs.showPage (StageTabs::Page::plugins); }
-        else if (c.ring == firstrun::Ring::muteNode)    { tabs.chooseInstrument (c.memberId); }
-        else                                            stage->showMix (s->playerId, true);
+        if (stage->openPlayer() != s->playerId)
+            tabs.showTab (s->playerId);
 
+        if (c.ring == Ring::soundBlock)       { tabs.chooseInstrument (c.memberId); tabs.showPage (StageTabs::Page::plugins); }
+        else if (c.ring == Ring::muteNode)    { tabs.chooseInstrument (c.memberId); }
+        else                                  stage->showMix (s->playerId, true);
+
+        updateGuideRing();
         return;
     }
 
     switch (s->kind)
     {
-        case firstrun::Kind::interface:   showAudioSettings (false); break;
-        case firstrun::Kind::band:        stage->showAddSheet(); break;
         case firstrun::Kind::player:
-            if (s->part == firstrun::Part::plugIn || s->ring == firstrun::Ring::inputBlock)   // (Hear yourself while too loud: the INPUT window)
+        {
+            if (s->playerId == 0)
+                break;
+
+            if (stage->openPlayer() != s->playerId)
+                tabs.showTab (s->playerId);
+
+            if (s->ring == Ring::advanced || s->ring == Ring::playerTab)
+                break;
+
+            if (s->part == firstrun::Part::plugIn || s->tooLoud)   // (Hear yourself while too loud: the INPUT window)
             {
                 tabs.chooseInstrument (s->memberId);
-                tabs.showPage (s->ring == firstrun::Ring::soundBlock ? StageTabs::Page::plugins : StageTabs::Page::input);
+                tabs.showPage (s->ring == Ring::soundBlock || s->ring == Ring::pluginList ? StageTabs::Page::plugins : StageTabs::Page::input);
             }
             else
             {
                 stage->showMix (s->playerId, true);
             }
             break;
+        }
+        case firstrun::Kind::interface:
+        case firstrun::Kind::band:
         case firstrun::Kind::record:
-        case firstrun::Kind::playBack:    break;   // (the ring alone: Record take and Play are in the top bar on every tab)
-        case firstrun::Kind::phones:      showPhones(); break;
+        case firstrun::Kind::playBack:
+        case firstrun::Kind::phones:      break;   // (their controls are on every screen of the Stage: nothing to click on the way)
     }
 
     updateGuideRing();
 }
 
-Rectangle<int> MainComponent::guideRingArea() const
+Rectangle<int> MainComponent::guideAreaOf (int ringNumber, int member, int input) const
 {
-    if (guide == nullptr || ! guide->isOpen() || studioShown)
-        return {};
-
-    int member = 0, input = 0;
-    const auto ring = guide->ring (member, input);
+    using firstrun::Ring;
+    const auto ring = (Ring) ringNumber;
+    const auto shown = [] (const Component& c) { return c.isVisible() ? c.getBounds() : Rectangle<int>(); };
 
     switch (ring)
     {
-        case firstrun::Ring::none:          return {};
-        case firstrun::Ring::audioReadout:  return engineStatus.isVisible() ? engineStatus.getBounds() : Rectangle<int>();
-        case firstrun::Ring::recordTake:
-            if (auto* rb = dynamic_cast<RecordBandControl*> (recordBand.get()); rb != nullptr && rb->isVisible())
+        case Ring::none:          return {};
+        case Ring::audioReadout:  return studioShown ? Rectangle<int>() : shown (engineStatus);
+        case Ring::recordTake:
+            if (auto* rb = dynamic_cast<RecordBandControl*> (recordBand.get()); rb != nullptr && rb->isVisible() && ! studioShown)
                 return rb->pressArea() + rb->getPosition();
             return {};
-        case firstrun::Ring::play:          return playButton != nullptr && playButton->isVisible() ? playButton->getBounds() : Rectangle<int>();
+        case Ring::play:          return playButton != nullptr && ! studioShown ? shown (*playButton) : Rectangle<int>();
+        case Ring::fixSign:       return needsSign != nullptr && ! studioShown ? shown (*needsSign) : Rectangle<int>();
+        case Ring::studioTab:     return studioShown ? Rectangle<int>() : shown (studioTab);
+        case Ring::stageTab:      return studioShown ? shown (stageTab) : Rectangle<int>();
+        case Ring::railEntry:     return guide != nullptr && guide->isVisible() ? guide->railEntryArea() + guide->getPosition() : Rectangle<int>();
+        case Ring::phonesCode:
+        case Ring::audioList:     return {};   // (inside windows of their own: they draw their own ring, B7)
         default:
             break;
     }
 
+    if (studioShown)
+        return {};
+
     const auto area = stage->ringArea (ring, member, input);
     return area.isEmpty() ? area : area + stage->getPosition();
+}
+
+void MainComponent::placeCaption (bool fade)
+{
+    using firstrun::Ring;
+
+    if (guide == nullptr || caption == nullptr)
+        return;
+
+    const auto t = Time::getMillisecondCounterHiRes();
+    GuideCaption::Content words;
+    Rectangle<int> target, ringNow;
+    String sides = "below,above,right,left";
+    Array<Rectangle<int>> keep;
+    auto onRail = false;
+    auto aimed = Ring::none;
+    String key;
+    auto intro = false;
+
+    // the Interface step blocked: the empty Band page's ADD PLAYER drawn outlined, so the caption is the brightest thing (B6)
+    const auto quiet = guide->isOpen() && ! guide->steps().empty() && guide->steps().front().state == firstrun::State::blocked;
+
+    if (stage->guideQuietAdd != quiet)
+    {
+        stage->guideQuietAdd = quiet;
+        stage->repaint();
+    }
+
+    // hidden while the guide is closed, × was pressed, the Skip question is asked, or a modal window (Audio settings,
+    // Room and phones, a menu) is open: those draw their own (B7)
+    const auto modal = Component::getCurrentlyModalComponent() != nullptr;
+
+    if (guide->isOpen() && guide->captionWanted() && ! modal && isShowing())
+    {
+        if (studioShown)   // no step caption in the Studio, but the one on the Stage pill (B4)
+        {
+            if (studioPill != 0)
+            {
+                words = guide->studioCaption (studioPill == 1);
+                target = ringNow = guideAreaOf ((int) Ring::stageTab, 0, -1);
+                sides = "below,right";
+                key = "studio:" + String (studioPill);
+            }
+        }
+        else
+        {
+            const auto list = guide->targets();
+            auto hop = -1;
+
+            // the caption sits on the first hop not yet reached from where the person is: the furthest one on screen
+            for (int i = (int) list.size() - 1; i >= 0; --i)
+            {
+                const auto a = guideAreaOf ((int) list[(size_t) i].ring, list[(size_t) i].memberId, list[(size_t) i].input);
+
+                if (! a.isEmpty())
+                {
+                    hop = i;
+                    target = a;
+                    sides = list[(size_t) i].sides;
+                    aimed = list[(size_t) i].ring;
+                    onRail = aimed == Ring::railEntry;
+                    break;
+                }
+            }
+
+            if (hop < 0 && ! list.empty())   // (nothing of the trail on screen: the step's own rail entry, arrow down)
+            {
+                target = guideAreaOf ((int) Ring::railEntry, 0, -1);
+                sides = "above";
+                onRail = true;
+                hop = (int) list.size() - 1;
+            }
+
+            guide->setHop (hop);
+            words = guide->caption();
+
+            if (! onRail && hop >= 0)
+            {
+                ringNow = target;
+                const auto& x = list[(size_t) hop];
+
+                for (auto r : stage->keepClear (x.ring, x.memberId))
+                    keep.add (r + stage->getPosition());
+            }
+
+            key = String (guide->shownIndex()) + ":" + String (hop) + ":" + words.title + ":" + String ((int) guide->notYetShown()) + String (guide->causeShown());
+
+            if (auto* s = guide->shown(); s != nullptr && s->intro && ! introDone)
+                intro = true;
+        }
+    }
+
+    if (words.empty() || target.isEmpty())
+    {
+        if (caption->isVisible())
+            caption->setVisible (false);
+
+        captionHome = "none";
+        captionRect = {};
+        ringShown.isEmpty() ? void() : repaint (ringShown.expanded (16));
+        ringShown = {};
+        return;
+    }
+
+    // its home: in the window; or, while a plugin is live in the Stage, a desktop window of its own over it (Mac only:
+    // Windows embeds no plugin)
+    const auto plugin = studioShown ? Rectangle<int>() : stage->livePluginArea().translated (stage->getX(), stage->getY());
+    auto desktop = false;
+
+   #if JUCE_MAC
+    desktop = ! plugin.isEmpty() && ! captionInWindowOnly && getPeer() != nullptr;
+   #endif
+
+    auto shownWords = words;
+    caption->setContent (shownWords);
+    auto size = caption->panelSize();
+    auto ringBox = onRail ? target : target.expanded (6);
+    keep.add (ringBox);
+    auto room = getLocalBounds();   // (where it may stand: never over the rail or the footer, but on the rail's own entry)
+
+    // the rail is never covered: a target under it (the footer's read-out, its phones) is reached from above the rail,
+    // the arrow ending at the rail's top edge over the ringed control
+    if (guide->isVisible() && ! onRail)
+    {
+        const auto rail = guide->getBounds();
+
+        if (ringBox.getY() >= rail.getY())
+            ringBox = ringBox.withTop (rail.getY() - 2);
+        else
+            keep.add (rail);
+
+        room.setBottom (rail.getY());
+    }
+
+    // the footer's read-out: the arrow points at the middle of the device's name, not of the whole read-out
+    if (aimed == Ring::audioReadout && ! studioShown)
+        ringBox = ringBox.withX (engineStatus.getX() + engineStatus.nameCentre() - 1).withWidth (2);
+
+    // a plugin live in the Stage (B7): its own sizing hint line above it stays readable, and the chain's blocks under the
+    // ringed one may be covered (the caption goes below it, arrow up at it); in the window it never covers the plugin
+    if (! plugin.isEmpty() && ! onRail)
+    {
+        keep.add ({ plugin.getX(), plugin.getY() - 32, plugin.getWidth(), 32 });
+
+        for (int i = keep.size(); --i >= 0;)
+        {
+            const auto k = keep.getReference (i);
+
+            if (k != ringBox && k.getY() >= ringBox.getBottom() - 6 && k.getRight() <= plugin.getX() && k.getX() < ringBox.getRight() && k.getRight() > ringBox.getX())
+                keep.remove (i);
+        }
+
+        if (! desktop)
+            keep.add (plugin);
+
+        if (! sides.containsIgnoreCase ("below"))
+            sides << ",below";
+    }
+
+    const auto window = room.withBottom (room.getBottom() + GuideCaption::margin / 3);
+    auto placed = GuideCaption::place (ringBox, StringArray::fromTokens (sides, ",", {}), keep, window, size);
+
+    // in the window, left of a live plugin: narrower, to stand beside the plugin under the ringed block. The arrow stays
+    // on the ringed control whatever happens (never moved to the rail: review must-fix 1)
+    if (! placed.fitted && ! desktop && ! plugin.isEmpty() && ringBox.getRight() <= plugin.getX())
+    {
+        const auto w = plugin.getX() - window.getX() - 16;
+
+        if (w >= 240 && w < shownWords.width)
+        {
+            shownWords.width = w;
+            caption->setContent (shownWords);
+            size = caption->panelSize();
+            placed = GuideCaption::place (ringBox, StringArray::fromTokens (sides, ",", {}), keep, window, size);
+        }
+    }
+
+    // B6: with no interface, first in the middle of the empty page for 0.6 s, then a 300 ms move onto the read-out
+    if (intro)
+    {
+        if (introStart <= 0.0)
+            introStart = t;
+
+        const auto age = t - introStart;
+        const auto middle = Rectangle<int> (size.x, size.y).withCentre (getLocalBounds().getCentre());
+        auto band = guideAreaOf ((int) Ring::addPlayerBand, 0, -1);
+        const auto start = band.isEmpty() ? middle : middle.withY (band.getBottom() + 28);
+
+        if (age < 600.0 && ! systemReducesMotion())
+        {
+            placed.panel = start;
+            placed.side = GuideCaption::Side::none;
+            ringNow = {};
+        }
+        else if (age < 900.0 && ! systemReducesMotion())
+        {
+            const auto k = (float) ((age - 600.0) / 300.0);
+            const auto eased = k * k * (3.0f - 2.0f * k);
+            placed.panel.setPosition (start.getPosition() + (placed.panel.getPosition() - start.getPosition()).toFloat().operator* (eased).roundToInt());
+            placed.side = GuideCaption::Side::none;
+            ringNow = {};
+        }
+        else
+        {
+            introDone = true;
+            introStart = 0.0;
+        }
+    }
+
+    // the home, then the place
+   #if JUCE_MAC
+    if (desktop != captionOnDesktop)
+    {
+        caption->setVisible (false);
+
+        if (desktop)   // a child window associated with the main one: never focusable, ignores key presses, no window shadow
+            caption->addToDesktop (DesktopWindowOptions().withStyleFlags (ComponentPeer::windowIsTemporary | ComponentPeer::windowIgnoresKeyPresses)
+                                                         .withAssociatedComponent (this));
+        else
+            addChildComponent (*caption);
+
+        captionOnDesktop = desktop;
+        captionShownKey.clear();
+    }
+   #endif
+
+    caption->setPlacement (placed, captionOnDesktop ? localPointToGlobal (Point<int>()) : Point<int>());
+    captionRect = placed.panel;
+    captionHome = captionOnDesktop ? "desktop" : onRail && ! plugin.isEmpty() ? "rail" : "window";
+
+    if (! caption->isVisible())
+        caption->setVisible (true);
+
+    // in the window: above everything of the window's own (the rail and the footer included)
+    if (! captionOnDesktop && getIndexOfChildComponent (caption.get()) != getNumChildComponents() - 1)
+        caption->toFront (false);
+
+    ignoreUnused (fade);
+
+    // it fades in when it appears or moves on (B2); a screen reader is told the step (B10)
+    if (key != captionShownKey)
+    {
+        captionShownKey = key;
+        caption->fadeIn();
+        AccessibilityHandler::postAnnouncement (words.label.replace (String::fromUTF8 (" \xc2\xb7 "), ", ") + ". " + words.title + ". " + words.line,
+                                                AccessibilityHandler::AnnouncementPriority::medium);
+    }
+
+    // the ring: on the target, with the caption (one ring, always together: B3)
+    if (ringNow != ringShown)
+    {
+        if (! ringShown.isEmpty())   repaint (ringShown.expanded (16));
+        if (ringShown.isEmpty() || ! ringNow.expanded (40).intersects (ringShown))   ringStart = t;
+        ringShown = ringNow;
+    }
 }
 
 void MainComponent::updateGuideRing()
@@ -4119,25 +4591,10 @@ void MainComponent::updateGuideRing()
     if (guide == nullptr)
         return;
 
-    auto now = guideRingArea();
+    placeCaption (false);
 
-    if (now.isEmpty() && guide->pointing())
-    {
-        int member = 0, input = 0;
-
-        if (guide->ring (member, input) != firstrun::Ring::none)
-            guide->ringLost();   // (the person left the screen it was on: the step's own line again, with Show me)
-    }
-
-    if (now != ringShown)
-    {
-        if (! ringShown.isEmpty())   repaint (ringShown.expanded (16));
-        if (ringShown.isEmpty() || ! now.expanded (40).intersects (ringShown))   ringStart = Time::getMillisecondCounterHiRes();
-        ringShown = now;
-    }
-
-    if (guide->ringShownAt() > ringStart)
-        ringStart = guide->ringShownAt();
+    if (guide->shownSince() > ringStart && ! ringShown.isEmpty())
+        ringStart = guide->shownSince();
 
     if (! ringShown.isEmpty() && Time::getMillisecondCounterHiRes() - ringStart < 1700.0)
         repaint (ringShown.expanded (16));
@@ -4156,16 +4613,28 @@ void MainComponent::updateGuideRing()
         }
     }
 
-    // the compact strip's second sentence goes to the help line (spec 4.3b)
-    const auto extra = guide->helpLineExtra();
+    // the help line while a caption shows: the same in one short sentence, or nothing (B3); hidden: where it went
+    const auto line = guide->isOpen() ? guide->helpLine() : String();
+    const auto owns = guide->isOpen() && caption != nullptr && caption->isVisible() && ! studioShown;
 
-    if (extra != guideHelpShown)
+    if (owns != guideOwnsHelp)
     {
-        guideHelpShown = extra;
-        stageIdle = extra;
+        guideOwnsHelp = owns;
         updateHelpLine();
     }
+
+    if (line != guideHelpShown)
+    {
+        if (line.isNotEmpty() || stageIdle == guideHelpShown)
+        {
+            stageIdle = line;
+            updateHelpLine();
+        }
+
+        guideHelpShown = line;
+    }
 }
+
 
 String MainComponent::testGuide (const StringArray& w)
 {
@@ -4185,7 +4654,7 @@ String MainComponent::testGuide (const StringArray& w)
     else if (verb == "show")    guide->showStep (w[1].getIntValue());
     else if (verb == "press")   // press <action word> [cause]: as a click on that button
     {
-        for (int a = 0; a <= (int) firstrun::Action::fold; ++a)
+        for (int a = 0; a <= (int) firstrun::Action::backToList; ++a)
             if (firstrun::actionWord ((firstrun::Action) a) == w[1])
             {
                 guide->press ((firstrun::Action) a, w[2].isNotEmpty() ? w[2].getIntValue() : -1);
@@ -4196,14 +4665,37 @@ String MainComponent::testGuide (const StringArray& w)
     }
     else if (verb == "heard")   { guide->memory().heard.insert (w[1].getIntValue()); guide->refreshNow(); }
     else if (verb == "sound")   { guide->memory().soundSeen.insert (w[1].getIntValue()); guide->refreshNow(); }   // sound <member>: as if its sound had come in once
+    else if (verb == "home")    { captionInWindowOnly = w[1] == "window"; }   // home window|any: the caption's in-window home and its fallback only (B7)
+    else if (verb == "return")  { guide->keyPressed (KeyPress (KeyPress::returnKey)); }   // Return on the rail: the caption's main button (B5)
+    else if (verb == "focusrail") { guide->grabKeyboardFocus(); }
     else if (verb == "dump")
     {
+        updateGuideRing();
         auto d = guide->describe();
 
         if (auto* o = d.getDynamicObject())
         {
             o->setProperty ("ringArea", ringShown.toString());
             o->setProperty ("helpLine", stageIdle);
+            o->setProperty ("quietAddPlayer", stage->guideQuietAdd);
+            o->setProperty ("studioPill", studioPill);
+
+            // the caption: its home, rectangle (window coordinates), side, words and route (B7: do guide dump)
+            auto c = caption != nullptr && caption->isVisible() ? caption->describe() : var (new DynamicObject());
+
+            if (auto* co = c.getDynamicObject())
+            {
+                co->setProperty ("shown", caption != nullptr && caption->isVisible());
+                co->setProperty ("home", captionHome);
+                co->setProperty ("rect", captionRect.toString());
+                co->setProperty ("onDesktop", caption != nullptr && caption->isOnDesktop());
+                co->setProperty ("screenRect", caption != nullptr && caption->isOnDesktop() ? caption->getScreenBounds().toString() : String());
+                co->setProperty ("hasFocus", caption != nullptr && caption->hasKeyboardFocus (true));
+                co->setProperty ("plugin", stage->livePluginArea().translated (stage->getX(), stage->getY()).toString());
+            }
+
+            o->setProperty ("caption", c);
+            o->setProperty ("railHasFocus", guide->hasKeyboardFocus (true));
         }
 
         File (w.joinIntoString (" ", 1)).replaceWithText (JSON::toString (d));

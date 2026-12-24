@@ -264,6 +264,15 @@ String ChannelStrip::scaleText (int db, bool withSign)
     return (withSign && db > 0 ? "+" : withSign && db < 0 ? "-" : "") + String (std::abs (db));
 }
 
+Rectangle<int> ChannelStrip::letterBounds (const String& letter) const
+{
+    for (const auto& part : parts)
+        if (part.what == Part::letter && isPositiveAndBelow (part.a, letters.size()) && letters.getReference (part.a).letter == letter)
+            return part.area;
+
+    return {};
+}
+
 Rectangle<int> ChannelStrip::washArea() const
 {
     // the tint of whose mix it is: from the top of the strip (below any sections) down to the plate, so the space

@@ -32,12 +32,6 @@ float soundOf (const Member& m)   { return midiPlayed (m) ? m.sendLevel : m.inpu
 
 String possessive (const String& name)   { return possessiveOf (name); }
 
-String songWords (Engine& e)
-{
-    const auto song = e.studio().currentSong();
-    return "Song: " + (song.isNotEmpty() ? song : String ("Untitled"));
-}
-
 /** The loudest of the last 30 seconds, in dB (-100 before anything). */
 float loudest30 (const Memory& memory, int memberId)
 {
@@ -178,28 +172,52 @@ void observe (Engine& engine, Memory& memory, const Array<int>& order)
 }
 
 //==============================================================================
+void setTarget (Step& s, Ring target, const String& sides, const String& word)
+{
+    if (! s.hops.empty() && s.hops.back().ring == s.ring && s.ring != Ring::none)
+        s.hops.pop_back();
+
+    s.ring = target;
+    s.hops.push_back ({ target, {}, word, sides });
+}
+
+void addHop (Step& s, Ring ring, const String& line, const String& word, const String& sides)
+{
+    const auto hasTarget = ! s.hops.empty() && s.hops.back().ring == s.ring && s.ring != Ring::none;
+    s.hops.insert (hasTarget ? s.hops.end() - 1 : s.hops.end(), Hop { ring, line, word, sides });
+}
+
 namespace
 {
+String thisComputer()
+{
+   #if JUCE_MAC
+    return "this Mac";
+   #else
+    return "this computer";
+   #endif
+}
+
 Step interfaceStep (Engine& engine, const Memory& memory, const Facts& f)
 {
     Step s;
     s.kind = Kind::interface;
     s.rail = "Interface";
-    s.ring = Ring::audioReadout;
-    s.ringAlways = true;
-    s.title = "Plug in the audio interface";
-    s.line = "Plug it into this Mac by USB and switch it on. Everyone's instruments and headphones plug into it.";
-    const auto choose = Button { "Choose the interface", Action::chooseInterface };
+    setTarget (s, Ring::audioReadout, "above,left");   // (the footer's read-out: where the interface's name lives every day after)
+    s.title = "Your audio interface";
     using MA = platform::MicrophoneAccess;
     ignoreUnused (engine);
 
-    if (f.microphone == MA::refused)
+    if (f.microphone == MA::refused)   // (its fix is in macOS: nothing in the window to point at, B7)
     {
         s.state = State::blocked;
         s.title = "The Mac is not letting Live Room hear the inputs";
         // (spec 4.1 and plan G10, point 5: the restart sentence stays until the owner has tried it by hand)
         s.line = String::fromUTF8 ("macOS calls every input 'the microphone', guitars too. Open System Settings \xe2\x80\xba Privacy & Security \xe2\x80\xba Microphone and turn on Live Room. Then quit Live Room and open it again.");
-        s.buttons = { { "Open Microphone settings", Action::microphoneSettings, true } };
+        s.buttons = { { "Open Microphone settings", Action::microphoneSettings } };
+        s.hops.clear();
+        setTarget (s, Ring::railEntry, "above");
+        s.helpLine = "Turn on Live Room under Microphone in System Settings, then quit Live Room and open it again.";
         return s;
     }
 
@@ -208,7 +226,10 @@ Step interfaceStep (Engine& engine, const Memory& memory, const Facts& f)
         s.state = State::blocked;
         s.title = "The Mac will ask about the microphone";
         s.line = "The Mac will ask whether Live Room may use the microphone. macOS calls every input 'the microphone', guitars too: choose Allow.";
-        s.buttons = { { "Open Microphone settings", Action::microphoneSettings, true } };
+        s.buttons = { { "Open Microphone settings", Action::microphoneSettings } };
+        s.hops.clear();
+        setTarget (s, Ring::railEntry, "above");
+        s.helpLine = "When the Mac asks about the microphone, choose Allow.";
         return s;
     }
 
@@ -216,8 +237,8 @@ Step interfaceStep (Engine& engine, const Memory& memory, const Facts& f)
     {
         s.state = State::blocked;
         s.title = f.missing.isNotEmpty() ? f.missing.upToFirstOccurrenceOf (" is not", false, false) + " is not connected" : String ("No audio interface is connected");
-        s.line = "Plug it into this Mac by USB and switch it on. Sound comes back by itself when it is connected.";
-        s.buttons = { { choose.text, choose.action, true } };
+        s.line = "Plug it into " + thisComputer() + " by USB and switch it on: sound comes back by itself. Or click the name below to choose another.";
+        s.helpLine = "Plug in the audio interface, or click its name at the bottom right.";
         return s;
     }
 
@@ -225,8 +246,8 @@ Step interfaceStep (Engine& engine, const Memory& memory, const Facts& f)
     {
         s.state = State::blocked;
         s.title = "Sound comes in and goes out through two devices";
-        s.line = "Sound comes in through " + f.inputName + " and goes out through " + f.outputName + ". In Audio settings, under More, choose the audio interface for both.";
-        s.buttons = { { "Open Audio settings", Action::audioSettingsMore, true } };
+        s.line = "Click the name below, then More, to choose one for both.";
+        s.helpLine = "Click the device's name at the bottom right, then More, to choose one for both.";
         return s;
     }
 
@@ -235,8 +256,10 @@ Step interfaceStep (Engine& engine, const Memory& memory, const Facts& f)
     {
         s.state = memory.withoutInterface ? State::notNeeded : State::blocked;
         s.title = "Choose the interface's own driver";
-        s.line = "Choose the interface's own driver in Audio settings (its name ends in ASIO). Windows Audio works too, with more delay.";
-        s.buttons = { { "Carry on without one", Action::carryOn }, { choose.text, choose.action, true } };
+        s.line = "Click the name below, then choose the interface's own driver (its name ends in ASIO). Windows Audio works too, with more delay.";
+        s.buttons = { { memory.withoutInterface ? "Next" : "Carry on without one", memory.withoutInterface ? Action::next : Action::carryOn } };
+        s.mayLeave = memory.withoutInterface;
+        s.helpLine = memory.withoutInterface ? String() : String ("Plug in the audio interface, or click its name at the bottom right.");
         return s;
     }
    #endif
@@ -247,23 +270,33 @@ Step interfaceStep (Engine& engine, const Memory& memory, const Facts& f)
         {
             s.state = State::notNeeded;
             s.title = "Carrying on without an audio interface";
-            s.line = "Sound is going through the " + deviceWords (f) + ". It works, with more delay. Plug in the interface whenever you have one.";
-            s.buttons = { choose, { "Next", Action::next, true } };
+            s.line = "Sound is going through " + deviceWords (f) + ". It works, with more delay. To choose an interface later, click the name below.";
+            s.buttons = { { "Next", Action::next } };
+            s.mayLeave = true;
             return s;
         }
 
         s.state = State::blocked;
         s.title = "No audio interface found";
-        s.line = "Sound is going through the " + deviceWords (f) + ". Plug in the interface, or carry on without one: it works, with more delay.";
-        s.buttons = { { "Carry on without one", Action::carryOn }, { choose.text, choose.action, true } };
+        s.line = "Sound is going through " + deviceWords (f) + ". Plug the interface into " + thisComputer() + " by USB and switch it on: the guide moves on by itself. Or click the name below to choose it.";
+        s.helpLine = "Plug in the audio interface, or click its name at the bottom right.";
+        s.buttons = { { "Carry on without one", Action::carryOn } };
+        s.intro = true;   // (B6: first in the middle of the empty page, then on the read-out)
         return s;
     }
 
     s.state = State::done;
-    s.reading = Reading::device;
-    s.readingText = deviceWords (f) + " connected.";
-    s.buttons = { choose, { "Next", Action::next, true } };
+    s.line = deviceWords (f) + " connected. Everyone's instruments and headphones plug into it. To choose another, click the name below.";
+    s.buttons = { { "Next", Action::next } };
     return s;
+}
+
+/** The Band step and the Players entry before anyone is added: the big Add player (or + Add player), then its tiles. */
+void addPlayerTrail (Step& s, Ring first, const String& firstLine, const String& firstSides)
+{
+    addHop (s, first, firstLine, {}, firstSides);
+    setTarget (s, Ring::tiles, "right,below");
+    s.line = "Click what this person plays. Their tab opens, ready to plug in.";
 }
 
 Step bandStep (Engine& engine, const Memory& memory, const Array<int>& order, bool interfaceOk, const Facts& f)
@@ -272,21 +305,17 @@ Step bandStep (Engine& engine, const Memory& memory, const Array<int>& order, bo
     s.kind = Kind::band;
     const auto n = engine.playerCount();
     s.rail = n > 0 ? String::fromUTF8 ("Band \xc2\xb7 ") + String (n) : String ("Band");
-    s.ringAlways = true;
-
-    if (interfaceOk)
-    {
-        s.reading = Reading::device;
-        s.readingText = deviceWords (f) + " connected.";
-    }
 
     if (n == 0)
     {
         s.state = State::toDo;
         s.title = "Add everyone who is playing";
-        s.line = "Click what each person plays, one at a time. You can add more later.";
-        s.ring = Ring::addPlayerBand;
-        s.buttons = { { "Add player", Action::addPlayer, true } };
+        addPlayerTrail (s, Ring::addPlayerBand, "Click Add player, then what the first person plays. One at a time: you can add more later.", "below,right");
+        s.helpLine = "Click Add player: then choose what the first person plays.";
+
+        if (interfaceOk)   // (E2: the interface was found and ticked without being seen: review 6)
+            s.extra = "Your " + deviceWords (f) + " is connected: its name is at the bottom right.";
+
         return s;
     }
 
@@ -301,10 +330,9 @@ Step bandStep (Engine& engine, const Memory& memory, const Array<int>& order, bo
                                        : String (names.size()) + " players are";
     s.state = memory.bandConfirmed ? State::done : State::toDo;
     s.title = who + " in the band. Anyone else?";
-    s.line = "Click what the next person plays, or carry on if that is everyone.";
-    s.ring = Ring::addPlayerTab;
+    addPlayerTrail (s, Ring::addPlayerTab, "Click + Add player for the next person, or carry on if that is everyone.", "below,left");
     s.playerId = order.isEmpty() ? 0 : order.getLast();   // (the newest: Give them a name...)
-    s.buttons = { { "Give them a name...", Action::giveName }, { "Add another player", Action::addPlayer }, { "That's everyone", Action::thatsEveryone, true } };
+    s.buttons = { { "Give them a name...", Action::giveName }, { "That's everyone", Action::thatsEveryone } };
     return s;
 }
 
@@ -331,11 +359,17 @@ String fullWords (const Engine& engine, const Member& m)
 /** Sound comes in through the Mac's own microphone (no interface): no GAIN, INST or CLIP on any hardware. */
 bool macOwnSound (const Facts& f)   { return f.running && ! f.isInterface && ! f.split; }
 
-/** The too-loud line: the GAIN knob on an interface; on the Mac's own microphone, how far away (no knob to turn). */
-String tooLoudWords (const Facts& f)
+/** "input 3", as the interface's front names it (a second device's inputs, or a pair: "that input"). */
+String inputWords (const Member& m)
 {
-    return macOwnSound (f) ? String ("Too loud: play softer or move further from the Mac, then click CLIP to clear it.")
-                           : String ("Too loud: turn that input's GAIN knob down a little, then click CLIP to clear it. If it lights again, turn down a little more.");
+    return m.inputChannel >= 0 && m.inputChannel < Engine::secondInputBase ? "input " + String (m.inputChannel + 1) : String ("that input");
+}
+
+/** The too-loud line (B8): the GAIN knob of that input; on the Mac's own microphone, how far away (no knob to turn). */
+String tooLoudWords (const Facts& f, const Member& m)
+{
+    return macOwnSound (f) ? String ("Play softer or move further from the Mac, then click CLIP to clear it.")
+                           : "Turn " + inputWords (m) + "'s GAIN knob down a little, then click CLIP to clear it. If it lights again, turn down a little more.";
 }
 
 /** A player's step: the first part not done, in order (spec 4.3). */
@@ -347,6 +381,13 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
     s.rail = p.name;
     const auto name = p.name;
     const auto t = now();
+
+    // the trail's first hop from anywhere: the player's tab (B4)
+    const auto tabHop = [&] { addHop (s, Ring::playerTab, "Click " + possessive (name) + " tab.", possessive (name) + " tab", "below,right,left"); };
+    const auto inputHop = [&] (bool midi)
+    {
+        addHop (s, Ring::inputBlock, midi ? String ("Click INPUT: it shows where the kit is played from.") : String ("Click INPUT: it shows the interface's inputs."), "Input", "right,below");
+    };
 
     struct PartState { Part part; int memberId; State state; String word; };
     std::vector<PartState> parts;
@@ -408,7 +449,9 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         s.state = State::done;
         s.title = name + " is set up";
         s.line = "Plugged in, headphones chosen, and " + name + " can hear themselves.";
-        s.buttons = { { "Next", Action::next, true } };
+        tabHop();
+        setTarget (s, Ring::playerTab, "below,right,left");
+        s.buttons = { { "Next", Action::next } };
         return s;
     }
 
@@ -419,111 +462,109 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
     if (s.part == Part::plugIn)
     {
         auto& m = *engine.find (s.memberId);
-        const auto what = needs::instrumentWords (engine, m);
         const auto chosen = studio::Studio::notChosen (m).isEmpty();
         const auto why = needs::whatIsWrong (engine, m);
-        s.ring = Ring::inputSockets;
+        tabHop();
 
         if (midiPlayed (m))
         {
             const auto kit = m.type == InstrumentType::drums;
-            s.ring = Ring::playedFrom;
 
             if (! chosen)
             {
                 s.title = name + (kit ? ": connect the kit" : ": connect the keyboard");
                 s.line = kit ? String ("Connect the kit's module to this Mac by USB, or with a MIDI cable from the module's MIDI OUT to the interface's MIDI IN. Then hit a pad.")
                              : String ("Connect the keyboard to this Mac by USB, or with a MIDI cable from its MIDI OUT to the interface's MIDI IN. Then play a key.");
-                s.yourTurn = "Your turn: choose the " + String (kit ? "kit" : "keyboard") + " in the ringed list.";
-                s.buttons = { { "Show me", Action::showMe, true } };
+                inputHop (true);
+                setTarget (s, Ring::playedFrom, "right,below", "Played from");
                 return s;
             }
 
             if (why == needs::Why::plugin || why == needs::Why::loading || why == needs::Why::failed || why == needs::Why::missing)
             {
                 s.title = name + (kit ? ": choose the kit's sound" : ": choose the keyboard's sound");
-                s.line = kit ? String ("The kit makes no sound until a drum plugin plays it.") : String ("The keyboard makes no sound until a plugin plays it.");
-                s.ring = Ring::soundBlock;
-                s.yourTurn = "Your turn: choose a plugin in the ringed list.";
-                s.buttons = { { "Show me", Action::showMe, true } };
+                s.line = kit ? String ("The kit makes no sound until a drum plugin plays it. Click one.") : String ("The keyboard makes no sound until a plugin plays it. Click one.");
+                addHop (s, Ring::soundBlock, "Click PLUGIN: it shows the plugins to choose from.", "Plugin", "right,below");
+                setTarget (s, Ring::pluginList, "right,below", "The list");
 
-                if (memory.soundSeen.count (m.id))
-                    s.reading = Reading::notes;
-
-                if (why == needs::Why::loading)
-                {
-                    s.readingText = "Loading " + needs::soundName (m) + "...";
-                    s.reading = Reading::none;
-                }
-                else if (engine.isScanning())
-                {
-                    s.readingText = "Looking for plugins...";
-                }
-                else if (why == needs::Why::failed || why == needs::Why::missing)
+                if (why == needs::Why::failed || why == needs::Why::missing)
                 {
                     s.state = State::blocked;
                     s.line = needs::shortWords (engine, m) + ".";
-                    s.buttons = { { "Load it again", Action::fix, true } };
+                    s.hops.clear();
+                    tabHop();
+                    setTarget (s, Ring::soundBlock, "right");
+                    s.buttons = { { "Load it again", Action::fix } };
                 }
-                else if (kit && engine.pluginChoices (InstrumentType::drums).isEmpty())
+                else if (why != needs::Why::loading && ! engine.isScanning() && kit && engine.pluginChoices (InstrumentType::drums).isEmpty())
                 {
                     s.state = State::blocked;
-                    s.line = "No drum plugin is on this Mac. Use the kit module's own sound instead: plug the module's outputs into two inputs side by side.";
-                    s.ring = Ring::advanced;
-                    s.yourTurn = "Your turn: click the ringed Advanced, then Kit module's own sound.";
+                    s.line = "No drum plugin is on this Mac. Click Advanced, then Kit module's own sound, and plug the module's outputs into two inputs side by side.";
+                    s.hops.clear();
+                    tabHop();
+                    setTarget (s, Ring::advanced, "below,left", "Advanced");   // (a pop-up menu cannot carry a ring: the trail ends here, B4)
                 }
 
                 return s;
             }
 
             s.title = name + (kit ? ": hit a pad" : ": play a key");
-            s.line = kit ? String ("Hit a pad: the light shows the notes arriving.") : String ("Play a key: the light shows the notes arriving.");
+            s.line = kit ? String ("Hit a pad: the INPUT block shows the notes arriving.") : String ("Play a key: the INPUT block shows the notes arriving.");
             s.reading = Reading::notes;
-            s.buttons = { { "Show me", Action::showMe, true } };
+            setTarget (s, Ring::inputBlock, "right,below", "Input");
             return s;
         }
 
         s.title = name + ": plug in the " + fullWords (engine, m);
         const auto ownMic = macOwnSound (f);
 
-        if (memory.withoutInterface && firstPlayer)
-            s.extra = "Put headphones on the Mac first: a microphone into the Mac's speakers howls.";
+        if (ownMic && firstPlayer)
+            s.extra = "Put headphones on first: with the Mac's speakers on, its microphone squeals.";
+
+        inputHop (false);
 
         if (! chosen)
         {
             s.line = "Everyone else, stop playing for a moment. " + name + ", play: the socket that lights up is yours. Click it.";
-            s.yourTurn = "Your turn: click the ringed socket.";
+
+            if (ownMic)   // (no interface: the Mac's microphone is input 1, and nothing is plugged in)
+            {
+                s.title = name + ": play near the Mac";
+                s.line = "Without an interface, Live Room hears you through the Mac's own microphone. Play close to the Mac, then click input 1.";
+            }
 
             if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && ! ownMic)
                 s.extra = "A guitar or bass goes in an input with an INST button: press it in.";
 
             s.wantsLitInput = true;   // (the guide asks which input lights, only while this is shown: architect, realtime-rules 3.17 (a))
-            s.buttons = { { "Show me", Action::showMe, true } };
+            setTarget (s, Ring::inputSockets, "below,right,above,left", "The socket");
 
             if (f.inputName.isEmpty() && f.running)
-                s.line = deviceWords (f) + " has no inputs. Choose the audio interface first.";
+                s.line = deviceWords (f) + " has no inputs. Choose the audio interface first: click its name at the bottom right.";
 
             return s;
         }
 
         s.reading = Reading::inputMeter;
-        s.ring = Ring::inputBlock;
-        s.yourTurn = "Your turn: play, and watch the ringed meter.";
-        s.buttons = { { "Show me", Action::showMe, true } };
+        setTarget (s, Ring::meter, "above,right", "The meter");
 
         const auto loud30 = loudest30 (memory, m.id);
         const auto heardFor = memory.firstSound.count (m.id) ? t - memory.firstSound.at (m.id) : 0.0;
 
         if (m.inputClipped)
         {
-            s.line = tooLoudWords (f);
-            s.yourTurn = {};
+            s.title = "Too loud";
+            s.line = tooLoudWords (f, m);
+
+            if (! ownMic)
+                setTarget (s, Ring::clip, "above,right,left", "Clip");
         }
         else if (memory.soundSeen.count (m.id) && heardFor > 5000.0 && loud30 < -18.0f)
         {
-            s.line = ownMic ? String ("Too quiet: play louder or move closer to the Mac, until your hardest playing reaches AIM.")
-                            : String ("Too quiet: turn that input's GAIN knob up until your hardest playing reaches AIM.");
-            s.yourTurn = {};
+            s.title = "Too quiet";
+            s.line = ownMic ? String ("Play louder or move closer to the Mac, until your hardest playing reaches AIM.")
+                            : "Turn " + inputWords (m) + "'s GAIN knob up until your hardest playing reaches AIM.";
+            setTarget (s, Ring::aim, "above,below", "Aim");
         }
         else if (memory.soundSeen.count (m.id))
         {
@@ -538,8 +579,11 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         }
 
         if (s.partHeld)
-            s.buttons = m.inputClipped ? std::vector<Button> { { "Next", Action::next }, { "Show me", Action::showMe, true } }   // (too loud: put that right first)
-                                       : std::vector<Button> { { "Next", Action::next, true } };
+        {
+            s.tickWord = "coming in";
+            s.buttons = { { "Next", Action::next } };   // (too loud or too quiet: put right, or carry on)
+            s.mayLeave = true;
+        }
 
         return s;
     }
@@ -548,9 +592,10 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
     {
         s.title = name + ": headphones";
         s.line = "Find the headphone socket " + name + " will use: the interface's PHONES socket, or a headphone amp plugged into its outputs. Then click the outputs that socket plays.";
-        s.ring = Ring::outputSockets;
-        s.yourTurn = "Your turn: click the ringed outputs.";
-        s.buttons = { { "Show me", Action::showMe, true } };
+        s.width = 340;
+        tabHop();
+        addHop (s, Ring::outputBlock, "Click " + possessive (name).toUpperCase() + " OUTPUT: it shows where the headphones plug in.", "Output", "right,below");
+        setTarget (s, Ring::outputSockets, "below,above,right,left", "The outputs");
 
         if (ears == needs::Ears::noOutputs)
             s.line = needs::earsWords (engine, p) + ": they are not on the audio device in use. Click the outputs " + possessive (name) + " headphone socket plays.";
@@ -579,12 +624,12 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         if (freePairs == 0 && outputs > 2)
         {
             s.line = "This interface has " + String (outputs) + " outputs, and every pair is taken. " + name + " can share someone's pair, or take one output (the same sound in both ears).";
-            s.buttons = { { "Show me", Action::showMe }, { "Next", Action::next, true } };
+            s.buttons = { { "Next", Action::next } };   // (sharing is a fine answer)
+            s.mayLeave = true;
         }
         else if (playersTotal >= 3)
         {
             s.extra = "More players than headphone sockets? A headphone amp plugged into free outputs gives each player their own.";
-            s.extraToHelpLine = s.extra;
         }
 
         return s;
@@ -593,13 +638,13 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
     // c. hear yourself
     s.title = name + ": can you hear yourself?";
     s.line = "Put the headphones on and play. Turn the headphone knob up slowly.";
-    s.ring = Ring::outputBlock;
-    s.ringAlways = true;
+    tabHop();
+    setTarget (s, Ring::outputBlock, "right,above", "Output");
     s.reading = Reading::lights;
 
     const auto onePair = needs::hearsMainMix (engine, p);   // (no mix of their own: everyone hears the Main mix)
     s.lastIsMain = onePair || p.mixIndex < 0;
-    s.lastLight = s.lastIsMain ? String ("To the speakers") : "To " + possessive (name) + " headphones";
+    s.lastLight = s.lastIsMain ? (macOwnSound (f) ? String ("Out of this Mac") : String ("To the speakers")) : "To " + possessive (name) + " headphones";
 
     if (onePair)   // (spec 4.3b's one-pair sentence, here since the headphones part is not asked: split so neither row is cut)
     {
@@ -607,9 +652,12 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         s.extra = "An audio interface with more outputs gives each player a mix of their own.";
     }
 
+    const Member* first = nullptr;
+
     for (auto* m : groupOf (engine, p))
         if (! m->standby)
         {
+            first = m;
             s.memberId = m->id;
             s.middleLight = middleLightOf (engine, *m);
             s.tooLoud = m->inputClipped && ! midiPlayed (*m);
@@ -618,16 +666,17 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
 
     s.buttons = { { "Not yet", Action::notYet }, { "Yes, I hear it", Action::heard, true } };
 
-    if (s.tooLoud)   // (the clip mark is on: that first; Show me opens the INPUT window: should-fix 7)
+    if (s.tooLoud && first != nullptr)   // (the clip mark is on: that first, the trail via INPUT to CLIP: should-fix 7, B8)
     {
-        s.line = tooLoudWords (f);
+        s.title = "Too loud";
+        s.line = tooLoudWords (f, *first);
         s.extra = {};
-        s.ring = Ring::inputBlock;
-        s.ringAlways = false;
-        s.buttons = { { "Yes, I hear it", Action::heard }, { "Show me", Action::showMe, true } };
+        inputHop (false);
+        setTarget (s, macOwnSound (f) ? Ring::meter : Ring::clip, "above,right,left", "Clip");
+        s.buttons = { { "Yes, I hear it", Action::heard, true } };
     }
 
-    // "Not yet": first what the engine can see, only those that apply; then what it cannot
+    // "Not yet": first what the engine can see, only those that apply, each with its control; then what it cannot
     for (auto* m : groupOf (engine, p))
     {
         if (m->standby)
@@ -636,17 +685,17 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         const auto what = needs::instrumentWords (engine, *m);
 
         if (m->muted)
-            s.causes.push_back ({ "Muted for everyone", ": nobody hears the " + what + ".", true, Ring::muteNode, m->id });
+            s.causes.push_back ({ "Muted for everyone:", " nobody hears the " + what + ".", true, Ring::muteNode, m->id });
 
         if (p.mixIndex >= 0 && engine.sendMuted (p, m->id))
-            s.causes.push_back ({ "Muted in this mix", ": " + name + " does not hear the " + what + ".", true, Ring::outputSockets, m->id });
+            s.causes.push_back ({ "Muted in this mix:", " " + name + " does not hear the " + what + ".", true, Ring::mixMute, m->id });
 
         if (const auto why = needs::whatIsWrong (engine, *m); why == needs::Why::failed || why == needs::Why::missing)
             s.causes.push_back ({ needs::shortWords (engine, *m), ".", true, Ring::soundBlock, m->id });
     }
 
-    if (p.mixIndex >= 0 && p.mixLevelDb < -40.0f)
-        s.causes.push_back ({ "Mix level at the bottom", ": " + possessive (name) + " headphones are turned right down.", true, Ring::outputSockets, p.id });
+    if (p.mixIndex >= 0 && p.mixLevelDb < -40.0f)   // (review 9)
+        s.causes.push_back ({ "Mix level at the bottom:", " " + possessive (name) + " mix is turned all the way down.", true, Ring::mixFader, p.id });
 
     if (ears == needs::Ears::noOutputs)
         s.causes.push_back ({ needs::earsWords (engine, p), ".", true, Ring::outputSockets, p.id });
@@ -677,9 +726,7 @@ Step recordStep (Engine& engine, const Memory&)
     s.kind = Kind::record;
     s.rail = "Record";
     auto& studio = engine.studio();
-    s.ring = Ring::recordTake;
-    s.reading = Reading::song;
-    s.readingText = songWords (engine);
+    setTarget (s, Ring::recordTake, "below,left");
 
     if (studio.isRecordingBand() || studio.isRecording() || studio.isCountingIn())
     {
@@ -687,11 +734,8 @@ Step recordStep (Engine& engine, const Memory&)
         s.state = State::toDo;
         const auto take = studio.recordingTakeName();
         s.title = "Recording " + (take.isNotEmpty() ? take.substring (0, 1).toLowerCase() + take.substring (1) : String ("a take"));
-        s.line = "Press Stop when you are done.";
-        s.reading = Reading::clock;
-        s.ringAlways = true;
-        s.buttons = { { "Show me", Action::showMe, true } };
-        s.yourTurn = "Your turn: press Stop, ringed at the top right (or Space).";
+        s.line = "Play the song. Press Stop when you are done (or Space).";
+        setTarget (s, Ring::play, "below,left");   // (Stop is the Play button while recording; the clock beside it is the top bar's)
         return s;
     }
 
@@ -707,52 +751,57 @@ Step recordStep (Engine& engine, const Memory&)
     for (auto& l : target.leftOut)
         left.add (l.name + " (" + l.why.toLowerCase() + ")");
 
+    s.title = "Record a take";
+
     if (takes > 0)
     {
         s.state = State::done;
-        s.title = "Record a take";
         s.line = "Take " + String (takes) + " kept.";
-        s.buttons = { { "Next", Action::next, true } };
+        s.buttons = { { "Next", Action::next } };
         return s;
     }
 
     if (engine.playerCount() == 0)
     {
         s.state = State::toDo;
-        s.title = "Record a take";
         s.line = "Add the band first: then one press of Record take records everyone.";
-        s.reading = Reading::none;
         return s;
     }
+
+    // the orange sign beside Record take says what would be left out: the caption points at it (else at Record take)
+    const auto onSign = [&s]
+    {
+        addHop (s, Ring::recordTake, s.line, {}, "below,left");
+        setTarget (s, Ring::fixSign, "below,left");
+    };
 
     if (! anyone)
     {
         s.state = State::blocked;
         s.title = "Nothing can be recorded yet";
         s.line = engine.members.isEmpty() ? String ("There is nobody in the band to record.")
-                                          : left.isEmpty() ? String ("Nothing can be recorded yet: every instrument is on standby.")
-                                                           : "Nothing can be recorded yet: " + left.joinIntoString (", ") + ".";
-        s.reading = Reading::none;
+                                          : left.isEmpty() ? String ("Every instrument is on standby.")
+                                                           : left.joinIntoString (", ") + ".";
         s.buttons = { { "Fix", Action::fix, true } };
+        onSign();
         return s;
     }
 
     const auto bars = studio.countInBars();
-    s.title = "Record a take";
-    s.line = bars == 0 ? String ("When everyone is ready, press Record take. Recording starts at once: start playing after the press, and press Stop when the song ends.")
-                       : "When everyone is ready, press Record take. You hear " + String (bars) + (bars == 1 ? " bar" : " bars") + " of clicks first, then play. Press Stop when the song ends.";
+    s.line = bars == 0 ? String ("When everyone is ready, press Record take (or R). Recording starts at once: start playing after the press, and press Stop when the song ends.")
+                       : "When everyone is ready, press Record take (or R). You hear " + String (bars) + (bars == 1 ? " bar" : " bars") + " of clicks first, then play. Press Stop when the song ends.";
 
     if (bars > 0 && ! engine.transport.clickOn.load())
         s.extra = "The click stops after the count-in: press K to keep it going.";
 
     if (! left.isEmpty())
     {
-        s.extra = "A take now would leave out " + left.joinIntoString (", ") + ".";
-        s.buttons.push_back ({ "Fix", Action::fix });
+        s.line = "A take now would leave out " + left.joinIntoString (", ") + ". Record anyway, or fix it first.";
+        s.extra = {};
+        s.buttons = { { "Fix", Action::fix, true } };
+        onSign();
     }
 
-    s.yourTurn = "Your turn: press Record take, ringed at the top right (or R).";
-    s.buttons.push_back ({ "Show me", Action::showMe, true });
     return s;
 }
 
@@ -761,19 +810,19 @@ Step playBackStep (Engine& engine, const Memory& memory)
     Step s;
     s.kind = Kind::playBack;
     s.rail = "Play back";
-    s.ring = Ring::play;
+    setTarget (s, Ring::play, "below");
     auto& studio = engine.studio();
     const auto takes = studio.bandTakeCount();
     const auto playing = (studio.isPlaying() || engine.transport.playing.load()) && ! studio.isRecording();
     const auto take = "Take " + String (jmax (1, takes));
 
-    if (memory.playedBack)
+    if (memory.playedBack)   // (it points to where takes live: the Studio tab, B8)
     {
         s.state = State::done;
-        s.title = playing ? take + " is playing." : take + " played back.";
-        s.line = "Every take is kept in the Studio tab, to edit and mix later.";
-        s.reading = playing ? Reading::playing : Reading::none;
-        s.buttons = { { "Open the Studio", Action::openStudio }, { "Next", Action::next, true } };
+        s.title = playing ? take + " is playing" : take + " played back";
+        s.line = "Every take is kept in the Studio, to edit and mix later. Click Studio to see it, or carry on.";
+        setTarget (s, Ring::studioTab, "below,right");
+        s.buttons = { { "Next", Action::next } };
         return s;
     }
 
@@ -788,15 +837,12 @@ Step playBackStep (Engine& engine, const Memory& memory)
 
     if (playing)
     {
-        s.title = take + " is playing.";
-        s.line = "Every take is kept in the Studio tab, to edit and mix later.";
-        s.reading = Reading::playing;
+        s.title = take + " is playing";
+        s.line = "Every take is kept in the Studio, to edit and mix later.";
         return s;
     }
 
-    s.line = take + " kept. Press Play to hear it.";
-    s.yourTurn = "Your turn: press Play, ringed at the top (or Space).";
-    s.buttons = { { "Show me", Action::showMe, true } };
+    s.line = take + " kept. Press Play to hear it (or Space).";
     return s;
 }
 
@@ -805,17 +851,16 @@ Step phonesStep (const Memory& memory, int phones)
     Step s;
     s.kind = Kind::phones;
     s.rail = "Phone app";
-    s.ring = Ring::phones;
-    s.ringAlways = true;
+    setTarget (s, Ring::phones, "above");
     s.state = phones > 0 ? State::done : memory.phonesNotNow ? State::notNeeded : State::toDo;   // (Not now: "–", not a tick)
-    s.title = "Control it from your phone (optional)";
-    s.line = "Each player can set their own headphone mix and sound from their phone. Put your phone on the same Wi-Fi as this Mac, then scan the code with its camera.";
-    s.reading = Reading::phones;
+    s.title = "Control it from your phone";
     s.readingText = phones == 0 ? String ("No phones connected") : phones == 1 ? String ("1 phone connected") : String (phones) + " phones connected";
-    s.buttons = { { "Not now", Action::notNow }, { "Show the code", Action::showCode, true } };
+    s.line = "Each player can set their own headphone mix and sound from their phone. For the code, click '" + s.readingText + "' below.";
+    s.buttons = { { "Not now", Action::notNow } };
+    s.mayLeave = true;
 
     if (s.state != State::toDo)
-        s.buttons = { { "Show the code", Action::showCode }, { "Next", Action::next, true } };
+        s.buttons = { { "Next", Action::next } };
 
     return s;
 }
@@ -837,9 +882,8 @@ std::vector<Step> steps (Engine& engine, const Memory& memory, const Facts& f, c
         s.kind = Kind::player;
         s.rail = "Players";
         s.title = "Each player: plug in, headphones, hear yourself";
-        s.line = "Add a player first: then each one is set up here, one at a time.";
-        s.ring = Ring::addPlayerBand;
-        s.buttons = { { "Add player", Action::addPlayer, true } };
+        addPlayerTrail (s, Ring::addPlayerBand, "Add a player first: click Add player. Then each one is set up here, one at a time.", "below,right");
+        s.helpLine = "Click Add player: then choose what the first person plays.";
         s.railHelp = "Each player in turn: plug in, headphones, hear yourself. Add a player first.";
         all.push_back (s);
     }
@@ -928,14 +972,15 @@ String partWord (Part p)     { return p == Part::plugIn ? "plugIn" : p == Part::
 String ringWord (Ring r)
 {
     static const char* const names[] { "none", "audioReadout", "addPlayerBand", "addPlayerTab", "playerTab", "inputBlock", "inputSockets", "playedFrom", "soundBlock", "advanced",
-                                       "outputBlock", "outputSockets", "muteNode", "click", "recordTake", "play", "phones" };
+                                       "outputBlock", "outputSockets", "muteNode", "click", "recordTake", "play", "phones",
+                                       "meter", "clip", "aim", "tiles", "pluginList", "mixMute", "mixFader", "fixSign", "studioTab", "stageTab", "phonesCode", "audioList", "railEntry" };
     return names[(int) r];
 }
 
 String actionWord (Action a)
 {
     static const char* const names[] { "none", "next", "back", "skip", "keepGoing", "confirmSkip", "showMe", "addPlayer", "giveName", "thatsEveryone", "chooseInterface", "audioSettingsMore",
-                                       "carryOn", "microphoneSettings", "notYet", "heard", "openStudio", "notNow", "showCode", "done", "fix", "fold" };
+                                       "carryOn", "microphoneSettings", "notYet", "heard", "openStudio", "notNow", "showCode", "done", "fix", "hide", "closeList", "backToList" };
     return names[(int) a];
 }
 }

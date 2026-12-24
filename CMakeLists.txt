@@ -71,6 +71,7 @@ target_sources(LiveRoom PRIVATE
     Source/PlayerNeeds.cpp
     Source/Hints.cpp
     Source/FirstRun.cpp
+    Source/GuideCaption.cpp
     Source/FirstRunGuide.cpp
     Source/PlayerScreen.cpp
     Source/GearSidebar.cpp

@@ -2129,7 +2129,7 @@ public:
         if (socketArea.contains (at))
             return in + " on the front of the interface: plug the " + what + " in here.";
 
-        if (instArea.contains (at))
+        if (instArea.contains (at) && stage.engine.currentDeviceIsInterface())   // (the Mac's own microphone has no INST button)
             return m->type == InstrumentType::guitar || m->type == InstrumentType::bass
                  ? "INST: press it on the interface for a guitar or bass plugged straight in (if " + in + " has one)."
                  : "INST: leave it off for a microphone or a line source.";
@@ -3351,15 +3351,19 @@ public:
             }
         }
 
-        // Off
+        // Off; on a device with one pair of outputs a player with none hears the Main mix: that plate reads Main mix, not a
+        // warning (as the chain's OUTPUT block does, 6f6f2fb)
+        const auto mainMix = chosen < 0 && needs::hearsMainMix (stage.engine, *p);
+        const auto offWarns = chosen < 0 && ! mainMix;
         g.setColour (pt::line2);
         g.fillRect (Rectangle<int> (offPlate.getX() - 10, strip.getY() + 14, 1, strip.getHeight() - 28));
-        pt::drawIcon (g, pt::Icon::power, offButton.toFloat().withSizeKeepingCentre (24.0f, 24.0f), chosen < 0 ? pt::warn : over (offButton) || over (offPlate) ? pt::text1 : pt::text2, 1.6f);
+        pt::drawIcon (g, mainMix ? pt::Icon::headphones : pt::Icon::power, offButton.toFloat().withSizeKeepingCentre (24.0f, 24.0f),
+                      offWarns ? pt::warn : mainMix || over (offButton) || over (offPlate) ? pt::text1 : pt::text2, 1.6f);
         g.setColour (over (offPlate) ? pt::bg5 : pt::bg3);
         g.fillRoundedRectangle (offPlate.toFloat(), 5.0f);
-        g.setColour (chosen < 0 ? pt::warn : pt::line2);
+        g.setColour (offWarns ? pt::warn : mainMix ? pt::text1 : pt::line2);
         g.drawRoundedRectangle (offPlate.toFloat().reduced (0.75f), 5.0f, chosen < 0 ? 2.0f : 1.0f);
-        pt::drawLabel (g, "Off", offPlate, chosen < 0 ? pt::warn : pt::text1, Justification::centred, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
+        pt::drawLabel (g, mainMix ? "Main mix" : "Off", offPlate, offWarns ? pt::warn : pt::text1, Justification::centred, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.10f));
 
         // the chosen output is not on the device in use
         if (chosen >= 0 && ! stage.engine.outputChoices().contains (chosen))
@@ -3470,19 +3474,13 @@ public:
         g.setFont (pt::font (15.0f));
         g.drawText ("Add the first player: say what they play, then plug them in.", emptyArea.withTrimmedTop (42).withHeight (22), Justification::centred, true);
 
-        // while the setup guide is open, a line under Add player points down at it (Design/11-first-run.md 2.3)
-        if (stage.guideShown)
+        // (Revision B: the pointer line to the strip below is gone: the guide's caption is on Add player itself, B6)
+        // while the setup guide's Interface step is blocked, Add player is drawn outlined (still clickable), so the
+        // caption is the brightest thing on screen
+        if (addPlayer.lit == stage.guideQuietAdd)
         {
-            const auto font = pt::font (13.0f);
-            const String words ("The setup guide below takes you through it.");
-            const auto w = pt::width (font, words);
-            auto line = emptyArea.withTrimmedTop (146).withHeight (20).withSizeKeepingCentre (w + 22, 20);
-            g.setColour (pt::text3);
-            g.setFont (font);
-            g.drawText (words, line.removeFromLeft (w + 2), Justification::centredLeft, false);
-            line.removeFromLeft (6);
-            g.setFont (pt::font (15.0f));
-            g.drawText (String::fromUTF8 ("\xe2\x86\x93"), line, Justification::centredLeft, false);
+            addPlayer.lit = ! stage.guideQuietAdd;
+            addPlayer.repaint();
         }
     }
 
@@ -6281,7 +6279,32 @@ Rectangle<int> StageTabs::ringArea (firstrun::Ring ring, int memberId, int input
 
             return from (*inputPage, inputPage->strip);
         }
-        case Ring::playedFrom:      return onTab && inputPage->isVisible() ? from (*inputPage, inputPage->field.getBounds()) : onTab ? from (*chain, chain->inputBox) : Rectangle<int>();
+        case Ring::playedFrom:      return onTab && inputPage->isVisible() ? from (*inputPage, inputPage->field.getBounds()) : Rectangle<int>();
+        case Ring::meter:
+        case Ring::clip:
+        case Ring::aim:
+        {
+            if (! onTab || ! inputPage->isVisible() || instrument() != m)
+                return {};
+
+            const auto r = ring == Ring::meter ? inputPage->meterArea : ring == Ring::clip ? inputPage->clipArea : inputPage->aimArea;
+            return from (*inputPage, r);
+        }
+        case Ring::tiles:
+        {
+            if (tab != addTab || ! addPage->isVisible() || addPage->tiles.empty())
+                return {};
+
+            auto all = addPage->tiles.front().area;
+
+            for (auto& t : addPage->tiles)
+                all = all.getUnion (t.area);
+
+            return from (*addPage, all);
+        }
+        case Ring::pluginList:      return onTab && screen->isShowing() ? from (*screen, screen->listArea()) : Rectangle<int>();
+        case Ring::mixMute:         return onTab && headphonesPanel->isVisible() && mixer->isShowing() ? from (*mixer, mixer->muteAreaOf (memberId)) : Rectangle<int>();
+        case Ring::mixFader:        return onTab && headphonesPanel->isVisible() && mixer->isShowing() ? from (*mixer, mixer->mixLevelArea()) : Rectangle<int>();
         case Ring::soundBlock:      return onTab ? from (*chain, chain->ampBox) : Rectangle<int>();
         case Ring::advanced:        return onTab ? from (*pageRow, pageRow->advanced) : Rectangle<int>();
         case Ring::outputBlock:     return onTab ? from (*chain, chain->outputBox) : Rectangle<int>();
@@ -6289,10 +6312,70 @@ Rectangle<int> StageTabs::ringArea (firstrun::Ring ring, int memberId, int input
         case Ring::muteNode:        return onTab ? from (*chain, chain->node.toNearestInt()) : Rectangle<int>();
         case Ring::click:           return from (*footer, footer->click);
         case Ring::phones:          return from (*footer, footer->phones);
-        case Ring::none: case Ring::audioReadout: case Ring::recordTake: case Ring::play: break;
+        case Ring::none: case Ring::audioReadout: case Ring::recordTake: case Ring::play:
+        case Ring::fixSign: case Ring::studioTab: case Ring::stageTab: case Ring::phonesCode: case Ring::audioList: case Ring::railEntry: break;
     }
 
     return {};
+}
+
+Array<Rectangle<int>> StageTabs::keepClear (firstrun::Ring ring, int memberId) const
+{
+    using firstrun::Ring;
+    Array<Rectangle<int>> keep;
+    const auto from = [this] (const Component& c, Rectangle<int> r) { return c.isVisible() && ! r.isEmpty() ? getLocalArea (&c, r) : Rectangle<int>(); };
+    const auto add = [&keep] (Rectangle<int> r) { if (! r.isEmpty()) keep.add (r); };
+    ignoreUnused (memberId);
+
+    // the players' tabs: their second line is status ("No input chosen")
+    for (const auto& e : tabRow->entries)
+        if (e.id > 0 && e.area.getX() >= 0 && e.area.getRight() <= tabRow->getWidth())
+            add (getLocalArea (tabRow.get(), e.area));
+
+    // on the Band page, each card's head: the player's name and what they still need ("NO INPUT")
+    if (bandPage->isVisible())
+        for (auto* c : bandPage->cards)
+            if (c->isVisible())
+                add (getLocalArea (bandPage.get(), c->getBounds().withHeight (jmin (c->getHeight(), 130))));
+
+    // on a player's tab, the chain's blocks: the map the trail teaches
+    if (tab > 0 && chain->isVisible())
+        for (auto r : { chain->inputBox, chain->ampBox, chain->speakersBox, chain->outputBox, chain->node.toNearestInt() })
+            add (from (*chain, r));
+
+    // the INPUT window's readings, while the ring is in it: each socket's light and plate, the meter, the drawing
+    if ((ring == Ring::inputSockets || ring == Ring::meter || ring == Ring::clip || ring == Ring::aim) && inputPage->isVisible())
+    {
+        for (const auto& sk : inputPage->inSockets)
+            add (from (*inputPage, sk.socket.withTop (sk.socket.getY() - 20).getUnion (sk.plate)));
+
+        add (from (*inputPage, inputPage->meterArea.getUnion (inputPage->aimArea).getUnion (inputPage->clipArea)));
+        add (from (*inputPage, inputPage->card));
+    }
+
+    // AIM and CLIP stay readable whatever is ringed (the meter itself may be covered on Not yet's list: COMING IN is in
+    // the caption, B3)
+    if (inputPage->isVisible())
+    {
+        add (from (*inputPage, inputPage->aimArea));
+        add (from (*inputPage, inputPage->clipArea));
+    }
+
+    // the OUTPUT window's pair plates (who is on each pair)
+    if ((ring == Ring::outputSockets || ring == Ring::mixMute || ring == Ring::mixFader) && headphonesPanel->isVisible())
+        for (const auto& pl : headphonesPanel->plates)
+            add (from (*headphonesPanel, pl.area));
+
+    return keep;
+}
+
+Rectangle<int> StageTabs::livePluginArea() const
+{
+    if (! isVisible() || ! pluginsPage->isVisible() || ! screen->isShowing())
+        return {};
+
+    const auto r = screen->liveArea();
+    return r.isEmpty() ? r : getLocalArea (screen.get(), r);
 }
 
 void StageTabs::goToFix (const needs::Need& n)

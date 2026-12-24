@@ -17,22 +17,34 @@ enum class Kind { interface, band, player, record, playBack, phones };
 enum class State { done, toDo, blocked, notNeeded };
 enum class Part { none, plugIn, sound, headphones, hear };
 
-/** What the Stage (or the window) rings for a step: each a thing it already draws (spec 2.2). */
+/** What the Stage (or the window) rings for a step: each a thing it already draws (spec 2.2, B10). railEntry: the guide's
+    own rail entry, for a step with nothing in the window to point at (no ring then). */
 enum class Ring { none, audioReadout, addPlayerBand, addPlayerTab, playerTab, inputBlock, inputSockets, playedFrom, soundBlock, advanced,
-                  outputBlock, outputSockets, muteNode, click, recordTake, play, phones };
+                  outputBlock, outputSockets, muteNode, click, recordTake, play, phones,
+                  meter, clip, aim, tiles, pluginList, mixMute, mixFader, fixSign, studioTab, stageTab, phonesCode, audioList, railEntry };
 
 /** A live reading the strip draws beside the words. */
 enum class Reading { none, device, inputMeter, notes, lights, song, clock, phones, playing };
 
 enum class Action { none, next, back, skip, keepGoing, confirmSkip, showMe, addPlayer, giveName, thatsEveryone, chooseInterface, audioSettingsMore,
-                    carryOn, microphoneSettings, notYet, heard, openStudio, notNow, showCode, done, fix, fold };
+                    carryOn, microphoneSettings, notYet, heard, openStudio, notNow, showCode, done, fix, hide, closeList, backToList };
 
 struct Button
 {
     String text;
     Action action = Action::none;
-    bool main = false;       // filled white: the strip's default (Return)
+    bool main = false;       // filled (only Yes, I hear it, Fix and Done ever are: B2); Return on the rail presses it
     bool text_ = false;      // a text button (Back, Skip setup)
+};
+
+/** One click on the way to a step's control (B4): the thing to click, what the caption says there, and its word on the
+    trail line ("Mike's tab"). The last hop of a step is its target, whose line is the step's own. */
+struct Hop
+{
+    Ring ring = Ring::none;
+    String line;             // "Click Mike's tab." (empty on the target: the step's line)
+    String word;             // on the trail line (empty: no trail line for the step)
+    String sides;            // the caption's sides, in the order tried ("below,right"): B8's column
 };
 
 /** One cause on the "Not yet" list (spec 4.3c): one the engine can see, with its Show me, or one it cannot (no action). */
@@ -53,11 +65,14 @@ struct Step
     int playerId = 0, memberId = 0;  // memberId: the instrument of a plug-in part
     String rail;                     // "Interface", "Band · 3", the player's name
     String railHelp;                 // "Mike: plug in ✓, headphones, hear yourself. Click to see it."
-    String title, line, extra;       // extra: a second sentence (a hint) after the line
-    String extraToHelpLine;          // said in the help line instead when the strip is compact (spec 4.3b)
-    String yourTurn;                 // after Show me: "Your turn: click the ringed socket."
-    Ring ring = Ring::none;          // what Show me rings
-    bool ringAlways = false;         // ringed as soon as the step is shown (no Show me: Band, Hear yourself, Phone app)
+    String title, line, extra;       // extra: the caption's grey note (INST, 48V, "More players than headphone sockets?")
+    Ring ring = Ring::none;          // the target: the control where the thing is done (the last of the hops)
+    std::vector<Hop> hops;           // the clicks to reach it from the Stage, ending in it (B4, B10)
+    int width = 320;                 // the caption's (340 for the headphones line, 360 for the Not yet list: B2)
+    String helpLine;                 // the footer's help line while the caption shows (B3: the same in one short sentence, or nothing)
+    String tickWord;                 // the caption's label gains "✓ <this>" for the moment after a tick ("coming in")
+    bool mayLeave = false;           // may be left as it is: Next on the rail
+    bool intro = false;              // (no interface at the first launch) shown in the middle of the page first, then on its control (B6)
     Reading reading = Reading::none;
     int readingInput = -1;           // inputMeter before a choice: the lit interface input
     String readingText;              // "UMC1820 connected.", "Song: Untitled", "Loading Superior Drummer 3..."
@@ -72,6 +87,10 @@ struct Step
     bool partHeld = false;           // a part just done, shown a moment longer (or until Next: too loud or too quiet)
     String undoneWords;              // for the finished line: "Sam's headphones"
 };
+
+/** The trail's hops for a step (its own, ending at its target), and the sides for its target: helpers for steps(). */
+void setTarget (Step&, Ring target, const String& sides, const String& word = {});
+void addHop (Step&, Ring, const String& line, const String& word, const String& sides);
 
 /** What the strip keeps for this run only: never saved (spec 4.3c, 6). */
 struct Memory

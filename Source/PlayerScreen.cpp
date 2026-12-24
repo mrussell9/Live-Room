@@ -662,6 +662,20 @@ bool PlayerScreen::listShown() const
     return tabbed && sidebar->isVisible() && sidebar->currentPage() == GearSidebar::Page::plugins;
 }
 
+Rectangle<int> PlayerScreen::listArea() const
+{
+    return listShown() && sidebar->isShowing() ? getLocalArea (sidebar.get(), sidebar->getLocalBounds()) : Rectangle<int>();
+}
+
+Rectangle<int> PlayerScreen::liveArea() const
+{
+    if (! isShowing() || ! plugin->isShowing() || ! plugin->pluginIsLive())
+        return {};
+
+    const auto r = plugin->pluginBounds();
+    return r.isEmpty() ? Rectangle<int>() : getLocalArea (plugin.get(), r).getIntersection (getLocalBounds());
+}
+
 bool PlayerScreen::recording() const   { return pretendTake || engine.studio().isRecording(); }
 
 /** A preset or "Put my edited ... back" during a take: allowed for an amp or effect (a sound changed between verse and

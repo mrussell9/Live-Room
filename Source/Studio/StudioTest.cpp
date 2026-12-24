@@ -46,7 +46,10 @@
       do guide <words>              the setup guide (MainComponent::testGuide, Design/11-first-run.md): open (Help > Set up the band...),
                                     launch (the launch rule again), close, next, back, skip (its confirm), confirm, keep, done,
                                     show <n> (a rail entry), press <action> [cause] (a button: showMe, heard, notYet, thatsEveryone...),
-                                    heard <player>, sound <member> (as if its sound had come in once), dump <file.json>
+                                    (press hide is the caption's x, closeList, backToList; showMe [cause] a hop's or a cause's Show me),
+                                    heard <player>, sound <member> (as if its sound had come in once), home window|any (the caption's
+                                    in-window home only), focusrail, return (Return on the rail), dump <file.json> (with the caption's
+                                    home, rectangle, side, words and route)
       do stagetab <words>           the Stage tab (StageTabs::test), with the same hover, unhover and windowkey; warning <id> clicks
                                     a row's line ("Muted in your mix" opens that player's mix); standsat <player> [show | <place>]
                                     (Stands at's rows read, its menu shown, or a row chosen); sheet wish <place|none>
@@ -309,7 +312,23 @@ private:
         {
             if (auto* window = view.getParentComponent())
             {
-                const auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 2.0f);
+                auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 2.0f);
+
+                // windows of the app's own that stand over this one and belong in its picture (the setup guide's caption
+                // in its own window over a live plugin, Design/11-first-run.md B7), composed as menus are
+                {
+                    Graphics g (image);
+                    const auto origin = window->getScreenPosition();
+
+                    for (int i = 0; i < Desktop::getInstance().getNumComponents(); ++i)
+                        if (auto* c = Desktop::getInstance().getComponent (i); c != nullptr && c != window->getTopLevelComponent() && c->isVisible()
+                                                                                && (bool) c->getProperties()["liveroom.composeInShots"])
+                        {
+                            const auto at = c->getScreenPosition() - origin;
+                            g.drawImageAt (c->createComponentSnapshot (c->getLocalBounds(), true, 2.0f), at.x * 2, at.y * 2);
+                        }
+                }
+
                 const File file (line.fromFirstOccurrenceOf ("shot ", false, false).trim());
                 file.deleteFile();
                 FileOutputStream out (file);

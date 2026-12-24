@@ -2568,3 +2568,22 @@ String MixerPanel::test (const StringArray& w)
     update();
     return {};
 }
+
+//==============================================================================
+Rectangle<int> MixerPanel::muteAreaOf (int channelId) const
+{
+    for (int i = 0; i < strips.size() && i < stripIds.size(); ++i)
+        if (stripIds[i] == channelId && strips[i]->isShowing())
+            if (const auto m = strips[i]->letterBounds ("M"); ! m.isEmpty())
+                return getLocalArea (strips[i], m).getIntersection (getLocalArea (&viewport, viewport.getLocalBounds()));
+
+    return {};
+}
+
+Rectangle<int> MixerPanel::mixLevelArea() const
+{
+    if (! masterStrip.isShowing() || masterStrip.faderBounds().isEmpty())
+        return {};
+
+    return getLocalArea (&masterStrip, masterStrip.faderBounds());
+}
