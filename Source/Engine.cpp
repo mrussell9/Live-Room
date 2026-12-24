@@ -925,7 +925,13 @@ Engine::Engine()
     // did. The device keeps the sample rate it has: one that has only just been plugged in is not asked to change it
     // (watchDevice's note on a UMC1820 at 44.1 kHz). Never in a test copy: it would open the interface the band is
     // playing through; the rule is tested on made-up lists (Tests/first_device.py).
+   #if JUCE_WINDOWS
+    // (not on Windows until its own first run is designed, docs/windows-port-plan.md 3.3 and step W7: every kind is
+    //  unknown there, so a name alone would pick, and Windows Audio can list a headset for input and output by one name)
+    const String firstDevice;
+   #else
     const auto firstDevice = savedDevice == nullptr && overrideDir.isEmpty() ? firstRunDevice (listedDevices()) : String();
+   #endif
 
     if (firstDevice.isNotEmpty())
     {
@@ -955,6 +961,7 @@ Engine::Engine()
                                              || now.inputDeviceName != savedDevice->getStringAttribute ("audioInputDeviceName");
     }
 
+    noteListedDevices();   // (what is listed at launch counts as settled: DeviceAges)
     deviceWatch = std::make_unique<DeviceWatch> (*this);
 
     // developer aid, only in a test copy: LIVEROOM_TEST_DROP_DEVICE=<seconds> closes the audio device once, as an
@@ -3721,6 +3728,7 @@ void Engine::refuseStandIn()
 */
 void Engine::watchDevice()
 {
+    noteListedDevices();
     watchSecondInput();
     refuseStandIn();
 
@@ -3860,15 +3868,55 @@ Array<Engine::SeenDevice> devicesSeenBy (AudioDeviceManager& manager)
         const auto inputs = type->getDeviceNames (true), outputs = type->getDeviceNames (false);
 
         for (auto& name : outputs)
-            seen.add ({ name, inputs.contains (name), true, (int) platform::audioDeviceKind (name) });
+            seen.add ({ name, inputs.contains (name), true, 0 });
 
         for (auto& name : inputs)
             if (! outputs.contains (name))
-                seen.add ({ name, true, false, (int) platform::audioDeviceKind (name) });
+                seen.add ({ name, true, false, 0 });
     }
 
     return seen;
 }
+
+/** Every name a device manager lists, for input or output; nothing if it has not made its device types yet. */
+StringArray namesListedBy (AudioDeviceManager& manager)
+{
+    StringArray names;
+
+    if (auto* type = manager.getCurrentDeviceTypeObject())
+    {
+        names = type->getDeviceNames (false);
+        names.addArray (type->getDeviceNames (true));
+        names.removeDuplicates (false);
+    }
+
+    return names;
+}
+}
+
+void Engine::DeviceAges::note (const StringArray& listedNow, double nowMs)
+{
+    for (auto it = firstListed.begin(); it != firstListed.end();)
+        it = listedNow.contains (it->first) ? std::next (it) : firstListed.erase (it);
+
+    for (auto& name : listedNow)
+        firstListed.emplace (name, noted ? nowMs : nowMs - settleMs);   // (emplace: a name already there keeps its time)
+
+    noted = true;
+}
+
+bool Engine::DeviceAges::settled (const String& name, double nowMs) const
+{
+    if (! noted)
+        return true;
+
+    const auto it = firstListed.find (name);
+    return it != firstListed.end() && nowMs - it->second >= settleMs;
+}
+
+void Engine::noteListedDevices()
+{
+    deviceAges.note (namesListedBy (deviceManager), Time::getMillisecondCounterHiRes());
 }
 
 Array<Engine::ListedDevice> Engine::listDevices (const Array<SeenDevice>& seen, const String& inputInUse, const String& outputInUse)
@@ -3937,13 +3985,56 @@ String Engine::firstRunDevice (const Array<ListedDevice>& listed)
     return only;
 }
 
-Array<Engine::SeenDevice> Engine::seenDevices()   { return devicesSeenBy (deviceManager); }
+Array<Engine::SeenDevice> Engine::seenDevices()
+{
+    auto seen = devicesSeenBy (deviceManager);
+
+    // What each is joined by is asked of the system once for a list of names, not at every reading (Audio settings
+    // reads once a second, the first-run guide four times): a device's kind does not change while it is listed.
+    StringArray names;
+
+    for (auto& d : seen)
+        names.add (d.name);
+
+    if (names != kindsReadFor)
+    {
+        kindsRead.clearQuick();
+
+        for (auto& name : names)
+            kindsRead.add ((int) platform::audioDeviceKind (name));
+
+        kindsReadFor = names;
+    }
+
+    for (int i = 0; i < seen.size(); ++i)
+        seen.getReference (i).kind = kindsRead[i];
+
+    return seen;
+}
 
 Array<Engine::ListedDevice> Engine::listedDevices()
 {
     const auto open = deviceManager.getCurrentAudioDevice() != nullptr;
     const auto now = deviceManager.getAudioDeviceSetup();
-    return listDevices (seenDevices(), open ? now.inputDeviceName : String(), open ? now.outputDeviceName : String());
+    auto listed = listDevices (seenDevices(), open ? now.inputDeviceName : String(), open ? now.outputDeviceName : String());
+    const auto nowMs = Time::getMillisecondCounterHiRes();
+
+    for (auto& d : listed)
+        d.ready = deviceAges.settled (d.outputName, nowMs) && (d.inputName.isEmpty() || deviceAges.settled (d.inputName, nowMs));
+
+    return listed;
+}
+
+bool Engine::currentDeviceIsInterface()
+{
+    if (! deviceRunning())
+        return false;
+
+    for (auto& d : listedDevices())
+        if (d.inUse)
+            return d.isInterface;
+
+    return false;
 }
 
 String Engine::useDevice (const String& name)
@@ -3962,6 +4053,13 @@ String Engine::useDevice (const String& name)
 
     if (studioPtr != nullptr && studioPtr->isExporting())   return "Not while a song is being exported.";
     if (studioPtr != nullptr && studioPtr->isRecording())   return "Not while recording: press Stop first.";
+
+    // Never one that has only just appeared (DeviceAges; docs/realtime-rules.md 3.16): it is asked for 48 kHz below.
+    if (! row.ready)
+        return name + " has only just been connected. Try again in a few seconds.";
+
+    const auto wasRunning = deviceRunning();
+    std::unique_ptr<XmlElement> before (wantedDevice != nullptr ? new XmlElement (*wantedDevice) : nullptr);   // (the band's device as the engine remembers it)
 
     // As a choice in the full panel is: while it is made, the engine neither looks for the old device nor closes the
     // new one as a stand-in, and what then runs is the band's own (watchDevice). The device manager tells the engine
@@ -3982,9 +4080,23 @@ String Engine::useDevice (const String& name)
 
     if (error.isNotEmpty() || ! deviceRunning())
     {
-        // (the device that played before is closed by now. Outside Audio settings the engine looks for it again by
-        //  itself, watchDevice, and opens it after about six seconds; inside, when the window is closed.)
-        return name + " could not be opened." + (error.isNotEmpty() ? " (" + error.upToFirstOccurrenceOf ("\n", false, false).trim() + ")" : String());
+        // The device that played before is closed by now: it is put back at once, as the engine remembers it
+        // (wantedDevice: what ran a moment ago), and not left for watchDevice to find six seconds later. Where that
+        // does not bring it back, watchDevice still looks for it as it did (outside Audio settings; inside, once the
+        // window is closed).
+        auto back = false;
+
+        if (wasRunning && before != nullptr)
+        {
+            deviceManager.closeAudioDevice();
+            deviceManager.initialise (256, 256, before.get(), standInAllowed);
+            const auto now = deviceManager.getAudioDeviceSetup();
+            back = deviceRunning() && now.outputDeviceName == before->getStringAttribute ("audioOutputDeviceName")
+                                   && now.inputDeviceName == before->getStringAttribute ("audioInputDeviceName");
+        }
+
+        return name + " could not be opened." + (back ? " Sound goes through " + deviceManager.getAudioDeviceSetup().outputDeviceName + " as before." : String())
+                    + (error.isNotEmpty() ? " (" + error.upToFirstOccurrenceOf ("\n", false, false).trim() + ")" : String());
     }
 
     watchDevice();   // (takes what runs now as the band's device)
@@ -4041,11 +4153,49 @@ String Engine::runDeviceListTest (const File& cases, const File& report)
 
     root->setProperty ("cases", var (answers));
 
+    // When a device may be opened (DeviceAges), on a made-up run of lists: "told" the list at those times, then asked.
+    {
+        Array<var> said;
+
+        if (auto* runs = asked["ages"].getArray())
+            for (auto& run : *runs)
+            {
+                DeviceAges ages;
+                Array<var> line;
+
+                if (auto* steps = run.getArray())
+                    for (auto& step : *steps)
+                    {
+                        if (step.hasProperty ("listed"))
+                        {
+                            StringArray names;
+
+                            if (auto* listedNow = step["listed"].getArray())
+                                for (auto& n : *listedNow)
+                                    names.add (n.toString());
+
+                            ages.note (names, (double) step["at"]);
+                        }
+                        else
+                        {
+                            line.add (ages.settled (step["ask"].toString(), (double) step["at"]));
+                        }
+                    }
+
+                said.add (var (line));
+            }
+
+        root->setProperty ("ages", var (said));
+    }
+
     // What this computer lists now: read from a device manager of its own that is never started, so nothing is opened.
     {
         AudioDeviceManager manager;
-        const auto seen = devicesSeenBy (manager);
+        auto seen = devicesSeenBy (manager);
         Array<var> real;
+
+        for (auto& d : seen)
+            d.kind = (int) platform::audioDeviceKind (d.name);
 
         for (auto& d : seen)
         {

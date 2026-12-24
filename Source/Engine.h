@@ -1168,6 +1168,22 @@ public:
         bool isInterface = false;        // an audio interface, as far as its name and what joins it to the computer can tell
         bool ownSound = false;           // the computer's own speakers (and microphone)
         bool inUse = false;              // sound goes through it now
+        bool ready = true;               // listed long enough to be opened (deviceAges): false for one only just connected
+    };
+
+    /*  WHEN EACH DEVICE WAS FIRST LISTED, by name (docs/realtime-rules.md 3.16, required change 1). An interface that
+        has only just been plugged in is not opened until it has been listed for about six seconds: opened sooner and
+        asked for another sample rate, a UMC1820 stood the app still for a minute (watchDevice's note). What is listed
+        the first time this is told the list (at launch) counts as settled. A name that goes and comes back is new again.
+    */
+    struct DeviceAges
+    {
+        static constexpr double settleMs = 6000.0;
+        void note (const StringArray& listedNow, double nowMs);
+        bool settled (const String& name, double nowMs) const;   // (everything, before the first note)
+
+        std::map<String, double> firstListed;   // (-settleMs for what was there at the first note)
+        bool noted = false;
     };
 
     /** The rule alone, on any list (a test gives it made-up ones): interfaces first, then the rest, as listed. */
@@ -1181,6 +1197,10 @@ public:
         samples; taken as the band's own from then on, as a choice in the full panel is. Nothing happens for the row in
         use. Returns what went wrong in a sentence, or nothing. Refused while a take is recorded or a song exported. */
     String useDevice (const String& name);
+    /** Whether sound goes through an audio interface now: `isInterface` of the listed row in use. False with no device
+        running, and for a device the list does not show (docs/realtime-rules.md 3.16: asked of the list, not of
+        needs::isInterface (name) alone). For the first-run guide's step 1. */
+    bool currentDeviceIsInterface();
     /** For a test copy (`--test-devices <cases.json> <report.json>`, Tests/first_device.py): the two rules on made-up
         lists, and what this computer lists now. No Engine, no window, and no device is opened. */
     static String runDeviceListTest (const File& cases, const File& report);
@@ -1352,6 +1372,10 @@ private:
     int64 secondFramesAtWatch = -1;
     void watchSecondInput();
     int deviceListedFor = 0;             // checks in a row that the band's device has been listed while it is looked for
+    DeviceAges deviceAges;               // (told the list at launch and at every watchDevice; names only)
+    void noteListedDevices();
+    StringArray kindsReadFor;            // the names the kinds below were read for: read again only when the list of names changes
+    Array<int> kindsRead;
     int64 blocksAtLastWatch = -1;        // (to notice a device that is open and makes no sound)
     int stalledChecks = 0;
     struct DeviceWatch;

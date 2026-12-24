@@ -3598,14 +3598,18 @@ struct AudioSettingsPage final : public Component, private Timer
     {
         Row (AudioSettingsPage& p, const Engine::ListedDevice& d) : Button (d.name), page (p), device (d)
         {
-            setTitle (d.name + (d.inUse ? ", in use" : ""));
+            setTitle (d.name + (d.inUse ? ", in use" : ! d.ready ? ", only just connected" : ""));
             ui::setHelp (*this, d.name, d.inUse ? "Sound goes through " + d.name + " now."
-                                                : "Click: sound goes through " + d.name + ", its inputs and its outputs." + (d.ownSound ? " It works, with more delay." : ""));
-            onClick = [this] { page.choose (device.name); };
+                                      : ! d.ready ? d.name + " has only just been connected. It can be chosen in a few seconds."
+                                                  : "Click: sound goes through " + d.name + ", its inputs and its outputs." + (d.ownSound ? " It works, with more delay." : ""));
+            onClick = [this] { page.choose (device); };
         }
 
         static String note (const Engine::ListedDevice& d)
         {
+            if (! d.ready && ! d.inUse)
+                return "Only just connected: ready in a few seconds";
+
             if (d.isInterface)
                 return "Audio interface";
 
@@ -3615,7 +3619,8 @@ struct AudioSettingsPage final : public Component, private Timer
         void paintButton (Graphics& g, bool over, bool down) override
         {
             const auto area = getLocalBounds().reduced (0, 2).toFloat();
-            g.setColour (device.inUse ? ui::selRow : down || over ? ui::bg5 : ui::bg4);
+            const auto waiting = ! device.ready && ! device.inUse;   // (not ready: drawn dim, and a click only says why)
+            g.setColour (device.inUse ? ui::selRow : waiting ? ui::bg3 : down || over ? ui::bg5 : ui::bg4);
             g.fillRoundedRectangle (area, 4.0f);
             g.setColour (device.inUse ? ui::sel : ui::lineCtl);
             g.drawRoundedRectangle (area.reduced (0.5f), 4.0f, 1.0f);
@@ -3632,7 +3637,7 @@ struct AudioSettingsPage final : public Component, private Timer
                 g.drawText ("IN USE", right.withTrimmedLeft (16), Justification::centredLeft);
             }
 
-            g.setColour (ui::text1);
+            g.setColour (waiting ? ui::textOff : ui::text1);
             g.setFont (ui::font (14.0f, ui::Weight::medium));
             g.drawText (device.name, text.removeFromTop (text.getHeight() / 2 + 1), Justification::bottomLeft, true);
             g.setColour (ui::text3);
@@ -3646,6 +3651,9 @@ struct AudioSettingsPage final : public Component, private Timer
 
     AudioSettingsPage (Engine& e, bool withMore) : engine (e)
     {
+       #if JUCE_WINDOWS
+        withMore = true;   // (the plain list is not designed for Windows yet, step W7: under Windows Audio it is empty with an interface connected)
+       #endif
         engine.choosingDevice = true;
         more.setButtonText ("More");
         more.setClickingTogglesState (true);
@@ -3666,7 +3674,7 @@ struct AudioSettingsPage final : public Component, private Timer
             return false;
 
         for (int i = 0; i < a.size(); ++i)
-            if (a.getReference (i).name != b.getReference (i).name || a.getReference (i).inUse != b.getReference (i).inUse
+            if (a.getReference (i).name != b.getReference (i).name || a.getReference (i).inUse != b.getReference (i).inUse || a.getReference (i).ready != b.getReference (i).ready
                  || a.getReference (i).inputName != b.getReference (i).inputName || a.getReference (i).isInterface != b.getReference (i).isInterface)
                 return false;
 
@@ -3725,10 +3733,43 @@ struct AudioSettingsPage final : public Component, private Timer
         return {};
     }
 
-    void choose (const String& name)
+    /** The computer's own speakers with its microphone, clicked while an interface plays: asked first. With players
+        on the interface's first input, that is the computer's microphone through their amps into its own speakers,
+        which howls (what Engine::refuseStandIn is there to prevent; docs/realtime-rules.md 3.16). */
+    void choose (const Engine::ListedDevice& device)
+    {
+        if (device.ownSound && device.inputName.isNotEmpty() && ! device.inUse && engine.currentDeviceIsInterface())
+        {
+            AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon)
+                                                       .withTitle ("Leave the audio interface?")
+                                                       .withMessage ("Sound will go through " + thisComputer() + "'s own speakers and microphone. A microphone that hears the speakers howls: turn the volume down first, or plug headphones into " + thisComputer() + ".")
+                                                       .withButton ("Use the speakers", 1).withButton ("Cancel", 0).withAssociatedComponent (this),
+                                    [safe = SafePointer<AudioSettingsPage> (this), name = device.name] (int result)
+                                    {
+                                        if (result == 1 && safe != nullptr)
+                                            safe->use (name);
+                                    });
+            return;
+        }
+
+        use (device.name);
+    }
+
+    void use (const String& name)
     {
         problem = engine.useDevice (name);   // (the window stands still while the device opens, as it does for the full panel)
         startTimer (20);                     // (the rows are built again from the timer, not from inside a row's own click)
+    }
+
+    /** Whether to say "No audio interface found" and how to plug one in. Not on Windows yet: under Windows Audio no
+        interface is ever in this list, so the words would be untrue with one connected (step W7 designs it). */
+    bool saysNoInterface() const
+    {
+       #if JUCE_WINDOWS
+        return false;
+       #else
+        return ! anyInterface();
+       #endif
     }
 
     void showMore (bool shown)
@@ -3751,7 +3792,7 @@ struct AudioSettingsPage final : public Component, private Timer
     void place()
     {
         auto y = edge + 22;
-        y += anyInterface() ? 0 : 40;
+        y += saysNoInterface() ? 40 : 0;
 
         for (auto* row : rows)
         {
@@ -3780,7 +3821,7 @@ struct AudioSettingsPage final : public Component, private Timer
         g.setFont (ui::font (11.0f, ui::Weight::bold));
         g.drawText ("AUDIO INTERFACE", edge, edge, width - 2 * edge, 16, Justification::centredLeft);
 
-        if (! anyInterface())
+        if (saysNoInterface())
         {
             g.setColour (ui::warn);
             g.setFont (ui::font (13.0f, ui::Weight::medium));

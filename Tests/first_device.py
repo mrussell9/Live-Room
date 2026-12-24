@@ -14,6 +14,10 @@
 #     rule, for the figures. May Live Room hear the inputs (platform::microphoneAccess) is said as one of its four
 #     words: for a copy started from a terminal that is the terminal's answer, not the installed app's.
 #
+#  7. A device only just connected is not opened (Engine::DeviceAges; docs/realtime-rules.md 3.16): on a made-up
+#     run of lists, what is there at launch is settled, a name that appears is not until it has been listed 6 s, and
+#     one that goes and comes back is new again. (Engine::useDevice refuses such a row, and Audio settings draws it
+#     as not ready: read, not run, like everything that opens a device.)
 #  6. Audio settings in a silent test copy with no players: its picture with the plain list, and with More open (the
 #     full panel under it), into Design/build/first-run/. Nothing is clicked in it. The pictures are for looking at.
 #
@@ -47,13 +51,25 @@ CASES = [
     {'name': 'nothing listed', 'devices': []},
 ]
 
+def told(at, *names): return {'at': at, 'listed': list(names)}
+def asked(at, name): return {'at': at, 'ask': name}
+AGES = [
+    [told(0, 'Mac', 'Old'), asked(0, 'Old'),                                        # there at launch: settled
+     told(1000, 'Mac', 'Old', 'UMC1820'), asked(1000, 'UMC1820'), asked(6900, 'UMC1820'),   # plugged in at 1 s: not yet, nor at 6.9 s
+     told(7000, 'Mac', 'Old', 'UMC1820'), asked(7000, 'UMC1820'),                   # listed 6 s: may be opened
+     told(8000, 'Mac', 'Old'), told(9000, 'Mac', 'Old', 'UMC1820'),                 # unplugged, and back
+     asked(9500, 'UMC1820'), asked(15000, 'UMC1820'), asked(15000, 'Never listed'), asked(15000, 'Old')],
+    [asked(0, 'Anything')],                                                         # before the engine has been told any list (a first run's own pick)
+]
+AGES_WANTED = [[True, False, False, True, False, True, False, True], [True]]
+
 def ask():
     work = lr.WORK + '/first-device'
     os.makedirs(work, exist_ok=True)
     data = work + '/data'
     lr.own_band(data, session=None)
     cases, report = work + '/cases.json', work + '/report.json'
-    json.dump({'cases': CASES}, open(cases, 'w', encoding='utf-8'))
+    json.dump({'cases': CASES, 'ages': AGES}, open(cases, 'w', encoding='utf-8'))
     if os.path.exists(report): os.remove(report)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
     env.pop('LIVEROOM_STUDIO_TEST', None)
@@ -141,6 +157,8 @@ if __name__ == '__main__':
 
     c = 'nothing listed'
     check('nothing listed: no rows, nothing picked', rows(c) == [] and first(c) == '', by.get(c))
+
+    check('a device only just connected may not be opened: settled at launch, not for 6 s after it appears, new again when it comes back', r.get('ages') == AGES_WANTED, r.get('ages'))
 
     # what this Mac lists now: read, never opened
     seen, real = r.get('seen', []), r.get('rows', [])
