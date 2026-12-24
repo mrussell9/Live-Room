@@ -139,6 +139,8 @@ public:
     bool isCountingIn() const;
     int64 position() const;                      // the playhead, in samples (safe to call at screen refresh rate)
     void locate (int64 position);                // works while stopped or playing
+    /** Bars of click before recording starts, 0..4, kept for the band in studio.xml. A new band (no studio.xml
+        yet) starts with 1 bar; a band that has a studio.xml keeps what it saved (0 if it saved none). */
     void setCountInBars (int bars);              // 0..4
     int countInBars() const;
 
@@ -318,6 +320,10 @@ public:
 
     /** While recordBand's take is being recorded: the name it will get ("Take 3"). Empty otherwise. */
     String recordingTakeName() const;
+
+    /** How many band takes the open song holds (its BANDTAKE children): the takes recordBand made and stopped, less
+        any removed. A take still being recorded is not counted until it stops. Read-only; message thread only. */
+    int bandTakeCount() const;
 
     // ---- what the user must be told
     /** The latest thing the user has to know about, in a sentence or two ready to show: a recording that stopped

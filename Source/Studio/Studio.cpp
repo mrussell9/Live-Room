@@ -69,6 +69,11 @@ struct Studio::Impl final : private ValueTree::Listener,
         jobs.reset (new MediaJobs (static_cast<MediaJobs::Host&> (*this)));
         project.tree.addListener (this);
 
+        // A new band, with no studio.xml yet, gets one bar of count-in (owner, 2026-12-23; Design/11-first-run.md
+        // 10.6). Every studio.xml ever written names countInBars, so a band that has one keeps what it saved; one
+        // that names none, or cannot be read, keeps 0 as before.
+        countIn = settingsFile().existsAsFile() ? 0 : 1;
+
         if (const auto saved = parseXML (settingsFile()))
         {
             countIn = jlimit (0, 4, saved->getIntAttribute ("countInBars", 0));
@@ -90,6 +95,9 @@ struct Studio::Impl final : private ValueTree::Listener,
 
         currentTab = project.name();
         syncTabs();
+
+        if (! settingsFile().existsAsFile())
+            writeSettings();   // (a new band's count-in is settled at its first start, not again at each until something is saved)
 
         project.undo.clearUndoHistory();
         jobs->songOpened();      // (an Original read while it was not open: laid; what a quit or a crash left: cleaned away)
@@ -4575,6 +4583,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             set (root, "song", project.name());
             set (root, "bandFolder", (int) intOf (bandFolder (false), ids::id));
             set (root, "bandTakes", takes);
+            set (root, "bandTakeCount", owner.bandTakeCount());
             set (root, "recordingBand", recording != nullptr && recording->band);
 
             {
@@ -5544,4 +5553,5 @@ bool Studio::canRedo() const                         { return ! isRecording() &&
 bool Studio::undo()                                  { return impl->undoOrRedo (true); }
 bool Studio::redo()                                  { return impl->undoOrRedo (false); }
 String Studio::recordingTakeName() const             { return impl->recordingTakeName(); }
+int Studio::bandTakeCount() const                    { return impl->project.bandTakes().size(); }
 }

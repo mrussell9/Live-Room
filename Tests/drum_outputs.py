@@ -38,6 +38,7 @@ try:
     kick = lr.notes_of('Kick')[0] if True else 36
     studio('locate', pos=0)
     studio('notes', member=lr.DRUMS, delay=0, notes=[dict(pos=SR + i * SR // 2, note=kick, vel=110, len=2400) for i in range(4)])
+    studio('countIn', bars=0)   # (a new band has 1 bar since 2026-12-23: this take starts at the press, as it was written)
     studio('record', wait=4.5); studio('stop', wait=2.0); studio('notes', member=lr.DRUMS, delay=0, notes=[])
     wet = next(t for t in own() if t['kind'] == 'audio'); o = outs()
     lw, l1, l2 = level(wet), level(o[0]), level(o[1])

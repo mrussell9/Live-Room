@@ -326,6 +326,7 @@ try:
     check('back to the quiet tone, every mix idle (asked until so: %.1f s)' % (time.time() - t0), all(mix(st, o)['limiterDb'] == 0 for o in new))
 
     print('--- while the band is recorded')
+    lr.cmd(a='countIn', bars=0, wait=0.2)   # (a new band has 1 bar since 2026-12-23: this take starts at the press, as it was written)
     lr.cmd(a='bandRecord', tag=7001, wait=1.5); st = fresh()
     check('the band is being recorded', st['band']['recording'] is True, st['band'])
     if st['band']['recording']:
