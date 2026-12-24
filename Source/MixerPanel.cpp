@@ -83,34 +83,6 @@ String foldedMeterHelp (const String& name)    { return "The loudest of " + poss
 const String roomGroup = "Song";   // (the group holds only the song's playback; it was "Room", which read as the room's speakers)
 const String songName = "Song";
 const String songMixSub = "Playback";
-// while the song has parts (Design/04 R1, 05 U13 1): the Song strip is our takes and tracks; the parts follow it
-const String ourTakes = "Our takes";
-const String ourTakesSub = "and tracks";
-String ourTakesHelp (const String& player)     { return "Our takes and tracks: everything in the song but its parts, in " + possessiveOf (player) + " headphones."; }
-String partName (int part)                     { return StringArray { "Drums", "Bass", "Guitar", "Keys", "Vocals", "Other" }[part]; }
-const String partAuto = "auto";
-const String partSetByYou = "set by you";
-const String partResetWord = "Reset";
-const Colour partsGround = pt::bg3.interpolatedWith (pt::bg4, 0.6f);   // the song group's strips and head: one block (R1)
-String partHelp (int part, const String& song, const String& player, bool off, bool automatic)
-{
-    // (Design/04 R1's tips: "Drums of Everlong. Off in Mason's mix: Mason plays drums (automatic). Click M to hear Everlong's drums.")
-    const auto name = partName (part), lower = name.toLowerCase();
-    const auto head = name + " of " + song + ". ";
-
-    if (automatic && off)   return head + "Off in " + possessiveOf (player) + " mix: " + player + " plays " + lower + " (automatic). Click M to hear " + possessiveOf (song) + " " + lower + ". Lasts for this song.";
-    if (automatic)          return head + "In " + possessiveOf (player) + " mix (automatic). Click M to leave it out, for this song.";
-    return head + (off ? "Off" : "Set") + " in " + possessiveOf (player) + " mix for this song. Reset: back to automatic.";
-}
-String partResetHelp (int part, const String& player)
-{
-    // (R1: "Changed for this song. Reset: back to automatic (off while Mason plays drums)."; Vocals and Other are never off by the rule)
-    const auto why = part < 4 ? "off while " + player + " plays " + partName (part).toLowerCase() : "heard in " + possessiveOf (player) + " mix";
-    return "Changed for this song. Reset: back to automatic (" + why + ").";
-}
-// the state note of a part that is off by the rule (R1: "Off: Mason / plays drums", in mute blue); short: without the name
-StringArray partOffNote (int part, const String& player)        { return { "Off: " + player, "plays " + partName (part).toLowerCase() }; }
-StringArray partOffNoteShort (int part)                          { return { "Off", "plays " + partName (part).toLowerCase() }; }
 String songMixHelp (const String& player)      { return "How loud playback is in " + possessiveOf (player) + " headphones."; }
 
 // the mix's own strip (player mixes only)
@@ -331,7 +303,6 @@ public:
     std::function<void (int ownerId)> onFold;
     bool ptLook = false;               // (embedded in the player-tab Stage: the heads as a 2 px identity line and the name)
     bool arrows = true;                // (the headphones panel: heads without fold arrows)
-    int songFrom = -1, songTo = -1, partsFrom = -1;   // while the song has parts: the song group's block, and where its parts start (R1)
 
     Rectangle<int> arrowOf (const Head& head) const   { return ptLook ? head.area.withLeft (head.area.getRight() - 20) : head.area.withTrimmedTop (3).withTrimmedLeft (3).withWidth (16); }
 
@@ -344,38 +315,15 @@ public:
         {
             g.fillAll (pt::bg3);
 
-            // a song with parts (Design/04 R1): Our takes and the parts as one block on a lighter ground, after a clear
-            // divider; a thin line between Our takes and the parts, from under the heads
-            if (songFrom >= 0)
-            {
-                g.setColour (words::partsGround);
-                g.fillRect (songFrom, 0, songTo - songFrom, getHeight());
-            }
-
             for (const auto& gap : gaps)
             {
-                const auto before = songFrom >= 0 && gap.getRight() == songFrom;
-                const auto inside = songFrom >= 0 && gap.getRight() == partsFrom;
-                g.setColour (before ? pt::text3.withAlpha (0.55f) : inside ? pt::line2 : pt::line);
-
-                if (inside)   g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()).withTrimmedTop (heads.empty() ? 0 : heads.front().area.getBottom()));
-                else          g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()));
+                g.setColour (pt::line);
+                g.fillRect (gap.withSizeKeepingCentre (1, gap.getHeight()));
             }
 
             for (const auto& head : heads)
             {
                 auto area = head.area.reduced (2, 4);
-
-                if (head.ownerId == partsGroupId)   // "⚗ Everlong": the flask and the song's name as it is written, no identity line
-                {
-                    area.removeFromLeft (4);
-                    studio::drawFlask (g, area.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), pt::text2);
-                    area.removeFromLeft (6);
-                    g.setColour (pt::text1);
-                    g.setFont (pt::font (12.0f, ui::Weight::bold));
-                    g.drawText (head.name, area, Justification::centredLeft, true);
-                    continue;
-                }
 
                 g.setColour (isSongGroup (head.ownerId) ? pt::text3 : head.colour);
                 g.fillRect (area.removeFromLeft (2));
@@ -433,12 +381,6 @@ public:
             g.fillPath (p);
             area.removeFromLeft (nameLeft);
             area.removeFromRight (nameRight);
-
-            if (head.ownerId == partsGroupId)   // the song's parts: the flask before its name (05 U1)
-            {
-                studio::drawFlask (g, area.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), ui::text3);
-                area.removeFromLeft (5);
-            }
 
             g.setColour (ui::text1);
             g.setFont (ui::heading());
@@ -790,7 +732,7 @@ float MixerPanel::moreMe (int mixId) const
 
     for (const auto& c : channels)
     {
-        if (Engine::isSongChannel (c.id))
+        if (c.id == Engine::studioChannelId)
             continue;   // (playback is nobody's: it counts neither way)
 
         const auto db = engine.sendDb (*owner, c.id);
@@ -813,7 +755,7 @@ String MixerPanel::setMoreMe (int mixId, float target)
     float lowest = ChannelStrip::highestDb, highest = ChannelStrip::lowestDb;
 
     for (const auto& c : channels)
-        if (c.ownerId == mixId && ! Engine::isSongChannel (c.id))
+        if (c.ownerId == mixId && c.id != Engine::studioChannelId)
         {
             own.add (c.id);
             lowest = jmin (lowest, engine.sendDb (*owner, c.id));
@@ -881,7 +823,7 @@ void MixerPanel::undoCopy()
     if (to != nullptr)
     {
         for (const auto& [id, send] : undoSends)
-            if (Engine::isSongChannel (id) || engine.find (id) != nullptr)
+            if (id == Engine::studioChannelId || engine.find (id) != nullptr)
                 engine.setSend (*to, id, send);
 
         engine.sendChangeMessage();
@@ -944,7 +886,7 @@ void MixerPanel::selectMix (int ownerId)
 
     selectedMix = ownerId;
 
-    if (ownerId == 0 && (selectedChannel == -1 || Engine::isSongChannel (selectedChannel)))
+    if (ownerId == 0 && (selectedChannel == -1 || selectedChannel == Engine::studioChannelId))
         selectedChannel = 0;   // (neither the pinned strip nor the Song strip is in the Main mix)
 
     later();
@@ -1083,25 +1025,6 @@ void MixerPanel::collect()
         room.channels.add ((int) channels.size());
         channels.push_back ({ Engine::studioChannelId, 0, words::songName, {}, room.colour });
         groups.push_back (room);
-
-        // the song's parts (Drums, Bass, Guitar, Keys, Vocals, Other), each one the song has, after a divider (a group of their own)
-        Group parts;
-        parts.ownerId = partsGroupId;
-        parts.name = partsSongName();
-        parts.colour = room.colour;
-
-        for (int p = 0; p < Engine::parts; ++p)
-            if (engine.songHasPart (p))
-            {
-                parts.channels.add ((int) channels.size());
-                channels.push_back ({ Engine::partChannelId (p), 0, words::partName (p), {}, room.colour });
-            }
-
-        if (! parts.channels.isEmpty())
-        {
-            channels[(size_t) groups.back().channels[0]].name = words::ourTakes;
-            groups.push_back (parts);
-        }
     }
 }
 
@@ -1113,12 +1036,7 @@ String MixerPanel::structure() const
     for (auto* m : engine.members)
         s << m->id << ":" << m->ownerId << ":" << m->name << ":" << engine.instrumentName (*m) << ":" << (int) (m->mixIndex >= 0) << ",";
 
-    s << "|parts";
-
-    for (int p = 0; p < Engine::parts; ++p)
-        s << (int) engine.songHasPart (p);
-
-    s << partsSongName() << "|folded";
+    s << "|folded";
 
     for (const auto id : folded)
         s << ":" << id;
@@ -1173,37 +1091,13 @@ void MixerPanel::rebuild()
         // the meter: after the Main mix level in the Main mix; in a player's mix, before this mix's fader (Design/04 1.4)
         strip->readLevel = [this, id]
         {
-            if (Engine::isPartChannel (id))   // (a part: its tracks before any player's level or mute)
-                return engine.partLevels[-10 - id];
-
             auto* c = engine.find (id);
             return c == nullptr ? 0.0f : mixOwner() != nullptr ? c->sendLevel : c->level;
         };
         strip->onPan = [this, id] (float pan) { panMoved (id, pan); };
         strip->onLetter = [this, id] (int, const ModifierKeys&) { muteClicked (id); };
-        strip->onSubLink = [this, id]
-        {
-            if (auto* owner = mixOwner(); owner != nullptr && Engine::isPartChannel (id))   // a part's Reset: automatic again
-            {
-                engine.resetPartSend (*owner, -10 - id);
-                engine.sendChangeMessage();
-                later();
-            }
-        };
         strip->onNote = [this, id]
         {
-            if (Engine::isPartChannel (id))   // a part's Reset: automatic again
-            {
-                if (auto* owner = mixOwner())
-                {
-                    engine.resetPartSend (*owner, -10 - id);
-                    engine.sendChangeMessage();
-                    later();
-                }
-
-                return;
-            }
-
             if (onShowOnStage != nullptr) onShowOnStage (id);   // ("Muted for everyone ›": the mute's one home is the Stage)
         };
         strip->onMessage = [this] (const String& text) { say (text); };
@@ -1213,7 +1107,7 @@ void MixerPanel::rebuild()
             auto* c = engine.find (id);
             auto* owner = mixOwner();
 
-            if (owner != nullptr && (c != nullptr || Engine::isSongChannel (id)))   engine.setSendDb (*owner, id, db);
+            if (owner != nullptr && (c != nullptr || id == Engine::studioChannelId))   engine.setSendDb (*owner, id, db);
             else if (owner == nullptr && c != nullptr)                                engine.setGainDb (*c, db);
 
             later();
@@ -1299,100 +1193,8 @@ void MixerPanel::fill()
     repaint (bandArea);
 }
 
-String MixerPanel::partsSongName() const
-{
-    // the imported song whose parts these are ("Everlong"), else the open song's name
-    auto& daw = engine.studio();
-
-    for (const auto& import : daw.project().imports())
-        if (! daw.project().partTracksOf (import).isEmpty())
-            return import.getProperty (studio::ids::name).toString();
-
-    return daw.currentSong();
-}
-
-void MixerPanel::fillPart (ChannelStrip& strip, const Channel& channel)
-{
-    // a part of the song (Design/04 R1): a level and M (off for this player), no pan; auto, or set by you with Reset
-    auto* owner = mixOwner();
-    const auto part = -10 - channel.id;
-    strip.name = channel.name;
-    strip.identity = channel.colour;
-    strip.selected = channel.id == selectedChannel;
-    strip.tag = {};
-    strip.wash = Colour();
-    strip.subLink = false;
-    strip.note = {};
-    strip.letters.clearQuick();
-    strip.hasPan = false;
-    strip.standby = strip.quiet = false;
-    strip.subLead = {};
-    strip.hasMeter = strip.hasFader = true;
-    strip.meterDim = false;
-    strip.meterFaderLine = owner != nullptr;
-    strip.getProperties().set ("meterSource", "part");
-
-    if (owner != nullptr)
-    {
-        const auto automatic = engine.partIsAutomatic (*owner, part);
-        const auto off = engine.sendMuted (*owner, channel.id);
-        const auto song = partsSongName();
-        strip.subName = automatic ? words::partAuto : words::partSetByYou;
-        strip.plateHelp = words::partHelp (part, song, owner->name, off, automatic);
-        strip.faderHelpName = channel.name + " in " + words::mixOf (owner->name);
-        strip.faderHelp = strip.plateHelp;
-        strip.setFader (engine.sendDb (*owner, channel.id));
-        strip.meterDim = off;
-
-        ChannelStrip::Letter m;
-        m.letter = words::mLetter;
-        m.lit = ui::mute;
-        m.dim = ui::muteDim;
-        m.state = off ? ChannelStrip::Letter::on : ChannelStrip::Letter::off;
-        m.helpName = off ? "Off for " + owner->name : "Turn off for " + owner->name;
-        m.help = strip.plateHelp;
-        strip.letters.add (m);
-
-        if (automatic && off)   // off by the rule: the note says why, in place of "Muted in this mix" (R1)
-        {
-            strip.note.lines = words::partOffNote (part, owner->name);
-            strip.note.shortLines = words::partOffNoteShort (part);
-            strip.note.colour = ui::mute;
-            strip.note.helpName = "Off for " + owner->name;
-            strip.note.help = strip.plateHelp;
-        }
-
-        if (! automatic)   // the plate's second line is the Reset link, on the strip it belongs to (R1)
-        {
-            strip.subName = words::partResetWord;
-            strip.subLink = true;
-            strip.subLinkHelpName = "Reset";
-            strip.subLinkHelp = words::partResetHelp (part, owner->name);
-        }
-
-        strip.groupGround = words::partsGround;
-    }
-
-    String shape;
-    shape << (int) strip.hasFader << (int) strip.hasMeter << (int) strip.subLink << (int) strip.hasPan << (int) strip.panCaption
-          << strip.letters.size() << (int) strip.note.lines.isEmpty() << (int) strip.note.link;
-
-    if (shape != strip.getProperties()["shape"].toString())
-    {
-        strip.getProperties().set ("shape", shape);
-        strip.contentChanged();
-    }
-    else
-    {
-        strip.repaint();
-    }
-}
-
 void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
 {
-    if (Engine::isPartChannel (channel.id))
-        return fillPart (strip, channel);
-
     auto* owner = mixOwner();
     const auto song = channel.id == Engine::studioChannelId;
     auto* c = song ? nullptr : engine.find (channel.id);
@@ -1425,12 +1227,10 @@ void MixerPanel::fillChannel (ChannelStrip& strip, const Channel& channel)
         // strip is not shown: the room hears playback only through the players' headphones.)
         strip.standby = strip.quiet = false;
         strip.subLead = {};
-        const auto withParts = channel.name == words::ourTakes;
-        strip.groupGround = withParts ? words::partsGround : Colour();
-        strip.subName = withParts ? words::ourTakesSub : words::songMixSub;
+        strip.subName = words::songMixSub;
         strip.hasMeter = false;
         strip.hasFader = true;
-        strip.plateHelp = owner != nullptr ? (withParts ? words::ourTakesHelp (owner->name) : words::songMixHelp (owner->name)) : String();
+        strip.plateHelp = owner != nullptr ? words::songMixHelp (owner->name) : String();
         strip.faderHelpName = words::songName;
         strip.faderHelp = strip.plateHelp;
 
@@ -1760,7 +1560,7 @@ void MixerPanel::panMoved (int channelId, float pan)
     auto* owner = mixOwner();
     auto* c = engine.find (channelId);
 
-    if (c == nullptr || Engine::isSongChannel (channelId) || panIsOff())
+    if (c == nullptr || channelId == Engine::studioChannelId || panIsOff())
         return;
 
     if (owner != nullptr)
@@ -1788,14 +1588,6 @@ void MixerPanel::panMoved (int channelId, float pan)
 void MixerPanel::muteClicked (int channelId)
 {
     auto* owner = mixOwner();
-
-    if (owner != nullptr && Engine::isPartChannel (channelId))   // a part: off or on for this player, kept with the song
-    {
-        engine.setSendMuted (*owner, channelId, ! engine.sendMuted (*owner, channelId));
-        engine.sendChangeMessage();
-        later();
-        return;
-    }
 
     auto* c = engine.find (channelId);
 
@@ -1932,7 +1724,7 @@ StringArray MixerPanel::bandFacts() const
             }
 
         facts.add (words::mainMixFacts);
-        const auto count = (int) std::count_if (channels.begin(), channels.end(), [] (const Channel& ch) { return ! Engine::isSongChannel (ch.id); });
+        const auto count = (int) std::count_if (channels.begin(), channels.end(), [] (const Channel& ch) { return ch.id != Engine::studioChannelId; });
 
         if (count > 0)
             facts.add (words::channelCount (count));
@@ -2110,7 +1902,7 @@ void MixerPanel::layoutStrips()
     nameLines = 1;
 
     for (const auto& c : channels)
-        if (! (hideRoom && Engine::isSongChannel (c.id)))
+        if (! (hideRoom && c.id == Engine::studioChannelId))
             nameLines = jmax (nameLines, ChannelStrip::linesNeeded (c.name, stripWidth));
 
     for (auto* strip : strips)
@@ -2182,13 +1974,9 @@ void MixerPanel::layoutStrips()
     for (const auto& [id, head] : named)
         headLines = jmax (headLines, head.lines.size());
 
-    // the headphones panel draws no heads, except while the song has parts: then every group is named, as the design's
-    // Mix page shows, so "⚗ Everlong" stands over the parts and Mason's own Drums cannot be taken for the song's (R1)
-    const auto partsShown = ! hideRoom && std::any_of (groups.begin(), groups.end(), [] (const auto& group) { return group.ownerId == partsGroupId; });
-    const auto headsShown = ! compact || partsShown;
+    const auto headsShown = ! compact;
     headHeight = ! headsShown ? 0 : headLines > 1 ? groupHeight2 : groupHeight;
     content->arrows = ! compact;
-    content->songFrom = content->songTo = content->partsFrom = -1;
 
     const auto height = jmax (100, viewport.getHeight() - (stripsScroll ? viewport.getScrollBarThickness() : 0));
     auto x = 0;
@@ -2228,13 +2016,6 @@ void MixerPanel::layoutStrips()
                 }
         }
 
-        if (partsShown && isSongGroup (group.ownerId))   // (the song's block: from its first strip to its last)
-        {
-            if (content->songFrom < 0)          content->songFrom = left;
-            if (group.ownerId == partsGroupId)  content->partsFrom = left;
-            content->songTo = x;
-        }
-
         if (x > left && ! headsShown)
         {
             content->gaps.push_back ({ x, 0, groupGap, height });
@@ -2259,7 +2040,7 @@ void MixerPanel::layoutStrips()
     ChannelStrip* first = nullptr;
 
     for (int i = 0; i < strips.size(); ++i)
-        if (strips[i]->isVisible() && ! Engine::isSongChannel (stripIds[i]) && (first == nullptr || strips[i]->getX() < first->getX()))
+        if (strips[i]->isVisible() && stripIds[i] != Engine::studioChannelId && (first == nullptr || strips[i]->getX() < first->getX()))
             first = strips[i];
 
     for (auto* strip : strips)
@@ -2361,7 +2142,6 @@ bool MixerPanel::keyPressed (const KeyPress& key)
 
         if (owner == nullptr)                                  say (words::mInMainMix);
         else if (selectedChannel == Engine::studioChannelId)   say (words::songHasNoM (owner->name));
-        else if (Engine::isPartChannel (selectedChannel))      muteClicked (selectedChannel);
         else if (selected() > 0)                               muteClicked (selected());
 
         return true;

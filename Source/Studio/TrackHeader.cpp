@@ -762,61 +762,8 @@ void TrackHeader::resized()
         nameBox->setBounds (nameArea.withWidth (jmax (90, jmin (nameArea.getWidth(), 200))));
 }
 
-ValueTree TrackHeader::importInside() const
-{
-    if (! isFolder())
-        return {};
-
-    for (const auto& t : a.project.tracksIn (track))
-        if (const auto import = a.project.importOf (t); import.isValid())
-            return import;
-
-    return {};
-}
-
-bool TrackHeader::isPartsFolder() const
-{
-    const auto import = importInside();
-    return import.isValid() && a.project.folderOf (a.project.originalOf (import)) == track;
-}
-
-StringArray TrackHeader::partOffNames() const
-{
-    // a part track (not a kit piece: its Drums folder speaks for it), or the Drums folder of the kit pieces
-    String part;
-
-    if (isFolder())
-    {
-        if (importInside().isValid() && ! isPartsFolder())
-            for (const auto& t : a.project.tracksIn (track))
-                if (a.project.partOf (t).isNotEmpty())
-                {
-                    part = a.project.partOf (t);
-                    break;
-                }
-    }
-    else if (const auto stem = textIn (track, ids::stem); stem.isNotEmpty())
-    {
-        part = a.project.partOf (track);
-
-        if (part == "drums" && stem != "drums")
-            return {};
-    }
-
-    return part.isEmpty() ? StringArray() : a.daw.playersWithoutPart (part);
-}
-
-String TrackHeader::partOffFor() const
-{
-    const auto names = partOffNames();
-    return names.isEmpty() ? String() : names.size() >= 3 ? "Off for " + String (names.size()) + " players" : "Off for " + names.joinIntoString (", ");
-}
-
 String TrackHeader::statusWord() const
 {
-    if (const auto off = partOffFor(); off.isNotEmpty())
-        return off;
-
     if (isAudioTrack())   // T3: NOT CONNECTED (its input is not on this interface), ALSO LEE'S (a live player plays it too)
     {
         if (a.project.inputOf (track) >= 0 && a.daw.trackInputProblem (id()).isNotEmpty())
@@ -969,14 +916,11 @@ void TrackHeader::paint (Graphics& g)
         g.setColour (pt::bg1);
         g.fillEllipse (iconArea.toFloat());
         const auto* m = member();
-        // (an imported song's Original: a note; a part of it: its instrument's icon, U2 and U5)
-        const auto part = a.project.hasBacking (track) ? a.project.partOf (track).isNotEmpty() ? a.project.partOf (track) : textIn (track, ids::partWas) : String();
+        // (an imported song's Original: a note, U2)
         const auto icon = isMaster() ? pt::Icon::mix : isBus() ? pt::Icon::module : m != nullptr ? pt::iconFor (*m) : isMidi() ? pt::Icon::keys
-                        : part == "drums" ? pt::Icon::drums : part == "bass" ? pt::Icon::bass : part == "guitar" ? pt::Icon::guitar
-                        : part == "keys" ? pt::Icon::keys : part == "vocals" ? pt::Icon::voice : part == "other" ? pt::Icon::wave
                         : isAudioTrack() ? pt::Icon::socket : pt::Icon::wave;   // (an audio track: the input socket, T3)
 
-        if (a.project.hasBacking (track) && textIn (track, ids::stem).isEmpty())
+        if (a.project.hasBacking (track))
         {
             g.setColour (colour.withMultipliedAlpha (muted ? 0.5f : 1.0f));
             auto note = icons::songNote();
@@ -1006,38 +950,7 @@ void TrackHeader::paint (Graphics& g)
         const auto* holder = m != nullptr && m->ownerId != 0 ? a.engine.find (m->ownerId) : m;
         const auto second = isFolder() ? kindLine() : holder != nullptr ? holder->name : String();
 
-        if (isFolder() && importInside().isValid())
-        {
-            // what separating made (U5): "Parts of Everlong ⚗ 13 PARTS" (or MIXED LIKE OTHER TRACKS); its Drums folder
-            // "folder · 7 tracks" and, led by a headphones mark, OFF FOR MASON
-            auto rest = nameArea.withTrimmedLeft (nameWidth + 8);
-            const auto label = pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f);
-            const auto grey = muted ? pt::textOff : pt::text3;
-
-            if (isPartsFolder())
-            {
-                const auto import = importInside();
-                const auto parts = a.project.partTracksOf (import).size();
-                drawFlask (g, rest.removeFromLeft (13).toFloat().withSizeKeepingCentre (12.0f, 12.0f), grey);
-                rest.removeFromLeft (5);
-                // the words whole, or the number alone when they do not fit (the tip has the words, U5); never cut
-                const auto inForce = a.project.partsInForce (import);
-                auto words = inForce ? String (parts) + (parts == 1 ? " part" : " parts") : String ("Mixed like other tracks");
-
-                if (GlyphArrangement::getStringWidth (label, words.toUpperCase()) > (float) rest.getWidth())
-                    words = inForce ? String (parts) : String ("Mixed");
-
-                pt::drawLabel (g, words, rest, grey, Justification::centredLeft, label);
-            }
-            else if (const auto off = partOffFor(); off.isNotEmpty() && rest.getWidth() > 60)
-            {
-                g.setColour (grey);
-                icons::draw (g, icons::headphones(), rest.removeFromLeft (13).toFloat(), 11.0f);
-                rest.removeFromLeft (4);
-                pt::drawLabel (g, off, rest, grey, Justification::centredLeft, label);
-            }
-        }
-        else if (second.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
+        if (second.isNotEmpty() && nameArea.getWidth() - nameWidth > 24)
         {
             g.setColour (pt::text3);
             g.setFont (pt::font (13.0f));
@@ -1045,7 +958,7 @@ void TrackHeader::paint (Graphics& g)
         }
     }
 
-    // row 2: the small chain, and one word after it when something is wrong (a Parts folder's "13 PARTS" is on its name row)
+    // row 2: the small chain, and one word after it when something is wrong
     if (! chainArea.isEmpty() && ! isFolder())
     {
         const auto source = isMaster() ? String ("All") : isBus() ? String ("In") : isMidi() ? String ("MIDI")
@@ -1078,9 +991,9 @@ void TrackHeader::paint (Graphics& g)
             // this interface: INPUT 9 in orange and the rest of the chain left out, for NOT CONNECTED
             const auto left = a.project.inputOf (track), right = a.project.inputRightOf (track);
             const auto notConnected = left >= 0 && a.daw.trackInputProblem (id()).isNotEmpty();
-            // (an imported song's track: ORIGINAL; a part of it: PART, U2 and U5)
+            // (an imported song's track: ORIGINAL, U2)
             const auto backing = a.project.hasBacking (track);
-            const auto inputWords = backing ? String (textIn (track, ids::stem).isNotEmpty() ? "Part" : "Original") : trackinput::chainWords (a.engine, left, right);
+            const auto inputWords = backing ? String ("Original") : trackinput::chainWords (a.engine, left, right);
             auto area = chainArea;
 
             if (left >= 0)
@@ -2091,22 +2004,6 @@ void TrackHeader::showMenu()
         menu.addSeparator();
     }
 
-    // a Parts folder (U5): Mix them like other tracks, or Leave each player's part out again, with the flask
-    const auto partsImport = isPartsFolder() ? (int) importInside().getProperty (ids::id) : 0;
-
-    if (partsImport != 0)
-    {
-        const auto inForce = a.project.partsInForce (importInside());
-        PopupMenu::Item item (inForce ? "Mix them like other tracks" : "Leave each player's part out again");
-        item.setID (inForce ? 900 : 901);
-        auto flask = std::make_unique<DrawablePath>();
-        flask->setPath (icons::flask());
-        flask->setFill (pt::text3);
-        item.setImage (std::move (flask));
-        menu.addItem (std::move (item));
-        menu.addSeparator();
-    }
-
     menu.addItem (moveUp, "Move up", index > 0);
     menu.addItem (moveDown, "Move down", index >= 0 && index < a.project.numTracks() - 1);
     menu.addSeparator();
@@ -2115,18 +2012,10 @@ void TrackHeader::showMenu()
     // The headers are rebuilt whenever the list of tracks changes, so this one may be gone by the time the menu
     // answers. The answer works on the track, not on the header; only Rename needs the header, and checks for it.
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this),
-                        [safe = SafePointer<TrackHeader> (this), &arrange = a, &owner = list, node = track, index, buses, memberId, partsImport] (int result)
+                        [safe = SafePointer<TrackHeader> (this), &arrange = a, &owner = list, node = track, index, buses, memberId] (int result)
     {
         if (! node.getParent().isValid())
             return;   // the track itself has gone
-
-        if (result == 900 || result == 901)
-        {
-            if (! (result == 900 ? arrange.daw.mixPartsLikeOtherTracks (partsImport) : arrange.daw.leavePartsOutAgain (partsImport)))
-                arrange.say (arrange.daw.message());
-
-            return;
-        }
 
         if (result >= firstSend)
         {

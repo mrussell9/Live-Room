@@ -1,5 +1,4 @@
 #include "StudioView.h"
-#include "DrumChart.h"
 #include "StudioSheets.h"
 #include "StudioEmpty.h"
 #include "TrackInput.h"
@@ -306,12 +305,6 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     addChildComponent (*emptyState);
 
     bar.onExport = [this] { showExport(); };
-    arrange.separate = [this] { separateChosen(); };
-    arrange.whyNoSeparate = [this] { return whyNoSeparate(); };
-    bar.onExperimental = [this] (Component& under)
-    {
-        experimentalMenu().showMenuAsync (PopupMenu::Options().withTargetComponent (&under));
-    };
 
     ruler.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, ruler); };
     lanes.onWheel = [this] (const MouseEvent& ev, const MouseWheelDetails& w) { wheel (ev, w, lanes); };
@@ -829,16 +822,6 @@ void StudioView::timerCallback()
 
     if (inspector.isVisible())   inspector.tick();
     if (browser.isVisible())     browser.tick();
-
-    // a separation's words on its clip: drawn again when what they say changes (U4)
-    if (ticks % 6 == 0)
-    {
-        const auto job = arrange.daw.separatingNow();
-        const auto said = SeparatingWords::of (job).text + String (job.importId);
-
-        if (std::exchange (jobShown, said) != said)
-            lanes.repaint();
-    }
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
@@ -1854,56 +1837,6 @@ void StudioView::importMidi (const File& file)
     menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
 }
 
-void StudioView::chooseCloneHeroFolder()
-{
-    if (! arrange.daw.canImport())
-    {
-        arrange.say ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
-        return;
-    }
-
-    auto chooser = std::make_shared<FileChooser> ("Import Clone Hero song: choose the song's folder", File::getSpecialLocation (File::userMusicDirectory));
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
-                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
-    {
-        if (safe != nullptr && fc.getResult().isDirectory())
-            safe->importCloneHero (fc.getResult());
-    });
-}
-
-void StudioView::importCloneHero (const File& folder)
-{
-    std::vector<std::pair<int, String>> drummers;
-
-    for (auto* m : engine.members)
-        if (m->type == InstrumentType::drums)
-            drummers.push_back ({ m->id, memberLabel (engine, *m) });
-
-    auto go = [safe = SafePointer<StudioView> (this), folder] (int drummerId)
-    {
-        if (safe == nullptr)
-            return;
-
-        String said;
-        safe->arrange.daw.importCloneHero (folder, drummerId, said);
-        safe->arrange.say (said);
-    };
-
-    if (drummers.size() <= 1)
-    {
-        go (drummers.empty() ? -1 : drummers.front().first);
-        return;
-    }
-
-    PopupMenu menu;
-    menu.addSectionHeader ("Who plays the drum chart?");
-
-    for (const auto& [id, words] : drummers)
-        menu.addItem (id + 1, words);
-
-    menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
-}
-
 void StudioView::showImport (const File& file)
 {
     if (arrange.daw.isRecording())
@@ -1915,125 +1848,16 @@ void StudioView::showImport (const File& file)
     showSheet (makeImportCard (arrange, file, [this] { closeSheet(); }));
 }
 
-int StudioView::chosenImport() const
-{
-    auto& p = arrange.project;
-
-    for (const auto id : arrange.selected)
-        if (const auto import = arrange.daw.importOfClip (id); import != 0)
-            return import;
-
-    const auto track = p.trackWithId (arrange.selectedTrack);
-
-    if (! track.isValid())
-        return 0;
-
-    if (const auto import = p.importOf (track); import.isValid())
-        return (int) import.getProperty (ids::id);
-
-    for (const auto& inside : p.tracksIn (track))   // a Parts folder
-        if (const auto import = p.importOf (inside); import.isValid())
-            return (int) import.getProperty (ids::id);
-
-    return 0;
-}
-
-String StudioView::whyNoSeparate() const
-{
-    const auto setup = arrange.daw.separateSetup();
-
-    if (setup == Studio::SeparateSetup::notSetUp)   return "Separating isn't set up on this Mac. Ask whoever installed Live Room.";
-    if (setup == Studio::SeparateSetup::damaged)    return "A separation file is damaged. Ask whoever installed Live Room to replace it.";
-
-    const auto import = chosenImport();
-
-    if (import == 0)
-        return "Select an audio clip first: the song you imported.";
-
-    if (arrange.daw.separating (import).state != Separating::State::none)
-        return "It is being separated already.";
-
-    if (! arrange.project.partTracksOf (arrange.project.importWithId (import)).isEmpty())
-        return "It is separated already: its parts are in Parts of " + arrange.project.importWithId (import).getProperty (ids::name).toString() + ".";
-
-    return {};
-}
-
-void StudioView::separateChosen()
-{
-    if (const auto why = whyNoSeparate(); why.isNotEmpty())
-    {
-        arrange.say (why);
-        return;
-    }
-
-    showSheet (makeSeparateCard (arrange, chosenImport(), [this] { closeSheet(); }));
-}
-
-void StudioView::cancelSeparatingNow()
-{
-    if (! arrange.daw.cancelSeparating (0))
-        arrange.say ("Nothing is being separated.");
-}
-
-StudioView::PartsMix StudioView::chosenPartsMix() const
-{
-    const auto import = arrange.project.importWithId (chosenImport());
-
-    if (! import.isValid())
-        return PartsMix::none;
-
-    if (arrange.project.partsInForce (import))
-        return PartsMix::partsOut;
-
-    for (const auto& t : arrange.project.partTracksOf (import))
-        if (t.hasProperty (ids::partWas))
-            return PartsMix::mixed;
-
-    return PartsMix::none;
-}
-
-void StudioView::mixChosenParts (bool likeOtherTracks)
-{
-    const auto import = chosenImport();
-
-    if (likeOtherTracks ? ! arrange.daw.mixPartsLikeOtherTracks (import) : ! arrange.daw.leavePartsOutAgain (import))
-        arrange.say (import == 0 ? "Click Parts of a song first." : arrange.daw.message());
-}
-
-PopupMenu StudioView::experimentalMenu()
-{
-    PopupMenu menu;
-    // (Import first: it is where separating starts, and the band looks for it here as well as under File)
-    menu.addItem ("Import audio...", ! arrange.daw.isRecording() && arrange.daw.canImport(), false, [this] { chooseImportFile(); });
-    menu.addItem ("Import Clone Hero song...", ! arrange.daw.isRecording() && arrange.daw.canImport(), false, [this] { chooseCloneHeroFolder(); });
-    menu.addSeparator();
-    const auto why = whyNoSeparate();
-    const auto import = arrange.project.importWithId (chosenImport());
-    PopupMenu::Item separate ("Separate instruments...");
-    separate.setEnabled (why.isEmpty());
-    separate.shortcutKeyDescription = import.isValid() ? import.getProperty (ids::name).toString() : String();
-    separate.action = [this] { separateChosen(); };
-    menu.addItem (separate);
-    menu.addItem ("Cancel separating", arrange.daw.separatingNow().state != Separating::State::none, false, [this] { cancelSeparatingNow(); });
-    menu.addSeparator();
-    const auto mix = chosenPartsMix();
-    menu.addItem ("Mix them like other tracks", mix == PartsMix::partsOut, false, [this] { mixChosenParts (true); });
-    menu.addItem ("Leave each player's part out again", mix == PartsMix::mixed, false, [this] { mixChosenParts (false); });
-    return menu;
-}
-
 bool StudioView::isInterestedInFileDrag (const StringArray& files)
 {
-    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0]) || drumchart::looksLikeChartFolder (File (files[0])))
+    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0]))
         && ! arrange.daw.isRecording();
 }
 
 void StudioView::fileDragEnter (const StringArray& files, int, int)
 {
     fileOver = true;
-    arrange.say ((isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + File (files[0]).getFileName()
-                 + (drumchart::looksLikeChartFolder (File (files[0])) ? ", with its drum chart" : ""));
+    arrange.say ((isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + File (files[0]).getFileName());
     repaint();
 }
 
@@ -2049,9 +1873,7 @@ void StudioView::filesDropped (const StringArray& files, int, int)
     fileOver = false;
     repaint();
 
-    if (! files.isEmpty() && drumchart::looksLikeChartFolder (File (files[0])))
-        importCloneHero (File (files[0]));
-    else if (! files.isEmpty() && isMidiFile (files[0]))
+    if (! files.isEmpty() && isMidiFile (files[0]))
         importMidi (File (files[0]));
     else if (! files.isEmpty())
         showImport (File (files[0]));

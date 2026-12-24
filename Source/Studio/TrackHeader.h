@@ -132,11 +132,6 @@ private:
     void typeLevel();
     bool hovered = false;                // the pointer is over it (its take lanes, automation and Dry buttons show)
     String statusWord() const;           // "Silent" when its MIDI plays through no plugin; empty when all is well
-    // what separating made (Design/05-studio.md U5)
-    ValueTree importInside() const;      // a folder: the import whose tracks it holds (invalid if none)
-    bool isPartsFolder() const;          // "Parts of Everlong": holds its import's Original
-    String partOffFor() const;           // "Off for Mason", "Off for Yash, Mike", "Off for 3 players"; empty for none
-    StringArray partOffNames() const;
     void chainClicked();
     mutable String shownReading;         // the wording last drawn (a test copy)
     int takesShown = 0;                  // how many takes the take-lanes button counts

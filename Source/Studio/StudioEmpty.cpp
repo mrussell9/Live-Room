@@ -92,7 +92,7 @@ StudioEmpty::StudioEmpty (Arrange& arrange)  : a (arrange)
     addChildComponent (importButton);
     importButton.quiet = true;
     importButton.onClick = [this] { if (onImport != nullptr) onImport(); };
-    ui::setHelp (importButton, "Import audio", "A song to play along to. It can be separated into its instruments, so each player can leave their own part out. Shift Cmd I");
+    ui::setHelp (importButton, "Import audio", "A song to play along to. Shift Cmd I");
     clickButton.quiet = true;
     clickButton.setClickingTogglesState (false);
     clickButton.onClick = [this] { a.engine.setClick (! a.engine.transport.clickOn.load()); refresh(); };

@@ -459,11 +459,6 @@ void Arrange::layOut()
             clip.takeGroup = (int) numberIn (node, ids::take);
             clip.name = textIn (node, ids::name);
             clip.file = textIn (node, ids::file);
-            clip.adds = flagIn (node, ids::adds);
-
-            for (const auto& gap : node)
-                if (gap.hasType (ids::GAP))
-                    clip.gaps.push_back ({ clip.start + numberIn (gap, ids::from) - clip.offset, clip.start + numberIn (gap, ids::to) - clip.offset, numberIn (gap, ids::fadeIn) });
 
             if (row.midi)
             {
@@ -760,20 +755,6 @@ bool Arrange::locked (bool tell)
     return true;
 }
 
-bool Arrange::fixedSelected()
-{
-    // A separated song's clips move together (Project::whyFixed): until they can be moved as one, none of them is moved,
-    // trimmed or split alone, and the help line says why. Nothing is begun, so no empty undo step is left.
-    for (const auto& id : selected)
-        if (const auto why = project.whyFixed (project.clipWithId (id)); why.isNotEmpty())
-        {
-            say (why);
-            return true;
-        }
-
-    return false;
-}
-
 void Arrange::say (const String& text)
 {
     statusText = text;
@@ -889,7 +870,7 @@ void Arrange::duplicateSelected()
 
 void Arrange::splitSelectedAt (int64 position)
 {
-    if (locked() || fixedSelected())
+    if (locked())
         return;
 
     struct Cut { ValueTree node; bool seen; };
@@ -996,7 +977,7 @@ bool Arrange::canMoveRows (int rowDelta)
 
 void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
 {
-    if (locked() || fixedSelected())
+    if (locked())
         return;
 
     if (! canMoveRows (rowDelta))
@@ -1059,7 +1040,7 @@ void Arrange::moveSelected (int64 delta, int rowDelta, bool copy)
 
 void Arrange::trimSelected (bool startEdge, int64 delta)
 {
-    if (locked() || fixedSelected())
+    if (locked())
         return;
 
     struct Trim { ValueTree node; int64 start, end; };
@@ -1480,68 +1461,6 @@ void Arrange::setLoopToSelection()
         setLoop (range.first, range.second, true);
 }
 
-std::vector<std::pair<int, String>> Arrange::partsToMoveTo (int clipId)
-{
-    std::vector<std::pair<int, String>> parts;
-    const auto clip = project.clipWithId (clipId);
-    const auto track = clip.getParent();
-
-    if (! clip.isValid() || ! track.hasProperty (ids::stem))
-        return parts;
-
-    for (const auto& other : project.partTracksOf (project.importOf (track)))
-        if (other != track && textIn (other, ids::kind) != "folder")
-            parts.push_back ({ (int) numberIn (other, ids::id), textIn (other, ids::name) });
-
-    return parts;
-}
-
-String Arrange::whyNoStretch (int clipId)
-{
-    const auto clip = project.clipWithId (clipId);
-    const auto [from, to] = loopShown();
-
-    if (daw.isRecording())
-        return "Not while recording";
-
-    if (to <= from)
-        return "Loop the stretch first: drag across it in the ruler";
-
-    if (numberIn (clip, ids::start) >= to || numberIn (clip, ids::start) + numberIn (clip, ids::length) <= from)
-        return "The loop isn't over this clip";
-
-    return {};
-}
-
-void Arrange::moveLoopedStretch (int clipId, int toTrackId)
-{
-    if (locked())
-        return;
-
-    if (const auto why = whyNoStretch (clipId); why.isNotEmpty())
-    {
-        say (why);
-        return;
-    }
-
-    const auto clip = project.clipWithId (clipId);
-    const auto fromTrack = clip.getParent();
-    const auto toTrack = project.trackWithId (toTrackId);
-    const auto [from, to] = loopShown();
-
-    project.beginEdit ("Move to " + textIn (toTrack, ids::name));
-
-    // (10 ms: short enough to keep the stretch where the loop says, long enough that neither part clicks alone)
-    if (! project.moveStretch (fromTrack, toTrack, from, to, (int64) std::lround (0.010 * rate())))
-    {
-        say ("Nothing heard there to move");
-        return;
-    }
-
-    select ({});
-    say ("Moved " + project.barsBeats (from) + String::fromUTF8 (" \u2013 ") + project.barsBeats (to) + " from "
-         + textIn (fromTrack, ids::name) + " to " + textIn (toTrack, ids::name));
-}
 
 void Arrange::undo()
 {
@@ -1988,7 +1907,6 @@ var Arrange::testDoor (const var& c)
 
         select (ids);
     }
-    else if (verb == "moveStretch")  moveLoopedStretch ((int) c["clip"], (int) c["to"]);
     else if (verb == "songFiles")    {}   // (the answer lists them)
     else if (verb == "selectTrack")  selectedTrack = track;
     else if (verb == "copy")         copySelected();

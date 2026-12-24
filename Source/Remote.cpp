@@ -743,47 +743,6 @@ var describeRecording (Engine& engine)
     set (o, "message", daw.message().replace (projects + "/", "").replace (projects, "the Projects folder"));
     set (o, "result", result);
 
-    // The parts of an imported song that the open song has in force (docs/protocol.md 5, `band.backing`; step C1): the
-    // imported song's name ("" when the parts belong to no import) and the parts, in Project::partNames' order. Absent
-    // while the song has none (no import, or after Mix them like other tracks). Read only.
-    {
-        Array<var> partsHere;
-
-        for (int part = 0; part < Engine::parts; ++part)
-            if (engine.songHasPart (part))
-                partsHere.add (studio::Project::partNames()[part]);
-
-        if (! partsHere.isEmpty())
-        {
-            String name;
-
-            for (const auto& import : project.imports())
-                if (project.partsInForce (import))
-                {
-                    name = import[studio::ids::name].toString();
-                    break;
-                }
-
-            auto backing = object();
-            set (backing, "name", name);
-            set (backing, "parts", partsHere);
-            set (o, "backing", backing);
-        }
-    }
-
-    // The separation job, read only (`band.job`): absent while there is none. Import, separate, cancel and carry on
-    // are the Mac's (docs/stem-split-plan.md 6.4).
-    if (engine.mediaJobState != nullptr)
-        if (const auto job = engine.mediaJobState(); job.active)
-        {
-            auto j = object();
-            set (j, "name", job.name);
-            set (j, "percent", jlimit (0, 100, job.percent));
-            set (j, "state", job.state);
-            set (j, "message", job.message);
-            set (o, "job", j);
-        }
-
     return o;
 }
 
@@ -1797,36 +1756,12 @@ String Remote::describeBand() const
 
         set (mix, "sends", sends);
 
-        // The song's own channels in this player's mix (docs/protocol.md 5; step C1), in lists of their own so that an
-        // older page, which reads `sends`, never meets an id it does not know. `song`: the Song channel (slot 23,
-        // everything the song plays but its parts: "Our takes and tracks" while it has parts), a level only (no pan, no
-        // M: the Mac's Song strip has none). `backing`: the six parts, in Project::partNames' order, each with what is
-        // in force in this mix: the player's own setting for this song, or the automatic rule.
+        // The Song channel in this player's mix (docs/protocol.md 5): a list of its own, so that a page reading `sends`
+        // never meets an id it does not know. A level only (no pan, no M: the Mac's Song strip has none).
         {
             auto song = object();
             set (song, "db", engine.sendDb (*owner, Engine::studioChannelId));
             set (mix, "song", song);
-
-            Array<var> backing;
-
-            for (int part = 0; part < Engine::parts; ++part)
-            {
-                const auto id = Engine::partChannelId (part);
-                const auto name = studio::Project::partNames()[part];
-                auto row = object();
-                set (row, "id", id);
-                set (row, "part", name);
-                set (row, "label", name.substring (0, 1).toUpperCase() + name.substring (1));
-                set (row, "inSong", engine.songHasPart (part));
-                set (row, "db", engine.sendDb (*owner, id));
-                set (row, "mutedHere", engine.sendMuted (*owner, id));
-                set (row, "auto", engine.partIsAutomatic (*owner, part));    // not set by the player for this song
-                set (row, "byRule", engine.partMutedByRule (*owner, part));  // the rule leaves it out: they play an instrument of its kind
-                set (row, "level", engine.songHasPart (part) ? engine.partLevels[part] : 0.0f);
-                backing.add (row);
-            }
-
-            set (mix, "backing", backing);
         }
 
         set (person, "mix", mix);
@@ -2146,20 +2081,6 @@ void Remote::apply (Engine& engine, const var& command)
     if (bandCommand (engine, action, command))   // recording the band, its takes and its songs
         return;
 
-    // (a test copy only, for Tests/phone_parts.py: a separation job as Engine::mediaJobState would say it, until the
-    //  Studio's job runner sets that itself; `active` false takes the stand-in away. docs/protocol.md 6, test aids)
-    if (action == "jobTest" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-    {
-        Engine::MediaJobState job;
-        job.active = (bool) command["active"];
-        job.percent = (int) command["percent"];
-        job.state = command["state"].toString();
-        job.name = command["name"].toString();
-        job.message = command["message"].toString();
-        engine.mediaJobState = job.active ? std::function<Engine::MediaJobState()> ([job] { return job; }) : nullptr;
-        return;
-    }
-
     auto* owner = engine.find ((int) command["owner"]);
     auto* thing = engine.find ((int) command["id"]);
     const auto db = jlimit (quietestDb, loudestDb, (float) (double) command["db"]);
@@ -2169,24 +2090,15 @@ void Remote::apply (Engine& engine, const var& command)
     if (owner != nullptr && owner->ownerId != 0)
         owner = nullptr;
 
-    // The song's channels in the owner's own mix (docs/protocol.md 6; step C1): the Song channel (`id` -2, a level) and
-    // the parts of the open song (`id` -10 .. -15, a level, M, and back to automatic). Never another player's mix: the
-    // change is made in `owner`'s and nowhere else. A part the open song has not got is refused (a phone a moment
-    // behind a change of song), and nothing has a pan. Kept with the song by the engine (Engine::onPartSendChanged).
-    if (const auto channel = (int) command["id"];
-        Engine::isSongChannel (channel) && (action == "send" || action == "sendMute" || action == "sendPan" || action == "sendReset"))
+    // The Song channel's level in the owner's own mix (`id` -2): never another player's mix, no pan, no M.
+    if ((int) command["id"] == Engine::studioChannelId && (action == "send" || action == "sendMute" || action == "sendPan"))
     {
-        const auto part = Engine::isPartChannel (channel) ? Engine::partOfChannel (channel) : -1;
+        if (owner != nullptr && action == "send")
+        {
+            engine.setSendDb (*owner, Engine::studioChannelId, db);
+            engine.sendChangeMessage();
+        }
 
-        if (owner == nullptr || (part >= 0 && ! engine.songHasPart (part)))
-            return;
-
-        if (action == "send")                          engine.setSendDb (*owner, channel, db);
-        else if (action == "sendMute" && part >= 0)    engine.setSendMuted (*owner, channel, on);
-        else if (action == "sendReset" && part >= 0)   engine.resetPartSend (*owner, part);
-        else                                           return;   // (no pan; the Song channel has no M and nothing to reset)
-
-        engine.sendChangeMessage();
         return;
     }
 

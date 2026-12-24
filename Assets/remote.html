@@ -79,28 +79,6 @@
   .panrow .ro.flash { color:var(--text); }
   .panrow button.mm { flex:none; width:44px; min-width:44px; padding:0; font-weight:700; }
   .panrow button.mm.on { background:#3d7be0; color:#fff; }
-  /* My mix: the parts of an imported song (Design/04, Revision 2026-12-21, R2): the switch for a player's own part, the
-     Song group (Our takes · and tracks, a divider under the song's name, a row per part) */
-  .hearrow { display:flex; align-items:center; gap:12px; min-height:56px; margin:-6px 0 6px; border-bottom:1px solid var(--line); font-size:15px; }
-  .hearrow span { flex:1; min-width:0; }
-  button.switch { flex:none; position:relative; width:51px; min-width:51px; height:31px; min-height:31px; padding:0; border-radius:16px; background:#3a3f4b; }
-  button.switch::after { content:''; position:absolute; left:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#e8e8e8; transition:transform .15s; }
-  button.switch.on { background:var(--green); }
-  button.switch.on::after { transform:translateX(20px); }
-  .grouphead { font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-  .subhead { display:flex; align-items:center; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:13px; color:var(--dim); }
-  .flask { display:inline-flex; color:var(--dim); }
-  .flask svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .fader.nometer .meter { visibility:hidden; }
-  .fader.dim input[type=range], .fader.dim .meter { opacity:.45; }
-  .partnote { display:flex; align-items:center; min-height:18px; font-size:12px; color:var(--dim); margin-top:2px; }
-  .partnote.off { color:#6aa5ff; }
-  .partnote button.reset { min-height:44px; margin:-13px 0; padding:0 8px; background:transparent; color:var(--text); font-size:12px; text-decoration:underline; text-underline-offset:3px; }
-  .panrow .fill { flex:1; }
-  .job { display:flex; gap:10px; align-items:flex-start; margin:10px 0 0; padding:12px 14px; border-radius:12px; background:var(--card); font-size:14px; }
-  .job .flask svg { width:15px; height:15px; margin-top:2px; }
-  .job small { display:block; color:var(--dim); font-size:13px; }
-  .rec-also { font-size:14px; color:var(--dim); text-align:center; }
   .card .why { font-size:13px; color:var(--dim); margin-top:6px; }
   button.wide { width:100%; margin-top:12px; background:#2c303a; }
   .chips { display:flex; gap:8px; overflow-x:auto; position:sticky; top:0; z-index:3; background:var(--bg); padding:10px 16px; margin:6px -16px 4px; scrollbar-width:none;
@@ -1538,88 +1516,6 @@ function panRow(s) {
   return [row, why];
 }
 
-// My mix: the parts of an imported song (Design/04, Revision 2026-12-21, R2; docs/protocol.md 5 and 6: `mix.song`,
-// `mix.backing`, `band.backing`; `send`, `sendMute` and `sendReset` with the song's ids). A part is the player's own
-// setting for this song ("set by you", Reset) or the rule's ("auto": off while they play an instrument of its kind).
-const FLASK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6.5L4.8 18.6A1.6 1.6 0 0 0 6.2 21h11.6a1.6 1.6 0 0 0 1.4-2.4L14 9.5V3"/><path d="M7.2 15h9.6"/></svg>';
-function flask() {
-  const s = el('span', 'flask');
-  s.innerHTML = FLASK;
-  s.title = 'Experimental. Made by the computer from the song. It may be wrong in places: check by ear.';
-  return s;
-}
-const backingNow = () => (band && band.band && band.band.backing) || null;
-const partOf = id => { const p = person(); return p && (p.mix.backing || []).find(b => b.id === id); };
-const partsHere = p => (p.mix.backing || []).filter(b => b.inSong);
-// "Everlong's", "Ozzy Osbourne's", "James'": a name's possessive (an apostrophe alone after a final s; one rule with
-// Source/Possessive.h)
-const possessive = name => name + (/s$/i.test(name) ? '\'' : '\'s');
-const songsOwn = () => { const b = backingNow(); return b && b.name ? possessive(b.name) : 'the song\'s'; };
-
-// "Hear Everlong's drums": on puts the player's own part back in their headphones, for this song. The same value as
-// the Drums row's M (on = not muted), so both answer to one hold.
-function hearSwitch(b) {
-  const id = b.id, key = 'sendMute' + me + '_' + id, row = el('div', 'hearrow'), sw = el('button', 'switch');
-  let on = false;
-  const draw = () => { sw.classList.toggle('on', on); sw.setAttribute('aria-checked', on ? 'true' : 'false'); };
-  sw.setAttribute('role', 'switch');
-  sw.setAttribute('aria-label', 'Hear ' + songsOwn() + ' ' + b.part);
-  sw.addEventListener('click', () => { on = !on; draw(); hold(key); post({ a: 'sendMute', owner: me, id, on: !on }); });
-  updaters.push(() => { if (free(key)) { on = !(partOf(id) || { mutedHere: true }).mutedHere; draw(); } });
-  row.append(el('span', '', 'Hear ' + songsOwn() + ' ' + b.part), sw);
-  return row;
-}
-
-// One part's row: name, level (off while muted), fader with the part's meter, and under it auto / Off: you play
-// drums · auto / set by you · Reset. Tapping the name opens its M (mute in my mix); a part has no pan.
-function partRow(b) {
-  const id = b.id, key = 'send' + me + '_' + id;
-  const row = fader(key, [el('em', '', b.label)], () => (partOf(id) || {}).db, () => (partOf(id) || {}).level,
-                    db => ({ a: 'send', owner: me, id, db }));
-  const name = row.querySelector('.t'), value = row.querySelector('.labels b');
-  name.classList.add('opens');
-  name.classList.toggle('open', openSend === id);
-  name.addEventListener('click', () => { openSend = openSend === id ? null : id; shape = ''; render(); });
-
-  const note = el('div', 'partnote'), words = el('span'), reset = el('button', 'reset', 'Reset');
-  reset.setAttribute('aria-label', 'Reset ' + b.label + ': back to automatic');
-  reset.addEventListener('click', () => post({ a: 'sendReset', owner: me, id }));
-  note.append(words, reset);
-  updaters.push(() => {
-    const now = partOf(id) || {}, off = !!now.mutedHere, byRule = off && now.auto && now.byRule;
-    row.classList.toggle('dim', off);
-    if (off) value.textContent = 'off';
-    const text = now.auto ? (byRule ? 'Off: you play ' + b.part + ' · auto' : 'auto') : 'set by you ·';
-    if (words.textContent !== text) words.textContent = text;
-    note.classList.toggle('off', byRule);
-    reset.style.display = now.auto ? 'none' : '';
-  });
-
-  const out = [row, note];
-  if (openSend === id) {
-    const m = toggle('sendMute' + me + '_' + id, 'mm', 'M', () => (partOf(id) || {}).mutedHere, on => ({ a: 'sendMute', owner: me, id, on }));
-    const mrow = el('div', 'panrow'), fill = el('span', 'fill');
-    mrow.append(el('span', 'cap', 'Mute in my mix'), fill, m);
-    out.push(mrow);
-  }
-  return out;
-}
-
-// The Song group, while the open song has parts: Our takes · and tracks (the Song channel: everything the song plays
-// but its parts; a level, no meter, no M), a divider under the imported song's name, then the parts it has.
-function songGroup(p) {
-  const card = el('div', 'card');
-  card.append(el('div', 'grouphead', 'Song'));
-  const takes = fader('send' + me + '_-2', [el('em', '', 'Our takes'), ' · and tracks'], () => ((person() || { mix: {} }).mix.song || {}).db, () => 0,
-                      db => ({ a: 'send', owner: me, id: -2, db }));
-  takes.classList.add('nometer');
-  const sub = el('div', 'subhead'), b = backingNow();
-  sub.append(flask(), el('span', '', (b && b.name) || 'Parts'));
-  card.append(takes, sub);
-  for (const part of partsHere(p)) card.append(...partRow(part));
-  return card;
-}
-
 function showPerson(p) {
   const change = el('button', 'small', 'Not ' + p.name + '?');
   change.addEventListener('click', () => { me = 0; keep('me', ''); shape = ''; render(); });
@@ -1672,8 +1568,6 @@ function showPerson(p) {
 
     const sends = el('div', 'card');
     const ordered = p.mix.sends.filter(s => s.mine).concat(p.mix.sends.filter(s => !s.mine));
-    // first, while the song has parts: a switch for each part the rule leaves out of this player's mix (Design/04 R2)
-    for (const b of partsHere(p)) if (b.byRule) sends.append(hearSwitch(b));
 
     for (const s of ordered) {
       const who = el('em', '', s.mine ? 'Me' : s.who), id = s.id;
@@ -1702,8 +1596,7 @@ function showPerson(p) {
     });
     sends.append(oneOutput);
 
-    if (ordered.length || partsHere(p).length) app.append(sends);
-    if (partsHere(p).length) app.append(songGroup(p));
+    if (ordered.length) { app.append(sends); return; }
     return;
   }
 
@@ -5714,25 +5607,6 @@ function recShape() {
   return 'rec|' + JSON.stringify([b.song, b.songs, recLive(b), b.exporting, b.message, b.takes.map(t => [t.id, t.name, t.seconds, t.when, t.chosen])]);
 }
 
-// The separation job in the Mac's words (Design/05 U4, Design/04 R3): the line, and a second line when the first does
-// not name the song. Nothing while there is no job.
-function jobWords(j) {
-  if (!j) return null;
-  const n = j.name || 'the song', pc = (j.percent | 0) + ' %', sep = 'Separating ' + n;
-  switch (j.state) {
-    case 'paused':  return j.message ? [j.message, sep + ' · ' + pc] : ['Paused while you play · ' + sep + ' · ' + pc, ''];
-    case 'held':    return ['Paused for the take · ' + sep + ' · ' + pc, ''];
-    case 'reading': return ['Reading ' + n + '…', ''];
-    case 'queued':  return ['Starts in a moment', sep];
-    case 'takeQueued': return ['Starts when the take ends', sep];
-    case 'waiting': return [j.message ? 'Waiting: ' + j.message + ' first' : 'Waiting for another song first', sep];
-    case 'memory':  return ['Paused: this Mac is short of memory · close other programs', sep + ' · ' + pc];
-    case 'stopped': return ['Separating stopped at ' + pc + ' · finish it on the Mac', n];
-    case 'failed':  return [j.message || 'Separating stopped · see the Mac', n];
-    default:        return [sep + ' · ' + pc, ''];
-  }
-}
-
 function showRecord() {
   const back = el('button', 'small', '‹ Back');
   back.addEventListener('click', closeRecord);
@@ -5774,13 +5648,6 @@ function showRecord() {
   });
   app.append(song);
 
-  // a separation of an imported song, read only (Design/04, Revision 2026-12-21, R3; docs/protocol.md 5 `band.job`):
-  // cancel, carry on and the rest are the Mac's
-  const job = el('div', 'job'), jobText = el('div'), jobLine = el('b'), jobSub = el('small');
-  jobText.append(jobLine, jobSub);
-  job.append(flask(), jobText);
-  app.append(job);
-
   // the button
   const main = el('div', 'rec-main'), big = el('button', 'rec-big'), word = el('div', 'rec-word'), time = el('div', 'rec-time'), what = el('div', 'rec-what');
   big.append(el('i'));
@@ -5803,13 +5670,8 @@ function showRecord() {
     time.className = 'rec-time' + (on && !s.countingIn ? '' : ' idle');
     write(time, s.countingIn ? 'Get ready…' : on ? recClock(s.elapsed) : s.takes.length ? recTakes(s.takes.length) + ' so far' : 'No takes yet');
     write(what, on ? s.song + (s.takeName ? ' · ' + s.takeName : s.recordingBand ? '' : ' · started at the Mac') : s.exporting ? 'The Mac is exporting a mix' : 'Everyone is recorded at once');
-    also.style.display = s.backing && !on && !s.exporting ? '' : 'none';
-    const words = jobWords(s.job);
-    job.style.display = words ? '' : 'none';
-    if (words) { write(jobLine, words[0]); write(jobSub, words[1]); jobSub.style.display = words[1] ? '' : 'none'; }
   });
-  const also = el('div', 'rec-also', 'The backing song is not.');
-  main.append(big, word, time, what, also);
+  main.append(big, word, time, what);
   app.append(main);
   if (live) app.append(el('p', 'rec-why', 'Songs and takes can’t be changed while the band is being recorded.'));
 
@@ -5868,8 +5730,7 @@ function shapeOf() {
   if (!p) return 'pick|' + JSON.stringify(room || {}) + band.members.map(m => m.id + m.name + m.rig.map(r => r.label)).join('|');
   return ['me', p.id, p.name, p.mix.available, JSON.stringify(band.inputs), JSON.stringify(band.outputs), JSON.stringify(band.plugins),
           p.rig.map(r => [r.id, r.label, r.type, r.ampKind]).join(';'),
-          p.mix.sends.map(s => [s.id, s.who, s.label, s.mine]).join(';'),
-          JSON.stringify(backingNow()), (p.mix.backing || []).map(b => [b.id, b.inSong, b.byRule]).join(';')].join('|');
+          p.mix.sends.map(s => [s.id, s.who, s.label, s.mine]).join(';')].join('|');
 }
 
 // Other rooms on this network that have chosen to be seen: tap one to go to it.

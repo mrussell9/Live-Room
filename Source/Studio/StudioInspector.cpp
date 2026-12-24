@@ -275,12 +275,8 @@ struct StudioInspector::Content final : public Component
             else if (folder && track == bandFolder)
                 what = "The band's takes: every instrument recorded at once, one row each.";
             else if (folder)            what = "A folder of " + String (a.project.tracksIn (track).size()) + " tracks. Its M and S act on all of them.";
-            else if (a.project.hasBacking (track))   // an imported song's Original, or a part of it (U5)
-            {
-                const auto song = textIn (a.project.importOf (track), ids::name);
-                what = textIn (track, ids::stem).isEmpty() ? song + ": the imported song. A song to play along to, never in a take."
-                                                           : "A part of " + song + ", separated from it. Never in a take.";
-            }
+            else if (a.project.hasBacking (track))   // an imported song's Original (U2)
+                what = textIn (a.project.importOf (track), ids::name) + ": the imported song. A song to play along to, never in a take.";
             else if (uid.isEmpty() && audioTrack)
                 what = a.project.inputOf (track) < 0 ? String ("An audio track of its own, for files.")
                                                      : "An audio track of its own. It records " + trackinput::inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track)) + ".";
@@ -445,30 +441,6 @@ struct StudioInspector::Content final : public Component
                 auto& row = add (Line::Kind::buttons, "from");
                 button (row, "Choose input", "D", [this, id] { if (owner.onShowInput != nullptr) owner.onShowInput (id); },
                         "Choose input", "Opens the Effects tab on this track's INPUT block, where its input and Hear it are chosen");
-            }
-        }
-
-        // --- a part of an imported song: whose headphones leave it out (Design/05 U5's inspector of a part)
-        if (const auto part = a.project.partOf (track); ! folder && a.project.hasBacking (track) && textIn (track, ids::stem).isNotEmpty())
-        {
-            add (Line::Kind::title, "headphones", "In headphones").help = "Each player's own part is left out of their headphones, for this song";
-            const auto p = Project::partNames().indexOf (part);
-
-            if (part.isEmpty() || p < 0)
-            {
-                add (Line::Kind::sentence, "headphones", "Everyone hears it: mixed like other tracks.");
-            }
-            else
-            {
-                const auto off = a.daw.playersWithoutPart (part);
-
-                for (auto* who : a.engine.members)
-                    if (who->ownerId == 0 && who->mixIndex >= 0 && off.contains (who->name))
-                        add (Line::Kind::sentence, "headphones", "Off for " + who->name + dot
-                                                                 + (a.engine.partIsAutomatic (*who, p) ? String ("auto") : "set by " + who->name));
-
-                add (Line::Kind::sentence, "headphones", off.isEmpty() ? String ("Everyone hears it") : String ("Everyone else hears it"));
-                add (Line::Kind::sentence, "headphones", "Each player can change it for this song, on their phone or their Mix page.").colour = pt::text3;
             }
         }
 

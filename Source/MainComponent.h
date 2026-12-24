@@ -449,8 +449,8 @@ public:
 
     std::function<void()> onDismiss;
 
-    /** A separation running from any song and tab (Design/05-studio.md U4): the flask, its words, a small bar and its
-        action ("Cancel"), left of the message. A click on the words: onJobWords (to the clip); on the action: onJobAction. */
+    /** A song being imported, from any song and tab: its words, a small bar and its action ("Cancel"), left of
+        the message. A click on the words: onJobWords (to the clip); on the action: onJobAction. */
     void setJob (const String& words, double fraction, bool dim, const String& action);
     std::function<void()> onJobWords;
     std::function<void (const String& action)> onJobAction;

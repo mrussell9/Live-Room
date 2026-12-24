@@ -277,7 +277,7 @@ Rectangle<int> ChannelStrip::washArea() const
 Colour ChannelStrip::ground() const
 {
     if (ptLook)
-        return selected ? pt::bg4 : groupGround.isTransparent() ? pt::bg3 : groupGround;
+        return selected ? pt::bg4 : pt::bg3;
 
     auto colour = size == Size::master || selected ? ui::bg3 : ui::bg2;
 
