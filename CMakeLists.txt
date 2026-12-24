@@ -83,8 +83,7 @@ target_sources(LiveRoom PRIVATE
     Source/AmpTest.cpp
     Source/Studio/Project.cpp
     Source/Studio/Studio.cpp
-    Source/Studio/Separation.cpp
-    Source/Studio/DrumChart.cpp
+    Source/Studio/MediaJobs.cpp
     Source/Studio/Timeline.cpp
     Source/Studio/Arrange.cpp
     Source/Studio/Lanes.cpp

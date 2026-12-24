@@ -2158,21 +2158,21 @@ void MainComponent::updateHelpLine()
 
     // a song being imported, from any song and tab: its words, bar and Cancel
     {
-        const auto job = engine.studio().separatingNow();
-        const auto words = studio::SeparatingWords::of (job);
+        const auto job = engine.studio().importingNow();
+        const auto words = studio::ImportingWords::of (job);
         const auto ofOpenSong = job.inOpenSong;
         helpLine.setJob (words.text.isEmpty() ? String() : (ofOpenSong ? words.text : job.name + ": " + words.text),
                          job.percent / 100.0, words.dim, words.actions.isEmpty() ? String() : words.actions[0]);
         helpLine.onJobAction = [this] (const String& action)
         {
             if (action == "Cancel")
-                engine.studio().cancelSeparating (0);
+                engine.studio().cancelImport();
         };
         helpLine.onJobWords = [this]
         {
-            const auto now = engine.studio().separatingNow();
+            const auto now = engine.studio().importingNow();
 
-            if (now.inOpenSong && now.importId != 0)
+            if (now.inOpenSong)
                 showStudio();
         };
     }
@@ -2529,7 +2529,7 @@ void MainComponent::timerCallback()
     if (ticks % 5 == 0)   // (the count-in ends without a change message, and the recording clock runs)
         studioChanged();
 
-    if (ticks % 5 == 2 && engine.studio().separatingNow().state != studio::Separating::State::none)
+    if (ticks % 5 == 2 && engine.studio().importingNow().state != studio::Importing::State::none)
         updateHelpLine();   // (an import's percent in the help line: its words change without a change message)
 
     engine.updateMeters();

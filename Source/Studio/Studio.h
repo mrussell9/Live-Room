@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Project.h"
-#include "Separation.h"
+#include "MediaJobs.h"
 
 class Engine;
 struct Member;
@@ -61,11 +61,11 @@ public:
     bool renameSong (const String& newName);     // the open one
     void closeSongTab (const String& name);      // takes the tab away; the project stays on disk. Not the last tab.
     void moveSongTab (const String& name, int toIndex);
-    /** Deletes a song for good: its folder (project, recordings, takes, imported and separated files) goes to the
+    /** Deletes a song for good: its folder (project, recordings, takes, imported files) goes to the
         Trash (in a test copy, to <data>/Deleted songs instead), and its tab with it. Live Room cannot undo it. When it
         is the open song, the tab beside it opens first; with no other tab, another song on the disk; with none, a fresh
-        empty song. False, with message() saying why: recording or exporting, a song import or separation of its own
-        still running or waiting, no such song, or the Mac refused to move it. */
+        empty song. False, with message() saying why: recording or exporting, a song import of its own still running
+        or waiting, no such song, or the Mac refused to move it. */
     bool deleteSong (const String& name);
 
     // ---- recording the whole band in one go, from anywhere in the app
@@ -235,10 +235,9 @@ public:
     void endAudition();
     int auditionedTrack() const;                 // 0 when no take is heard alone
 
-    // ---- backing: a song brought in from outside and separated into parts (docs/stem-split-plan.md; step M1, the model
-    //      only: the helper that decodes and separates, the screens, and the engine's part channels (E1) come later).
-    //      Message thread. Each refuses while a take is recorded (or counted in) or an export runs, as other edits do,
-    //      with nothing changed and no undo step; laySeparation waits instead.
+    // ---- backing: a song brought in from outside to play along to (an IMPORT and its Original, Project.h). Message
+    //      thread. Each refuses while a take is recorded (or counted in) or an export runs, as other edits do, with
+    //      nothing changed and no undo step.
     struct Import
     {
         File file;                      // the Original, already at the song's rate (the helper converts it): copied into the
@@ -247,85 +246,39 @@ public:
         String sourceName;              // the file's own name as the user had it ("Everlong.m4a"), never its path
         double sourceRate = 0.0, lufs = std::numeric_limits<double>::quiet_NaN(), peak = std::numeric_limits<double>::quiet_NaN();
         int sourceChannels = 0;
-        double gainDb = 0.0;            // the starting level (target minus measured, -12..0 dB: the helper's figure) for the Original and every part
+        double gainDb = 0.0;            // the starting level (target minus measured, -12..0 dB: the helper's figure)
     };
-    /** One undo step, "Import <name>": the IMPORT, an audio track of no one named after it (`backing`, the starting level,
-        no part) and a clip of the whole file at the song's start. Into the open song, or (intoNewSong) into a new song
+    /** One undo step, "Import <name>": the IMPORT, an audio track of no one named after it (`backing`, the starting level)
+        and a clip of the whole file at the song's start. Into the open song, or (intoNewSong) into a new song
         named after it, in a tab of its own, which is opened. Returns the IMPORT's id; 0, nothing changed: busy, a file
         that cannot be read, or one not at the song's rate (newSong: the device's), with message() saying which. */
     int importSong (const Import&, bool intoNewSong);
-    /** Lays a finished separation from its manifest (`<media>/<Original's name>.split.json`, written by the helper):
-          { "complete": true, "original": "Everlong.wav",
-            "parts": [ { "file": "Everlong - Kick.wav", "name": "Kick", "part": "drums", "stem": "kick" }, ... ] }
-        (other fields are the helper's and are not read here; a part's `part` that is no part name is laid as "other").
-        As one undo step, "Separate <name>": a folder "Parts of <name>" where the Original was (in the folder the
-        Original was in), the Original moved into it as its first row, muted (the owner, 2026-12-21), a closed folder
-        "Drums" inside it for the kit pieces (part "drums" with any stem but "drums"), one track per part in the order
-        vocals, drums, bass, guitar, keys, other (the manifest's order within each; `backing`, `part`, `stem`, the
-        import's starting level, the centre) with a copy of each of the Original's clips (same place, trims, fades, gain,
-        mute) playing the part's file. Undo puts the Original back where it was, sounding. The IMPORT is marked `separated` outside the undo step.
-        Answers: `now`; `afterTake` (a take or an export is running in this song: laid when it ends); `whenOpened` (the
-        manifest is another song's: laid when that song is next opened, if its IMPORT is there, not yet `separated` and
-        without part tracks: undone parts are not laid again by opening); `refused` (no such import in the song, not
-        complete, a part file missing, or its parts already laid). Called again for an import already `separated` whose
-        parts are not in the song, it lays them again ("Add its parts" after Undo). */
-    enum class Laid { refused, now, afterTake, whenOpened };
-    Laid laySeparation (const File& manifest);
-    /** "Mix them like other tracks" / "Leave each player's part out again": every track of the import loses its part (kept
-        as partWas) or gets it back. One undo step each. False, nothing changed: busy, no such import, nothing to change. */
-    bool mixPartsLikeOtherTracks (int importId);
-    bool leavePartsOutAgain (int importId);
-    /** A track's part by hand ("" for none): one undo step. False, nothing changed: busy, or Project::setPart refuses. */
-    bool setTrackPart (int trackId, const String& part);
-    /** Why a clip cannot be moved, trimmed or split alone now (Project::whyFixed), for the help line; empty when it can. */
-    String whyClipFixed (int clipId) const;
 
-    // ---- import and separate (docs/stem-split-plan.md steps J1, J2, H3; Design/05-studio.md Revision U). The helper does the
-    //      work (Separation.h, MediaJobs); these are the screens' doors to it. Message thread.
+    // ---- import (Design/05-studio.md Revision U). The helper does the work (MediaJobs.h); these are the screens' doors
+    //      to it. Message thread.
     /** What the helper reads in the file's header (its length, rate, channels, or why it can't be read), on the message
         thread. Live Room never opens a stranger's file itself. */
     void readFileFacts (const File&, std::function<void (FileFacts)> then);
-    enum class SeparateSetup { ready, notSetUp, damaged };
-    SeparateSetup separateSetup() const;          // notSetUp: no helper or no model files in <data>/Models
     bool canImport() const;                       // the helper is there
-    String separateTime (double seconds) const;   // "About 6 minutes" from this Mac's measured speed, "A few minutes" before
-    int64 separateBytes (double seconds, int channels, bool alsoImport, int parts = 13) const;   // the disk a separation into that many parts needs, the recorder's headroom included
-    int64 freeBytes() const;                      // on the songs' disk
     /** Import audio... (U2): the file is read by the helper into the open song or a new song named `name` (opened now; the
-        Original is laid as one undo step, "Import <name>", once it is read), and with `separate` separated after it.
+        Original is laid as one undo step, "Import <name>", once it is read).
         intoEmpty: the open song has nothing in it and its own automatic name: the file goes there and the song takes its name.
         False, with message() saying why: no helper, a take or an export runs, no song could be made. */
-    bool importAudio (const File& file, bool intoNewSong, const String& name, bool separate, PartsWanted parts = {});
+    bool importAudio (const File& file, bool intoNewSong, const String& name);
     /** Import MIDI file... (owner, 2026-12-22: a song's drum part from a chart, heard through the drummer's own kit): every
         note and controller of a standard MIDI file, its own tempo changes followed to the sample, as one MIDI clip from
         the start of the song on this player's MIDI track (made if they have none), which is unmuted so it is heard
         through their instrument. One undo step, "Import MIDI file". `said`: what happened, or why nothing did
         (not a player who plays MIDI, an unreadable file, no notes, recording). */
     bool importMidi (const File& file, int memberId, String& said);
-    /** Import Clone Hero song... (owner, 2026-12-22: "import from a folder for the clone hero song and it will
-        automatically take care of everything"): the folder's song.ogg into a new song named from song.ini, separated
-        when this Mac can; the chart's drums (DrumChart.h) on this drummer's MIDI track, timed by the chart's own tempo
-        map, so they line up with the folder's own audio; and once the parts arrive, the song's own drums laid muted.
-        `said`: what happened, or why nothing did. */
-    bool importCloneHero (const File& folder, int drummerId, String& said);
     /** The players whose instrument plays MIDI (a drum kit, keys, any instrument plugin): who an imported MIDI file can
         go to, {member id, words for them}. */
     std::vector<std::pair<int, String>> midiPlayers() const;
-    /** Separate instruments... (U3) on an imported track's clip (any audio clip of an IMPORT's Original). False with message(). */
-    bool separateImport (int importId, PartsWanted parts = {});
     /** The import a clip plays the Original of (0: none). */
     int importOfClip (int clipId) const;
-    /** What the separation of an import of the open song is doing (state none: nothing); separatingNow: the job running or
-        first in line from any song, else a stopped one of the open song (the footer's message area). */
-    Separating separating (int importId) const;
-    Separating separatingNow() const;
-    bool cancelSeparating (int importId = 0);     // 0: the one running
-    bool carryOnSeparating (int importId);
-    bool startSeparatingAgain (int importId);
-    bool removeSeparating (int importId);
-    /** For the screens: OFF FOR words of a part ("MASON", "YASH, MIKE", "3 PLAYERS", empty) from the players' mixes as they
-        are now, and the names behind them. */
-    StringArray playersWithoutPart (const String& part) const;
+    /** What the import running or first in line, from any song, is doing (state none: nothing): the footer's message area. */
+    Importing importingNow() const;
+    bool cancelImport();                          // the one running or first in line
 
     /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
         test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
@@ -385,8 +338,7 @@ public:
     /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
         and optionally a file per track. `progress` is called on the message thread with 0..1; returning false
         from it cancels. Returns false if it could not start (already exporting, or recording).
-        includeBacking false: every track that came from an imported song (`backing`, the Original and its parts, whether
-        mixed like other tracks or not) is left out of the export's own snapshot, so it is not in the mix and has no file
+        includeBacking false: every track that came from an imported song (`backing`, its Original) is left out of the export's own snapshot, so it is not in the mix and has no file
         of its own. The song has it again when the export ends. A song with no such track is exported as before.
     */
     bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,

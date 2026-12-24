@@ -1035,7 +1035,7 @@ private:
         const auto f = file;
         auto closeIt = close;
         closeIt();   // (this card is gone after this line)
-        daw.importAudio (f, intoNew, typed.isNotEmpty() ? typed : f.getFileNameWithoutExtension(), false);
+        daw.importAudio (f, intoNew, typed.isNotEmpty() ? typed : f.getFileNameWithoutExtension());
     }
 
     void describeForTest()

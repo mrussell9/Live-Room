@@ -795,15 +795,6 @@ public:
         what it is now (nullptr: automatic again). Set by the Studio. */
     std::function<void (const String& listenerUid, int part, const PartSend*)> onPartSendChanged;
 
-    /** The separation job, as the phones' Song screen says it (docs/protocol.md 5, `band.job`; step C1). Read on the
-        message thread by Remote each time it prepares the state. `state`: "running", "paused" (someone played or the
-        song played), "held" (a take is counting in or recording), "queued" (starts when the take ends), "waiting"
-        (behind another job: `message` names it), "memory" (short of memory), "stopped" (after a quit or crash, not
-        carried on), "failed" (`message`: the Mac's sentence). `name`: the imported song's. `message`: a cause in the
-        Mac's words where it has one ("Paused: Lee's mic is picking up sound."), else empty. Set by the Studio's job
-        runner (step J1); unset, or `active` false: no job. */
-    struct MediaJobState { bool active = false; int percent = 0; String state, name, message; };
-    std::function<MediaJobState()> mediaJobState;
     AudioProcessorGraph& audioGraph()    { return graph; }
     MasterProcessor& masterStage()       { return *static_cast<MasterProcessor*> (master->getProcessor()); }
     /** The node that plays the Studio's tracks, and the interface's inputs as its channels (docs/track-inputs-plan.md
