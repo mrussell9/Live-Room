@@ -348,9 +348,6 @@ void GainProcessor::prepareToPlay (double sampleRate, int)
 
     if (chainGate.getCurrentValue() == 0.0f)   // (prepared while held: it starts at nothing, and says so)
         silentSerial.store (holdSerial.load (std::memory_order_acquire), std::memory_order_release);
-
-    if (sampleRate > 0.0)
-        played.prepare (sampleRate);
 }
 
 void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -397,11 +394,6 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 
         if (in > inputPeak.load (std::memory_order_relaxed))
             inputPeak.store (in, std::memory_order_relaxed);
-
-        // ...and how loud it is, for Engine::bandHeard (heard::PlayMeter: one more pass over each side, two atomics
-        // when a 20 ms window ends).
-        if (buffer.getNumChannels() >= 2)        played.add (buffer.getReadPointer (0), buffer.getReadPointer (1), n);
-        else if (buffer.getNumChannels() == 1)   played.add (buffer.getReadPointer (0), n);
     }
 
     // A recorded track playing through this member's plugin has a volume and pan of its own.
@@ -2753,22 +2745,10 @@ void Engine::setInputPair (Member& m, int left, int right)
 */
 void Engine::forgetInputMeter (Member& m)
 {
-    auto* feed = static_cast<studio::MemberFeed*> (m.feedNode->getProcessor());
-    auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
-    feed->readInputPeak();
-    stage->readInputPeak();
+    static_cast<studio::MemberFeed*> (m.feedNode->getProcessor())->readInputPeak();
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->readInputPeak();
     m.inputLevel = 0.0f;
     m.inputClipped = false;
-
-    // Whether it is being played (bandHeard) is about the socket too: another socket has another noise floor, and what
-    // the old one measured last is thrown away. (When it last played is forgotten with it: at most one hold too short.)
-    for (auto* meter : { &feed->played, &stage->played })
-    {
-        meter->takeLoudest();
-        meter->takeLatest();
-    }
-
-    m.playing.reset();
 }
 
 void Engine::setModuleSound (Member& m, bool on)
@@ -3953,144 +3933,6 @@ void Engine::updateMeters()
         updateMixer();
         sendChangeMessage();
     }
-
-    listenForBand (Time::getMillisecondCounterHiRes());   // (bandHeard: so that each input's noise floor is known before anybody asks)
-}
-
-//==============================================================================
-/*  IS THE BAND PLAYING? (Engine.h, bandHeard; the rule for one input is heard::PlayJudge in Heard.h.)
-    Message thread. The audio thread's part is two meters' worth of atomics for each input and one count of note-ons
-    (docs/realtime-rules.md 3.15); everything here is reading them and arithmetic.
-*/
-bool Engine::playedOverMidi (const Member& m)
-{
-    return m.type == InstrumentType::drums || m.type == InstrumentType::keys || m.isInstrumentPlugin();
-}
-
-double Engine::lastPlayedAt (const Member& m)
-{
-    return jmax (m.playing.lastPlayedAt(), playedOverMidi (m) ? m.notesPlayedAt : -1.0);
-}
-
-String Engine::heardAs (const Member& m) const
-{
-    if (m.label.isNotEmpty())
-        return m.label;
-
-    switch (m.type)
-    {
-        case InstrumentType::guitar:  return m.isAcoustic() ? "acoustic guitar" : "guitar";
-        case InstrumentType::bass:    return "bass";
-        case InstrumentType::drums:   return "kit";
-        case InstrumentType::keys:    return "keyboard";
-        case InstrumentType::vocals:  return m.source ? "audio source" : "mic";
-    }
-
-    return {};
-}
-
-void Engine::listenForBand (double nowMs)
-{
-    JUCE_ASSERT_MESSAGE_THREAD
-
-    const auto hold = bandHeardHoldSeconds * 1000.0;
-    const auto inUse = [] (const Member& m) { return ! m.standby && ! m.muted; };
-    const auto holds = [&] (const Member& m, double within)
-    {
-        const auto at = lastPlayedAt (m);
-        return inUse (m) && at >= 0.0 && nowMs - at < within;
-    };
-
-    for (auto* m : members)
-    {
-        // Its input: the feed's meter, or the volume stage's for an input pair that goes past the feed. Both are
-        // taken, so that neither keeps an old reading for the day the wiring changes.
-        auto* feed = static_cast<studio::MemberFeed*> (m->feedNode->getProcessor());
-        auto* stage = static_cast<GainProcessor*> (m->gainNode->getProcessor());
-        const auto feedLoudest = feed->played.takeLoudest(), feedLatest = feed->played.takeLatest();
-        const auto stageLoudest = stage->played.takeLoudest(), stageLatest = stage->played.takeLatest();
-        const auto past = stage->isMeteringInput();
-        m->playing.listensToMicrophone (m->type == InstrumentType::vocals && ! m->source);   // (a room is heard through a microphone only: its quiet line is higher)
-        m->playing.take (past ? stageLoudest : feedLoudest, past ? stageLatest : feedLatest, nowMs);
-
-        // Its notes: every feed is given the notes of every device unless its member chose one device, so they count
-        // only for an instrument that is played by them.
-        if (const auto notes = feed->notesPlayed(); notes != m->notesSeen)
-        {
-            m->notesSeen = notes;
-
-            if (playedOverMidi (*m))
-                m->notesPlayedAt = nowMs;
-        }
-    }
-
-    // Who holds it: the one named before while they have played within two seconds (two who play together would
-    // otherwise take turns thirty times a second), or else whoever played last.
-    const Member* holder = nullptr;
-
-    if (auto* before = find (bandHeardHolder); before != nullptr && holds (*before, 2000.0))
-        holder = before;
-
-    if (holder == nullptr)
-        for (auto* m : members)
-            if (holds (*m, hold) && (holder == nullptr || lastPlayedAt (*m) > lastPlayedAt (*holder)))
-                holder = m;
-
-    bandHeardHolder = holder != nullptr ? holder->id : 0;
-
-    if (holder == nullptr)            bandHeardSince = -1.0;
-    else if (bandHeardSince < 0.0)    bandHeardSince = nowMs;
-}
-
-Engine::BandHeard Engine::bandHeard()
-{
-    const auto now = Time::getMillisecondCounterHiRes();
-    listenForBand (now);
-
-    BandHeard answer;
-
-    if (const auto* holder = find (bandHeardHolder))
-    {
-        const auto* player = holder->ownerId != 0 ? find (holder->ownerId) : holder;
-        answer.heard = true;
-        answer.who = player != nullptr ? player->name : holder->name;
-        answer.what = heardAs (*holder);
-        answer.heldFor = jmax (0.0, (now - bandHeardSince) * 0.001);
-    }
-
-    return answer;
-}
-
-var Engine::describeBandHeard()
-{
-    const auto answer = bandHeard();
-    const auto now = Time::getMillisecondCounterHiRes();
-    DynamicObject::Ptr root = new DynamicObject();
-    root->setProperty ("heard", answer.heard);
-    root->setProperty ("who", answer.who);
-    root->setProperty ("what", answer.what);
-    root->setProperty ("heldFor", answer.heldFor);
-    root->setProperty ("holder", bandHeardHolder);
-    root->setProperty ("holdSeconds", bandHeardHoldSeconds);
-    Array<var> inputs;
-
-    for (auto* m : members)
-    {
-        const auto ago = [now] (double at) { return at < 0.0 ? var (-1.0) : var ((now - at) * 0.001); };
-        DynamicObject::Ptr one = new DynamicObject();
-        one->setProperty ("id", m->id);
-        one->setProperty ("what", heardAs (*m));
-        one->setProperty ("inUse", ! m->standby && ! m->muted);
-        one->setProperty ("level", m->playing.levelDb());                       // the last reading, dB
-        one->setProperty ("floor", m->playing.knowsFloor() ? var (m->playing.floorDb()) : var());   // its noise floor, dB (nothing: not known yet)
-        one->setProperty ("playedAgo", ago (m->playing.lastPlayedAt()));        // seconds since its input last counted as played (-1: never)
-        one->setProperty ("notes", (int) m->notesSeen);
-        one->setProperty ("notesAgo", ago (playedOverMidi (*m) ? m->notesPlayedAt : -1.0));
-        inputs.add (one.get());
-    }
-
-    root->setProperty ("inputs", inputs);
-    return root.get();
 }
 
 //==============================================================================

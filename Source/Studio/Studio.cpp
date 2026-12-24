@@ -4976,8 +4976,7 @@ struct Studio::Impl final : private ValueTree::Listener,
         }
         else if (what == "signal")
         {
-            // a made-up signal in place of a member's input: {member, mode: off|silence|impulses|sine|noise|plucks|talk, period, delay, level, frequency}
-            // (noise, plucks, talk: a hiss, something played, somebody talking, for Engine::bandHeard: studio::TestSounds)
+            // a made-up signal in place of a member's input: {member, mode: off|silence|impulses|sine, period, delay, level, frequency}
             if (auto* feed = feedOf (c["member"]))
             {
                 const auto mode = c["mode"].toString();
@@ -4985,7 +4984,8 @@ struct Studio::Impl final : private ValueTree::Listener,
                 feed->test.delay.store (number ("delay"));
                 feed->test.level.store (c.hasProperty ("level") ? (float) (double) c["level"] : 0.5f);
                 feed->test.frequency.store (c.hasProperty ("frequency") ? (float) (double) c["frequency"] : 440.0f);
-                feed->test.mode.store (TestSignal::modeNamed (mode));
+                feed->test.mode.store (mode == "silence" ? TestSignal::silence : mode == "impulses" ? TestSignal::impulses
+                                     : mode == "sine" ? TestSignal::sine : TestSignal::off);
             }
         }
         else if (what == "notes")

@@ -1816,9 +1816,6 @@ String Remote::describeBand() const
         set (root, "saveMs", engine.lastSaveMs);   // (a test copy only: how long the band's last save took)
 
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-        set (root, "bandHeard", engine.describeBandHeard());   // (a test copy only, for Tests/band_heard.py: Engine::bandHeard and each input's judge)
-
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // (a test copy only, for Tests/instrument_effects.py: what the last of the effects' test aids answered, how
         //  long the engine's call held the message thread, and what an effect slot offers)
