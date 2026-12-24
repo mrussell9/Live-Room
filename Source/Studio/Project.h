@@ -66,38 +66,19 @@
                    an instrument in use that this band take left out, and why (written by recordBand)
         IMPORT   id, name ("Everlong"), file (the Original in media/, at the song's rate), sourceName (the file's own
                  name, never its path), sourceRate, sourceChannels, lufs, peak (absent when not measured), when (ISO),
-                 gainDb (the starting level the Original and every part of it were given), separated (written when its
-                 parts were laid, the manifest's file name; NOT undone with them, so a song opened again does not lay
-                 them a second time). A song brought in from outside (docs/stem-split-plan.md appendix A 2).
+                 gainDb (the starting level the Original was given). A song brought in from outside (Import audio...).
+      TRACK backing   the id of the IMPORT this track plays: its Original. Optional: a song without it is read and
+                      written as before. Otherwise an ordinary audio track.
 
-    BACKING (docs/stem-split-plan.md appendix A 2; all optional: a song without them is read and written as before)
-      TRACK backing   the id of the IMPORT this track came from: its Original (no `stem`) or one of its parts (`stem`)
-            part      "drums" | "bass" | "guitar" | "keys" | "vocals" | "other": who leaves it out of their headphones
-                      (the engine's part channels, step E1). Only on an audio track of no one with no input of its own,
-                      not a bus or a folder (takesPart); dropped when a song is opened elsewhere and when the track is
-                      given a player. Absent: none (the track plays through its bus and the Song master as any other)
-            partWas   the part it had before "Mix them like other tracks" cleared it, for "Leave each player's part out
-                      again" to give back
-            stem      the leaf's own name ("kick", "leadVocals"), for the chart and for display
-      CLIP adds       on a part's track: a stretch moved here from another part (moveStretch). It plays together with
-                      whatever lies beneath it on the track, and nothing laid over it later cuts it away (elsewhere the newer
-                      of two overlapping clips is the one heard). Clips of different files on one part's track never cut
-                      each other either, for the songs moved before `adds` was written.
-        GAP           from, to (samples in the clip's FILE, so trimming and splitting keep it in place): a stretch moved out
-                      of this clip to another part. Not heard; at each end the clip crosses over with the moved stretch
-                      linearly in `fadeIn` samples (one fades out as the other fades in, so the parts still add up).
-                      The clip itself stays whole: the part keeps the song's length (owner, 2026-12-22).
-      THE PARTS MOVE TOGETHER  While any track of an IMPORT has a part, the clips of all its tracks (the Original's too) are
-                      an edit group: moving, trimming and splitting one alone would stop them adding up, so until the
-                      views move them together the model refuses it (whyFixed).
-
-      PARTSENDS       What players changed of this song's parts in their own mixes (step E1, the engine's part channels):
-        PARTSEND      member (the listener's uid), part, gainDb, mute. One for each part a player set by hand; none: that
-                      part is automatic in their mix (off while they play an instrument of its kind; Engine::partMutedByRule).
-                      Written by Studio::Impl::keepPartSend straight onto the tree: not an edit, nothing to undo, and no
-                      new snapshot (the audio thread never sees it: the engine turns it into a send's gains). The one
-                      PARTSENDS node is added at the end of the song's children the first time it is needed and never
-                      removed or moved, so no undo step's place among them shifts. A song with none has no node.
+    RETIRED 2026-12-23  Song splitting and the Clone Hero import were taken out (owner: "Get rid of clone hero imports
+                 and song splitting in this app. it is out of scope"). A song saved with them is opened as ordinary
+                 tracks (retireSplitting in Project.cpp): a clip with GAP children (a stretch moved to another part)
+                 becomes the pieces it played, crossing over as before; clips with `adds` (the moved stretches), and on
+                 a part's track (`stem`) clips of another file, go to a track of their own beside it, "<name> (moved
+                 in)", so that nothing that played together cuts the other; then TRACK part, partWas and stem (with the
+                 backing of a part's track), CLIP adds, PROJECT drumChart, the PARTSENDS node and IMPORT separated are
+                 dropped. What was read is kept once as project.before-parts.xml beside project.xml. The sound of the
+                 Main mix is what it was, sample for sample.
 
     THE SONG MASTER  Every song has one (a bus with `master`, named "Song master"): made with the song, given to a song
                  opened without one (not an undo step), never removed and never put in a folder.
@@ -127,8 +108,7 @@ namespace ids
     STUDIO_ID (showCopy) STUDIO_ID (LEFTOUT) STUDIO_ID (why)
     STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
     STUDIO_ID (IMPORT) STUDIO_ID (sourceName) STUDIO_ID (sourceRate) STUDIO_ID (sourceChannels) STUDIO_ID (lufs)
-    STUDIO_ID (peak) STUDIO_ID (separated) STUDIO_ID (backing) STUDIO_ID (part) STUDIO_ID (partWas) STUDIO_ID (stem)
-    STUDIO_ID (PARTSENDS) STUDIO_ID (PARTSEND) STUDIO_ID (GAP) STUDIO_ID (from) STUDIO_ID (adds) STUDIO_ID (drumChart)
+    STUDIO_ID (peak) STUDIO_ID (backing)
     #undef STUDIO_ID
 }
 
@@ -181,7 +161,7 @@ public:
 
     /** Sets one property of a track, clip, note, point or marker, undoably and checked: a track's name, gainDb,
         pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only), input, inputRight or
-        monitor (see setInput), part (see setPart), stem, backing (an IMPORT's id, 0 for none); a clip's name, gainDb
+        monitor (see setInput), backing (an IMPORT's id, 0 for none); a clip's name, gainDb
         or mute; a marker's name or t. Anything
         that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
         any property the node doesn't have. Returns false if refused.
@@ -350,9 +330,8 @@ public:
     ValueTree addMarker (int64 t, const String& name);
     void removeMarker (const ValueTree& marker);
 
-    // ---- backing: a song brought in from outside and the parts separated from it (see BACKING above). Each change is
-    //      undoable (the caller's beginEdit). Studio.h has the calls the screens use; these are the model's own rules.
-    static const StringArray& partNames();                                   // drums, bass, guitar, keys, vocals, other
+    // ---- an imported song (see IMPORT above). Each change is undoable (the caller's beginEdit). Studio.h has the
+    //      calls the screens use; these are the model's own rules.
     struct ImportInfo
     {
         String name, file, sourceName;                                       // file: a plain name in media/
@@ -364,32 +343,8 @@ public:
     Array<ValueTree> imports() const;
     ValueTree importWithId (int id) const;
     ValueTree importOf (const ValueTree& track) const;                       // the IMPORT its `backing` names, or invalid
-    ValueTree originalOf (const ValueTree& import) const;                    // its track with `backing` and no `stem`, or invalid
-    Array<ValueTree> partTracksOf (const ValueTree& import) const;           // its tracks with a `stem`, in order
+    ValueTree originalOf (const ValueTree& import) const;                    // its track (the first with its `backing`), or invalid
     bool hasBacking (const ValueTree& track) const;                          // it came from an IMPORT (its `backing`)
-    bool takesPart (const ValueTree& track) const;                           // an audio track of no one with no input, not a bus
-    /** Gives a track its part, or takes it away ("" or "none"). False, nothing changed: not such a track, or not one of
-        partNames(). Also through set (track, "part", ...). */
-    bool setPart (const ValueTree& track, const String& part);
-    String partOf (const ValueTree& track) const;                            // "" for none
-    /** "Mix them like other tracks": every track of the import loses its part (kept as partWas), so they play through
-        their buses and the Song master and every player hears them in the Song channel. False if none had a part. */
-    bool mixLikeOtherTracks (const ValueTree& import);
-    /** "Leave each player's part out again": gives back the parts mixLikeOtherTracks took. False if none was taken. */
-    bool leavePartsOutAgain (const ValueTree& import);
-    bool partsInForce (const ValueTree& import) const;                       // some track of it has a part: its clips move together
-    /** Why this clip may not be moved, trimmed or split on its own now, in words for the help line, or empty when it may:
-        "The parts move together: not yet." (THE PARTS MOVE TOGETHER). moveClip, trimClip and splitClip refuse it. */
-    String whyFixed (const ValueTree& clip) const;
-    /** "Move the looped stretch to": what the separation put in the wrong part (owner, 2026-12-22: R U Mine's opening
-        guitar in Backing vocals) is moved by hand to another part of the same song. Every clip heard on `fromTrack`
-        (not muted) over [from, to) is given a GAP there and stays whole; the stretch goes to `toTrack` as a clip of its
-        own (`adds`), at the same place, from the same file, with the same gain, playing together with what is there.
-        At each end the two cross over linearly in `crossfade` samples, so the parts still add up to the Original
-        sample for sample and neither part clicks when heard alone. Both tracks must be parts (`stem`) of the same
-        IMPORT and audio. False, nothing changed: not such tracks, nothing heard there, or from >= to. The caller's
-        beginEdit makes it one undo step. */
-    bool moveStretch (const ValueTree& fromTrack, const ValueTree& toTrack, int64 from, int64 to, int64 crossfade);
 
 private:
     int takeId();
