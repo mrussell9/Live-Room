@@ -241,6 +241,15 @@ void FirstRunGuide::update (bool force)
         s = shown();
     }
 
+    // which input lights: asked only for the plug-in part shown, with the strip on screen and unfolded (asking meters every
+    // input for two seconds: realtime-rules 3.12; the architect's narrowing (a) of 3.17)
+    if (s != nullptr && s->wantsLitInput && index >= 0 && index < (int) all.size())
+    {
+        auto& shownStep = all[(size_t) index];
+        shownStep.readingInput = isShowing() && ! folded ? firstrun::litInput (engine) : -1;
+        shownStep.reading = shownStep.readingInput >= 0 ? Reading::inputMeter : Reading::none;
+    }
+
     const auto newKey = stepKey (s);
 
     if (newKey != shownKey)
@@ -386,12 +395,7 @@ int FirstRunGuide::readingWidth (const Step& s) const
         {
             // (the three pills as paint draws them: their words measured, so TO MIKE'S HEADPHONES is never cut)
             const auto lf = railFont().withExtraKerningFactor (0.06f);
-            String who = "the player";
-
-            if (auto* p = engine.find (s.playerId))
-                who = p->name;
-
-            const String names[3] { "Coming in", s.middleLight, "To " + possessiveOf (who) + " headphones" };
+            const String names[3] { s.tooLoud ? String ("Too loud") : String ("Coming in"), s.middleLight, s.lastLight };
             auto w = 2 * 16;
 
             for (auto& n : names)
@@ -642,8 +646,11 @@ void FirstRunGuide::paint (Graphics& g)
         }
         else if (s == nullptr)
         {
-            title = finishedTitle (all);
-            line = String::fromUTF8 ("Press Record take whenever you want to record. Help \xe2\x80\xba Set up the band... brings this guide back.");
+            title = finishedTitle (engine, all);
+            line = finishedLine (engine, facts);
+
+            if (line.isEmpty())
+                line = String::fromUTF8 ("Press Record take whenever you want to record. Help \xe2\x80\xba Set up the band... brings this guide back.");
         }
         else
         {
@@ -844,8 +851,9 @@ void FirstRunGuide::paintReading (Graphics& g, const Step& s, Rectangle<int> r)
             if (p == nullptr || m == nullptr)
                 break;
 
-            const float levels[3] { m->inputLevel > 0.0f ? m->inputLevel : (m->isInstrumentPlugin() ? m->sendLevel : 0.0f), m->sendLevel, p->mixMeter };
-            const String names[3] { "Coming in", s.middleLight, "To " + possessiveOf (p->name) + " headphones" };
+            // (the third: the player's own mix, or the Main mix when there is none: one pair of outputs, Engine::updateRouting)
+            const float levels[3] { m->inputLevel > 0.0f ? m->inputLevel : (m->isInstrumentPlugin() ? m->sendLevel : 0.0f), m->sendLevel, s.lastIsMain ? engine.masterLevel : p->mixMeter };
+            const String names[3] { s.tooLoud ? String ("Too loud") : String ("Coming in"), s.middleLight, s.lastLight };
             auto a = r;
             const auto lf = railFont().withExtraKerningFactor (0.06f);
 
@@ -864,14 +872,16 @@ void FirstRunGuide::paintReading (Graphics& g, const Step& s, Rectangle<int> r)
                 g.setColour (pt::meterWell);
                 g.fillRoundedRectangle (bar, 2.5f);
 
-                if (on)
+                const auto red = i == 0 && s.tooLoud;   // (the clip mark is on: TOO LOUD, red, whatever the level now)
+
+                if (on || red)
                 {
-                    g.setColour (pt::ok);
-                    g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jmax (0.25f, pt::meterAt (levels[i]))), 2.5f);
+                    g.setColour (red ? pt::rec : pt::ok);
+                    g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (red ? 1.0f : jmax (0.25f, pt::meterAt (levels[i])))), 2.5f);
                 }
 
                 pill.removeFromLeft (7);
-                pt::drawLabel (g, names[i], pill, on ? pt::ok : pt::text3, Justification::centredLeft, lf);
+                pt::drawLabel (g, names[i], pill, red ? pt::rec : on ? pt::ok : pt::text3, Justification::centredLeft, lf);
 
                 if (i < 2)
                 {
@@ -1118,6 +1128,24 @@ var FirstRunGuide::describe() const
         r->setProperty ("yourTurnLine", s.yourTurn);
         r->setProperty ("ring", ringWord (s.ring));
         r->setProperty ("recording", s.recording);
+
+        if (s.reading == Reading::lights)   // (Hear yourself: the three lights' words, and which pass sound now)
+        {
+            r->setProperty ("lights", Array<var> { s.tooLoud ? "Too loud" : "Coming in", s.middleLight, s.lastLight });
+            r->setProperty ("tooLoud", s.tooLoud);
+            Array<var> on;
+
+            if (auto* p = engine.find (s.playerId))
+                if (auto* m = engine.find (s.memberId))
+                {
+                    on.add ((m->inputLevel > 0.0f ? m->inputLevel : (m->isInstrumentPlugin() ? m->sendLevel : 0.0f)) > soundFloor);
+                    on.add (m->sendLevel > soundFloor);
+                    on.add ((s.lastIsMain ? engine.masterLevel : p->mixMeter) > soundFloor);
+                }
+
+            r->setProperty ("lightsOn", on);
+        }
+
         Array<var> buttons;
 
         for (auto& b : s.buttons)
@@ -1129,7 +1157,7 @@ var FirstRunGuide::describe() const
 
     o->setProperty ("steps", rail);
     o->setProperty ("finished", index >= (int) all.size());
-    o->setProperty ("finishedTitle", finishedTitle (all));
+    o->setProperty ("finishedTitle", finishedTitle (engine, all));
     int member = 0, input = 0;
     o->setProperty ("ring", ringWord (ring (member, input)));
     Array<var> shownButtons;

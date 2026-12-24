@@ -3814,8 +3814,8 @@ struct AudioSettingsPage final : public Component, private Timer
         {
             AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon)
                                                        .withTitle ("Leave the audio interface?")
-                                                       .withMessage ("Sound will go through " + thisComputer() + "'s own speakers and microphone. A microphone that hears the speakers howls: turn the volume down first, or plug headphones into " + thisComputer() + ".")
-                                                       .withButton ("Use the speakers", 1).withButton ("Cancel", 0).withAssociatedComponent (this),
+                                                       .withMessage ("Everyone's headphones will go quiet: only " + thisComputer() + "'s speakers will play. A microphone that hears the speakers howls: turn the volume down first, or plug headphones into " + thisComputer() + ".")
+                                                       .withButton ("Switch to the speakers", 1).withButton ("Cancel", 0).withAssociatedComponent (this),
                                     [safe = SafePointer<AudioSettingsPage> (this), name = device.name] (int result)
                                     {
                                         if (result == 1 && safe != nullptr)
@@ -3879,6 +3879,7 @@ struct AudioSettingsPage final : public Component, private Timer
 
         if (full != nullptr)
         {
+            y += 24;   // (a plain line above JUCE's own panel: most bands never change these)
             full->setBounds (0, y, width, fullHeight);
             y += fullHeight;
         }
@@ -3913,7 +3914,10 @@ struct AudioSettingsPage final : public Component, private Timer
         if (full != nullptr)
         {
             g.setColour (ui::lineSoft);
-            g.fillRect (0, full->getY() - 8, width, 1);
+            g.fillRect (0, full->getY() - 32, width, 1);
+            g.setColour (ui::text2);
+            g.setFont (ui::font (12.0f));
+            g.drawText ("Leave these as they are unless someone who knows asks you to change them.", edge, full->getY() - 26, width - 2 * edge, 18, Justification::centredLeft, true);
         }
     }
 
@@ -4067,7 +4071,7 @@ void MainComponent::guideAction (int actionNumber, int cause)
         case firstrun::Kind::interface:   showAudioSettings (false); break;
         case firstrun::Kind::band:        stage->showAddSheet(); break;
         case firstrun::Kind::player:
-            if (s->part == firstrun::Part::plugIn)
+            if (s->part == firstrun::Part::plugIn || s->ring == firstrun::Ring::inputBlock)   // (Hear yourself while too loud: the INPUT window)
             {
                 tabs.chooseInstrument (s->memberId);
                 tabs.showPage (s->ring == firstrun::Ring::soundBlock ? StageTabs::Page::plugins : StageTabs::Page::input);
@@ -4137,6 +4141,20 @@ void MainComponent::updateGuideRing()
 
     if (! ringShown.isEmpty() && Time::getMillisecondCounterHiRes() - ringStart < 1700.0)
         repaint (ringShown.expanded (16));
+
+    // recording stopped: "Not while recording: press Stop first." is over (as the Studio's status line, StudioView)
+    const auto recordingNow = engine.studio().isRecording() || engine.studio().isCountingIn();
+
+    if (recordingNow != recordingSeen)
+    {
+        recordingSeen = recordingNow;
+
+        if (! recordingNow && stageIdle.startsWith ("Not while recording"))
+        {
+            stageIdle.clear();
+            updateHelpLine();
+        }
+    }
 
     // the compact strip's second sentence goes to the help line (spec 4.3b)
     const auto extra = guide->helpLineExtra();

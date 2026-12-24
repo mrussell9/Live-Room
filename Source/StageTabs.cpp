@@ -1640,6 +1640,8 @@ public:
     struct InSocket { int channel = 0; Rectangle<int> socket, plate; String who; Colour colour; bool free = true, mine = false, dim = false;
                       float level = 0.0f; double litAt = 0.0; bool lit = false; };   // (U1: the socket's own level light)
     std::vector<InSocket> inSockets;
+    bool onInterface = true;          // (the device in use is an audio interface: the front-panel drawing is shown)
+    double interfaceAskedAt = 0.0;
     int socketsLeftOut = 0;   // (more inputs than fit: those are in the chooser)
 
     /** Who is on an input: the instruments' names (a standby one dim), the first one's colour. */
@@ -1734,6 +1736,21 @@ public:
 
         const auto input = trueInput();
 
+        // the Mac's own microphone has no INST or GAIN to draw: the front-panel drawing only on an audio interface
+        // (asked once a second: the device list asks the system)
+        if (const auto t = Time::getMillisecondCounterHiRes(); t - interfaceAskedAt > 1000.0)
+        {
+            interfaceAskedAt = t;
+            const auto nowInterface = stage.engine.currentDeviceIsInterface() || ! stage.engine.deviceIsRunning();
+
+            if (nowInterface != onInterface)
+            {
+                onInterface = nowInterface;
+                resized();
+                repaint();
+            }
+        }
+
         // U1 (Design/11-first-run.md 4.3a): a level light on every socket, so "play: the socket that lights up is yours"
         // works before one is chosen. Asking Studio::inputLevel meters every input; they go off two seconds after the last
         // asking (docs/realtime-rules.md 3.12), so only while this window is on screen.
@@ -1796,7 +1813,7 @@ public:
         const auto meterH = 110;
         const auto fieldH = 40;
         // (the front-panel drawing goes when it would not fit: a short window with the setup strip open, 1240 x 660)
-        const auto cardH = isMidi ? 0 : r.getHeight() < fieldH + stripH + meterH + (tight ? 140 : 160) + 3 * 14 ? 0 : tight ? 140 : 160;
+        const auto cardH = isMidi || ! onInterface ? 0 : r.getHeight() < fieldH + stripH + meterH + (tight ? 140 : 160) + 3 * 14 ? 0 : tight ? 140 : 160;
         const auto parts = isMidi || cardH == 0 ? 3 : 4;
         const auto spare = r.getHeight() - fieldH - stripH - meterH - cardH;
         const auto gap = jlimit (14, 80, spare / parts);
@@ -6934,6 +6951,7 @@ String StageTabs::test (const StringArray& w)
             input->setProperty ("clipLight", inputPage->clipped);
             input->setProperty ("aimHere", inputPage->hasInput());
             input->setProperty ("card", ! inputPage->card.isEmpty());
+            input->setProperty ("onInterface", inputPage->onInterface);   // (the drawing only on an audio interface: none for the Mac's own microphone)
             Array<var> sockets;
 
             for (const auto& sk : inputPage->inSockets)

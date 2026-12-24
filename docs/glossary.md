@@ -276,5 +276,5 @@ Corrected 2026-12-21 (found in D2): the row that read **The song plays only in h
 | **Show me** | Opens the screen the step needs and puts a white ring on the thing to press; the line then begins **Your turn:** | Highlight, Help |
 | **Skip setup** / **Keep going** · **Skip** | Closes the guide for good on this computer, after asking in the strip itself: **Skip setup?** | Dismiss, Don't show again |
 | **Not yet** | On Hear yourself: the causes to check, most likely first | Troubleshoot |
-| **Coming in** › **As it comes in** / **Through the amp** / **Through the effects** / **Through** *plugin* › **To** *Name*'s **headphones** | Hear yourself's three lights, green while sound has passed | Input, Insert, Send, Bus |
+| **Coming in** (red **Too loud** while the clip mark is on) › **Plain sound** / **Through the amp** / **Through the effects** / **Through** *plugin* › **To** *Name*'s **headphones** (**To the speakers** on a device with one pair of outputs) | Hear yourself's three lights, green while sound has passed | Input, Insert, Send, Bus, As it comes in |
 | **Main mix** (on a player's OUTPUT block) | On an audio device with one pair of outputs, every player hears the Main mix: the block reads **Main mix**, not an orange **Off** | No headphones chosen (there) |

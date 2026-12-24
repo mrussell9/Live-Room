@@ -619,6 +619,7 @@ private:
     void updateGuideRing();
     Rectangle<int> ringShown;                       // as last drawn
     double ringStart = 0.0;
+    bool recordingSeen = false;   // (to clear "Not while recording" at Stop)
     String guideHelpShown;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

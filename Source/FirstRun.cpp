@@ -314,7 +314,28 @@ String middleLightOf (Engine& engine, const Member& m)
     if (m.plugin && m.plugin->isInstrument)   return "Through " + m.plugin->name;
     if (m.plugin)                             return "Through the amp";
     if (engine.effectsHeard (m) && ! m.effects.empty())   return "Through the effects";
-    return "As it comes in";
+    return "Plain sound";   // (as DI's "plain electric": the instrument as it comes in, nothing on it)
+}
+
+/** The instrument as its player's tab names it, in a sentence: "electric guitar", "bass", or the player's own name for it. */
+String fullWords (const Engine& engine, const Member& m)
+{
+    const auto what = needs::instrumentWords (engine, m);
+
+    if (m.label.isNotEmpty() || m.source || m.type != InstrumentType::guitar)
+        return what;
+
+    return what.replace ("electric", "electric guitar").replace ("acoustic", "acoustic guitar");
+}
+
+/** Sound comes in through the Mac's own microphone (no interface): no GAIN, INST or CLIP on any hardware. */
+bool macOwnSound (const Facts& f)   { return f.running && ! f.isInterface && ! f.split; }
+
+/** The too-loud line: the GAIN knob on an interface; on the Mac's own microphone, how far away (no knob to turn). */
+String tooLoudWords (const Facts& f)
+{
+    return macOwnSound (f) ? String ("Too loud: play softer or move further from the Mac, then click CLIP to clear it.")
+                           : String ("Too loud: turn that input's GAIN knob down a little, then click CLIP to clear it. If it lights again, turn down a little more.");
 }
 
 /** A player's step: the first part not done, in order (spec 4.3). */
@@ -462,7 +483,8 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
             return s;
         }
 
-        s.title = name + ": plug in the " + what;
+        s.title = name + ": plug in the " + fullWords (engine, m);
+        const auto ownMic = macOwnSound (f);
 
         if (memory.withoutInterface && firstPlayer)
             s.extra = "Put headphones on the Mac first: a microphone into the Mac's speakers howls.";
@@ -472,11 +494,10 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
             s.line = "Everyone else, stop playing for a moment. " + name + ", play: the socket that lights up is yours. Click it.";
             s.yourTurn = "Your turn: click the ringed socket.";
 
-            if (m.type == InstrumentType::guitar || m.type == InstrumentType::bass)
+            if ((m.type == InstrumentType::guitar || m.type == InstrumentType::bass) && ! ownMic)
                 s.extra = "A guitar or bass goes in an input with an INST button: press it in.";
 
-            s.readingInput = litInput (engine);
-            s.reading = s.readingInput >= 0 ? Reading::inputMeter : Reading::none;
+            s.wantsLitInput = true;   // (the guide asks which input lights, only while this is shown: architect, realtime-rules 3.17 (a))
             s.buttons = { { "Show me", Action::showMe, true } };
 
             if (f.inputName.isEmpty() && f.running)
@@ -495,12 +516,13 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
 
         if (m.inputClipped)
         {
-            s.line = "Too loud: turn that input's GAIN knob down a little, then click CLIP to clear it. If it lights again, turn down a little more.";
+            s.line = tooLoudWords (f);
             s.yourTurn = {};
         }
         else if (memory.soundSeen.count (m.id) && heardFor > 5000.0 && loud30 < -18.0f)
         {
-            s.line = "Too quiet: turn that input's GAIN knob up until your hardest playing reaches AIM.";
+            s.line = ownMic ? String ("Too quiet: play louder or move closer to the Mac, until your hardest playing reaches AIM.")
+                            : String ("Too quiet: turn that input's GAIN knob up until your hardest playing reaches AIM.");
             s.yourTurn = {};
         }
         else if (memory.soundSeen.count (m.id))
@@ -516,7 +538,8 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         }
 
         if (s.partHeld)
-            s.buttons = { { "Next", Action::next, true } };
+            s.buttons = m.inputClipped ? std::vector<Button> { { "Next", Action::next }, { "Show me", Action::showMe, true } }   // (too loud: put that right first)
+                                       : std::vector<Button> { { "Next", Action::next, true } };
 
         return s;
     }
@@ -574,15 +597,35 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
     s.ringAlways = true;
     s.reading = Reading::lights;
 
+    const auto onePair = needs::hearsMainMix (engine, p);   // (no mix of their own: everyone hears the Main mix)
+    s.lastIsMain = onePair || p.mixIndex < 0;
+    s.lastLight = s.lastIsMain ? String ("To the speakers") : "To " + possessive (name) + " headphones";
+
+    if (onePair)   // (spec 4.3b's one-pair sentence, here since the headphones part is not asked: split so neither row is cut)
+    {
+        s.line = "Everyone hears the Main mix through " + deviceWords (f) + ". Put the headphones on and play.";
+        s.extra = "An audio interface with more outputs gives each player a mix of their own.";
+    }
+
     for (auto* m : groupOf (engine, p))
         if (! m->standby)
         {
             s.memberId = m->id;
             s.middleLight = middleLightOf (engine, *m);
+            s.tooLoud = m->inputClipped && ! midiPlayed (*m);
             break;
         }
 
     s.buttons = { { "Not yet", Action::notYet }, { "Yes, I hear it", Action::heard, true } };
+
+    if (s.tooLoud)   // (the clip mark is on: that first; Show me opens the INPUT window: should-fix 7)
+    {
+        s.line = tooLoudWords (f);
+        s.extra = {};
+        s.ring = Ring::inputBlock;
+        s.ringAlways = false;
+        s.buttons = { { "Yes, I hear it", Action::heard }, { "Show me", Action::showMe, true } };
+    }
 
     // "Not yet": first what the engine can see, only those that apply; then what it cannot
     for (auto* m : groupOf (engine, p))
@@ -609,8 +652,21 @@ Step playerStep (Engine& engine, const Memory& memory, Member& p, bool firstPlay
         s.causes.push_back ({ needs::earsWords (engine, p), ".", true, Ring::outputSockets, p.id });
 
     const auto pair = p.mixOutput >= 0 ? Engine::outputName (p.mixOutput).fromFirstOccurrenceOf ("Outputs ", false, true).upToFirstOccurrenceOf (" (", false, false) : String();
-    s.causes.push_back ({ {}, "The headphone knob may be turned down (on the interface or the headphone amp)." });
-    s.causes.push_back ({ {}, "Check the headphones are in the socket that plays the outputs " + name + " chose" + (pair.isNotEmpty() ? " (" + pair + ")." : String (".")) });
+
+    if (s.lastIsMain && macOwnSound (f))   // (the Mac's own outputs: no headphone amp, no outputs chosen)
+    {
+        s.causes.push_back ({ {}, "Check the headphones are plugged into this Mac (or turn the Mac's volume up)." });
+    }
+    else if (s.lastIsMain)                 // (an interface with one pair: its PHONES socket plays the Main mix)
+    {
+        s.causes.push_back ({ {}, "The headphone knob may be turned down (on the interface or the headphone amp)." });
+        s.causes.push_back ({ {}, "Check the headphones are plugged into " + deviceWords (f) + "'s PHONES socket." });
+    }
+    else
+    {
+        s.causes.push_back ({ {}, "The headphone knob may be turned down (on the interface or the headphone amp)." });
+        s.causes.push_back ({ {}, "Check the headphones are in the socket that plays the outputs " + name + " chose" + (pair.isNotEmpty() ? " (" + pair + ")." : String (".")) });
+    }
     s.causes.push_back ({ {}, "Press K, then Space: you should hear a click. Press Space again to stop.", false, Ring::none, 0, true });
     return s;
 }
@@ -751,14 +807,14 @@ Step phonesStep (const Memory& memory, int phones)
     s.rail = "Phone app";
     s.ring = Ring::phones;
     s.ringAlways = true;
-    s.state = phones > 0 || memory.phonesNotNow ? State::done : State::toDo;
+    s.state = phones > 0 ? State::done : memory.phonesNotNow ? State::notNeeded : State::toDo;   // (Not now: "–", not a tick)
     s.title = "Control it from your phone (optional)";
     s.line = "Each player can set their own headphone mix and sound from their phone. Put your phone on the same Wi-Fi as this Mac, then scan the code with its camera.";
     s.reading = Reading::phones;
     s.readingText = phones == 0 ? String ("No phones connected") : phones == 1 ? String ("1 phone connected") : String (phones) + " phones connected";
     s.buttons = { { "Not now", Action::notNow }, { "Show the code", Action::showCode, true } };
 
-    if (s.state == State::done)
+    if (s.state != State::toDo)
         s.buttons = { { "Show the code", Action::showCode }, { "Next", Action::next, true } };
 
     return s;
@@ -808,8 +864,33 @@ std::vector<Step> steps (Engine& engine, const Memory& memory, const Facts& f, c
     return all;
 }
 
-String finishedTitle (const std::vector<Step>& all)
+/** A clip mark still lit when the guide ends: whose, so the finished line says what to do instead of "set up". */
+static const Member* clippedPlayer (Engine& engine)
 {
+    for (auto* m : engine.members)
+        if (! m->standby && m->inputClipped && ! midiPlayed (*m))
+            return m;
+
+    return nullptr;
+}
+
+String finishedLine (Engine& engine, const Facts& f)
+{
+    if (clippedPlayer (engine) == nullptr)
+        return {};
+
+    return macOwnSound (f) ? String ("Play softer or move further from the Mac, then click CLIP on that player's INPUT to clear it.")
+                           : String ("Turn that input's GAIN knob down a little, then click CLIP on that player's INPUT to clear it.");
+}
+
+String finishedTitle (Engine& engine, const std::vector<Step>& all)
+{
+    if (auto* m = clippedPlayer (engine))
+    {
+        auto* p = m->ownerId != 0 ? engine.find (m->ownerId) : m;
+        return "Almost: " + possessive (p != nullptr ? p->name : m->name) + " " + fullWords (engine, *m) + " is too loud.";
+    }
+
     StringArray left;
 
     for (auto& s : all)

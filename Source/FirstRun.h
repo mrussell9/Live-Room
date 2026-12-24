@@ -61,7 +61,11 @@ struct Step
     Reading reading = Reading::none;
     int readingInput = -1;           // inputMeter before a choice: the lit interface input
     String readingText;              // "UMC1820 connected.", "Song: Untitled", "Loading Superior Drummer 3..."
-    String middleLight;              // Hear yourself's middle light: "Through the amp", "As it comes in"...
+    String middleLight;              // Hear yourself's middle light: "Through the amp", "Plain sound"...
+    String lastLight;                // ... and the third: "To Mike's headphones", or "To the speakers" on one pair of outputs
+    bool lastIsMain = false;         // the third light reads the Main mix (one pair of outputs: no mix of the player's own)
+    bool tooLoud = false;            // the input's clip mark is on: the first light is red, TOO LOUD
+    bool wantsLitInput = false;      // a plug-in part with no input chosen: the guide asks which input lights, while shown
     std::vector<Button> buttons;     // the step's own, the main one last
     std::vector<Cause> causes;       // Hear yourself's "Not yet" list
     bool recording = false;          // Record's recording form (a red mark on the rail)
@@ -109,7 +113,8 @@ void observe (Engine&, Memory&, const Array<int>& order);
 std::vector<Step> steps (Engine&, const Memory&, const Facts&, const Array<int>& order, int phones);
 
 /** The finished line's words: "The band is set up." or "The band is set up, except Sam's headphones." */
-String finishedTitle (const std::vector<Step>&);
+String finishedTitle (Engine&, const std::vector<Step>&);   // ("Almost: Mike's electric guitar is too loud." while a clip mark is lit)
+String finishedLine (Engine&, const Facts&);                 // what to do then (empty otherwise: the usual line)
 
 /** The free interface input with the most sound now (above -50 dB), or -1: "the socket that lights up". Asking meters every input (U1). */
 int litInput (Engine&);

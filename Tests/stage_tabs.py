@@ -247,8 +247,8 @@ try:
     d = dump()['input']
     check('the dump has the engine\'s figure for what comes in, the sound after the plugin, and the Clip light',
           all(isinstance(d.get(k), (int, float)) and not isinstance(d.get(k), bool) for k in ('level', 'after', 'bar', 'loudest')) and isinstance(d.get('clipped'), bool), d)
-    check('the electric plays through a plugin and its bar is what comes in: AIM, the interface drawing with GAIN',
-          d['trueInput'] and d['shows'] == 'input' and d['aimHere'] and d['card'], d)
+    check('the electric plays through a plugin and its bar is what comes in: AIM, the interface drawing with GAIN (on an interface; none for the Mac\'s own microphone)',
+          d['trueInput'] and d['shows'] == 'input' and d['aimHere'] and d['card'] == d.get('onInterface', True), d)
     lr.studio('signal', member=MIKE, mode='silence', wait=2.0)
     do('input clip', 200)
     d = dump()['input']
