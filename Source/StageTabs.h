@@ -55,6 +55,8 @@ public:
     void showMix (int playerId, bool output) override;
     int footerLeftWidth() const override;
     Rectangle<int> sceneBarArea() const override;
+    Rectangle<int> ringArea (firstrun::Ring, int memberId, int input) const override;
+    void renamePlayerNow (int playerId) override   { renamePlayer (playerId); }
 
     // what the window gives it
     std::function<int()> phonesSeen;   // how many phones are connected (Remote)

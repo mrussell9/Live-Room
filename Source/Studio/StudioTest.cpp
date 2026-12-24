@@ -43,6 +43,10 @@
                                     mix: mute <id> (a click on M), mutemenu <id> <0|1|2> (answers the M menu: 0 Escape), note <id>
                                     (a click on the state note), forgethint (the one-time Main mix pan line); and
                                     (MainComponent::testMixer) hover <x> <y>, unhover, windowkey <key> (a key as the whole window gets it)
+      do guide <words>              the setup guide (MainComponent::testGuide, Design/11-first-run.md): open (Help > Set up the band...),
+                                    launch (the launch rule again), close, next, back, skip (its confirm), confirm, keep, done,
+                                    show <n> (a rail entry), press <action> [cause] (a button: showMe, heard, notYet, thatsEveryone...),
+                                    heard <player>, sound <member> (as if its sound had come in once), dump <file.json>
       do stagetab <words>           the Stage tab (StageTabs::test), with the same hover, unhover and windowkey; warning <id> clicks
                                     a row's line ("Muted in your mix" opens that player's mix); standsat <player> [show | <place>]
                                     (Stands at's rows read, its menu shown, or a row chosen); sheet wish <place|none>
@@ -618,6 +622,17 @@ private:
                     StringArray rest (words);
                     rest.removeRange (0, 2);
                     errors << window->testStage (rest);
+                }
+            }
+            else if (verb == "guide")
+            {
+                // the setup guide (Design/11-first-run.md): open | launch | close | next | back | skip | confirm | keep | done |
+                // show <n> | press <action> [cause] | heard <player> | sound <member> | dump <file.json>
+                if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
+                {
+                    StringArray rest (words);
+                    rest.removeRange (0, 2);
+                    errors << window->testGuide (rest);
                 }
             }
             else if (verb == "tempo")        a.applyTempo (number (2));

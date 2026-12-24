@@ -119,7 +119,7 @@ def apple_effects_into(path):
     text = open(path + '/plugins.xml', encoding='utf-8').read().replace('</KNOWNPLUGINS>', '\n'.join(apple) + '\n</KNOWNPLUGINS>')
     open(path + '/plugins.xml', 'w', encoding='utf-8').write(text)
 
-def fixture_band(session_file, real_plugins=False, apple_effects=False):
+def fixture_band(session_file, real_plugins=False, apple_effects=False, first_run=False):
     """a new data folder holding the given session.xml (a fixture in Tests/fixtures) and the made-up plugin list NO_PLUGINS
     (nothing is scanned), no audio.xml (the copy opens whatever the Mac offers, muted). Nothing of the real band's is read.
     real_plugins=True: the check needs the Mac's third-party plugins, from the tests' own scan (need_real_plugins).
@@ -128,6 +128,7 @@ def fixture_band(session_file, real_plugins=False, apple_effects=False):
     plugins_into(DATA, real=real_plugins)
     if apple_effects and not real_plugins: apple_effects_into(DATA)
     shutil.copy(session_file, DATA + '/session.xml')
+    if not first_run: no_guide(DATA)   # (the setup guide never opens: first_run=True for the guide's own checks)
 
 MADE_UP_BAND = REPO + '/Tests/fixtures/made_up_band.xml'
 
@@ -184,7 +185,7 @@ NO_PLUGINS = '''<?xml version="1.0" encoding="UTF-8"?>
 </KNOWNPLUGINS>
 '''
 
-def own_band(path=None, session=EMPTY):
+def own_band(path=None, session=EMPTY, first_run=False):
     """a new data folder (the test copy's own, DATA, unless another is given) that holds NO_PLUGINS, so nothing is
     scanned, and `session` as its band (EMPTY: no players; None: no band file at all). Nothing of the real band's is
     read: not its band, plugin list, audio settings or levels. The copy opens whatever device the Mac offers, muted."""
@@ -193,6 +194,7 @@ def own_band(path=None, session=EMPTY):
     open(path + '/plugins.xml', 'w', encoding='utf-8').write(NO_PLUGINS)
     open(path + '/audio-units-scanned', 'w', encoding='utf-8').write('Audio Units have been looked for.')
     if session is not None: open(path + '/session.xml', 'w', encoding='utf-8').write(session)
+    if not first_run: no_guide(path)   # (the setup guide never opens: first_run=True for the guide's own checks)
 
 def session_text():
     if WIN:   # (Windows: while the copy puts a newly saved band file in the old one's place, a reader is refused for a moment
@@ -298,13 +300,27 @@ def refuse_if_another_copy(mine=()):
 
 BIG_ROOM, SMALL_ROOM, SOLO_ROOM = 'woodroom-b', 'small-a', 'solo-a'   # (kept so older checks still read: the rooms went, docs/stage-tabs-plan.md c2)
 
-def start(wait_for_kit=True, args=(), room=None):
+def no_guide(path=None):
+    """the setup guide's flag (Design/11-first-run.md, hints.xml firstRun) set to notNeeded in the data folder `path`
+    (DATA), unless one is there already: a check that is not about the guide never meets it, whatever its band"""
+    path = path or DATA
+    f = path + '/hints.xml'
+    text = open(f, encoding='utf-8').read() if os.path.exists(f) else ''
+    if 'firstRun=' in text: return
+    if '<Hints' in text: text = text.replace('<Hints', '<Hints firstRun="notNeeded"', 1)
+    else: text = '<?xml version="1.0" encoding="UTF-8"?>\n\n<Hints firstRun="notNeeded"/>\n'
+    open(f, 'w', encoding='utf-8').write(text)
+
+def start(wait_for_kit=True, args=(), room=None, first_run=False):
     """starts the copy (again, if a plugin takes it down while loading) and finds its port and its drummer.
     wait_for_kit=False: returns as soon as the copy answers; a drummer is found if the band has one, never waited for
     (a band with no drummer starts once). A start that fails stops every copy it started, by process id, before raising.
-    room: accepted and passed over (the rooms and their picker went on 2026-12-17, docs/stage-tabs-plan.md c2)."""
+    room: accepted and passed over (the rooms and their picker went on 2026-12-17, docs/stage-tabs-plan.md c2).
+    first_run=True: the data folder's setup-guide flag is left as it is (the guide's own checks); otherwise it is set to
+    notNeeded first, if absent (no_guide), so the guide never opens."""
     global BASE, DRUMS
     _take_slot()
+    if not first_run and os.path.isdir(DATA): no_guide()
     DRUMS = None   # (a copy started before may have found one: this one's has to load)
     assert os.path.exists(APP), 'build it first: cmake --build build-drums'
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=DATA, LIVEROOM_REMOTE_PAGE=REPO + '/Assets/remote.html')

@@ -1,4 +1,7 @@
 #include "MainComponent.h"
+#include "FirstRunGuide.h"
+#include "Hints.h"
+#include "Platform.h"
 #include "DrumNotesPanel.h"
 #include "PluginParameters.h"
 #include "PluginScreen.h"
@@ -1443,7 +1446,7 @@ enum Commands : CommandID
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
     cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdHearInput,
-    cmdImportAudio, cmdImportMidi,
+    cmdImportAudio, cmdImportMidi, cmdSetUpRoom,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1540,6 +1543,8 @@ const std::vector<CommandRow>& commandRows()
         { cmdMidiMonitor,   "MIDI monitor...",          "Window", {},                             false, false, "Everything arriving from the connected MIDI devices" },
         { cmdHatPedal,      "Hi-hat pedal...",          "Window", {},                             false, false, "What the kit's hi-hat pedal sends" },
         { cmdDrumNotes,     "Drum notes...",            "Window", {},                             false, false, "Which note each pad of the kit plays, with Learn" },
+
+        { cmdSetUpRoom,     "Set up the band...",       "Help", {},                               false, false, "The setup guide: one step at a time, from plugging in the interface to playing back the first take" },
 
         { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free works and software Live Room is made with, with their makers and licences" },
         { cmdSettings,      "Settings...",              "App", KeyPress (',', cmd, 0),            false, false, "" },
@@ -1698,6 +1703,19 @@ MainComponent::MainComponent()
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
     stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { stage->showMix (playerId, withOutputMenu); };
+
+    // THE SETUP GUIDE (Design/11-first-run.md): a strip above the footer while the band is set up
+    guide = std::make_unique<FirstRunGuide> (engine);
+    addChildComponent (*guide);
+    guide->playersInOrder = [this] { return stage->playersInOrder(); };
+    guide->phonesSeen = [this] { return remote.phonesSeen(); };
+    guide->missingDevice = [this] { return missingDevice(); };
+    guide->onAction = [this] (firstrun::Action a, const firstrun::Step&, int cause) { guideAction ((int) a, cause); };
+    guide->onStepShown = [this] (const firstrun::Step*) { guideStepShown(); };
+    guide->onHeightChanged = [this] { stage->guideShown = guide->isOpen(); stage->repaint(); resized(); };
+    guide->onClosed = [this] { stage->guideShown = false; ringShown = {}; stage->repaint(); resized(); repaint(); };
+    guide->onSay = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
+
     showStage();
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
@@ -1728,6 +1746,19 @@ MainComponent::MainComponent()
     changeListenerCallback (nullptr);
     startTimerHz (30);
     setSize (1440, 900);
+
+    // the setup guide at launch, once the band is loaded and the window exists (docs/first-run-plan.md section 1)
+    MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)]
+    {
+        if (safe == nullptr)
+            return;
+
+        auto& e = safe->engine;
+        const auto never = ui::hints::get (e.dataFolder(), "firstRun").isEmpty();
+
+        if (ui::hints::guideAtLaunch (e.dataFolder(), e.members.isEmpty(), e.sessionWasUnreadable()))
+            safe->openGuide (never);   // (the slide-in only the first time it ever opens)
+    });
 }
 
 MainComponent::~MainComponent()
@@ -1805,7 +1836,31 @@ void MainComponent::paint (Graphics& g)
 
 }
 
-void MainComponent::paintOverChildren (Graphics&) {}
+void MainComponent::paintOverChildren (Graphics& g)
+{
+    // THE RING (Design/11-first-run.md 2.2): 2 pt white, 4 pt outside the control, a soft white glow; it pulses twice
+    // (100 > 40 > 100 %, 0.8 s each) when it first appears, then stays still. White: it is next, not wrong.
+    if (ringShown.isEmpty())
+        return;
+
+    const auto age = Time::getMillisecondCounterHiRes() - ringStart;
+    auto alpha = 1.0f;
+
+    if (age < 1600.0)
+        alpha = 1.0f - 0.6f * (float) std::sin (MathConstants<double>::pi * std::fmod (age, 800.0) / 800.0);
+
+    const auto box = ringShown.toFloat().expanded (4.0f);
+    const auto corner = 10.0f;
+
+    for (int i = 5; i >= 1; --i)   // the glow, about 10 pt, at 25 %
+    {
+        g.setColour (Colours::white.withAlpha (alpha * 0.05f));
+        g.drawRoundedRectangle (box.expanded ((float) i * 1.6f), corner + (float) i * 1.6f, 3.0f);
+    }
+
+    g.setColour (Colours::white.withAlpha (alpha));
+    g.drawRoundedRectangle (box, corner, 2.0f);
+}
 
 void MainComponent::selectMember (int memberId)
 {
@@ -1816,6 +1871,9 @@ void MainComponent::resized()
 {
     if (! studioShown)
         return layoutTabsMode();
+
+    if (guide != nullptr)   // (the setup strip is the Stage's: Show me brings the Stage back)
+        guide->setVisible (false);
 
     // the Studio (Revision S1, Design/05-studio.md): the view has the whole window above the footer; its top bar (drawn by
     // the view, with the transport in it) as tall as the Stage's. The window's own things stand over it: Stage / Studio at
@@ -1896,6 +1954,17 @@ void MainComponent::layoutTabsMode()
 {
     // The player tabs have the whole window (Design/10 D9): the window's own controls stand on their top bar and footer.
     auto& tabs = static_cast<StageTabs&> (*stage);
+
+    // the setup strip: docked above the footer, full width; the Stage's pages stop above it (Design/11-first-run.md 2)
+    if (guide != nullptr)
+    {
+        const auto h = guide->heightFor (getHeight());
+        stage->bottomReserve = h;
+        guide->setVisible (h > 0);
+        guide->setBounds (0, getHeight() - pt::footHeight - h, getWidth(), h);
+        guide->toFront (false);
+    }
+
     stage->setBounds (getLocalBounds());
     stage->toBack();
 
@@ -2536,6 +2605,8 @@ void MainComponent::timerCallback()
 
     if (stage->isVisible())
         stage->tick();
+
+    updateGuideRing();
 
     if (ticks % 6 == 0)
         updateNeeds();
@@ -3236,7 +3307,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Help")
     {
-        add ({ cmdHelpLine });
+        add ({ cmdHelpLine, cmdSetUpRoom });
 
        #if JUCE_WINDOWS
         add ({ 0, cmdCredits });   // (Windows: what the Mac's app menu holds about the app itself goes at the foot of Help)
@@ -3328,6 +3399,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdMixer:          showMixer (true); break;   // View > Main mix: the Stage on its Main mix tab
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
+        case cmdSetUpRoom:      setUpTheBand(); break;
         case cmdAppearance:     showAppearance(); break;
         case cmdMuteClip:       studioTab_().arrange.toggleMuteSelected(); break;
         case cmdPointer:
@@ -3876,4 +3948,250 @@ String MainComponent::NamedTips::getTipFor (Component& c)
         return b->getName() + ". " + tip;
 
     return tip;
+}
+
+//==============================================================================
+// THE SETUP GUIDE (Design/11-first-run.md; docs/first-run-plan.md): the strip, Show me, and the ring
+void MainComponent::openGuide (bool slideIn)
+{
+    if (studioShown)
+        showStage();
+
+    guide->open (slideIn);
+    stage->guideShown = true;
+    stage->repaint();
+    resized();
+    guideStepShown();
+}
+
+void MainComponent::setUpTheBand()
+{
+    // Help > Set up the band... (spec 6): the strip on the Stage whatever the flag says, without the slide-in
+    if (engine.studio().isRecording() || engine.studio().isCountingIn())
+    {
+        stageIdle = "Not while recording: press Stop first.";
+        updateHelpLine();
+        return;
+    }
+
+    openGuide (false);
+}
+
+void MainComponent::guideStepShown()
+{
+    // another step shown: its screen (a player's: their tab; Record, Play back, the phone app: the Band)
+    auto& tabs = static_cast<StageTabs&> (*stage);
+    auto* s = guide->shown();
+
+    if (s == nullptr || studioShown)
+        return;
+
+    if (s->kind == firstrun::Kind::player && s->playerId == 0)   // (Players, before anyone is in the band)
+    {
+        tabs.showTab (StageTabs::bandTab);
+    }
+    else if (s->kind == firstrun::Kind::player)
+    {
+        if (stage->openPlayer() != s->playerId)
+            tabs.showTab (s->playerId);
+
+        if (s->part == firstrun::Part::hear || s->part == firstrun::Part::headphones)
+            stage->showMix (s->playerId, true);
+    }
+    else if (s->kind == firstrun::Kind::band && engine.playerCount() == 0)
+    {
+        tabs.showTab (StageTabs::bandTab);
+    }
+    else if ((s->kind == firstrun::Kind::record || s->kind == firstrun::Kind::playBack) && ! stage->recordingNow())
+    {
+        tabs.showTab (StageTabs::bandTab);
+    }
+}
+
+void MainComponent::guideAction (int actionNumber, int cause)
+{
+    using firstrun::Action;
+    const auto action = (Action) actionNumber;
+    auto& tabs = static_cast<StageTabs&> (*stage);
+    auto* s = guide->shown();
+
+    switch (action)
+    {
+        case Action::addPlayer:          showStage(); stage->showAddSheet(); return;
+        case Action::giveName:           if (s != nullptr && s->playerId != 0) { showStage(); stage->renamePlayerNow (s->playerId); } return;
+        case Action::chooseInterface:    showAudioSettings (false); return;
+        case Action::audioSettingsMore:  showAudioSettings (true); return;
+        case Action::microphoneSettings: platform::openMicrophoneSettings(); return;
+        case Action::openStudio:         showStudio(); return;
+        case Action::showCode:           showPhones(); return;
+        case Action::fix:
+        {
+            // the first thing to fix, as the help line's link mends it (goToFix); for an instrument, its own
+            const auto list = needs::all (engine, stage->openPlayer(), stage->playersInOrder(), stage->take());
+
+            for (auto& n : list)
+                if (s == nullptr || s->memberId == 0 || n.memberId == s->memberId)
+                {
+                    showStage();
+                    mend (n);
+                    return;
+                }
+
+            if (! list.isEmpty())
+                mend (list.getFirst());
+
+            return;
+        }
+        case Action::showMe:   break;
+        default:               return;
+    }
+
+    if (s == nullptr)
+        return;
+
+    showStage();
+
+    if (cause >= 0 && cause < (int) s->causes.size())   // "Not yet": that cause's home
+    {
+        const auto& c = s->causes[(size_t) cause];
+
+        if (c.ring == firstrun::Ring::soundBlock)       { tabs.chooseInstrument (c.memberId); tabs.showPage (StageTabs::Page::plugins); }
+        else if (c.ring == firstrun::Ring::muteNode)    { tabs.chooseInstrument (c.memberId); }
+        else                                            stage->showMix (s->playerId, true);
+
+        return;
+    }
+
+    switch (s->kind)
+    {
+        case firstrun::Kind::interface:   showAudioSettings (false); break;
+        case firstrun::Kind::band:        stage->showAddSheet(); break;
+        case firstrun::Kind::player:
+            if (s->part == firstrun::Part::plugIn)
+            {
+                tabs.chooseInstrument (s->memberId);
+                tabs.showPage (s->ring == firstrun::Ring::soundBlock ? StageTabs::Page::plugins : StageTabs::Page::input);
+            }
+            else
+            {
+                stage->showMix (s->playerId, true);
+            }
+            break;
+        case firstrun::Kind::record:
+        case firstrun::Kind::playBack:    break;   // (the ring alone: Record take and Play are in the top bar on every tab)
+        case firstrun::Kind::phones:      showPhones(); break;
+    }
+
+    updateGuideRing();
+}
+
+Rectangle<int> MainComponent::guideRingArea() const
+{
+    if (guide == nullptr || ! guide->isOpen() || studioShown)
+        return {};
+
+    int member = 0, input = 0;
+    const auto ring = guide->ring (member, input);
+
+    switch (ring)
+    {
+        case firstrun::Ring::none:          return {};
+        case firstrun::Ring::audioReadout:  return engineStatus.isVisible() ? engineStatus.getBounds() : Rectangle<int>();
+        case firstrun::Ring::recordTake:
+            if (auto* rb = dynamic_cast<RecordBandControl*> (recordBand.get()); rb != nullptr && rb->isVisible())
+                return rb->pressArea() + rb->getPosition();
+            return {};
+        case firstrun::Ring::play:          return playButton != nullptr && playButton->isVisible() ? playButton->getBounds() : Rectangle<int>();
+        default:
+            break;
+    }
+
+    const auto area = stage->ringArea (ring, member, input);
+    return area.isEmpty() ? area : area + stage->getPosition();
+}
+
+void MainComponent::updateGuideRing()
+{
+    if (guide == nullptr)
+        return;
+
+    auto now = guideRingArea();
+
+    if (now.isEmpty() && guide->pointing())
+    {
+        int member = 0, input = 0;
+
+        if (guide->ring (member, input) != firstrun::Ring::none)
+            guide->ringLost();   // (the person left the screen it was on: the step's own line again, with Show me)
+    }
+
+    if (now != ringShown)
+    {
+        if (! ringShown.isEmpty())   repaint (ringShown.expanded (16));
+        if (ringShown.isEmpty() || ! now.expanded (40).intersects (ringShown))   ringStart = Time::getMillisecondCounterHiRes();
+        ringShown = now;
+    }
+
+    if (guide->ringShownAt() > ringStart)
+        ringStart = guide->ringShownAt();
+
+    if (! ringShown.isEmpty() && Time::getMillisecondCounterHiRes() - ringStart < 1700.0)
+        repaint (ringShown.expanded (16));
+
+    // the compact strip's second sentence goes to the help line (spec 4.3b)
+    const auto extra = guide->helpLineExtra();
+
+    if (extra != guideHelpShown)
+    {
+        guideHelpShown = extra;
+        stageIdle = extra;
+        updateHelpLine();
+    }
+}
+
+String MainComponent::testGuide (const StringArray& w)
+{
+    // developer aid (Studio/StudioTest.cpp: do guide ...): the setup guide as its buttons and the launch rule drive it
+    const auto verb = w[0];
+
+    if (verb == "open")         openGuide (false);
+    else if (verb == "launch")  { const auto never = ui::hints::get (engine.dataFolder(), "firstRun").isEmpty();
+                                  if (ui::hints::guideAtLaunch (engine.dataFolder(), engine.members.isEmpty(), engine.sessionWasUnreadable())) openGuide (never); }
+    else if (verb == "close")   guide->close();
+    else if (verb == "next")    guide->next();
+    else if (verb == "back")    guide->back();
+    else if (verb == "skip")    guide->press (firstrun::Action::skip);
+    else if (verb == "confirm") guide->press (firstrun::Action::confirmSkip);
+    else if (verb == "keep")    guide->press (firstrun::Action::keepGoing);
+    else if (verb == "done")    { guide->showStep ((int) guide->steps().size()); guide->press (firstrun::Action::done); }
+    else if (verb == "show")    guide->showStep (w[1].getIntValue());
+    else if (verb == "press")   // press <action word> [cause]: as a click on that button
+    {
+        for (int a = 0; a <= (int) firstrun::Action::fold; ++a)
+            if (firstrun::actionWord ((firstrun::Action) a) == w[1])
+            {
+                guide->press ((firstrun::Action) a, w[2].isNotEmpty() ? w[2].getIntValue() : -1);
+                return {};
+            }
+
+        return "no such guide button: " + w[1] + "\n";
+    }
+    else if (verb == "heard")   { guide->memory().heard.insert (w[1].getIntValue()); guide->refreshNow(); }
+    else if (verb == "sound")   { guide->memory().soundSeen.insert (w[1].getIntValue()); guide->refreshNow(); }   // sound <member>: as if its sound had come in once
+    else if (verb == "dump")
+    {
+        auto d = guide->describe();
+
+        if (auto* o = d.getDynamicObject())
+        {
+            o->setProperty ("ringArea", ringShown.toString());
+            o->setProperty ("helpLine", stageIdle);
+        }
+
+        File (w.joinIntoString (" ", 1)).replaceWithText (JSON::toString (d));
+    }
+    else
+        return "unknown guide words: " + w.joinIntoString (" ") + "\n";
+
+    return {};
 }

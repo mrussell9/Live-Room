@@ -2,6 +2,7 @@
 
 #include "ChannelStrip.h"
 #include "PlayerNeeds.h"
+#include "FirstRun.h"
 
 //==============================================================================
 /** WHAT THE WINDOW ASKS OF "THE STAGE TAB" (docs/stage-tabs-plan.md 3.2), answered by the player tabs (StageTabs.h,
@@ -35,6 +36,13 @@ public:
     virtual void showMix (int /*playerId*/, bool /*output*/) {}   // that player's tab (0: the Main mix) on Mix, or Output
     virtual int footerLeftWidth() const                    { return 0; }   // the footer's left part the Stage draws (0: no footer)
     virtual Rectangle<int> sceneBarArea() const            { return {}; }  // where the Stage's scene bar stands in the top bar
+
+    /** THE SETUP GUIDE (Design/11-first-run.md 2.2): where the control a step names is, in the Stage's own coordinates, while
+        it is on screen (empty: not shown now, so no ring). memberId: the player or instrument it is for; input: a socket. */
+    virtual Rectangle<int> ringArea (firstrun::Ring, int /*memberId*/, int /*input*/) const   { return {}; }
+    virtual void renamePlayerNow (int /*playerId*/) {}   // the tab menu's Rename, for the guide's Give them a name...
+    int bottomReserve = 0;             // the setup strip's height, above the footer (the Stage's pages stop above it)
+    bool guideShown = false;           // the setup guide is open: the empty Band page points at it (spec 2.3)
 
     /** A small panel pointing at its button: inside the window, or in a window of its own while a plugin, which is above
         everything we draw, may be under it (Design/03-stage.md S5). */

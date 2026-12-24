@@ -1,0 +1,124 @@
+#pragma once
+
+#include "PlayerNeeds.h"
+#include "Platform.h"
+
+/*  THE SETUP GUIDE'S STEPS (Design/11-first-run.md, docs/first-run-plan.md section 3): no screen. The steps are worked out
+    from the band as it is, the way needs:: works out what to fix, so quitting half way, a phone adding a player, or opening
+    it again on a finished band all come out right. Nothing here changes the band; the strip (FirstRunGuide) draws a step
+    and its buttons send the person to the control's own home. Message thread only. What the tests read (do guide dump).
+
+    One step per rail entry: Interface, Band, one per player (three parts: plug in each live instrument, headphones, hear
+    yourself), Record, Play back, Phone app. What only the person can say ("Yes, I hear it", "That's everyone", "Not now",
+    "Carry on without one") and what was once seen (sound came in) are kept by the strip for this run only (Memory). */
+namespace firstrun
+{
+enum class Kind { interface, band, player, record, playBack, phones };
+enum class State { done, toDo, blocked, notNeeded };
+enum class Part { none, plugIn, sound, headphones, hear };
+
+/** What the Stage (or the window) rings for a step: each a thing it already draws (spec 2.2). */
+enum class Ring { none, audioReadout, addPlayerBand, addPlayerTab, playerTab, inputBlock, inputSockets, playedFrom, soundBlock, advanced,
+                  outputBlock, outputSockets, muteNode, click, recordTake, play, phones };
+
+/** A live reading the strip draws beside the words. */
+enum class Reading { none, device, inputMeter, notes, lights, song, clock, phones, playing };
+
+enum class Action { none, next, back, skip, keepGoing, confirmSkip, showMe, addPlayer, giveName, thatsEveryone, chooseInterface, audioSettingsMore,
+                    carryOn, microphoneSettings, notYet, heard, openStudio, notNow, showCode, done, fix, fold };
+
+struct Button
+{
+    String text;
+    Action action = Action::none;
+    bool main = false;       // filled white: the strip's default (Return)
+    bool text_ = false;      // a text button (Back, Skip setup)
+};
+
+/** One cause on the "Not yet" list (spec 4.3c): one the engine can see, with its Show me, or one it cannot (no action). */
+struct Cause
+{
+    String strong, rest;
+    bool seen = false;       // the engine sees it (an amber dot, Show me)
+    Ring ring = Ring::none;
+    int memberId = 0;
+    bool keys = false;       // "Press K, then Space": drawn with key caps
+};
+
+struct Step
+{
+    Kind kind = Kind::interface;
+    State state = State::toDo;
+    Part part = Part::none;          // a player's: the part shown
+    int playerId = 0, memberId = 0;  // memberId: the instrument of a plug-in part
+    String rail;                     // "Interface", "Band · 3", the player's name
+    String railHelp;                 // "Mike: plug in ✓, headphones, hear yourself. Click to see it."
+    String title, line, extra;       // extra: a second sentence (a hint) after the line
+    String extraToHelpLine;          // said in the help line instead when the strip is compact (spec 4.3b)
+    String yourTurn;                 // after Show me: "Your turn: click the ringed socket."
+    Ring ring = Ring::none;          // what Show me rings
+    bool ringAlways = false;         // ringed as soon as the step is shown (no Show me: Band, Hear yourself, Phone app)
+    Reading reading = Reading::none;
+    int readingInput = -1;           // inputMeter before a choice: the lit interface input
+    String readingText;              // "UMC1820 connected.", "Song: Untitled", "Loading Superior Drummer 3..."
+    String middleLight;              // Hear yourself's middle light: "Through the amp", "As it comes in"...
+    std::vector<Button> buttons;     // the step's own, the main one last
+    std::vector<Cause> causes;       // Hear yourself's "Not yet" list
+    bool recording = false;          // Record's recording form (a red mark on the rail)
+    bool partHeld = false;           // a part just done, shown a moment longer (or until Next: too loud or too quiet)
+    String undoneWords;              // for the finished line: "Sam's headphones"
+};
+
+/** What the strip keeps for this run only: never saved (spec 4.3c, 6). */
+struct Memory
+{
+    bool bandConfirmed = false;      // That's everyone (or a later step shown)
+    bool withoutInterface = false;   // Carry on without one
+    bool phonesNotNow = false;
+    bool playedBack = false;         // played for two seconds since a take exists
+    double playingSince = 0.0;
+    std::set<int> heard;             // players who pressed Yes, I hear it
+    std::set<int> soundSeen;         // instruments whose sound (or a note) came in once
+    std::map<int, double> chosenSince;   // an instrument's input chosen, no sound yet: since when (the 48V line)
+    std::map<int, double> firstSound;    // when its sound first came in
+    std::map<int, std::array<float, 30>> loudest;   // per instrument, the loudest dB of each of the last 30 seconds
+    std::map<int, int> loudestSecond;                // ...and which second it is writing
+    int holdMember = 0;              // a plug-in part that has just ticked, still shown
+    bool holdUntilNext = false;
+    double holdSince = 0.0;
+};
+
+/** The slower readings, asked about once a second (the device list asks the system). */
+struct Facts
+{
+    bool running = false;            // Engine::deviceRunning
+    bool isInterface = false;        // Engine::currentDeviceIsInterface (architect: not needs::isInterface alone)
+    bool split = false;              // input and output are two devices, neither the computer's own pair
+    String deviceName, inputName, outputName;
+    String missing;                  // "UMC1820 is not connected" while the band's device is away
+    bool asio = true;                // (Windows) the device is an ASIO driver
+    platform::MicrophoneAccess microphone = platform::MicrophoneAccess::allowed;
+};
+
+Facts facts (Engine&, const String& missingDevice);
+
+/** Four times a second: sound seen coming in, the loudest of each second, playing back for two seconds. */
+void observe (Engine&, Memory&, const Array<int>& order);
+
+/** The rail, in order. `order`: the players as the tabs show them; `phones`: how many are connected (Remote::phonesSeen). */
+std::vector<Step> steps (Engine&, const Memory&, const Facts&, const Array<int>& order, int phones);
+
+/** The finished line's words: "The band is set up." or "The band is set up, except Sam's headphones." */
+String finishedTitle (const std::vector<Step>&);
+
+/** The free interface input with the most sound now (above -50 dB), or -1: "the socket that lights up". Asking meters every input (U1). */
+int litInput (Engine&);
+
+constexpr float soundFloor = 0.00316f;   // -50 dB: "sound has come in"
+
+String kindWord (Kind);
+String stateWord (State);
+String partWord (Part);
+String ringWord (Ring);
+String actionWord (Action);
+}

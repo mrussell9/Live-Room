@@ -1201,6 +1201,8 @@ public:
         running, and for a device the list does not show (docs/realtime-rules.md 3.16: asked of the list, not of
         needs::isInterface (name) alone). For the first-run guide's step 1. */
     bool currentDeviceIsInterface();
+    bool deviceIsRunning() const         { return deviceRunning(); }   // (for the setup guide's step 1: message thread)
+    bool sessionWasUnreadable() const    { return unreadableSession != File(); }   // (the setup guide's launch rule: a fault, not a first run)
     /** For a test copy (`--test-devices <cases.json> <report.json>`, Tests/first_device.py): the two rules on made-up
         lists, and what this computer lists now. No Engine, no window, and no device is opened. */
     static String runDeviceListTest (const File& cases, const File& report);

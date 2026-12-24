@@ -1,4 +1,6 @@
+#include "Hints.h"
 #include "MixerPanel.h"
+#include "PlayerNeeds.h"
 #include "Possessive.h"
 #include "StageControls.h"
 #include "Studio/Project.h"
@@ -670,6 +672,10 @@ String MixerPanel::outputWarning (int mixId) const
     if (output < 0)
     {
         auto* owner = mixId != 0 ? engine.find (mixId) : nullptr;
+
+        if (owner != nullptr && needs::hearsMainMix (engine, *owner))
+            return {};   // (one pair of outputs: they hear the Main mix with everyone, and nothing is wrong: owner's point 6, 2026-12-23)
+
         return owner != nullptr ? words::mixOff (owner->name) : words::mainOff;
     }
 
@@ -1676,22 +1682,8 @@ void MixerPanel::followLimiters()
     }
 }
 
-bool MixerPanel::hintSeen (const String& name) const
-{
-    const auto xml = parseXML (hintsFile());
-    return xml != nullptr && xml->getBoolAttribute (name);
-}
-
-void MixerPanel::markHintSeen (const String& name)
-{
-    auto xml = parseXML (hintsFile());
-
-    if (xml == nullptr)
-        xml = std::make_unique<XmlElement> ("Hints");
-
-    xml->setAttribute (name, true);
-    xml->writeTo (hintsFile());
-}
+bool MixerPanel::hintSeen (const String& name) const   { return ui::hints::seen (engine.dataFolder(), name); }
+void MixerPanel::markHintSeen (const String& name)      { ui::hints::markSeen (engine.dataFolder(), name); }
 
 void MixerPanel::select (int channelId)
 {
@@ -2546,7 +2538,7 @@ String MixerPanel::test (const StringArray& w)
     }
     else if (verb == "forgethint")
     {
-        hintsFile().deleteFile();   // (the one-time lines: as on a Mac that has shown none)
+        ui::hints::set (engine.dataFolder(), "mainMixPan", {});   // (that one-time line: as on a Mac that has not shown it; the setup guide's flag is kept)
     }
     else if (verb == "sublink")
     {

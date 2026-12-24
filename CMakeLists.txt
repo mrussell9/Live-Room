@@ -69,6 +69,9 @@ target_sources(LiveRoom PRIVATE
     Source/MixerPanel.cpp
     Source/StageTabs.cpp
     Source/PlayerNeeds.cpp
+    Source/Hints.cpp
+    Source/FirstRun.cpp
+    Source/FirstRunGuide.cpp
     Source/PlayerScreen.cpp
     Source/GearSidebar.cpp
     Source/PluginPlace.cpp

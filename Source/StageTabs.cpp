@@ -1232,6 +1232,7 @@ public:
             auto top = r.removeFromTop (14);
             const auto [problem, colour] = outputProblem (*p);
             const auto off = p->mixOutput < 0 || p->mixIndex < 0;
+            const auto offWarns = off && colour == pt::warn;   // (hearing the Main mix on a device with one pair is not a fault)
 
             // The name, then the problem after a gap: in words when they fit whole, else the dot alone
             // (the struck socket pair below and the hover tip say the rest; the name is never squeezed into it).
@@ -1259,7 +1260,7 @@ public:
             if (! off)
                 paintPair (g, r.removeFromRight (62), stage.outputPair (*p), stage.outputPair (*p), problem.isEmpty() ? pt::text1 : colour, false, problem.isNotEmpty());
 
-            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), off ? pt::warn : pt::text1, 1.5f);
+            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), offWarns ? pt::warn : off ? pt::text3 : pt::text1, 1.5f);
             r.removeFromLeft (8);
             pt::drawValue (g, ChannelStrip::decibels (p->mixLevelDb, false), "dB", r, Justification::centredLeft, pt::numbers (compact ? 18.0f : 21.0f, ui::Weight::medium), p->mixTooLoud ? pt::warn : pt::text1);
         }
@@ -1313,6 +1314,7 @@ public:
     std::pair<String, Colour> outputProblem (const Member& p) const
     {
         if (p.mixIndex < 0)        return { "No mix", pt::text3 };
+        if (p.mixOutput < 0 && needs::hearsMainMix (stage.engine, p))   return { "Main mix", pt::text3 };   // (one pair of outputs: not a fault, owner's point 6)
         if (p.mixOutput < 0)       return { "Off", pt::warn };
         if (! stage.engine.outputChoices().contains (p.mixOutput))   return { "Not connected", pt::warn };
         return { {}, {} };
@@ -1503,7 +1505,9 @@ public:
                 const auto [problem, colour] = outputProblem (*p);
                 ignoreUnused (colour);
                 return p->name + "'s output: their headphones" + (p->mixOutput >= 0 ? ", on outputs " + stage.outputPair (*p) : String()) + ", at " + ChannelStrip::decibels (p->mixLevelDb) + "."
-                     + (problem == "Off" ? " Off: " + p->name + " hears nothing." : problem == "Not connected" ? " Not connected: those outputs are not on the audio device in use." : String())
+                     + (problem == "Off" ? " Off: " + p->name + " hears nothing."
+                        : problem == "Main mix" ? " " + p->name + " hears the Main mix with everyone: this audio device has one pair of outputs."
+                        : problem == "Not connected" ? " Not connected: those outputs are not on the audio device in use." : String())
                      + " Click: choose the sockets, and their mix.";
             }
             case Part::none:  break;
@@ -1633,7 +1637,8 @@ public:
     Range<int> joined;   // (where the chosen block of the chain joins this window)
 
     /** One of the interface's input sockets in the strip, and who is plugged into it. */
-    struct InSocket { int channel = 0; Rectangle<int> socket, plate; String who; Colour colour; bool free = true, mine = false, dim = false; };
+    struct InSocket { int channel = 0; Rectangle<int> socket, plate; String who; Colour colour; bool free = true, mine = false, dim = false;
+                      float level = 0.0f; double litAt = 0.0; bool lit = false; };   // (U1: the socket's own level light)
     std::vector<InSocket> inSockets;
     int socketsLeftOut = 0;   // (more inputs than fit: those are in the chooser)
 
@@ -1728,6 +1733,33 @@ public:
             return;
 
         const auto input = trueInput();
+
+        // U1 (Design/11-first-run.md 4.3a): a level light on every socket, so "play: the socket that lights up is yours"
+        // works before one is chosen. Asking Studio::inputLevel meters every input; they go off two seconds after the last
+        // asking (docs/realtime-rules.md 3.12), so only while this window is on screen.
+        if (input && ! inSockets.empty())
+        {
+            auto& studio = stage.engine.studio();
+            const auto t = Time::getMillisecondCounterHiRes();
+            auto changed = false;
+
+            for (auto& sk : inSockets)
+            {
+                sk.level = studio.inputLevel (sk.channel);
+
+                if (sk.level > firstrun::soundFloor)
+                    sk.litAt = t;
+
+                const auto lit = sk.litAt > 0.0 && t - sk.litAt < 300.0;   // (held a moment: a pick's attack is short)
+
+                if (lit != sk.lit)
+                    sk.lit = lit, changed = true;
+            }
+
+            if (changed)
+                repaint (strip);
+        }
+
         const auto now = m->standby ? 0.0f : input ? m->inputLevel : m->sendLevel;
         const auto at = position (now);
         const auto peak = hold.update (at);
@@ -1750,6 +1782,11 @@ public:
     void resized() override
     {
         // top to bottom (the tall window at the right of the chain): the chooser, the sockets, the meter, the drawing
+        std::map<int, double> litAt;   // (the lights' last sound, kept across a new layout)
+
+        for (auto& sk : inSockets)
+            litAt[sk.channel] = sk.litAt;
+
         inSockets.clear();
         socketsLeftOut = 0;
         auto r = getLocalBounds().reduced (32, 22);
@@ -1757,9 +1794,10 @@ public:
         const auto tight = getHeight() < 560;
         const auto stripH = isMidi ? 0 : tight ? 100 : 120;
         const auto meterH = 110;
-        const auto cardH = isMidi ? 0 : tight ? 140 : 160;
         const auto fieldH = 40;
-        const auto parts = isMidi ? 2 : 4;
+        // (the front-panel drawing goes when it would not fit: a short window with the setup strip open, 1240 x 660)
+        const auto cardH = isMidi ? 0 : r.getHeight() < fieldH + stripH + meterH + (tight ? 140 : 160) + 3 * 14 ? 0 : tight ? 140 : 160;
+        const auto parts = isMidi || cardH == 0 ? 3 : 4;
         const auto spare = r.getHeight() - fieldH - stripH - meterH - cardH;
         const auto gap = jlimit (14, 80, spare / parts);
         r = r.withSizeKeepingCentre (r.getWidth(), jmin (r.getHeight(), fieldH + stripH + meterH + cardH + gap * (parts - 1) + 8));
@@ -1801,6 +1839,7 @@ public:
                 column.removeFromBottom (8);
                 s.socket = column.withTrimmedTop (16).withSizeKeepingCentre (socketSize, socketSize).withY (column.getBottom() - socketSize);
                 whoOn (s);
+                s.litAt = litAt.count (i) ? litAt[i] : 0.0;
                 inSockets.push_back (s);
             }
 
@@ -1870,10 +1909,24 @@ public:
                 const auto c = s.socket.toFloat();
                 g.setColour (pt::bg0);
                 g.fillEllipse (c);
-                g.setColour (s.mine ? pt::text1 : over ? pt::text2 : pt::line2.brighter (0.2f));
+                g.setColour (s.mine || s.lit ? pt::text1 : over ? pt::text2 : pt::line2.brighter (0.2f));
                 g.drawEllipse (c.reduced (1.0f), s.mine ? 2.5f : 2.0f);
                 g.setColour (pt::line2.brighter (0.3f));
                 g.drawEllipse (c.withSizeKeepingCentre (c.getWidth() * 0.3f, c.getWidth() * 0.3f), 1.5f);
+
+                // its level light (U1): green while sound comes in on it, between the socket and its plate
+                {
+                    const auto light = Rectangle<float> (22.0f, 4.0f).withCentre ({ c.getCentreX(), (float) (s.socket.getBottom() + s.plate.getY()) * 0.5f });
+
+                    if (s.lit)
+                    {
+                        g.setColour (pt::ok.withAlpha (0.35f));
+                        g.fillRoundedRectangle (light.expanded (3.0f, 2.0f), 3.0f);
+                    }
+
+                    g.setColour (s.lit ? pt::ok : pt::bg5);
+                    g.fillRoundedRectangle (light, 2.0f);
+                }
 
                 const auto box = s.plate.toFloat();
                 g.setColour (over ? pt::bg5 : s.mine ? pt::bg4 : pt::bg3);
@@ -2034,6 +2087,7 @@ public:
         for (const auto& sk : inSockets)
             if (sk.socket.expanded (4).contains (at) || sk.plate.contains (at))
                 return sk.mine ? "Input " + String (sk.channel + 1) + ": the " + what + " comes in here."
+                     : sk.free && sk.lit ? "Input " + String (sk.channel + 1) + ": sound is coming in. Click to choose it for the " + what + "."
                      : sk.free ? "Input " + String (sk.channel + 1) + ": free. Click: the " + what + " comes in here."
                                : "Input " + String (sk.channel + 1) + ": " + sk.who + (sk.dim ? " (on standby)" : String()) + ". Click: the " + what + " comes in here too, and both hear the same socket.";
 
@@ -3386,6 +3440,21 @@ public:
         g.setColour (pt::text2);
         g.setFont (pt::font (15.0f));
         g.drawText ("Add the first player: say what they play, then plug them in.", emptyArea.withTrimmedTop (42).withHeight (22), Justification::centred, true);
+
+        // while the setup guide is open, a line under Add player points down at it (Design/11-first-run.md 2.3)
+        if (stage.guideShown)
+        {
+            const auto font = pt::font (13.0f);
+            const String words ("The setup guide below takes you through it.");
+            const auto w = pt::width (font, words);
+            auto line = emptyArea.withTrimmedTop (146).withHeight (20).withSizeKeepingCentre (w + 22, 20);
+            g.setColour (pt::text3);
+            g.setFont (font);
+            g.drawText (words, line.removeFromLeft (w + 2), Justification::centredLeft, false);
+            line.removeFromLeft (6);
+            g.setFont (pt::font (15.0f));
+            g.drawText (String::fromUTF8 ("\xe2\x86\x93"), line, Justification::centredLeft, false);
+        }
     }
 
     /** A player's headphone level: a vertical fader, -40 to +6 dB drawn evenly (lower squeezed into the bottom tenth), with the mix's meter. */
@@ -3820,7 +3889,7 @@ public:
                 const auto font = pt::numbers (narrow ? 13.0f : 15.0f, ui::Weight::bold);
                 const auto w = 24 + (off ? 0 : 8 + 16 + 4 + pt::width (font, pair));
                 auto a = pairArea.withSizeKeepingCentre (jmin (pairArea.getWidth(), w), pairArea.getHeight());
-                pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, a.removeFromLeft (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), off ? pt::warn : pt::text1, 1.6f);
+                pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, a.removeFromLeft (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), off && ! needs::hearsMainMix (engine, *p) ? pt::warn : off ? pt::text3 : pt::text1, 1.6f);
 
                 if (! off)
                 {
@@ -3906,7 +3975,7 @@ public:
                 drawDot (g, { meter.getCentreX(), meter.getY() - 6.0f }, m.inputClipped ? pt::meterClip : pt::rec.withAlpha (0.25f), 7.0f);
 
             auto ends = row.removeFromRight (20);
-            const auto off = player() != nullptr && player()->mixOutput < 0;
+            const auto off = player() != nullptr && player()->mixOutput < 0 && ! needs::hearsMainMix (stage.engine, *player());
             pt::drawIcon (g, pt::Icon::speaker, ends.withHeight (ends.getHeight() / 2).toFloat().withSizeKeepingCentre (14.0f, 16.0f), pt::text2, 1.4f);
             pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, ends.withTrimmedTop (ends.getHeight() / 2).toFloat().withSizeKeepingCentre (16.0f, 16.0f), off ? pt::warn : pt::text2, 1.4f);
             row.removeFromRight (6);
@@ -4006,7 +4075,8 @@ public:
                 return allMuted() ? "Muted for everyone. Click to unmute." : "Mute " + p->name + " for everyone: nobody hears their live instruments, in the room or in any headphones.";
 
             if (pairArea.contains (at) || outputHalf.withHeight (16).contains (at))
-                return p->mixOutput < 0 ? "No headphones chosen: " + p->name + " hears nothing. Choose them on " + p->name + "'s tab (OUTPUT)."
+                return p->mixOutput < 0 && needs::hearsMainMix (engine, *p) ? p->name + " hears the Main mix with everyone: this audio device has one pair of outputs."
+                     : p->mixOutput < 0 ? "No headphones chosen: " + p->name + " hears nothing. Choose them on " + p->name + "'s tab (OUTPUT)."
                                         : p->name + "'s headphones play from outputs " + stage.outputPair (*p) + ".";
 
             if (clickButton.contains (at))
@@ -4099,9 +4169,9 @@ public:
     {
         auto r = getLocalBounds().reduced (24, 0).withTrimmedBottom (20).withTrimmedTop (4);
         const auto n = cards.size();
-        emptyArea = n == 0 ? getLocalBounds().withSizeKeepingCentre (jmin (560, r.getWidth()), 136) : Rectangle<int>();
+        emptyArea = n == 0 ? getLocalBounds().withSizeKeepingCentre (jmin (560, r.getWidth()), 172) : Rectangle<int>();
         addPlayer.setVisible (n == 0);
-        addPlayer.setBounds (emptyArea.withTrimmedTop (92).withSizeKeepingCentre (200, 44));
+        addPlayer.setBounds (emptyArea.withTrimmedTop (92).withHeight (44).withSizeKeepingCentre (200, 44));
         repaint();
 
         if (n == 0)
@@ -5779,6 +5849,7 @@ void StageTabs::resized()
     sceneBar->setVisible (sceneWidth >= 230);
     footer->setBounds (r.removeFromBottom (pt::footHeight));
     footer->layout();
+    r.removeFromBottom (bottomReserve);   // (the setup strip, docked above the footer: MainComponent places it)
     tabRow->setBounds (r.removeFromTop (pt::tabsHeight));
     tabRow->layout();
     contentArea = r;
@@ -6136,6 +6207,54 @@ void StageTabs::saveNewScene()
     const auto index = engine.addScene();
     update();
     sceneBar->rename (index);
+}
+
+Rectangle<int> StageTabs::ringArea (firstrun::Ring ring, int memberId, int input) const
+{
+    using firstrun::Ring;
+    auto* m = memberId != 0 ? engine.find (memberId) : nullptr;
+    const auto owner = m != nullptr ? (m->ownerId != 0 ? m->ownerId : m->id) : 0;
+    const auto onTab = owner != 0 && tab == owner;
+    const auto from = [this] (const Component& c, Rectangle<int> r) { return c.isVisible() && ! r.isEmpty() ? getLocalArea (&c, r) : Rectangle<int>(); };
+    const auto tabEntry = [this] (int id)
+    {
+        for (const auto& e : tabRow->entries)
+            if (e.id == id && (e.id == -2 || (e.area.getX() >= 0 && e.area.getRight() <= tabRow->getWidth() - TabRow::addWidth - 12)))
+                return getLocalArea (tabRow.get(), e.id == tab ? e.area.withTop (8) : e.area);
+
+        return Rectangle<int>();
+    };
+    ignoreUnused (input);
+
+    switch (ring)
+    {
+        case Ring::addPlayerBand:   return bandPage->isVisible() && bandPage->addPlayer.isVisible() ? from (bandPage->addPlayer, bandPage->addPlayer.getLocalBounds()) : tabEntry (-2);
+        case Ring::addPlayerTab:    return tab == addTab ? Rectangle<int>() : tabEntry (-2);
+        case Ring::playerTab:       return tabEntry (owner);
+        case Ring::inputBlock:      return onTab ? from (*chain, chain->inputBox) : Rectangle<int>();
+        case Ring::inputSockets:
+        {
+            if (! onTab || ! inputPage->isVisible() || instrument() != m)
+                return {};
+
+            for (const auto& sk : inputPage->inSockets)   // the one that lights up, if one does; else the whole strip
+                if (sk.lit && sk.free)
+                    return from (*inputPage, sk.socket.withTop (sk.socket.getY() - 20).getUnion (sk.plate).expanded (4, 0));
+
+            return from (*inputPage, inputPage->strip);
+        }
+        case Ring::playedFrom:      return onTab && inputPage->isVisible() ? from (*inputPage, inputPage->field.getBounds()) : onTab ? from (*chain, chain->inputBox) : Rectangle<int>();
+        case Ring::soundBlock:      return onTab ? from (*chain, chain->ampBox) : Rectangle<int>();
+        case Ring::advanced:        return onTab ? from (*pageRow, pageRow->advanced) : Rectangle<int>();
+        case Ring::outputBlock:     return onTab ? from (*chain, chain->outputBox) : Rectangle<int>();
+        case Ring::outputSockets:   return onTab && headphonesPanel->isVisible() ? from (*headphonesPanel, headphonesPanel->strip) : Rectangle<int>();
+        case Ring::muteNode:        return onTab ? from (*chain, chain->node.toNearestInt()) : Rectangle<int>();
+        case Ring::click:           return from (*footer, footer->click);
+        case Ring::phones:          return from (*footer, footer->phones);
+        case Ring::none: case Ring::audioReadout: case Ring::recordTake: case Ring::play: break;
+    }
+
+    return {};
 }
 
 void StageTabs::goToFix (const needs::Need& n)

@@ -274,6 +274,7 @@ String creditsText();                // its words, as plain text (a test copy)
 class RecordBandControl;
 class MixerPanel;
 class StageView;
+class FirstRunGuide;
 namespace studio { class StudioView; }
 
 //==============================================================================
@@ -523,6 +524,10 @@ public:
     void togglePlay();                 // plays or stops the song (and stops a recording), on any tab: the space bar
     String testMixer (const StringArray& words);   // developer aid (Studio/StudioTest.cpp): shows the Mixer tab and puts it in a given state
     String testStage (const StringArray& words);   // the same for the Stage tab
+    String testGuide (const StringArray& words);   // the setup guide (do guide <open|close|next|back|skip|done|heard <player>|dump <file.json>>)
+
+    /** THE SETUP GUIDE (Design/11-first-run.md): Help > Set up the band..., and the launch rule (docs/first-run-plan.md 1). */
+    void setUpTheBand();
 
     // THE MENU BAR (File, Edit, View, Track, Transport, Window, Help), and the commands behind it. Every
     // command is listed there with its key; MainComponent.cpp, "THE MENU BAR", says how they are wired.
@@ -604,6 +609,17 @@ private:
     String takeWords;                  // recordingWords, worked out once a take is under way (it does not change while it runs)
     bool takeWordsFixed = false;
     int ticks = 0;
+
+    // the setup guide: the strip above the footer, and the ring the window draws round the control a step names
+    std::unique_ptr<FirstRunGuide> guide;
+    void openGuide (bool slideIn);
+    void guideAction (int action, int causeIndex);
+    void guideStepShown();
+    Rectangle<int> guideRingArea() const;          // where the ring goes now, in the window (empty: none)
+    void updateGuideRing();
+    Rectangle<int> ringShown;                       // as last drawn
+    double ringStart = 0.0;
+    String guideHelpShown;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };
