@@ -1453,6 +1453,19 @@ struct Studio::Impl final : private ValueTree::Listener,
         return 0;
     }
 
+    bool clipPlays (const File& song, const String& mediaFile) const override
+    {
+        if (song != project.folder())
+            return true;   // (a song that is not open: nothing is known, so nothing is taken for unplayed)
+
+        for (const auto& track : project.tree)
+            for (const auto& clip : track)
+                if (clip.hasType (ids::CLIP) && textOf (clip, ids::file) == mediaFile)
+                    return true;
+
+        return false;
+    }
+
     static bool automaticName (const String& name)
     {
         return name.isEmpty() || name.matchesWildcard ("Song *", false) && name.substring (5).containsOnly ("0123456789")
@@ -1889,8 +1902,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             if (auto* m = memberWithUid (textOf (track, ids::member)))
                 plan.memberId = m->id;
 
-            const auto heardInSong = [&] (const ValueTree& one) { return ! muted (one) && (! anySolo || heardThroughSolo (one)); };
-            plan.audible = heardInSong (track);
+            plan.audible = ! muted (track) && (! anySolo || heardThroughSolo (track));
             plan.bus = project.isBus (track);
             plan.master = project.isMaster (track);
 
@@ -4325,10 +4337,6 @@ struct Studio::Impl final : private ValueTree::Listener,
         triggerAsyncUpdate();
     }
 
-    /** An audio track (wet or dry) plays at its player's volume in the main mix, as that is now; a track of no
-        one in the room, at its own volume alone.
-    */
-    /** How late a track's effects deliver its sound, in samples: the sum of what each one that is on says it adds. */
     /** How late a track's sound is at the Main mix: the delay of its own effects, of the bus it plays into and of the
         Song master. */
     int effectLatencyOf (const ValueTree& track)

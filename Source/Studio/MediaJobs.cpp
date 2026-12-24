@@ -822,14 +822,16 @@ void MediaJobs::cleanLeftovers()
         const auto app = readJson (folder.getChildFile ("app.json"));
 
         if (app.isObject() && (bool) app["import"] && ! (bool) app["importLaid"] && app["importFacts"].isObject()
-            && host.importIdOf (song, originalFile) == 0)
-            host.layImport (song, app["importFacts"], app["name"].toString(), app["sourceName"].toString());
+            && host.importIdOf (song, originalFile) == 0
+            && host.layImport (song, app["importFacts"], app["name"].toString(), app["sourceName"].toString()) == 0)
+            continue;   // (read whole, and it could not be laid now: the file and the folder stay, for the next time it opens)
 
-        // what it was writing, and a whole Original no import plays (the name was free when the job began: it is the job's own)
+        // What it was writing, and a whole Original that nothing in the song plays: no IMPORT names it and no clip
+        // plays it (the name was free when the job began, so such a file is the job's own).
         const auto media = folder.getParentDirectory().getParentDirectory();
         media.getChildFile (originalFile + ".tmp").deleteFile();
 
-        if (host.importIdOf (song, originalFile) == 0)
+        if (host.importIdOf (song, originalFile) == 0 && ! host.clipPlays (song, originalFile))
             media.getChildFile (originalFile).deleteFile();
 
         folder.deleteRecursively();   // (never run again: a job a quit or a crash cut short, or one that asked for a separation)

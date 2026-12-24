@@ -1757,7 +1757,7 @@ void StudioView::setAllHeights (int height)
 }
 
 //==============================================================================
-// IMPORT AND SEPARATE (Design/05-studio.md Revision U; docs/stem-split-plan.md J1, J2)
+// IMPORT (Design/05-studio.md Revision U; docs/architecture.md, "Importing a song")
 namespace studio
 {
 namespace

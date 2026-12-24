@@ -2,7 +2,7 @@
 // would take minutes in plain Python. It shares no code with the helper (Source/Media): its own WAV reader, its own
 // filter design, and the parts a "test-fir" pack must give are computed here ANOTHER WAY than the helper's: no chunks,
 // no window, no padding code, one plain convolution of each filter over the whole input in 64-bit, the delay cut off
-// the front (docs/stem-split-plan.md appendix A 5; the trial's test_align.py `expected_chain`).
+// the front (docs/architecture.md, "Importing a song"; the FIR and null modes are left from song splitting, removed 2026-12-23).
 //
 //   split_ref info <wav>                      rate, channels, frames, format, peak and rms
 //   split_ref null <original> <part>...       the parts added up minus the original: peak in dBFS, where, lengths, formats

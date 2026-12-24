@@ -108,6 +108,7 @@ public:
             laid now (another song is open, a take or an export runs): it is tried again later. */
         virtual int layImport (const File& song, const var& facts, const String& name, const String& sourceName) = 0;
         virtual int importIdOf (const File& song, const String& originalFile) const = 0;   // in the open song; 0: not there
+        virtual bool clipPlays (const File& song, const String& mediaFile) const = 0;      // a clip of the open song plays it
         virtual void inform (const String& sentence) = 0;
         virtual void jobsChanged() = 0;
     };

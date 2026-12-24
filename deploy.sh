@@ -20,8 +20,11 @@ IDENTITY="Live Room Local Signing"
 
 cmake --build build
 
+# Checked before the running app is stopped, so a refusal leaves the band's app as it was.
+# The app has no Frameworks folder any more (MLX went with song splitting, 2026-12-23): one left in the build would be installed with it
+[[ ! -e "$BUILT/Contents/Frameworks" ]] || { echo "The build still holds $BUILT/Contents/Frameworks (MLX, from when songs were split). Delete that folder, build again, then deploy. Not installed."; exit 1; }
 # the import helper is part of the app: without it Import audio would not work, so nothing is installed
-[[ -f "$BUILT/Contents/MacOS/liveroom-media" ]] || { echo "No import helper (liveroom-media) in the build: Import audio would not work. Not installed."; exit 1; }
+"$BUILT/Contents/MacOS/liveroom-media" version >/dev/null || { echo "The import helper (liveroom-media) in the build is missing or does not start: Import audio would not work. Not installed."; exit 1; }
 
 # stop only the installed copy, not a test copy
 pkill -f "dist/Live Room.app/Contents/MacOS" 2>/dev/null || true
@@ -42,14 +45,16 @@ else
     echo "No signing keychain found: installing unsigned (macOS may ask for the microphone again)."
 fi
 
-# the import helper must start from inside the installed app
-"$HELPER" version >/dev/null || { echo "The import helper in the installed app does not start: Import audio would not work."; exit 1; }
+# the import helper must start from inside the installed app; if it does not, the app is still started (the band is
+# never left without it) and the deploy ends as failed
+HELPER_FAILED=0
+"$HELPER" version >/dev/null || { echo "The import helper in the installed app does not start: Import audio would not work."; HELPER_FAILED=1; }
 
 # macOS sometimes refuses to open an app in the moment after it was closed; wait and try again
 open "$INSTALLED" || { sleep 3; open "$INSTALLED"; }
 
 for i in {1..40}; do
-    if curl -s -m 1 localhost:8750/state >/dev/null; then echo "Live Room is up (after ${i}s)."; exit 0; fi
+    if curl -s -m 1 localhost:8750/state >/dev/null; then echo "Live Room is up (after ${i}s)."; exit $HELPER_FAILED; fi
     sleep 1
 done
 

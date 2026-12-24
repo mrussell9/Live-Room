@@ -77,8 +77,13 @@
                  a part's track (`stem`) clips of another file, go to a track of their own beside it, "<name> (moved
                  in)", so that nothing that played together cuts the other; then TRACK part, partWas and stem (with the
                  backing of a part's track), CLIP adds, PROJECT drumChart, the PARTSENDS node and IMPORT separated are
-                 dropped. What was read is kept once as project.before-parts.xml beside project.xml. The sound of the
-                 Main mix is what it was, sample for sample.
+                 dropped. What was read is kept once as project.before-parts.xml beside project.xml. The Main mix sounds
+                 as it did, sample for sample, but for these limits: (a) a piece between two gaps closer together than
+                 their half-crossovers: fitFades shortens its fade-out where the old engine let the fades overlap, a dip
+                 of at most one crossover (10 ms), untested; (b) a part's track with a non-linear effect that had
+                 stretches moved in: each "(moved in)" track has a copy of the effect, so the sum differs; (c) the parts
+                 lose `backing`, so an export without "Include the backing song" now holds them, and everyone hears every
+                 part through the Song channel.
 
     THE SONG MASTER  Every song has one (a bus with `master`, named "Song master"): made with the song, given to a song
                  opened without one (not an undo step), never removed and never put in a folder.

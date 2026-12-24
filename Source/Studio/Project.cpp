@@ -1041,7 +1041,13 @@ bool Project::open (const File& folderToOpen)
 
     if (retireSplitting (read))
         if (const auto before = folderToOpen.getChildFile ("project.before-parts.xml"); ! before.exists())
-            folderToOpen.getChildFile (projectFileName).copyFileTo (before);
+        {
+            // (copied whole to a name beside it, then renamed: a half copy is never taken for the file, and is tried again)
+            TemporaryFile temporary (before);
+
+            if (folderToOpen.getChildFile (projectFileName).copyFileTo (temporary.getFile()))
+                temporary.overwriteTargetFileWithTemporary();
+        }
 
     const auto media = folderToOpen.getChildFile (mediaFolderName);
     const auto rate = sensibleRate (numberOf (loaded, ids::sampleRate, 48000.0));

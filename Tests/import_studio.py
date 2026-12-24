@@ -8,6 +8,8 @@
 #   5. Cancel while it reads: nothing changed, no Original, no job folder. Undo of an import takes it away in one step.
 #   6. The helper killed while it reads: "reading it stopped", nothing laid, nothing left.
 #   7. The app stopped while it reads and started again: what was left is cleaned up, nothing laid, nothing started.
+#   8. A leftover job folder beside a whole <name>.wav that a clip plays (no IMPORT names it): the file stays; beside
+#      one that nothing plays, it goes. The job folders go either way.
 # (Song splitting was taken out on 2026-12-23: the owner, "I dont want song splitting as part of this app".)
 #
 # One silent test copy at a time (Tests/lr.py), its own data folder and band; never the band's data or recordings.
@@ -183,11 +185,29 @@ def part_states():
     check('started again: what was left is cleaned up, nothing laid, nothing started (%s, %s, %s)' % (media_files(st), job_folders(st), helper_pids()),
           job_folders(st) == [] and media_files(st) == [] and not st['imports'] and not st['jobs']['jobs'] and not helper_pids())
 
+def part_leftovers():
+    say('== 8. leftovers beside a file a clip plays')
+    st = state(); R = int(st['sampleRate'])
+    folder = lr.DATA + '/Projects/Leftovers'; media_dir = folder + '/media'
+    for base in ('Kept', 'Gone'):
+        os.makedirs(media_dir + '/.jobs/' + base, exist_ok=True)
+        json.dump({'name': base, 'sourceName': base + '.mp3', 'import': True, 'importLaid': False}, open(media_dir + '/.jobs/%s/app.json' % base, 'w'))
+        song_wav(media_dir + '/%s.wav' % base, 1.0, R)
+    open(folder + '/project.xml', 'w', encoding='utf-8').write(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<PROJECT name="Leftovers" sampleRate="%d" bpm="120" beatsPerBar="4" nextId="100">'
+        '<TRACK id="1" name="Plays it" kind="audio" member="" source="wet" gainDb="0" pan="0">'
+        '<CLIP id="2" name="Kept" start="0" length="%d" file="Kept.wav" offset="0" gainDb="0" fadeIn="0" fadeOut="0"/></TRACK></PROJECT>' % (R, R))
+    lr.studio('switchSong', name='Leftovers', wait=1.5)
+    st = wait_for(lambda st: st['folder'] == folder, 10, what='the song'); time.sleep(0.5); st = state()
+    check('a whole Original a clip plays stays, though no IMPORT names it; one nothing plays goes (%s)' % media_files(st), media_files(st) == ['Kept.wav'])
+    check('...and both job folders go (%s)' % job_folders(st), job_folders(st) == [])
+
 lr.made_up_band()
 start_copy()
 try:
     part_import()
     part_states()
+    part_leftovers()
 finally:
     lr.stop()
     if helper_pids(): say('helpers left: %s' % helper_pids())
