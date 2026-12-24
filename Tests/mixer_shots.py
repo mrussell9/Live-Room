@@ -238,8 +238,12 @@ try:
     lr.cmd(a='mixOutput', owner=owner, code=-1, wait=0.4)
     run('wait 300'); shot('mixes-no-headphones.png')
     sd = sdump()
-    check('no headphones: the Output block reads Off, as a problem (%r, %r), and the tab says so (%r)' % (sd['chain']['outputPair'], sd['chain']['outputProblem'], next(t for t in sd['tabs'] if t['id'] == owner)['warning']),
-          sd['chain']['outputPair'] == '' and sd['chain']['outputProblem'] == 'Off' and next(t for t in sd['tabs'] if t['id'] == owner)['warning'] != '')
+    # (on a device with one pair of outputs, the Mac's own speakers, a player with no headphones chosen hears the Main mix
+    #  and the tab has no warning about it: needs::ears, owner 2026-12-23. The block still reads Off.)
+    one_pair = len([o for o in lr.get('/state')['outputs'] if o['code'] < 1000]) in (1, 2)
+    tab_warning = next(t for t in sd['tabs'] if t['id'] == owner)['warning']
+    check('no headphones: the Output block reads Off (%r, %r), and the tab %s (%r)' % (sd['chain']['outputPair'], sd['chain']['outputProblem'], 'does not warn of it, on one pair of outputs' if one_pair else 'says so', tab_warning),
+          sd['chain']['outputPair'] == '' and sd['chain']['outputProblem'] == 'Off' and (('eadphones' not in tab_warning and tab_warning != 'Hears nothing') if one_pair else tab_warning != ''))
     run('do mixertab mix %d' % owner, 'do mixertab fold %d on' % owner, 'wait 400'); shot('mixes-folded.png')
     run('do mixertab fold %d off' % owner)
 finally:

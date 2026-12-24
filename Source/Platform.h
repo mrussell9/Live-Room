@@ -6,7 +6,8 @@
     (docs/windows-port-plan.md, step S2). Shared code asks through these and should hold no system call of its own;
     each function has one body for each system Live Room is built for:
 
-      Mac      Source/Snapshot.mm, Source/PluginScreen.mm and PluginScreen.cpp, Source/mac/PlatformMac.cpp
+      Mac      Source/Snapshot.mm, Source/PluginScreen.mm and PluginScreen.cpp, Source/mac/PlatformMac.cpp,
+               Source/mac/AudioDevicesMac.mm
       Windows  Source/win/PlatformWin.cpp (the plan's step W1: some are stubs yet, and each says which step writes it)
 
     Three parts: (1) what the shared code calls, so every system answers it; (2) platform::, the same, gathered here
@@ -86,6 +87,71 @@ juce::String computerModel();
 /** The memory this process holds, in bytes, as the system's own monitor counts it (the Mac's Activity Monitor:
     Memory). 0 if it cannot be said. For the tests' figures (the rooms' memory budget); any thread. */
 juce::int64 memoryFootprint();
+
+/** Whether the system lets Live Room hear the audio inputs (docs/first-run-plan.md B1). The Mac keeps one switch for
+    it, System Settings > Privacy & Security > Microphone, which stands for every input of every audio device, guitars
+    too: while it is off, or not yet answered, the inputs arrive as silence and nothing else says why. `refused` is
+    also a Mac whose owner may not change it (a managed or child's account). `unknown`: the system gave no answer.
+    Asking never brings the system's question up and changes nothing. Windows: `allowed` (a stub: Windows has such a
+    switch for the microphone too, Settings > Privacy > Microphone, not asked yet). */
+enum class MicrophoneAccess { allowed, refused, notAsked, unknown };
+MicrophoneAccess systemMicrophoneAccess();   // (the system's own answer: one body for each system)
+/** It as one word for a test's report and the log. */
+inline const char* word (MicrophoneAccess a)
+{
+    return a == MicrophoneAccess::allowed ? "allowed" : a == MicrophoneAccess::refused ? "refused" : a == MicrophoneAccess::notAsked ? "notAsked" : "unknown";
+}
+
+/** What the app goes by (the first-run guide's step 1): the system's answer, except in a test copy (LIVEROOM_DATA_DIR
+    is set). A test copy is started by a terminal or another program, and the Mac then answers for that program, not
+    for Live Room (on the band's Mac a test copy reads "refused" while the installed app plays): so a test copy says
+    `allowed`, unless LIVEROOM_TEST_MICROPHONE names another word for a test to see that form ("refused", "notAsked",
+    "unknown"), or "system" for the Mac's own answer. */
+inline MicrophoneAccess microphoneAccess()
+{
+    if (juce::SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+        return systemMicrophoneAccess();
+
+    const auto told = juce::SystemStats::getEnvironmentVariable ("LIVEROOM_TEST_MICROPHONE", "allowed");
+
+    if (told == "system")
+        return systemMicrophoneAccess();
+
+    for (auto a : { MicrophoneAccess::refused, MicrophoneAccess::notAsked, MicrophoneAccess::unknown })
+        if (told == word (a))
+            return a;
+
+    return MicrophoneAccess::allowed;
+}
+
+/** Opens the system's own page where that switch is (the Mac's Privacy & Security > Microphone), in front of Live
+    Room. False if the system would not open it. Windows: false (a stub). */
+bool openMicrophoneSettings();
+
+/** What kind of thing an audio device is, as the system knows it and a name cannot say: the computer's own speakers
+    and microphone, a box on a cable (USB, Thunderbolt, FireWire, a card), something wireless (Bluetooth, AirPlay), a
+    screen's sound (HDMI, DisplayPort), or a program that only looks like a device (a meeting or streaming app's
+    "virtual" device). `unknown` where the system does not say, or has no device of exactly that name: the caller
+    then has the name alone to go by (needs::isInterface). The name is as JUCE lists it. Windows: `unknown` (a stub).
+    Used to say which listed device is the band's audio interface (Engine::listedDevices, firstRunDevice). */
+enum class AudioDeviceKind { unknown, builtIn, wired, wireless, screen, software };
+AudioDeviceKind audioDeviceKind (const juce::String& deviceName);
+
+inline const char* word (AudioDeviceKind k)
+{
+    static const char* const words[] { "unknown", "builtIn", "wired", "wireless", "screen", "software" };
+    return words[(int) k];
+}
+
+/** (for a test's made-up list; anything else is unknown) */
+inline AudioDeviceKind audioDeviceKindFromWord (const juce::String& w)
+{
+    for (auto k : { AudioDeviceKind::builtIn, AudioDeviceKind::wired, AudioDeviceKind::wireless, AudioDeviceKind::screen, AudioDeviceKind::software })
+        if (w == word (k))
+            return k;
+
+    return AudioDeviceKind::unknown;
+}
 
 /** For a test copy (`--test-platform <file> <report.json>`, Tests/platform_seam.py): asks each function of this part
     once and writes what it answered, with no window, no band and no audio device. Returns what went wrong, or

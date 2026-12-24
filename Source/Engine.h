@@ -1147,6 +1147,44 @@ public:
     StringArray inputChannelNames() const;
     String deviceSummary() const;
 
+    /*  THE PLAIN LIST OF AUDIO DEVICES (docs/first-run-plan.md 2.2, E1 and E2): what Audio settings shows above the
+        full panel, and what a first run picks from. A row is an audio interface (a device that does both input and
+        output by one name, and is one as far as can be told: isInterface below), and one more row for the computer's
+        own speakers with its own microphone, which the system lists as two devices. Anything else (a device that only
+        plays or only listens, a meeting or streaming program's device, wireless headphones, a screen) is not in it:
+        the full panel, under More, still chooses those. Message thread; none of it is for the audio thread.
+    */
+    struct SeenDevice   // a device as the system lists it
+    {
+        String name;
+        bool input = false, output = false;   // listed for input, for output
+        int kind = 0;                         // a platform::AudioDeviceKind (0: the system does not say)
+    };
+
+    struct ListedDevice
+    {
+        String name;                     // what the row says and useDevice takes: the device's own name
+        String inputName, outputName;    // the device opened for each direction (the same one, but for the computer's own sound)
+        bool isInterface = false;        // an audio interface, as far as its name and what joins it to the computer can tell
+        bool ownSound = false;           // the computer's own speakers (and microphone)
+        bool inUse = false;              // sound goes through it now
+    };
+
+    /** The rule alone, on any list (a test gives it made-up ones): interfaces first, then the rest, as listed. */
+    static Array<ListedDevice> listDevices (const Array<SeenDevice>& seen, const String& inputInUse, const String& outputInUse);
+    /** E2: the device a first run opens by itself: the only audio interface listed. Empty with none or several. */
+    static String firstRunDevice (const Array<ListedDevice>&);
+    /** The devices connected now. Only reads the system's list; opens nothing. */
+    Array<SeenDevice> seenDevices();
+    Array<ListedDevice> listedDevices();
+    /** E1: that row's device for input and output, every channel, 48 kHz where it offers it (else the nearest), 128
+        samples; taken as the band's own from then on, as a choice in the full panel is. Nothing happens for the row in
+        use. Returns what went wrong in a sentence, or nothing. Refused while a take is recorded or a song exported. */
+    String useDevice (const String& name);
+    /** For a test copy (`--test-devices <cases.json> <report.json>`, Tests/first_device.py): the two rules on made-up
+        lists, and what this computer lists now. No Engine, no window, and no device is opened. */
+    static String runDeviceListTest (const File& cases, const File& report);
+
     void startScan();
     bool isScanning() const              { return scanner != nullptr || ! unitsToScan.isEmpty(); }
     String scanStatus;

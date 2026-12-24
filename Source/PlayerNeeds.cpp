@@ -29,10 +29,26 @@ bool isInterface (const String& name)
     return name.isNotEmpty();
 }
 
+bool onePairOnly (const Engine& engine)
+{
+    int outputs = 0;
+
+    for (auto code : engine.outputChoices())
+        outputs += Engine::isStereoOutput (code) ? 0 : 1;
+
+    return outputs == 1 || outputs == 2;
+}
+
+bool hearsMainMix (const Engine& engine, const Member& player)
+{
+    return player.mixIndex >= 0 && player.mixOutput < 0 && onePairOnly (engine)
+        && engine.mainOutput >= 0 && engine.outputChoices().contains (engine.mainOutput);
+}
+
 Ears ears (const Engine& engine, const Member& player)
 {
     if (player.mixIndex < 0)        return Ears::fine;
-    if (player.mixOutput < 0)       return Ears::notChosen;
+    if (player.mixOutput < 0)       return hearsMainMix (engine, player) ? Ears::fine : Ears::notChosen;
 
     const auto there = engine.outputChoices();
     return there.isEmpty() || there.contains (player.mixOutput) ? Ears::fine : Ears::noOutputs;

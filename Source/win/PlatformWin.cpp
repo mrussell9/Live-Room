@@ -234,6 +234,18 @@ juce::int64 memoryFootprint()
 
     return (juce::int64) counters.PrivateWorkingSetSize;
 }
+
+// STUBS (docs/first-run-plan.md B1, E1 and E2, built on the Mac 2026-12-23; the Windows forms are step W7's).
+// WRITTEN, not compiled on Windows. Allowed: Windows has a switch for the microphone too (Settings > Privacy &
+// security > Microphone, "Let desktop apps access your microphone"), which is not asked here yet, so the first-run
+// guide never blocks on it; when it is off, inputs are silent and nothing says why, as before.
+MicrophoneAccess systemMicrophoneAccess()   { return MicrophoneAccess::allowed; }
+bool openMicrophoneSettings()               { return false; }
+
+// Unknown for every device: which listed device is the band's interface is then told by its name alone
+// (needs::isInterface), and under Windows Audio no device is listed for input and output by one name, so the plain
+// list of Audio settings is empty there and a first run opens what it opened before (the plan's 3.3 is W7's).
+AudioDeviceKind audioDeviceKind (const juce::String&)   { return AudioDeviceKind::unknown; }
 } // namespace platform
 
 //==============================================================================

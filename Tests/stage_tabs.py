@@ -52,6 +52,11 @@ MIKE, ACOUSTIC, SAM, YASH, ANA, MIC = 1, 2, 3, 4, 5, 6
 try:
     run('do tab stage', 'size 1440 900', 'wait 800')
     print('        the band: %s' % {m['name']: [(r['id'], r['label'], r['live']) for r in m['rig']] for m in state()['members']})
+    # Where the device that plays has one pair of outputs only (the Mac's own speakers), a player with no headphones
+    # chosen hears the Main mix with everyone, and nothing about headphones is orange (needs::ears; owner, 2026-12-23,
+    # docs/first-run-plan.md 4.3). The copy opens whatever this Mac offers, so which case this run sees is read.
+    ONE_PAIR = len([o for o in state()['outputs'] if o['code'] < 1000]) in (1, 2)
+    print('        the device that plays has %s' % ('one pair of outputs: no headphones chosen is no warning' if ONE_PAIR else 'outputs to choose from: no headphones chosen is a warning'))
 
     print('== the tab row')
     d = dump()
@@ -60,7 +65,9 @@ try:
     check('the Stage opens on the Band: a card per player', d['tab'] == 'band' and d['band']['visible'] and [c['id'] for c in d['band']['cards']] == [MIKE, SAM, YASH, ANA], (d['tab'], d['band']))
     check('...the cards stand in one row, none cut, inside the window', all(a['rect']['x'] + a['rect']['w'] <= b['rect']['x'] for a, b in zip(d['band']['cards'], d['band']['cards'][1:]))
           and d['band']['cards'][-1]['rect']['x'] + d['band']['cards'][-1]['rect']['w'] <= 1440 and all(c['rect']['y'] + c['rect']['h'] <= 900 - 28 for c in d['band']['cards']), [c['rect'] for c in d['band']['cards']])
-    check('...Ana\'s card says No headphones', next(c for c in d['band']['cards'] if c['id'] == ANA)['status'] == 'No headphones', d['band']['cards'])
+    ana_status = next(c for c in d['band']['cards'] if c['id'] == ANA)['status']
+    if ONE_PAIR: check('...Ana\'s card does not say No headphones on a device with one pair (%r)' % ana_status, 'eadphones' not in ana_status and ana_status != 'Hears nothing', d['band']['cards'])
+    else: check('...Ana\'s card says No headphones', ana_status == 'No headphones', d['band']['cards'])
     check('...counters for the players and what to fix', d['band']['counters'] and d['band']['counters'][0]['count'] == 4, d['band']['counters'])
 
     print('== the Band\'s cards change the engine')
@@ -88,7 +95,7 @@ try:
     check('the Main mix has two pages, Mix and Speakers output', [s['name'] for s in dump()['sections']] == ['mix', 'output'], dump()['sections'])
     check('...no chips on the Main mix', d['instruments'] == [], d['instruments'])
     ana = next(t for t in d['tabs'] if t['id'] == ANA)
-    check('Ana\'s tab says what to fix (no headphones chosen)', ana['warning'] != '', ana)
+    check('Ana\'s tab says what to fix (%s)' % ('no plugin: on one pair of outputs, not her headphones' if ONE_PAIR else 'no headphones chosen'), ana['warning'] != '' and not (ONE_PAIR and ('eadphones' in ana['warning'] or ana['warning'] == 'Hears nothing')), ana)
     check('no tab is cut by the next at 1440', all(a['rect']['x'] + a['rect']['w'] <= b['rect']['x'] for a, b in zip(d['tabs'], d['tabs'][1:])), [t['rect'] for t in d['tabs']])
 
     print('== a player\'s tab')
@@ -414,7 +421,8 @@ try:
     warned = {t['id']: t['warning'] for t in d['tabs'] if isinstance(t['id'], int)}
     # (hearing nothing comes first, beginner-advocate 2026-12-17: Ana's headphones are Off, Yash's outputs 7-8 are on an
     # interface only; both also have no plugin)
-    check('Yash\'s tab and Ana\'s say what to fix, hearing nothing first (Ana: No headphones chosen)', warned.get(YASH) in ('Hears nothing', 'No plugin chosen') and warned.get(ANA) == 'No headphones chosen', warned)
+    if ONE_PAIR: check('Yash\'s tab and Ana\'s say what to fix, hearing nothing first (Ana, on one pair of outputs: not her headphones)', warned.get(YASH) in ('Hears nothing', 'No plugin chosen') and warned.get(ANA, '') != '' and 'eadphones' not in warned.get(ANA, ''), warned)
+    else: check('Yash\'s tab and Ana\'s say what to fix, hearing nothing first (Ana: No headphones chosen)', warned.get(YASH) in ('Hears nothing', 'No plugin chosen') and warned.get(ANA) == 'No headphones chosen', warned)
     do('tab %d' % YASH, 400)
     d = dump()
     check('...on Yash\'s tab the chain says it: no plugin', d['chain']['amp'] == '?', d['chain'])

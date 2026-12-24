@@ -517,7 +517,7 @@ public:
     void showStage();                                 // the Stage tab, as it was left
     void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
     void startNewSongInTopBar();       // opens the field for a new song's name beside Record take (also what its menu's "New song..." does)
-    void showAudioSettings();
+    void showAudioSettings (bool withMore = false);   // (the plain list of interfaces; withMore: the full panel open under it)
     void setHelpShown (bool);          // the hover-help line along the bottom (View > Hover help)
     bool helpIsShown() const           { return helpShown; }
     void togglePlay();                 // plays or stops the song (and stops a recording), on any tab: the space bar

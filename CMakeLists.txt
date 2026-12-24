@@ -51,7 +51,8 @@ if(APPLE)
     set(LIVEROOM_NATIVE
         Source/PluginScreen.mm
         Source/Snapshot.mm
-        Source/mac/PlatformMac.cpp)
+        Source/mac/PlatformMac.cpp
+        Source/mac/AudioDevicesMac.mm)
 elseif(WIN32)
     set(LIVEROOM_PLUGIN_SCREEN Source/win/PluginScreenWin.cpp)       # (a place that answers no: a plugin opens in its own window)
     set(LIVEROOM_NATIVE        Source/win/PlatformWin.cpp)
@@ -221,7 +222,7 @@ endif()
 # until the owner has settled its licence (the plan's section 4 and the owner's answers in section 11).
 if(APPLE)
     set(LIVEROOM_PLATFORM_DEFINITIONS JUCE_PLUGINHOST_AU=1)
-    set(LIVEROOM_PLATFORM_LIBRARIES "-framework CoreImage" "-framework ImageIO" sqlite3)
+    set(LIVEROOM_PLATFORM_LIBRARIES "-framework CoreImage" "-framework ImageIO" "-framework AVFoundation" sqlite3)   # (AVFoundation: may Live Room hear the inputs, Source/mac/AudioDevicesMac.mm)
 else()
     set(LIVEROOM_PLATFORM_DEFINITIONS JUCE_ASIO=1 JUCE_DIRECTSOUND=0 NOMINMAX=)   # (NOMINMAX with no value, as JUCE's own headers define it)
     set(LIVEROOM_PLATFORM_LIBRARIES bcrypt winsqlite3)   # (Windows' own SHA-256, Source/win/PlatformWin.cpp; Windows' own SQLite, SuperiorState.cpp: the plan's 2.2)

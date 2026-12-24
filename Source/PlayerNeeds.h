@@ -32,6 +32,13 @@ inline bool isProblem (Why w)   { return w != Why::nothing && w != Why::loading;
     the audio device that plays now does not have it. No device at all is not asked here: nobody hears anything then. */
 enum class Ears { fine, notChosen, noOutputs };
 Ears ears (const Engine&, const Member& player);
+/** The audio device that plays now has one pair of outputs, or one output (the Mac's own speakers, a small interface):
+    nobody can have outputs of their own there. False with no device. */
+bool onePairOnly (const Engine&);
+/** A player with no headphones chosen on such a device, while the Main mix plays from it: they hear the Main mix with
+    everyone else, so `ears` says fine and nothing is orange (owner, 2026-12-23; docs/first-run-plan.md 4.3). With the
+    Main mix off, or on a device with more outputs, no headphones chosen is still "hears nothing". */
+bool hearsMainMix (const Engine&, const Member& player);
 /** It in the few words under a player's name: "No headphones chosen", "Outputs 5-6 not connected". Empty: they hear. */
 String earsWords (const Engine&, const Member& player);
 /** It as a sentence after "Yash hears nothing: ", with what to do up to where the link takes over. */

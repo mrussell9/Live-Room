@@ -934,6 +934,20 @@ public:
             return;
         }
 
+        // `--test-devices <cases.json> <report.json>`: which listed audio devices are interfaces and which one a first
+        // run would open by itself (Engine::listDevices, firstRunDevice; docs/first-run-plan.md E1 and E2), on made-up
+        // lists and on what this computer lists now. No Engine, no window, and no device is opened
+        // (Tests/first_device.py). Only in a test copy.
+        if (const auto deviceTest = getCommandLineParameterArray().indexOf ("--test-devices");
+            deviceTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        {
+            const auto words = getCommandLineParameterArray();
+            const auto problem = Engine::runDeviceListTest (File (words[deviceTest + 1]), File (words[deviceTest + 2]));
+            std::cout << (problem.isEmpty() ? String ("DEVICES done") : "DEVICES " + problem) << std::endl;
+            quit();
+            return;
+        }
+
         // `--test-amp <folder> <report.json>`: Neural Amp Modeler, built in, run by hand with no audio device, no window,
         // no band and no sound (Source/AmpTest.cpp, Tests/amp_engine.py). Only in a test copy.
         if (const auto ampTest = getCommandLineParameterArray().indexOf ("--test-amp");

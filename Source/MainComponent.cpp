@@ -3575,21 +3575,249 @@ void MainComponent::showAppearance()
     appearanceWindow = options.launchAsync();
 }
 
-void MainComponent::showAudioSettings()
+/*  AUDIO SETTINGS (docs/first-run-plan.md E1; Design/11-first-run.md 4.1): the audio interfaces connected to this
+    computer as a plain list, one click each (Engine::listedDevices, useDevice), and under More the full panel as it
+    was (separate devices for input and output, channels, sample rate, buffer size). The list is read once a second,
+    so an interface plugged in while the window is open appears by itself, and a change made in the full panel shows.
+    While this window is open, the device picked in it is the band's: the engine stops looking for the old one.
+*/
+namespace
 {
-    // (while this window is open, the device picked in it is the band's: the engine stops looking for the old one)
-    struct Chooser final : AudioDeviceSelectorComponent
+struct AudioSettingsPage final : public Component, private Timer
+{
+    static String thisComputer()
     {
-        explicit Chooser (Engine& e) : AudioDeviceSelectorComponent (e.deviceManager, 0, 256, 0, 256, true, false, false, false), engine (e) { engine.choosingDevice = true; }
-        ~Chooser() override   { engine.doneChoosingDevice(); }
-        Engine& engine;
+       #if JUCE_MAC
+        return "this Mac";
+       #else
+        return "this computer";
+       #endif
+    }
+
+    struct Row final : public Button
+    {
+        Row (AudioSettingsPage& p, const Engine::ListedDevice& d) : Button (d.name), page (p), device (d)
+        {
+            setTitle (d.name + (d.inUse ? ", in use" : ""));
+            ui::setHelp (*this, d.name, d.inUse ? "Sound goes through " + d.name + " now."
+                                                : "Click: sound goes through " + d.name + ", its inputs and its outputs." + (d.ownSound ? " It works, with more delay." : ""));
+            onClick = [this] { page.choose (device.name); };
+        }
+
+        static String note (const Engine::ListedDevice& d)
+        {
+            if (d.isInterface)
+                return "Audio interface";
+
+            return "T" + thisComputer().substring (1) + "'s own speakers" + (d.inputName.isNotEmpty() ? " and microphone" : "") + ": it works, with more delay";
+        }
+
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            const auto area = getLocalBounds().reduced (0, 2).toFloat();
+            g.setColour (device.inUse ? ui::selRow : down || over ? ui::bg5 : ui::bg4);
+            g.fillRoundedRectangle (area, 4.0f);
+            g.setColour (device.inUse ? ui::sel : ui::lineCtl);
+            g.drawRoundedRectangle (area.reduced (0.5f), 4.0f, 1.0f);
+
+            auto text = getLocalBounds().reduced (14, 6);
+            auto right = text.removeFromRight (device.inUse ? 70 : 0);
+
+            if (device.inUse)
+            {
+                g.setColour (ui::ok);
+                g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) right.getX() + 6.0f, (float) right.getCentreY() }));
+                g.setColour (ui::text1);
+                g.setFont (ui::font (11.0f, ui::Weight::bold));
+                g.drawText ("IN USE", right.withTrimmedLeft (16), Justification::centredLeft);
+            }
+
+            g.setColour (ui::text1);
+            g.setFont (ui::font (14.0f, ui::Weight::medium));
+            g.drawText (device.name, text.removeFromTop (text.getHeight() / 2 + 1), Justification::bottomLeft, true);
+            g.setColour (ui::text3);
+            g.setFont (ui::font (11.0f));
+            g.drawText (note (device), text, Justification::topLeft, true);
+        }
+
+        AudioSettingsPage& page;
+        const Engine::ListedDevice device;
     };
 
-    auto* selector = new Chooser (engine);
-    selector->setSize (520, 480);
+    AudioSettingsPage (Engine& e, bool withMore) : engine (e)
+    {
+        engine.choosingDevice = true;
+        more.setButtonText ("More");
+        more.setClickingTogglesState (true);
+        more.setToggleState (withMore, dontSendNotification);
+        ui::setHelp (more, "More", "Every setting of the audio device: other devices for input and for output, which channels are on, the sample rate and the buffer size.");
+        more.onClick = [this] { showMore (more.getToggleState()); };
+        addAndMakeVisible (more);
+        read();
+        showMore (withMore);
+        startTimer (1000);
+    }
 
+    ~AudioSettingsPage() override   { engine.doneChoosingDevice(); }
+
+    static bool same (const Array<Engine::ListedDevice>& a, const Array<Engine::ListedDevice>& b)
+    {
+        if (a.size() != b.size())
+            return false;
+
+        for (int i = 0; i < a.size(); ++i)
+            if (a.getReference (i).name != b.getReference (i).name || a.getReference (i).inUse != b.getReference (i).inUse
+                 || a.getReference (i).inputName != b.getReference (i).inputName || a.getReference (i).isInterface != b.getReference (i).isInterface)
+                return false;
+
+        return true;
+    }
+
+    void timerCallback() override
+    {
+        startTimer (1000);
+        read();
+        place();
+    }
+
+    void read()
+    {
+        auto now = engine.listedDevices();
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        const auto name = device != nullptr ? device->getName() : String();
+
+        if (! rows.isEmpty() && same (now, listed) && name == playing)
+            return;
+
+        listed = std::move (now);
+        playing = name;
+        rows.clear();
+
+        for (auto& d : listed)
+            addAndMakeVisible (rows.add (new Row (*this, d)));
+
+        place();
+    }
+
+    bool anyInterface() const
+    {
+        for (auto& d : listed)
+            if (d.isInterface)
+                return true;
+
+        return false;
+    }
+
+    bool anyInUse() const
+    {
+        for (auto& d : listed)
+            if (d.inUse)
+                return true;
+
+        return false;
+    }
+
+    /** Under the list: what is wrong with the last choice, or what plays now when no row says so. */
+    String footLine() const
+    {
+        if (problem.isNotEmpty())                   return problem;
+        if (playing.isNotEmpty() && ! anyInUse())   return "Sound is going through " + playing + " (see More).";
+        return {};
+    }
+
+    void choose (const String& name)
+    {
+        problem = engine.useDevice (name);   // (the window stands still while the device opens, as it does for the full panel)
+        startTimer (20);                     // (the rows are built again from the timer, not from inside a row's own click)
+    }
+
+    void showMore (bool shown)
+    {
+        if (shown && full == nullptr)
+        {
+            full = std::make_unique<AudioDeviceSelectorComponent> (engine.deviceManager, 0, 256, 0, 256, true, false, false, false);
+            addAndMakeVisible (*full);
+        }
+        else if (! shown)
+        {
+            full.reset();
+        }
+
+        place();
+    }
+
+    static constexpr int width = 520, edge = 16, rowHeight = 48, fullHeight = 480;
+
+    void place()
+    {
+        auto y = edge + 22;
+        y += anyInterface() ? 0 : 40;
+
+        for (auto* row : rows)
+        {
+            row->setBounds (edge, y, width - 2 * edge, rowHeight);
+            y += rowHeight;
+        }
+
+        footY = y + 4;
+        y += footLine().isNotEmpty() ? 26 : 8;
+        more.setBounds (edge, y, 84, 26);
+        y += 26 + edge;
+
+        if (full != nullptr)
+        {
+            full->setBounds (0, y, width, fullHeight);
+            y += fullHeight;
+        }
+
+        setSize (width, y);   // (the window follows its content)
+        repaint();
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.setColour (ui::text2);
+        g.setFont (ui::font (11.0f, ui::Weight::bold));
+        g.drawText ("AUDIO INTERFACE", edge, edge, width - 2 * edge, 16, Justification::centredLeft);
+
+        if (! anyInterface())
+        {
+            g.setColour (ui::warn);
+            g.setFont (ui::font (13.0f, ui::Weight::medium));
+            g.drawText ("No audio interface found", edge, edge + 22, width - 2 * edge, 18, Justification::centredLeft);
+            g.setColour (ui::text2);
+            g.setFont (ui::font (12.0f));
+            g.drawText ("Plug it into " + thisComputer() + " by USB and switch it on. It appears here by itself.", edge, edge + 40, width - 2 * edge, 16, Justification::centredLeft);
+        }
+
+        if (const auto line = footLine(); line.isNotEmpty())
+        {
+            g.setColour (problem.isNotEmpty() ? ui::warn : ui::text3);
+            g.setFont (ui::font (12.0f));
+            g.drawText (line, edge, footY, width - 2 * edge, 18, Justification::centredLeft, true);
+        }
+
+        if (full != nullptr)
+        {
+            g.setColour (ui::lineSoft);
+            g.fillRect (0, full->getY() - 8, width, 1);
+        }
+    }
+
+    Engine& engine;
+    Array<Engine::ListedDevice> listed;
+    String playing, problem;
+    OwnedArray<Row> rows;
+    TextButton more;
+    std::unique_ptr<AudioDeviceSelectorComponent> full;
+    int footY = 0;
+};
+}
+
+void MainComponent::showAudioSettings (bool withMore)
+{
     DialogWindow::LaunchOptions options;
-    options.content.setOwned (selector);
+    options.content.setOwned (new AudioSettingsPage (engine, withMore));
     options.dialogTitle = "Audio settings";
     options.dialogBackgroundColour = ui::bg2;
     options.escapeKeyTriggersCloseButton = true;

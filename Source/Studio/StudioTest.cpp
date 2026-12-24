@@ -588,7 +588,7 @@ private:
             {
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
-                    if (words[2] == "audio")         window->showAudioSettings();
+                    if (words[2] == "audio")         window->showAudioSettings (words[3] == "more");   // (`do tab audio more`: with the full panel open)
                     else if (words[2] == "studio")   window->showStudio();
                     else                        window->showMixer (words[2] == "mixer");
                 }

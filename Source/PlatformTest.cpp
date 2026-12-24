@@ -91,6 +91,11 @@ juce::String runTests (const juce::File& bytes, const juce::File& report)
    #endif
     root->setProperty ("priority", "made and ended");
 
+    // may Live Room hear the inputs: only asked (asking never brings the system's question up), and said as its word:
+    // the system's own answer, and what the app goes by (in a test copy: allowed, or what LIVEROOM_TEST_MICROPHONE says)
+    root->setProperty ("microphoneAccessSystem", word (systemMicrophoneAccess()));
+    root->setProperty ("microphoneAccess", word (microphoneAccess()));
+
     return report.replaceWithText (juce::JSON::toString (keep)) ? juce::String() : juce::String ("the report could not be written");
 }
 } // namespace platform

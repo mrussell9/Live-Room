@@ -12,6 +12,10 @@
 #     every set the source has (Assets/amp as amp; the rooms' sets went with the old Stage, docs/stage-tabs-plan.md c1).
 #  5. The measuring priority: made and ended, nested and again, without a fault. NOT checked: that the system then
 #     runs the thread on its fast cores (a program cannot ask; Tests/amp_cost.py's figures are what would show it).
+#  6. May Live Room hear the inputs: the system's answer (platform::systemMicrophoneAccess) is one of its four words,
+#     and what the app goes by (platform::microphoneAccess) is "allowed" in a test copy unless a test names another.
+#     NOT checked: the installed app's own answer (a copy started from a terminal is answered for the terminal), nor
+#     the page platform::openMicrophoneSettings opens (it would put System Settings on the owner's screen).
 #
 # The copy runs with a data folder of its own that holds nothing of the real band's (lr.own_band: not its plugin
 # list either, which lr.once would copy). Never the real app, never port 8750.
@@ -33,8 +37,9 @@ KNOWN = {   # FIPS 180-4's examples (NIST's "SHA256.pdf" and the million-a examp
     'sha256Million': 'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0',
 }
 
-def ask():
-    """runs the copy once with --test-platform on a made-up file and returns (the file's bytes, what it printed, its report)"""
+def ask(**more):
+    """runs the copy once with --test-platform on a made-up file and returns (the file's bytes, what it printed, its report).
+    more: environment variables for this run alone"""
     work = lr.WORK + '/platform-seam'
     os.makedirs(work, exist_ok=True)
     data = work + '/data'
@@ -44,7 +49,8 @@ def ask():
     open(block, 'wb').write(made)
     if os.path.exists(report): os.remove(report)
     env = dict(os.environ, LIVEROOM_STUDIO_SILENT='1', LIVEROOM_TEST_STAND_IN='1', LIVEROOM_TEST_NO_MIDI='1', LIVEROOM_DATA_DIR=data)
-    env.pop('LIVEROOM_STUDIO_TEST', None)
+    env.pop('LIVEROOM_STUDIO_TEST', None); env.pop('LIVEROOM_TEST_MICROPHONE', None)
+    env.update(more)
     assert os.path.exists(lr.APP), 'build it first: cmake --build build-drums'
     lr.refuse_if_another_copy()
     p = subprocess.Popen([lr.APP, '--test-platform', block, report], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -92,8 +98,20 @@ if __name__ == '__main__':
         check('on Windows: while one lives the thread is at "highest" and Windows has accepted "never throttled", one inside another changes nothing, and after the last it is as it was',
               len(standing) == 7 and standing[1] == standing[2] == standing[3] == standing[5] == '2 never' and standing[0] == standing[4] == standing[6] == '0 system', standing)
 
+    # (docs/first-run-plan.md B1. Asking never brings the system's question up. For a copy started from a terminal the
+    #  Mac answers for the terminal, so which word the system's is says nothing of the installed app: only that it is
+    #  one of them. What the app goes by is therefore "allowed" in a test copy, unless LIVEROOM_TEST_MICROPHONE names
+    #  another word: asked a second time with "refused". Windows: a stub whose system answer is allowed.)
+    mic, system = r.get('microphoneAccess'), r.get('microphoneAccessSystem')
+    check('may Live Room hear the inputs: the system says one of allowed, refused, notAsked, unknown', system in ('allowed', 'refused', 'notAsked', 'unknown'), system)
+    check('...a test copy goes by "allowed" whatever the system said of the terminal', mic == 'allowed', mic)
+    if sys.platform == 'win32':
+        check('on Windows: the system\'s answer is allowed (not asked of Windows yet)', system == 'allowed', system)
+    _, said2, r2 = ask(LIVEROOM_TEST_MICROPHONE='refused')
+    check('...and by "refused" when a test tells it so (LIVEROOM_TEST_MICROPHONE), the system\'s own word unchanged', r2.get('microphoneAccess') == 'refused' and r2.get('microphoneAccessSystem') == system, (r2.get('microphoneAccess'), r2.get('microphoneAccessSystem')))
+
     if failures: print('what the copy said:\n' + said)
-    print('\nfigures: model %s, memory %.1f MB (%.1f MB more holding 64), pictures in %s (%s)' % (model, footprint / MB, (holding - footprint) / MB, resources, ' '.join(sets)))
+    print('\nfigures: model %s, memory %.1f MB (%.1f MB more holding 64), pictures in %s (%s), microphone access as the system says it of this copy: %s' % (model, footprint / MB, (holding - footprint) / MB, resources, ' '.join(sets), system))
     print('%d checks, %d failed' % (count[0], len(failures)))
     for f in failures: print('  FAIL', f)
     sys.exit(1 if failures else 0)

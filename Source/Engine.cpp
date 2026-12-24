@@ -7,6 +7,7 @@
 #include "AmpPage.h"
 #include "PlayerNeeds.h"
 #include "TestEffect.h"
+#include "Platform.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -918,7 +919,23 @@ Engine::Engine()
     // The band's own interface or nothing: with it away, the computer's microphone and speakers would be opened
     // in its place, and a live microphone beside its own speakers howls.
     auto savedDevice = parseXML (dataDir.getChildFile ("audio.xml"));
-    deviceManager.initialise (256, 256, savedDevice.get(), savedDevice == nullptr || standInAllowed);
+
+    // A first run (nothing saved) with exactly one audio interface connected opens that, not the computer's own
+    // microphone and speakers (docs/first-run-plan.md E2; owner, 2026-12-23). With none or several it does what it
+    // did. The device keeps the sample rate it has: one that has only just been plugged in is not asked to change it
+    // (watchDevice's note on a UMC1820 at 44.1 kHz). Never in a test copy: it would open the interface the band is
+    // playing through; the rule is tested on made-up lists (Tests/first_device.py).
+    const auto firstDevice = savedDevice == nullptr && overrideDir.isEmpty() ? firstRunDevice (listedDevices()) : String();
+
+    if (firstDevice.isNotEmpty())
+    {
+        AudioDeviceManager::AudioDeviceSetup first;
+        first.inputDeviceName = first.outputDeviceName = firstDevice;
+        deviceManager.initialise (256, 256, nullptr, true, {}, &first);
+    }
+
+    if (firstDevice.isEmpty() || ! deviceRunning())   // (an interface that would not open: the first run there was before)
+        deviceManager.initialise (256, 256, savedDevice.get(), savedDevice == nullptr || standInAllowed);
 
     if (savedDevice == nullptr)
     {
@@ -3824,6 +3841,230 @@ String Engine::deviceSummary() const
     }
 
     return "No audio device - open Audio Settings";
+}
+
+//==============================================================================
+// The plain list of audio devices (docs/first-run-plan.md 2.2: E1 and E2). Message thread.
+
+namespace
+{
+/** What a device manager lists, as it has it (JUCE keeps the list current by itself when a device comes or goes).
+    The first asking makes the manager's device types and reads their lists; no device is opened. */
+Array<Engine::SeenDevice> devicesSeenBy (AudioDeviceManager& manager)
+{
+    Array<Engine::SeenDevice> seen;
+    manager.getAvailableDeviceTypes();
+
+    if (auto* type = manager.getCurrentDeviceTypeObject())
+    {
+        const auto inputs = type->getDeviceNames (true), outputs = type->getDeviceNames (false);
+
+        for (auto& name : outputs)
+            seen.add ({ name, inputs.contains (name), true, (int) platform::audioDeviceKind (name) });
+
+        for (auto& name : inputs)
+            if (! outputs.contains (name))
+                seen.add ({ name, true, false, (int) platform::audioDeviceKind (name) });
+    }
+
+    return seen;
+}
+}
+
+Array<Engine::ListedDevice> Engine::listDevices (const Array<SeenDevice>& seen, const String& inputInUse, const String& outputInUse)
+{
+    using Kind = platform::AudioDeviceKind;
+    Array<ListedDevice> interfaces, others;
+    const SeenDevice* ownOut = nullptr;
+    const SeenDevice* ownIn = nullptr;
+
+    for (auto& d : seen)
+    {
+        const auto kind = (Kind) d.kind;
+
+        if (kind == Kind::builtIn && ! (d.input && d.output))
+        {
+            // (the computer's own sound, which the system lists as two devices: one row, below)
+            if (d.output && ownOut == nullptr)   ownOut = &d;
+            if (d.input && ownIn == nullptr)     ownIn = &d;
+            continue;
+        }
+
+        if (! (d.input && d.output))
+            continue;
+
+        ListedDevice row;
+        row.name = row.inputName = row.outputName = d.name;
+        row.ownSound = kind == Kind::builtIn;
+        // An interface: its name does not say otherwise, and the system calls it a box on a cable, or does not say.
+        // (By name alone a meeting or streaming program's device, "NoMachine Audio Adapter", would pass.)
+        row.isInterface = needs::isInterface (d.name) && (kind == Kind::wired || kind == Kind::unknown);
+        row.inUse = outputInUse == d.name && inputInUse == d.name;
+
+        // (a program's device, wireless headphones, a screen with a microphone: not in the plain list. The full panel,
+        //  under More, still chooses them.)
+        if (row.isInterface || row.ownSound)
+            (row.isInterface ? interfaces : others).add (row);
+    }
+
+    if (ownOut != nullptr)
+    {
+        ListedDevice row;
+        row.name = row.outputName = ownOut->name;
+        row.inputName = ownIn != nullptr ? ownIn->name : String();
+        row.ownSound = true;
+        row.inUse = outputInUse == row.outputName && inputInUse == row.inputName;
+        others.add (row);
+    }
+
+    interfaces.addArray (others);
+    return interfaces;
+}
+
+String Engine::firstRunDevice (const Array<ListedDevice>& listed)
+{
+    String only;
+
+    for (auto& d : listed)
+        if (d.isInterface)
+        {
+            if (only.isNotEmpty())
+                return {};   // (two interfaces: which is the band's is not for a guess)
+
+            only = d.name;
+        }
+
+    return only;
+}
+
+Array<Engine::SeenDevice> Engine::seenDevices()   { return devicesSeenBy (deviceManager); }
+
+Array<Engine::ListedDevice> Engine::listedDevices()
+{
+    const auto open = deviceManager.getCurrentAudioDevice() != nullptr;
+    const auto now = deviceManager.getAudioDeviceSetup();
+    return listDevices (seenDevices(), open ? now.inputDeviceName : String(), open ? now.outputDeviceName : String());
+}
+
+String Engine::useDevice (const String& name)
+{
+    ListedDevice row;
+
+    for (auto& d : listedDevices())
+        if (d.name == name)
+            row = d;
+
+    if (row.name.isEmpty())
+        return name + " is not connected.";
+
+    if (row.inUse && deviceRunning())
+        return {};
+
+    if (studioPtr != nullptr && studioPtr->isExporting())   return "Not while a song is being exported.";
+    if (studioPtr != nullptr && studioPtr->isRecording())   return "Not while recording: press Stop first.";
+
+    // As a choice in the full panel is: while it is made, the engine neither looks for the old device nor closes the
+    // new one as a stand-in, and what then runs is the band's own (watchDevice). The device manager tells the engine
+    // of the change as it does for the full panel (changeListenerCallback: the routing is built again).
+    const ScopedValueSetter<bool> choosing (choosingDevice, true);
+
+    AudioDeviceManager::AudioDeviceSetup setup;
+    setup.inputDeviceName = row.inputName;
+    setup.outputDeviceName = row.outputName;
+    setup.sampleRate = 48000.0;   // (the device manager takes the nearest rate the device offers)
+    setup.bufferSize = 128;       // (and the nearest size: small, so playing through an amp feels immediate)
+    // every channel, asked for by number: "the default channels" would be as few as were last ticked in the full panel
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
+    setup.inputChannels.setRange (0, 256, true);
+    setup.outputChannels.setRange (0, 256, true);
+
+    const auto error = deviceManager.setAudioDeviceSetup (setup, true);
+
+    if (error.isNotEmpty() || ! deviceRunning())
+    {
+        // (the device that played before is closed by now. Outside Audio settings the engine looks for it again by
+        //  itself, watchDevice, and opens it after about six seconds; inside, when the window is closed.)
+        return name + " could not be opened." + (error.isNotEmpty() ? " (" + error.upToFirstOccurrenceOf ("\n", false, false).trim() + ")" : String());
+    }
+
+    watchDevice();   // (takes what runs now as the band's device)
+    dirty = true;    // (and the next save writes it to audio.xml)
+    return {};
+}
+
+String Engine::runDeviceListTest (const File& cases, const File& report)
+{
+    const auto asked = JSON::parse (cases);
+
+    if (! asked.isObject())
+        return "the cases could not be read";
+
+    auto rowsOf = [] (const Array<ListedDevice>& listed)
+    {
+        Array<var> rows;
+
+        for (auto& d : listed)
+        {
+            auto* row = new DynamicObject();
+            row->setProperty ("name", d.name);
+            row->setProperty ("inputName", d.inputName);
+            row->setProperty ("outputName", d.outputName);
+            row->setProperty ("isInterface", d.isInterface);
+            row->setProperty ("ownSound", d.ownSound);
+            row->setProperty ("inUse", d.inUse);
+            rows.add (var (row));
+        }
+
+        return var (rows);
+    };
+
+    auto* root = new DynamicObject();
+    const var keep (root);
+    Array<var> answers;
+
+    if (auto* list = asked["cases"].getArray())
+        for (auto& c : *list)
+        {
+            Array<SeenDevice> seen;
+
+            if (auto* devices = c["devices"].getArray())
+                for (auto& d : *devices)
+                    seen.add ({ d["name"].toString(), (bool) d["input"], (bool) d["output"], (int) platform::audioDeviceKindFromWord (d["kind"].toString()) });
+
+            const auto listed = listDevices (seen, c["inputInUse"].toString(), c["outputInUse"].toString());
+            auto* answer = new DynamicObject();
+            answer->setProperty ("name", c["name"]);
+            answer->setProperty ("rows", rowsOf (listed));
+            answer->setProperty ("first", firstRunDevice (listed));
+            answers.add (var (answer));
+        }
+
+    root->setProperty ("cases", var (answers));
+
+    // What this computer lists now: read from a device manager of its own that is never started, so nothing is opened.
+    {
+        AudioDeviceManager manager;
+        const auto seen = devicesSeenBy (manager);
+        Array<var> real;
+
+        for (auto& d : seen)
+        {
+            auto* device = new DynamicObject();
+            device->setProperty ("name", d.name);
+            device->setProperty ("input", d.input);
+            device->setProperty ("output", d.output);
+            device->setProperty ("kind", platform::word ((platform::AudioDeviceKind) d.kind));
+            real.add (var (device));
+        }
+
+        const auto listed = listDevices (seen, {}, {});
+        root->setProperty ("seen", var (real));
+        root->setProperty ("rows", rowsOf (listed));
+        root->setProperty ("first", firstRunDevice (listed));
+        root->setProperty ("opened", manager.getCurrentAudioDevice() != nullptr);
+    }
+
+    return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
 }
 
 void Engine::playTestNote (int midiNote)
