@@ -8,7 +8,7 @@ Written from `Source/Remote.h`, `Source/Remote.cpp` and `Assets/remote.html` as 
 - **Port**: the first free of 8750..8759 (`firstPort`, `portsToTry`). A test copy (`LIVEROOM_DATA_DIR` set) starts at 8751 and listens on `127.0.0.1` only; the real app listens on all interfaces.
 - **Address shown on the Mac**: `Remote::address()` picks a non-loopback, non-link-local IPv4 (prefers `192.168.*`); `RemotePanel` shows it with a QR code (`makeQrCode`).
 - **Bonjour**: `Remote::announce` registers `_liveroom._tcp` with TXT `locked=0|1` and the room name, only for the real app and only when the room is listed (`isListed()`). `Companion/ios` (`RoomFinder.swift`) browses for it, then shows the page in a `WKWebView` (`RoomView.swift`).
-- **Room-to-room list**: JUCE `NetworkServiceDiscovery` on UDP 8749, service `liveroom-room`, description `name<TAB>1|0`. A private (unlisted) room announces nothing. A test copy neither announces nor listens (owner, 2026-12-15): it opens no socket but its `127.0.0.1` listener, so its own room list is always empty and no room list on the Wi-Fi ever shows it (`Tests/test_copy_offline.py`).
+- **No room-to-room list** (owner, 2026-12-23: kept the room's name and password, dropped "Other rooms"; one band on one computer). The UDP announcement on 8749 and the page's Other rooms list are gone. A test copy announces nothing (owner, 2026-12-15): it opens no socket but its `127.0.0.1` listener (`Tests/test_copy_offline.py`).
 - **Password**: optional, set on the Mac (`Remote::setPassword`). Stored in `<data>/room.xml` as `sha256(salt + ":" + password)`; a new salt each time, so every phone must unlock again.
 
 ## 2. Authentication
@@ -29,7 +29,7 @@ All responses are JSON unless noted. `id` is a member id. Requests are read with
 |---|---|---|
 | `GET /`, `/index.html` | | The page: `BinaryData::remote_html`, or the file named by `LIVEROOM_REMOTE_PAGE` if set (any copy, not only test copies). |
 | `GET /art/<name>.png` | | Built-in artwork by `BinaryData` name, cached 1 day. 404 if unknown. Since 2026-12-15 (`docs/cleanup-old-stage.md` step 2) the only picture built in is the page's icon, `/art/appicon.png`; the first room's pictures (`toneking_<colour>`, `nolly_head_<name>` and the rest) are gone. The amp pages show no picture since `/art/look/` went (2026-12-17). |
-| `GET /room` | | `{id, name, locked, listed, others:[{name,url,locked}]}` |
+| `GET /room` | | `{id, name, locked, listed}` |
 | `POST /unlock` | body `{password}` | see section 2 |
 | `GET /state` | | The band state (section 5). Served from a cached string, no message-thread wait. |
 | `GET /params` | `id` | Full description of the member's plugin: `{id, plugin, params:[{i,name,group,unit,kind:"switch"|"choice"|"knob",default,reads|options}], programs, presets, presetCount, preset, presetEdited, kit..., v, t, count, windowOpen, program, shape}`, and for the built-in amp `board` (section 7). 503 `{}` on timeout. |

@@ -1354,7 +1354,6 @@ function showPicker() {
   add.addEventListener('click', chooseNewMember);
   app.append(add);
   app.append(el('h2', '', 'The band'), recordEntry());
-  app.append(otherRooms('Other rooms on this network'));
 
   if (shell) {   // in the phone app: back to its list of rooms
     const leave = el('button', 'wide', 'Change room');
@@ -5733,23 +5732,6 @@ function shapeOf() {
           p.mix.sends.map(s => [s.id, s.who, s.label, s.mine]).join(';')].join('|');
 }
 
-// Other rooms on this network that have chosen to be seen: tap one to go to it.
-function otherRooms(heading) {
-  const box = el('div');
-  const others = (room && room.others) || [];
-  if (!others.length) return box;
-  box.append(el('h2', '', heading));
-
-  for (const other of others) {
-    const b = el('button', 'who', other.name);
-    b.append(el('span', '', other.locked ? 'Password needed' : 'Open'));
-    b.addEventListener('click', () => { window.location.href = other.url; });
-    box.append(b);
-  }
-
-  return box;
-}
-
 function showLock() {
   app.replaceChildren(topBar());
   app.append(el('h1', '', (room && room.name) || 'Live Room'), el('p', 'hint', 'This room asks for a password.'));
@@ -5776,7 +5758,7 @@ function showLock() {
     } catch (x) { said.textContent = 'Could not reach the room. Try again.'; }
     go.disabled = false;
   });
-  app.append(form, otherRooms('Other rooms'));
+  app.append(form);
 }
 
 function render() {
@@ -5808,7 +5790,7 @@ function render() {
 async function poll() {
   try {
     if (!room || tick % 15 === 0) {
-      room = await (await fetch('/room', { cache: 'no-store' })).json();   // its name, whether it is locked, and the other rooms
+      room = await (await fetch('/room', { cache: 'no-store' })).json();   // its name and whether it is locked
 
       if (room.id && room.id !== memoryOf) {   // first sight of this room (or a different room at this address): take up its own memory
         memoryOf = room.id;

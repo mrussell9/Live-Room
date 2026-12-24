@@ -20,8 +20,6 @@
 namespace
 {
 constexpr int firstPort = 8750, portsToTry = 10;
-constexpr int roomBroadcastPort = 8749;              // where rooms on the network announce themselves to each other
-const char* const roomService = "liveroom-room";
 constexpr float quietestDb = -60.0f, loudestDb = 12.0f;
 
 var object()   { return var (new DynamicObject()); }
@@ -915,12 +913,8 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
     if (boundPort != 0)
     {
-        // A test copy opens nothing to the network but its 127.0.0.1 listener (the owner, 2026-12-15): it neither
-        // listens for other rooms (UDP 8749 on every interface, which also makes Windows Firewall ask) nor tells
-        // the room's Wi-Fi about itself (announce), so the band's room list never shows it.
-        if (! testCopy)
-            rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
-
+        // A test copy opens nothing to the network but its 127.0.0.1 listener (the owner, 2026-12-15): it does not
+        // tell the room's Wi-Fi about itself (announce), so the phone app's list never shows it.
         announce();
         timerCallback();
         startTimerHz (10);
@@ -1065,8 +1059,6 @@ void Remote::setPassword (const String& password)
 
 void Remote::announce()
 {
-    advertiser.reset();
-
    #if ! JUCE_WINDOWS   // (no Bonjour on Windows yet: step W10. A phone's browser needs only the address)
     if (bonjour != nullptr)
         DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
@@ -1094,37 +1086,6 @@ void Remote::announce()
             bonjour = service;
     }
    #endif
-
-    // what the other rooms hear: this room's name, and whether it asks for a password
-    advertiser = std::make_unique<NetworkServiceDiscovery::Advertiser> (roomService, roomName() + "\t" + (hasPassword() ? "1" : "0"),
-                                                                        roomBroadcastPort, boundPort, RelativeTime::seconds (1.5));
-}
-
-Array<Remote::OtherRoom> Remote::otherRooms() const
-{
-    Array<OtherRoom> others;
-
-    if (rooms == nullptr)
-        return others;
-
-    StringArray mine;
-
-    for (const auto& ip : IPAddress::getAllAddresses (false))
-        mine.add (ip.toString());
-
-    for (const auto& service : rooms->getServices())
-    {
-        if (service.port == boundPort && mine.contains (service.address.toString()))
-            continue;   // this room itself
-
-        OtherRoom room;
-        room.name = service.description.upToFirstOccurrenceOf ("\t", false, false);
-        room.locked = service.description.fromFirstOccurrenceOf ("\t", false, false) == "1";
-        room.url = "http://" + service.address.toString() + ":" + String (service.port) + "/";
-        others.add (room);
-    }
-
-    return others;
 }
 
 String Remote::describeRoom() const
@@ -1134,18 +1095,6 @@ String Remote::describeRoom() const
     set (root, "name", roomName());
     set (root, "locked", hasPassword());
     set (root, "listed", isListed());
-    Array<var> list;
-
-    for (const auto& other : otherRooms())
-    {
-        auto o = object();
-        set (o, "name", other.name);
-        set (o, "url", other.url);
-        set (o, "locked", other.locked);
-        list.add (o);
-    }
-
-    set (root, "others", list);
     return JSON::toString (root, true);
 }
 
@@ -1210,7 +1159,7 @@ void Remote::answer (StreamingSocket& socket)
     else if (path != "/log")
         seen (who);
 
-    // Anyone may fetch the page, ask what this room is and which others there are, and try a password.
+    // Anyone may fetch the page, ask what this room is, and try a password.
     // Everything else in a room with a password needs the key that the right password earns.
     if (method == "GET" && path == "/room")
     {

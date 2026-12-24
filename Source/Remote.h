@@ -31,8 +31,6 @@ public:
     void setListed (bool);
     void setPassword (const String&);  // empty removes it
 
-    struct OtherRoom { String name, url; bool locked = false; };
-    Array<OtherRoom> otherRooms() const;   // the listed rooms on this network, apart from this one
 
     /** How many phones have been in touch in the last `seconds` (this computer's own requests are not counted). */
     int phonesSeen (double seconds = 10.0) const;
@@ -66,9 +64,7 @@ private:
     String roomTitle, salt, passwordHash;   // an empty hash means no password
     String roomId;                          // fixed for the life of the room, so a phone can tell one room from another
     bool listed = true;
-    std::unique_ptr<NetworkServiceDiscovery::Advertiser> advertiser;
-    void* bonjour = nullptr;           // the same announcement made the way phones' apps look for it (Bonjour)
-    std::unique_ptr<NetworkServiceDiscovery::AvailableServiceList> rooms;
+    void* bonjour = nullptr;           // the room told to the Wi-Fi the way the phone app looks for it (Bonjour)
 
     void note (const String& line);
     void seen (const String& address);
