@@ -1233,17 +1233,18 @@ public:
             const auto [problem, colour] = outputProblem (*p);
             const auto off = p->mixOutput < 0 || p->mixIndex < 0;
             const auto offWarns = off && colour == pt::warn;   // (hearing the Main mix on a device with one pair is not a fault)
+            const auto mainMix = off && p->mixIndex >= 0 && needs::hearsMainMix (stage.engine, *p);   // (one pair: they hear the Main mix, as the speakers do)
 
             // The name, then the problem after a gap: in words when they fit whole, else the dot alone
             // (the struck socket pair below and the hover tip say the rest; the name is never squeezed into it).
             const auto labelFont = pt::font (10.0f, ui::Weight::bold).withExtraKerningFactor (0.16f);
             const auto name = (p->name + "'s output").toUpperCase();
-            const auto nameW = jmin (top.getWidth() - (problem.isNotEmpty() ? 18 : 0), pt::width (labelFont, name) + 2);
-            g.setColour (stage.colourOf (*p));
+            const auto nameW = jmin (top.getWidth() - (problem.isNotEmpty() && ! mainMix ? 18 : 0), pt::width (labelFont, name) + 2);
+            g.setColour (mainMix ? pt::text2 : stage.colourOf (*p));   // (one pair: a plain grey label, as SPEAKERS OUTPUT: nothing to fix)
             g.setFont (labelFont);
             g.drawFittedText (name, top.removeFromLeft (nameW), Justification::centredLeft, 1, 0.7f);
 
-            if (problem.isNotEmpty())
+            if (problem.isNotEmpty() && ! mainMix)
             {
                 top.removeFromLeft (8);
                 drawDot (g, { (float) top.getX() + 3.0f, (float) top.getCentreY() }, colour, 7.0f);
@@ -1260,9 +1261,20 @@ public:
             if (! off)
                 paintPair (g, r.removeFromRight (62), stage.outputPair (*p), stage.outputPair (*p), problem.isEmpty() ? pt::text1 : colour, false, problem.isNotEmpty());
 
-            pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), offWarns ? pt::warn : off ? pt::text3 : pt::text1, 1.5f);
-            r.removeFromLeft (8);
-            pt::drawValue (g, ChannelStrip::decibels (p->mixLevelDb, false), "dB", r, Justification::centredLeft, pt::numbers (compact ? 18.0f : 21.0f, ui::Weight::medium), p->mixTooLoud ? pt::warn : pt::text1);
+            if (mainMix)   // the headphones icon (not crossed out) and the words: they hear the Main mix
+            {
+                pt::drawIcon (g, pt::Icon::headphones, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), pt::text1, 1.5f);
+                r.removeFromLeft (8);
+                g.setColour (pt::text1);
+                g.setFont (pt::font (compact ? 14.0f : 15.0f, ui::Weight::medium));
+                g.drawText ("Main mix", r, Justification::centredLeft, true);
+            }
+            else
+            {
+                pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, r.removeFromLeft (26).toFloat().withSizeKeepingCentre (24.0f, 24.0f), offWarns ? pt::warn : off ? pt::text3 : pt::text1, 1.5f);
+                r.removeFromLeft (8);
+                pt::drawValue (g, ChannelStrip::decibels (p->mixLevelDb, false), "dB", r, Justification::centredLeft, pt::numbers (compact ? 18.0f : 21.0f, ui::Weight::medium), p->mixTooLoud ? pt::warn : pt::text1);
+            }
         }
 
         if (standby)
@@ -3899,16 +3911,25 @@ public:
             g.fillRoundedRectangle (section.toFloat(), pt::cornerCard);
             g.setColour (pt::line);
             g.fillRect (Rectangle<int> (outputHalf.getRight(), section.getY() + 18, 1, section.getHeight() - 36));
-            const auto off = p->mixOutput < 0;
+            const auto mainMix = p->mixOutput < 0 && needs::hearsMainMix (engine, *p);   // (one pair of outputs: they hear the Main mix, not a fault)
+            const auto off = p->mixOutput < 0 && ! mainMix;
             drawSmallLabel (g, "Output", outputHalf.withHeight (16), pt::text3, Justification::centred);
             {
                 const auto pair = stage.outputPair (*p);
                 const auto font = pt::numbers (narrow ? 13.0f : 15.0f, ui::Weight::bold);
-                const auto w = 24 + (off ? 0 : 8 + 16 + 4 + pt::width (font, pair));
+                const auto words = pt::font (narrow ? 13.0f : 15.0f, ui::Weight::medium);
+                const auto w = 24 + (mainMix ? 8 + pt::width (words, "Main mix") + 2 : off ? 0 : 8 + 16 + 4 + pt::width (font, pair));
                 auto a = pairArea.withSizeKeepingCentre (jmin (pairArea.getWidth(), w), pairArea.getHeight());
-                pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, a.removeFromLeft (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), off && ! needs::hearsMainMix (engine, *p) ? pt::warn : off ? pt::text3 : pt::text1, 1.6f);
+                pt::drawIcon (g, off ? pt::Icon::headphonesOff : pt::Icon::headphones, a.removeFromLeft (24).toFloat().withSizeKeepingCentre (22.0f, 22.0f), off ? pt::warn : pt::text1, 1.6f);
 
-                if (! off)
+                if (mainMix)
+                {
+                    a.removeFromLeft (8);
+                    g.setColour (pt::text1);
+                    g.setFont (words);
+                    g.drawText ("Main mix", a, Justification::centredLeft, true);
+                }
+                else if (! off)
                 {
                     a.removeFromLeft (8);
                     const auto connected = engine.outputChoices().contains (p->mixOutput);
@@ -3918,7 +3939,7 @@ public:
                 }
             }
 
-            const auto offAlpha = off ? 0.45f : 1.0f;
+            const auto offAlpha = p->mixOutput < 0 ? 0.45f : 1.0f;   // (More me acts on their own mix: dim while there is none, one pair too)
             const auto iconSize = compact ? 16.0f : 22.0f;
             pt::drawIcon (g, pt::Icon::moreMe, moreIcon.toFloat().withSizeKeepingCentre (iconSize, iconSize), pt::text1.withMultipliedAlpha (offAlpha), compact ? 1.4f : 1.6f);
             drawSmallLabel (g, "More me", moreLabel, pt::text3.withMultipliedAlpha (offAlpha), compact ? Justification::centredLeft : Justification::centred);
