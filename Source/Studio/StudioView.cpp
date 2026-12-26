@@ -1377,7 +1377,7 @@ void StudioView::showSheet (std::unique_ptr<Component> card)
     sheet = std::make_unique<Sheet> (*this, std::move (card));
     effects.setCovered (true);   // (a plugin's own view would lie over it)
     addAndMakeVisible (*sheet);
-    sheet->setBounds (getLocalBounds());
+    sheet->setBounds (getLocalBounds().withTrimmedTop (TransportBar::topRow));   // (as in resized(): under the top bar from the start, not only after the next layout)
     sheet->toFront (true);
 }
 
