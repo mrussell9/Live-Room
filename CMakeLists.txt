@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.22)
 # program they make HAS NOT BEEN RUN there yet (step W2). Each list keeps the Mac's files, definitions and libraries in
 # the order they had before it was split, so the Mac's build is the same build.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "")   # (the Mac's; means nothing elsewhere)
-project(LiveRoom VERSION 0.1.0 LANGUAGES C CXX)
+project(LiveRoom VERSION 0.2.0 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)   # (the .mm files, and JUCE's own)
