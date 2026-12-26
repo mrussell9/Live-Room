@@ -250,7 +250,9 @@ def reported(title, seconds=10):
     while time.time() < end and title not in sheet().get('title', ''): time.sleep(0.1)
     return sheet()
 def forget_sheet():
-    drive('key return', 'wait 300')
+    """OK pressed, as a hand would"""
+    ok = next((b['rect'] for b in sheet().get('buttons', []) if b['text'] == 'OK'), None)
+    if ok: x, y = ok[0] + ok[2] // 2, ok[1] + ok[3] // 2; drive('mouse view down %d %d' % (x, y), 'mouse view up %d %d' % (x, y), 'wait 400')
     if os.path.exists(DRIVE + '/sheet.json'): os.remove(DRIVE + '/sheet.json')
 
 def part_app():
@@ -281,7 +283,7 @@ def part_app():
         text = open(folder + '/project.xml', encoding='utf-8').read()
         check('the clips have the regions\' names', all('name="%s"' % n in text for n in ('Kick trimmed', 'Vox 2b', 'Room from 44.1')))
         lr.studio('undo', wait=0.4); check('nothing to undo in it yet', laid(state()) == laid(st))
-        clip = st['tracks'][0]['clips'][0]['id']; was = laid(st)
+        was = laid(st)
         lr.studio('export', folder=W + '/export', stems=True, wait=0.4, **{'from': 0, 'to': 8 * 2 * R})
         end = time.time() + 60
         while time.time() < end and lr.get('/state')['studio'].get('exporting'): time.sleep(0.2)
@@ -306,22 +308,22 @@ def part_app():
             forget_sheet()
 
         say('== B4. cancel, a take, a quit')
-        big = wav(48000 * 60); p = Project(['Long']); [p.region(1, BAR1 + i * BAR, p.file('L%d.wav' % i), 0, 48000, 'L%d' % i) for i in range(24)]
-        long_zip = zipped(W + '/Long.zip', members('Long', p.data(), {'L%d.wav' % i: big for i in range(24)}, META))
+        big = wav(48000 * 60); p = Project(['Long']); [p.region(1, BAR1 + i * BAR, p.file('L%d.wav' % i), 0, 48000, 'L%d' % i) for i in range(48)]
+        long_zip = zipped(W + '/Long.zip', members('Long', p.data(), {'L%d.wav' % i: big for i in range(48)}, META))
         def reading(): lr.studio('importLogic', file=long_zip, wait=0.1); return wait_for(lambda st: STATES[st['importingNow']['state']] == 'reading' and st['importingNow']['percent'] > 2, 30, 'reading')
         st = reading(); check('it is read with progress (%.0f %%), the window answering' % st['importingNow']['percent'], st['importingNow']['percent'] > 2, st['importingNow'])
         lr.studio('cancelImport', wait=0.3); st = wait_for(idle, 10, 'the cancel')
         check('cancelled: %r, no song, nothing left' % st['notice'], 'Import cancelled' in st['notice'] and songs() == have and staging() == [], (songs(), staging()))
-        reading(); lr.studio('new', name='Take song', wait=0.8); lr.studio('addAudioTrack', name='In', left=0, wait=0.4)
-        have = songs(); lr.studio('record', wait=0.3); st = wait_for(lambda st: st['recording'], 10, 'the take')
+        lr.studio('new', name='Take song', wait=0.8); lr.studio('pretendInputs', count=2, wait=0.3); lr.studio('addAudioTrack', name='In', left=0, wait=0.4)
+        reading(); lr.studio('recordTake', wait=0.2); st = wait_for(lambda st: st['recording'], 10, 'the take')
         if st['recording']:
             a = wait_for(lambda st: STATES[st['importingNow']['state']] == 'held', 5, 'held')['importingNow']; time.sleep(1.5); b = state()['importingNow']
             check('a take holds it (%.0f %% and %.0f %%)' % (a['percent'], b['percent']), STATES[b['state']] == 'held' and a['percent'] == b['percent'], (a, b))
             check('...and no song is opened under the take', state()['project'] == 'Take song')
             lr.studio('stop', wait=0.5); st = wait_for(lambda st: idle(st) and st['project'] == 'Long', 90, 'the import after the take')
-            check('...it goes on afterwards: 24 clips', st['project'] == 'Long' and len(laid(st)[0][1]) == 24, st['project'])
-            forget_sheet()
-        else: check('a take could be recorded (needs an input on this Mac)', False, st['notice'])
+            check('...it goes on afterwards: 48 clips', st['project'] == 'Long' and len(laid(st)[0][1]) == 48, st['project'])
+            reported('Long imported'); forget_sheet()
+        else: check('a take could be recorded', False, st['notice'])
         have = songs(); reading(); lr.stop(); left = staging()
         lr.start(wait_for_kit=False); time.sleep(2.5)
         check('Live Room quit while it read: its folder (%d) is gone at the next start, and no song was made' % len(left), staging() == [] and songs() == have, (staging(), songs()))

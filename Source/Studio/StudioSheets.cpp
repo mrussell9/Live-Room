@@ -542,7 +542,14 @@ public:
         setSize (440, pad + 24 + 10 + (int) std::ceil (layout.getHeight()) + 20 + ui::controlHeight + pad);
     }
 
-    void parentHierarchyChanged() override   { describeForTest(); }
+    void parentHierarchyChanged() override
+    {
+        if (isShowing())
+            grabKeyboardFocus();
+
+        describeForTest();
+    }
+
     void moved() override                    { describeForTest(); }
 
     void visibilityChanged() override
