@@ -31,7 +31,7 @@ Live Room is a macOS app that runs a whole band through one computer and one aud
 
 ## Download
 
-The ready-to-run app for Apple silicon Macs is on the [Releases page](https://github.com/mrussell9/Live-Room/releases/latest). Unzip it and move **Live Room** into Applications. The packaged app is 0.1.0, which is older than the source on this branch; build from source for the newest version.
+The ready-to-run app for Apple silicon Macs is on the [Releases page](https://github.com/mrussell9/Live-Room/releases/latest). Unzip it and move **Live Room** into Applications. The packaged app is 0.2.0, built from this branch.
 
 The app is not notarized by Apple, so the first time you open it macOS will refuse. Open **System Settings > Privacy & Security**, scroll down to the message about Live Room and click **Open Anyway**. Live Room then asks for the microphone, which it needs to hear your audio interface.
 
