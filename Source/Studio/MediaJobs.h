@@ -26,6 +26,11 @@
     What it needs of the Studio is the Host below (Studio.cpp): the open song, whether a take or a count-in is going on,
     and laying what the helper read (Studio::importSong).
 
+    A Logic project (Import Logic project...; docs/logic-import.md) is a job in the same line, held, cancelled and cleaned
+    away the same way. It belongs to no song: it makes one. The helper reads the .zip and writes the recordings into a
+    folder of the job's own outside Projects/ (Host::stagingFolder); when it has read all of it the Studio makes the song
+    there, whole, and moves it into Projects/ in one rename (Host::layLogic), so there is never half of one.
+
     (Song splitting was removed on 2026-12-23, owner: "out of scope". A job folder an older version left asking for a
     separation is removed, never handed to the helper.)
 */
@@ -109,7 +114,12 @@ public:
         virtual int layImport (const File& song, const var& facts, const String& name, const String& sourceName) = 0;
         virtual int importIdOf (const File& song, const String& originalFile) const = 0;   // in the open song; 0: not there
         virtual bool clipPlays (const File& song, const String& mediaFile) const = 0;      // a clip of the open song plays it
+        /** A Logic project the helper has read: made into a song of its own and opened. */
+        enum class Laid { yes, later, no };                // later: a take or an export runs
+        virtual Laid layLogic (const File& jobFolder, const var& read, File& song) = 0;
+        virtual File stagingFolder() const = 0;            // where such jobs have their folders; on the disk Projects/ is on
         virtual void inform (const String& sentence) = 0;
+        virtual void report (const String& title, const String& text) = 0;   // more than fits the footer: a sheet over the Studio
         virtual void jobsChanged() = 0;
     };
 
@@ -124,6 +134,8 @@ public:
     /** Reads `source` into song's media folder as <name>.wav. The name is made unique in the folder. False with a
         sentence told: no helper. */
     bool startImport (const File& song, double songRate, const File& source, const String& name);
+    /** Reads a Logic project (.zip or .logicx) to be made into a new song at `rate`. False as above. */
+    bool startLogic (const File& source, double rate);
     bool cancel();                           // the one running, or first in line
 
     Importing now() const;                   // the one running or first in line, from any song
@@ -154,6 +166,8 @@ private:
     void retire (Job&);
     void failed (Job&, const String& code, const var& line);
     void layImportOf (Job&);
+    bool layLogicOf (Job&);                  // false: later
+    void enqueue (std::unique_ptr<Job>, var json);
     void writeAppFile (const Job&) const;
     void drop (Job&, bool removeFolder);
     void cleanLeftovers();

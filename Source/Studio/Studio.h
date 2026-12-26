@@ -267,6 +267,15 @@ public:
         intoEmpty: the open song has nothing in it and its own automatic name: the file goes there and the song takes its name.
         False, with message() saying why: no helper, a take or an export runs, no song could be made. */
     bool importAudio (const File& file, bool intoNewSong, const String& name);
+    /** Import Logic project... (docs/logic-import.md): a Logic Pro project, a .zip of one or the .logicx itself, read by the
+        helper and made into a new song, which is opened when it is whole (after a take or an export, if one runs then). The
+        open song is not changed. Nothing is left of one that fails or is cancelled. Starts it; false, with message()
+        saying why: no helper, a take or an export runs. */
+    bool importLogic (const File& zipOrProject);
+    /** What an import has to say that is more than message() can hold (what came in and what did not, or why nothing
+        did), given once: whoever takes it shows it (StudioView, as a sheet). Empty title: nothing. */
+    struct ImportReport { String title, text; };
+    ImportReport takeImportReport();
     /** Import MIDI file... (owner, 2026-12-22: a song's drum part from a chart, heard through the drummer's own kit): every
         note and controller of a standard MIDI file, its own tempo changes followed to the sample, as one MIDI clip from
         the start of the song on this player's MIDI track (made if they have none), which is unmuted so it is heard

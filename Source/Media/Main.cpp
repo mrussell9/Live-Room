@@ -1,4 +1,4 @@
-#include "Media.h"
+#include "LogicImport.h"
 
 #include <iostream>
 
@@ -11,7 +11,7 @@
     job.json (written by the app into a folder of the job's own, <song>/media/.jobs/<import id>/):
 
         { "job": 1,
-          "what": "import",                 the only job there is (a job for anything else is refused: "internal")
+          "what": "import",                 or "logic" (below); a job for anything else is refused: "internal"
           "name": "Song name",              the Original becomes <media>/<name>.wav
           "media": "/.../<song>/media",     where it goes
           "rate": 48000,                    the song's rate
@@ -19,6 +19,11 @@
           "limits": { "importMinutes": 60 },
           "headroomMB": 200,                free disk space to leave alone (the recorder's)
           "priority": "utility" }           or "normal"
+
+    "what": "logic" reads a Logic Pro project (LogicImport.h): "source" is the .zip or the .logicx, "name" the name to
+    fall back on, and "media" an empty folder of the job's own, where each recording the song uses is written as a WAV at
+    "rate". "limits" is not asked. Its last line is {"result":"ok","what":"logic","song":{...}}, and the app moves the
+    recordings and removes the folders. More error codes: LogicImport.h.
 
     liveroom-media probe <file>  says what the file is, from its header, in one line and ends: {"rate", "channels",
     "frames", "seconds"} or {"error": "unreadable" | "protected"}. The app asks before it offers to import a file, so
@@ -93,8 +98,8 @@ void readJob (Job& job, const File& folder, bool fresh)
 
     job.headroomBytes = (int64) ((double) json.getProperty ("headroomMB", 200.0) * 1048576.0);
 
-    if ((int) json["job"] != 1 || job.what != "import")
-        fail ("internal", "job.json is for another helper (\"job\" must be 1, \"what\" import)");
+    if ((int) json["job"] != 1 || (job.what != "import" && job.what != "logic"))
+        fail ("internal", "job.json is for another helper (\"job\" must be 1, \"what\" import or logic)");
 
     if (job.name.isEmpty() || job.name.containsAnyOf ("/\\:") || job.name.startsWithChar ('.')
          || ! File::isAbsolutePath (json["media"].toString()) || ! job.media.isDirectory()
@@ -116,47 +121,14 @@ std::unique_ptr<Source> openSource (const Job& job)
                                                   : "there is no file " + job.source.getFileName());
 }
 
-int64 framesAtSongRate (const Job& job, const Source& source)
-{
-    return std::abs (source.rate - job.rate) < 1.0e-9 ? source.frames
-                                                      : juce::jmax ((int64) 1, (int64) std::llround ((double) source.frames * job.rate / source.rate));
-}
-
 /** The import: the file decoded, brought to the song's rate if it has another, and written as the Original, 32-bit
     float, measured on the way (the sound itself is never changed: no gain, no trimming, no normalising). */
 var importStage (Job& job, Source& source)
 {
     const auto channels = juce::jmin (2, source.channels);
-    const auto frames = framesAtSongRate (job, source);
-    auto sink = makeWav (job.original(), channels, job.rate);
+    const auto frames = framesAtRate (source, job.rate);
     Meter meter (job.rate, channels);
-    juce::AudioBuffer<float> all (source.channels, 16384);
-    int64 at = 0;
-
-    platform::convertRate (source.rate, job.rate, channels, frames,
-                           [&] (float* const* dest, int want)
-                           {
-                               Control::get().checkpoint();
-                               const auto count = (int) juce::jmin ((int64) want, (int64) all.getNumSamples(), source.frames - at);
-
-                               if (count <= 0)
-                                   return 0;
-
-                               source.read (at, all.getArrayOfWritePointers(), count);
-
-                               for (int c = 0; c < channels; ++c)
-                                   juce::FloatVectorOperations::copy (dest[c], all.getReadPointer (c), count);
-
-                               at += count;
-                               job.progress.update (0.9 * (double) at / (double) source.frames);
-                               return count;
-                           },
-                           [&] (const float* const* data, int count)
-                           {
-                               sink->write (data, count);
-                               meter.add (data, count);
-                           });
-    sink->finish();
+    writeAtRate (source, job.original(), job.rate, &meter, [&] (double done) { job.progress.update (0.9 * done); });
 
     auto facts = meter.result();
     set (facts, "file", job.original().getFileName());
@@ -186,7 +158,7 @@ var runJob (Job& job)
         // What is asked, against what there is: the length and the disk.
         auto source = openSource (job);
         const auto seconds = (double) source->frames / source->rate;
-        const auto frames = framesAtSongRate (job, *source);
+        const auto frames = framesAtRate (*source, job.rate);
         const auto channels = juce::jmin (2, source->channels);
 
         if (seconds > job.importMinutes * 60.0)
@@ -245,6 +217,17 @@ int run (const File& folder, bool fresh, bool listen)
 
         if (job.priority != "normal")
             platform::lowPriority();
+
+        if (job.what == "logic")
+        {
+            job.progress.plan ({ { "logic", 1.0 } }, 0);
+            job.progress.begin ("logic");
+            auto result = object ({ { "result", "ok" }, { "what", job.what } });
+            set (result, "song", importLogic ({ job.source, job.media, job.name, job.rate, job.headroomBytes },
+                                              [&] (double done) { job.progress.update (done); }));
+            sayLine (result);
+            return 0;
+        }
 
         const auto result = runJob (job);
         emptyJobFolder (job, true);   // (finished: the job folder goes, as appendix A 2 says)

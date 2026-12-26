@@ -246,6 +246,47 @@ std::unique_ptr<Sink> makeWav (const File& target, int channels, double rate)   
 std::unique_ptr<Source> openFloats (const File& file, int channels, double rate) { return std::make_unique<FloatsSource> (file, channels, rate); }
 std::unique_ptr<Sink> makeFloats (const File& target, int channels)              { return std::make_unique<FloatsSink> (target, channels); }
 
+int64 framesAtRate (const Source& source, double rate)
+{
+    return std::abs (source.rate - rate) < 1.0e-9 ? source.frames
+                                                  : juce::jmax ((int64) 1, (int64) std::llround ((double) source.frames * rate / source.rate));
+}
+
+void writeAtRate (Source& source, const File& target, double rate, Meter* meter, const std::function<void (double)>& progress)
+{
+    const auto channels = juce::jmin (2, source.channels);
+    auto sink = makeWav (target, channels, rate);
+    juce::AudioBuffer<float> all (source.channels, 16384);
+    int64 at = 0;
+
+    platform::convertRate (source.rate, rate, channels, framesAtRate (source, rate),
+                           [&] (float* const* dest, int want)
+                           {
+                               Control::get().checkpoint();
+                               const auto count = (int) juce::jmin ((int64) want, (int64) all.getNumSamples(), source.frames - at);
+
+                               if (count <= 0)
+                                   return 0;
+
+                               source.read (at, all.getArrayOfWritePointers(), count);
+
+                               for (int c = 0; c < channels; ++c)
+                                   juce::FloatVectorOperations::copy (dest[c], all.getReadPointer (c), count);
+
+                               at += count;
+                               progress ((double) at / (double) source.frames);
+                               return count;
+                           },
+                           [&] (const float* const* data, int count)
+                           {
+                               sink->write (data, count);
+
+                               if (meter != nullptr)
+                                   meter->add (data, count);
+                           });
+    sink->finish();
+}
+
 //==============================================================================
 // A protected (rights-managed) MPEG-4 file names its sound "drms" where an open one says "mp4a" or "alac": the
 // first entry of the track's sample description box (stsd: size, "stsd", version, count, then the entry's size and

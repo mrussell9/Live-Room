@@ -18,3 +18,22 @@ The owner, 2026-12-26: "I have a .zip folder that was created with logic. I want
 **Checked against:** each recording carries the time it was recorded at (`bext`); regions never moved since match it exactly (0, 54.5 and 130.125 s). The files the regions use are exactly `AudioFiles`, in all 11 saves. Some recordings have an odd `data` size with no pad byte after it.
 
 **Not known, so said to the person rather than guessed:** fades, clip gain, muted regions, loops, automation, notes, volume and pan, plugins.
+
+## As built (2026-12-26, branch `logic-import`)
+
+**Asked for.** File > Import Logic project..., or a `.zip` or `.logicx` dropped on the Studio. The chooser takes folders too: a `.logicx` is one file to a Mac that has Logic and an ordinary folder to one that has not. An ordinary folder with one `.logicx` in it is taken for that project. Nothing is asked first: it is always a new song, named after the project ("Demo 2" when there is a "Demo"), and the open song is not changed.
+
+**Who does what.**
+- *The helper reads everything* (`liveroom-media`, `"what": "logic"`): the zip, the plists, ProjectData and the recordings. So the app never opens a stranger's file at all, a file that crashes a reader ends only the helper, and progress, Cancel and the hold during a take are Import audio's own. `Source/Media/Archive` (the zip or the folder), `LogicProject` (ProjectData, bytes in and a list out), `LogicImport` (which recordings, where each clip goes).
+- *The app makes the song* (`MediaJobs::startLogic`, `Studio::Impl::layLogic`): in the job's folder, `<data>/Importing/<n>/`, as a `Project` of its own; when it is whole and saved, its folder is moved into `Projects/` by one rename and opened. Whatever fails or is cancelled leaves nothing, and a folder left by a quit or a crash goes at the next start. While a take or an export runs the finished song waits.
+- *No undo step.* A whole new song is not an edit of one: to be rid of it, delete the song.
+
+**The recordings.** Each one the arrangement plays is unpacked on its own to a file named by us, read by the same readers as Import audio, written to `media/` as a 32-bit float WAV at the new song's rate (the audio device's, as for any new song), and the unpacked file removed. The same rate in and out is a copy, sample for sample. Another rate goes through the converter Import audio uses. One road for all of them, instead of copying some files as they are: the app then only ever opens files the helper wrote, and an odd `data` size without its pad byte needs no care of its own. The cost is a third more disk than 24-bit files take. More than two channels: the first two, and it says so. No length limit but the disk.
+
+**Where clips go.** Tick to seconds through the tempo changes, then to samples; a region keeps its own length to the sample. The song starts at bar 1, or as many whole bars earlier as something is heard (in 4/4, one bar is Logic's own project start, 0x8700). A take folder is cut at both its ends, not only its end. Clips are laid in order of time, so where two overlap the later one is heard.
+
+**What it says.** The footer in a line, and a sheet with what came in, what did not (volume, pan, plugins, fades, automation, the notes tracks by name), and each region or recording that is missing, damaged or could not be read, by name; more than six are all in `Logic import.txt` in the song's folder. The project's own list of recordings (`AudioFiles`) is held against what was found: one that no region plays is named, so a region this reader does not see is not passed over in silence. Several alternatives: the one saved last, and it says which. A project it cannot follow to its end is refused whole, with the advice to export the tracks from Logic.
+
+**The file is a stranger's.** Every read of ProjectData and of the zip's directory is checked against the end of what it is in; the directory is at most 64 MB and 200,000 files, ProjectData 512 MB, regions 20,000, tracks 2,000; an entry never unpacks to more than it says, and its length and CRC are checked. Names in the archive are only compared, never used to write; links are not followed; `__MACOSX`, `Project File Backups` and `Undo Data` are not read. The zip is read by code of ours because `juce::ZipFile` can take the whole zip into memory when the directory's place is wrong, knows no zip over 4 GB and checks no CRC.
+
+**Tests.** `Tests/import_logic.py` (made-up projects, `Tests/logic_project.py`).

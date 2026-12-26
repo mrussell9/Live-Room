@@ -23,6 +23,7 @@
       stats <file.json> [reset]     how long drawing has been taking
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
       do import <file>              the import sheet for that file (Design/05-studio.md U2)
+      do drop <file>                that file dragged over the Studio and dropped (an audio file, a MIDI file, a Logic project)
       do quit                       the app's own Quit (the windows close, the engine ends in order); no done.txt follows
       do zone <mixer|editor|effects|close> [max]    the lower zone, as X, E, D (Shift: max) and closing do
       do panel <inspector|browser> <on|off>         a side panel
@@ -510,6 +511,16 @@ private:
             else if (verb == "fitsel")       a.zoomToSelection();
             else if (verb == "export")       view.showExport();
             else if (verb == "import")       view.showImport (File (words.joinIntoString (" ", 2)));   // import <file>: the import sheet (U2)
+            else if (verb == "drop")         // drop <file>: a file dragged over the view and dropped there, if the view takes it
+            {
+                const StringArray files { words.joinIntoString (" ", 2) };
+
+                if (view.isInterestedInFileDrag (files))
+                {
+                    view.fileDragEnter (files, 10, 10);
+                    view.filesDropped (files, 10, 10);
+                }
+            }
             else if (verb == "settings")     view.showSettings();
             else if (verb == "mixer")        view.showMixer (true);
             else if (verb == "zone")         // zone <mixer|editor|effects|close> [max]: as its keys do

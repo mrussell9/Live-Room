@@ -10,7 +10,7 @@
 
 /*  liveroom-media: THE HELPER PROGRAM.
 
-    A command-line program of its own that reads a song in for Import audio... (a stranger's file decoded, brought to
+    A command-line program of its own that reads a song in for Import audio... and Import Logic project... (a stranger's file decoded, brought to
     the song's rate, measured), so that a damaged file or a hung decoder can end only this program, never the band's
     sound. Nothing here runs on, or is reachable from, Live Room's audio thread: the app only starts this program and
     reads its lines. (It separated songs into parts too, until 2026-12-23: the owner took song splitting out.)
@@ -30,6 +30,9 @@
 
     The files, by what they hold:
       Main.cpp       the command line, job.json, the import
+      LogicImport.cpp    a Logic Pro project's recordings, and where each is heard (Import Logic project...)
+      LogicProject.cpp   the project file inside it, read
+      Archive.cpp        the .zip or the folder it comes in
       Protocol.cpp   lines out, lines in, pause and cancel, progress, the journal
       Files.cpp      sound files in and out (JUCE's readers, 32-bit float WAV)
       Loudness.cpp   integrated loudness (BS.1770) and true peak
@@ -43,7 +46,7 @@ using juce::StringArray;
 using juce::int64;
 using juce::var;
 
-constexpr const char* helperVersion = "2";   // (said by `version`; 2: import only)
+constexpr const char* helperVersion = "3";   // (said by `version`; 2: import only; 3: Logic projects)
 
 //==============================================================================
 /** What can go wrong, as a fixed list: unreadable, protected, tooLong, noSpace, outOfMemory, cancelled, internal.
@@ -184,6 +187,13 @@ private:
 };
 
 //==============================================================================
+/** How long the source is at another rate, in samples. */
+int64 framesAtRate (const Source&, double rate);
+/** The source's first two channels at `rate` as 32-bit float WAV, whole or not at all: no gain, no trimming. Measured on
+    the way if there is a meter; `progress` is told 0 to 1. Asks Control's checkpoint as it goes. */
+void writeAtRate (Source&, const File& target, double rate, Meter*, const std::function<void (double)>& progress);
+
+//==============================================================================
 /** What only the computer's own system does. One body for each system the helper is built for
     (Mac: Source/mac/MediaMac.cpp). */
 namespace platform
@@ -198,6 +208,9 @@ void convertRate (double from, double to, int channels, int64 framesOut,
 
 /** SHA-256 of a file as 64 small hex letters; `tick` is called now and then. Empty when it cannot be read. */
 String sha256OfFile (const File&, const std::function<void()>& tick = {});
+
+/** A property list (XML or binary) as a var: dictionaries, arrays, text, numbers, true and false. Void when it is none. */
+var propertyList (const void* data, size_t size);
 
 int64 footprintBytes();          // (this process, as Activity Monitor counts it: the graphics card's memory too)
 int64 peakFootprintBytes();

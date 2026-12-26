@@ -263,6 +263,7 @@ Player and instrument colours appear only as stripes on names, clips and strips.
 | *Everlong* **imported. You can play along to it now.** | It is in the song | Done, Complete |
 | **Importing isn't set up on this Mac. Ask whoever installed Live Room.** | The helper program is not there | Helper missing |
 | **Can't open** *Song.xyz*: **not a sound file Live Room can read. WAV, AIFF, FLAC, MP3 or M4A work.** (also: **it is copy-protected**; **Can't import** *x*: **Live Room takes songs up to 60 minutes.** / **the disk is full.**; **reading it stopped. Import it again.**) | Why a file was not imported | Unsupported format, Error |
+| **Import Logic project...** | A Logic Pro project, or a .zip of one, as a new song: its tracks, and its recordings where they were. "Region" is said only for what a clip is called in Logic, in what this import tells | Open Logic file, Convert, Migrate |
 | **Import MIDI file...** | A .mid file's notes as one MIDI clip on a player's MIDI track | Load MIDI |
 
 Corrected 2026-12-21 (found in D2): the row that read **The song plays only in headphones, not the speakers** now reads **The song plays through the speakers too**: the Studio's playback is in the Main mix (`Source/Engine.cpp`, about line 909).

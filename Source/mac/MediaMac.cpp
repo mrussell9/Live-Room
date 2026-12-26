@@ -188,6 +188,82 @@ String sha256OfFile (const File& file, const std::function<void()>& tick)
 //==============================================================================
 namespace
 {
+String textOf (CFStringRef text)
+{
+    return text != nullptr ? String::fromCFString (text) : String();
+}
+
+var varOf (CFTypeRef item, int depth, int& left)
+{
+    if (item == nullptr || depth > 16 || --left < 0)   // (a stranger's file: never deeper or longer than this)
+        return {};
+
+    const auto type = CFGetTypeID (item);
+
+    if (type == CFStringGetTypeID())
+        return textOf ((CFStringRef) item);
+
+    if (type == CFBooleanGetTypeID())
+        return CFBooleanGetValue ((CFBooleanRef) item) != 0;
+
+    if (type == CFNumberGetTypeID())
+    {
+        double number = 0.0;
+        CFNumberGetValue ((CFNumberRef) item, kCFNumberDoubleType, &number);
+        return number;
+    }
+
+    if (type == CFArrayGetTypeID())
+    {
+        juce::Array<var> list;
+
+        for (CFIndex i = 0; i < CFArrayGetCount ((CFArrayRef) item) && left > 0; ++i)
+            list.add (varOf (CFArrayGetValueAtIndex ((CFArrayRef) item, i), depth + 1, left));
+
+        return list;
+    }
+
+    if (type == CFDictionaryGetTypeID())
+    {
+        const auto count = CFDictionaryGetCount ((CFDictionaryRef) item);
+        std::vector<const void*> keys ((size_t) count), values ((size_t) count);
+        CFDictionaryGetKeysAndValues ((CFDictionaryRef) item, keys.data(), values.data());
+        auto made = object ({});
+
+        for (size_t i = 0; i < (size_t) count && left > 0; ++i)
+            if (CFGetTypeID (keys[i]) == CFStringGetTypeID())
+                if (const auto name = textOf ((CFStringRef) keys[i]); name.isNotEmpty())
+                    set (made, name, varOf (values[i], depth + 1, left));
+
+        return made;
+    }
+
+    return {};
+}
+}
+
+var propertyList (const void* data, size_t size)
+{
+    const auto bytes = CFDataCreate (nullptr, static_cast<const UInt8*> (data), (CFIndex) size);
+
+    if (bytes == nullptr)
+        return {};
+
+    const auto list = CFPropertyListCreateWithData (nullptr, bytes, kCFPropertyListImmutable, nullptr, nullptr);
+    CFRelease (bytes);
+
+    if (list == nullptr)
+        return {};
+
+    int left = 100000;
+    const auto made = varOf (list, 0, left);
+    CFRelease (list);
+    return made;
+}
+
+//==============================================================================
+namespace
+{
 rusage_info_v4 usage()
 {
     rusage_info_v4 info {};

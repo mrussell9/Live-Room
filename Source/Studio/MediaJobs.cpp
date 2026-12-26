@@ -20,6 +20,9 @@ extern char** environ;
         helper-err.txt      what the helper wrote on stderr, for whoever looks into a failure
     A job that ends, well or not, takes its folder with it. One left standing by a quit or a crash is removed when its
     song is opened, after the Original it read (if it read one) is laid. It is never started again.
+
+    A Logic project's job folder is <data>/Importing/<number>/ ("what": "logic"), with the recordings it read in media/. One
+    left standing by a quit or a crash is removed when Live Room next opens a song: nothing had been made of it yet.
 */
 namespace studio
 {
@@ -49,6 +52,106 @@ var journalFacts (const File& folder, const String& stage)
             return parsed["facts"];
 
     return {};
+}
+
+//==============================================================================
+// WHAT IS SAID OF A LOGIC PROJECT (docs/logic-import.md). The helper gives codes and names; the sentences are here.
+String quoted (const String& name)   { return "\"" + name + "\""; }
+
+/** "Keys", "Keys and Bass", "Keys, Bass and Organ". */
+String listed (const var& names)
+{
+    StringArray all;
+
+    if (const auto* list = names.getArray())
+        for (const auto& n : *list)
+            all.add (n.toString());
+
+    if (all.size() < 2)
+        return all[0];
+
+    const auto last = all[all.size() - 1];
+    all.remove (all.size() - 1);
+    return all.joinIntoString (", ") + " and " + last;
+}
+
+const char* const exportFromLogic = "In Logic, choose File > Export > All Tracks as Audio Files, then bring those in with Import audio.";
+
+/** Why nothing came of it. Empty: not one of Logic's own reasons. */
+String logicRefused (const String& code, const String& file, const var& said)
+{
+    if (code == "badZip")              return "Can't open " + file + ": the zip is damaged, or only part of it is there. Copy or download it again.";
+    if (code == "locked")              return "Can't open " + file + ": it has a password. Unzip it first, then choose the .logicx inside.";
+    if (code == "notLogic")            return file + " is not a Logic project, and there is none inside it.";
+    if (code == "manyProjects")        return file + " holds more than one Logic project: " + listed (said["names"]) + ". Unzip it, then choose one of them.";
+    if (code == "projectUnreadable")   return "Live Room can't read the project in " + file + ". " + exportFromLogic;
+    if (code == "nothingToImport")
+        return "There are no recordings in the song in " + file + (listed (said["notes"]).isNotEmpty() ? ", only notes (on " + listed (said["notes"]) + "). " : String (". "))
+             + exportFromLogic;
+    if (code == "noRecordings")
+        return "None of the song's recordings are in " + file + " (" + said["file"].toString()
+             + " is one of them). In Logic, choose File > Project Management > Consolidate, then zip the project again.";
+    return {};
+}
+
+/** One thing that did not come in as it is in Logic. */
+String logicProblem (const var& p)
+{
+    const auto what = p["what"].toString(), name = p["name"].toString(), track = p["track"].toString(), file = p["file"].toString();
+    const auto on = track.isNotEmpty() ? " on " + track : String();
+    const auto region = (name.isNotEmpty() ? quoted (name) : String ("A region")) + on;
+
+    if (what == "missing")    return region + ": its recording " + file + " is not in the project.";
+    if (what == "damaged")    return region + ": its recording " + file + " could not be read.";
+    if (what == "outside")    return region + ": it lies outside its recording " + file + ".";
+    if (what == "folder")     return "The take folder " + quoted (name) + on + " could not be read.";
+    if (what == "nested")     return region + ": it is in a take folder and is not a recording.";
+    if (what == "tempo")      return "A tempo change could not be read: check the clips after it.";
+    if (what == "unused")     return file + ": the project uses it, but Live Room could not find where.";
+    if (what == "surround")   return file + " has more than two channels: only the first two came in.";
+    return region + " could not be read.";
+}
+
+struct LogicWords { String line, text; StringArray problems; };   // for the footer; for the sheet; all of them
+
+LogicWords logicCameIn (const String& name, const var& song)
+{
+    auto clips = 0;
+    const auto tracks = song["tracks"].size();
+
+    for (int i = 0; i < tracks; ++i)
+        clips += song["tracks"][i]["clips"].size();
+
+    auto bpm = String ((double) song["bpm"], 2);
+
+    if (bpm.containsChar ('.'))
+        bpm = bpm.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+
+    const auto count = [] (int n, const String& one) { return String (n) + " " + one + (n == 1 ? "" : "s"); };
+    const auto notes = listed (song["notes"]);
+    const auto what = count (tracks, "track") + " with " + count (clips, "clip");
+    LogicWords w;
+    w.line = name + " imported from Logic: " + what + ".";
+    w.text = what + " came in at " + bpm + " BPM; volume, pan, plugins, fades and automation did not"
+           + (notes.isNotEmpty() ? ", nor the notes on " + notes : String()) + ".\n\nA region that is muted or looped in Logic is heard here, once.";
+
+    if ((bool) song["tempoChanges"])
+        w.text << " The tempo changes along the way in Logic: every clip is at its right time, but this song keeps the first tempo, so its bars stop lining up after the change.";
+
+    if (const auto odd = song["meterOdd"].toString(); odd.isNotEmpty())
+        w.text << " The song is in " << odd << ", which Live Room can't count: its bars are shown in 4.";
+
+    if ((int) song["alternatives"] > 1)
+        w.text << " The project has " << (int) song["alternatives"] << " alternatives: this is "
+               << (song["alternative"].toString().isNotEmpty() ? quoted (song["alternative"].toString()) + ", " : String()) << "the one saved last.";
+
+    for (int i = 0; i < song["problems"].size(); ++i)
+        w.problems.addIfNotAlreadyThere (logicProblem (song["problems"][i]));
+
+    if (! w.problems.isEmpty())
+        w.line << " Not all of it came in.";
+
+    return w;
 }
 }
 
@@ -269,11 +372,13 @@ struct MediaJobs::Job
     double overall = 0.0, cancelAt = 0.0;
     var importFacts;
     bool importLaid = false;
+    bool logic = false;      // a Logic project: of no song yet, its folder is `staging` and its facts are the song read
+    File staging;
     bool ranOut = false;     // the helper has finished; the Original waits to be laid (a take or an export runs in its song)
     std::unique_ptr<HelperProcess> process;
 
-    File media() const      { return song.getChildFile ("media"); }
-    File folder() const     { return media().getChildFile (".jobs").getChildFile (base); }
+    File media() const      { return (logic ? staging : song).getChildFile ("media"); }
+    File folder() const     { return logic ? staging : media().getChildFile (".jobs").getChildFile (base); }
     String originalFile() const   { return base + ".wav"; }
 };
 
@@ -399,30 +504,62 @@ bool MediaJobs::startImport (const File& song, double songRate, const File& sour
     job->base = base;
     job->name = name.trim().isNotEmpty() ? name.trim() : clean;
     job->sourceName = source.getFileName();
-    auto& added = *job;
-    line.push_back (std::move (job));
 
     auto json = obj();
-    put (json, "job", 1);
     put (json, "what", "import");
-    put (json, "name", base);
-    put (json, "media", media.getFullPathName());
     put (json, "rate", songRate);
     put (json, "source", source.getFullPathName());
+    enqueue (std::move (job), json);
+    return true;
+}
+
+bool MediaJobs::startLogic (const File& source, double rate)
+{
+    if (helper() == File())
+    {
+        host.inform ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
+        return false;
+    }
+
+    auto job = std::make_unique<Job>();
+    job->number = nextNumber++;
+    job->logic = true;
+    job->staging = host.stagingFolder().getChildFile (String (job->number)).getNonexistentSibling();
+    job->name = job->base = source.getFileNameWithoutExtension();
+    job->sourceName = source.getFileName();
+
+    if (File::createLegalFileName (job->base) != job->base || job->base.isEmpty() || job->base.startsWithChar ('.'))
+        job->base = "Song";   // (only what the song is called when the project has no name)
+
+    auto json = obj();
+    put (json, "what", "logic");
+    put (json, "rate", rate);
+    put (json, "source", source.getFullPathName());
+    enqueue (std::move (job), json);
+    return true;
+}
+
+/** What every job's job.json has, its folders made, and the job last in line. */
+void MediaJobs::enqueue (std::unique_ptr<Job> job, var json)
+{
+    auto& added = *job;
+    line.push_back (std::move (job));
+    put (json, "job", 1);
+    put (json, "name", added.base);
+    put (json, "media", added.media().getFullPathName());
     put (json, "headroomMB", (double) headroomBytes() / 1048576.0);
     put (json, "priority", priority());
-    media.createDirectory();
+    added.media().createDirectory();
     added.folder().createDirectory();
     writeJson (added.folder().getChildFile ("job.json"), json);
     writeAppFile (added);
     host.jobsChanged();
     tick();
-    return true;
 }
 
 void MediaJobs::writeAppFile (const Job& job) const
 {
-    if (! job.folder().isDirectory())
+    if (job.logic || ! job.folder().isDirectory())   // (a Logic project is never carried on with after a quit)
         return;
 
     auto app = obj();
@@ -473,7 +610,7 @@ void MediaJobs::onLine (Job& job, const String& text)
         job.gotLast = true;
 
         if (job.importFacts.isVoid())
-            job.importFacts = said["original"];
+            job.importFacts = said[job.logic ? "song" : "original"];
 
         read (job);
         return;
@@ -507,6 +644,15 @@ void MediaJobs::onExit (Job& job, int status)
 
     // No last line: the helper crashed or was killed.
     ignoreUnused (status);
+
+    if (job.logic && ! job.cancelling)
+    {
+        const auto text = "Reading " + job.sourceName + " stopped. Nothing was changed. Import it again.";
+        host.inform (text);
+        host.report ("Nothing was imported", text);
+        drop (job, true);
+        return;
+    }
 
     if (job.cancelling)
     {
@@ -542,9 +688,67 @@ void MediaJobs::layImportOf (Job& job)
     }
 }
 
+/** The song of a Logic project, and what is said of it. False: a take or an export runs, so it waits. */
+bool MediaJobs::layLogicOf (Job& job)
+{
+    File song;
+
+    switch (host.layLogic (job.folder(), job.importFacts, song))
+    {
+        case Host::Laid::later:
+            return false;
+
+        case Host::Laid::no:
+            host.inform ("A song for " + job.name + " could not be made. Is the disk full?");
+            return true;
+
+        case Host::Laid::yes:
+            break;
+    }
+
+    const auto name = song.getFileName();
+    auto words = logicCameIn (name, job.importFacts);
+    constexpr int mostShown = 6;
+
+    if (! words.problems.isEmpty())
+    {
+        words.text << "\n\nLook at these:";
+
+        for (int i = 0; i < jmin (mostShown, words.problems.size()); ++i)
+            words.text << "\n- " << words.problems[i];
+
+        if (words.problems.size() > mostShown)   // (every one of them is named somewhere)
+        {
+            const auto list = song.getChildFile ("Logic import.txt");
+            const auto kept = list.replaceWithText (words.text.upToLastOccurrenceOf ("Look at these:", true, false) + "\n- " + words.problems.joinIntoString ("\n- ") + "\n");
+            words.text << "\n- and " << words.problems.size() - mostShown << " more"
+                       << (kept ? ", all in " + list.getFileName() + " (File > Show song files in Finder)." : String ("."));
+        }
+    }
+
+    host.inform (words.line);
+    host.report (name + " imported", words.text);
+    return true;
+}
+
 /** The helper has read the file: the Original into its song now, after the take or export, or when the song is opened. */
 void MediaJobs::read (Job& job)
 {
+    if (job.logic)
+    {
+        if (layLogicOf (job))
+        {
+            drop (job, true);
+            return;
+        }
+
+        job.ranOut = true;   // (tick makes the song when the take or export ends)
+        job.running = false;
+        retire (job);
+        host.jobsChanged();
+        return;
+    }
+
     layImportOf (job);
 
     if (job.importLaid)
@@ -576,8 +780,15 @@ void MediaJobs::retire (Job& job)
 
 void MediaJobs::failed (Job& job, const String& code, const var& said)
 {
-    ignoreUnused (said);
     const auto file = job.sourceName.isNotEmpty() ? job.sourceName : job.name;
+
+    if (const auto why = job.logic ? logicRefused (code, file, said) : String(); why.isNotEmpty())
+    {
+        host.inform (why);
+        host.report ("Nothing was imported", why);
+        drop (job, true);
+        return;
+    }
 
     if (code == "cancelled")         host.inform ("Import cancelled. Nothing was changed.");
     else if (code == "unreadable")   host.inform ("Can't open " + file + ": not a sound file Live Room can read. WAV, AIFF, FLAC, MP3 or M4A work.");
@@ -629,7 +840,7 @@ Importing MediaJobs::stateOf (const Job& j, size_t place) const
     s.song = host.songName (j.song);
     s.percent = j.ranOut ? 100.0 : j.overall * 100.0;
     s.readDone = j.ranOut;
-    s.inOpenSong = j.song == host.openSong();
+    s.inOpenSong = ! j.logic && j.song == host.openSong();
     s.importId = s.inOpenSong ? host.importIdOf (j.song, j.originalFile()) : 0;
 
     if (j.ranOut)
@@ -639,7 +850,7 @@ Importing MediaJobs::stateOf (const Job& j, size_t place) const
         s.state = host.takeGoing() ? Importing::State::takeQueued : Importing::State::queued;
 
         if (place > 0)
-            s.ahead = line[0]->song == j.song ? line[0]->name : host.songName (line[0]->song);
+            s.ahead = line[0]->logic || line[0]->song == j.song ? line[0]->name : host.songName (line[0]->song);
     }
     else
         s.state = j.held ? Importing::State::held : Importing::State::reading;
@@ -731,7 +942,14 @@ void MediaJobs::tick()
 {
     // what waits to be laid: an Original read during a take or an export
     for (auto& j : line)
-        if (j->ranOut && j->song == host.openSong())
+        if (j->ranOut && j->logic && layLogicOf (*j))
+        {
+            drop (*j, true);
+            return;
+        }
+
+    for (auto& j : line)
+        if (j->ranOut && ! j->logic && j->song == host.openSong())
         {
             layImportOf (*j);
 
@@ -744,7 +962,7 @@ void MediaJobs::tick()
 
     // one read while its song was open, whose song is no longer open: its facts are in app.json, laid when it is opened again
     for (auto& j : line)
-        if (j->ranOut && j->song != host.openSong())
+        if (j->ranOut && ! j->logic && j->song != host.openSong())
         {
             drop (*j, false);
             return;
@@ -793,6 +1011,10 @@ void MediaJobs::tick()
 // A SONG OPENED
 void MediaJobs::songOpened()
 {
+    // a Logic project's folder that a quit or a crash left: nothing was made of it
+    if (std::none_of (line.begin(), line.end(), [] (const auto& j) { return j->logic; }))
+        host.stagingFolder().deleteRecursively();
+
     cleanLeftovers();
 }
 

@@ -261,6 +261,9 @@ if(APPLE AND LIVEROOM_MEDIA)
     juce_generate_juce_header(LiveRoomMedia)
     target_sources(LiveRoomMedia PRIVATE
         Source/Media/Main.cpp
+        Source/Media/LogicImport.cpp
+        Source/Media/LogicProject.cpp
+        Source/Media/Archive.cpp
         Source/Media/Protocol.cpp
         Source/Media/Files.cpp
         Source/Media/Loudness.cpp

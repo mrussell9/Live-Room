@@ -27,6 +27,9 @@ std::unique_ptr<Component> makeNameCard (const String& title, const String& expl
 std::unique_ptr<Component> makeConfirmCard (const String& title, const String& text, const String& okText,
                                             std::function<void()> confirmed, std::function<void()> close);
 
+/** Says what has happened, with one button to put it away (Return and Escape do too). */
+std::unique_ptr<Component> makeNoteCard (const String& title, const String& text, std::function<void()> close);
+
 /** IMPORT AUDIO (Design/05-studio.md U2): what the file is (read by the helper), where it goes (this song or a new one,
     named after the file). Return imports, Escape cancels; Cancel leaves nothing behind. */
 std::unique_ptr<Component> makeImportCard (Arrange&, const File& file, std::function<void()> close);

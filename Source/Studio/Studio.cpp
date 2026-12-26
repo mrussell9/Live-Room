@@ -1449,6 +1449,90 @@ struct Studio::Impl final : private ValueTree::Listener,
         return importSong (in, false);
     }
 
+    // A Logic project (docs/logic-import.md). The job's folders are beside Projects/, so that the song moves in by a rename.
+    File stagingFolder() const override                     { return engine.dataFolder().getChildFile ("Importing"); }
+    void report (const String& title, const String& text) override
+    {
+        importReport = { title, text };
+        owner.sendChangeMessage();
+    }
+
+    Laid layLogic (const File& jobFolder, const var& read, File& song) override
+    {
+        if (busy())
+            return Laid::later;
+
+        const auto rate = (double) JSON::parse (jobFolder.getChildFile ("job.json").loadFileAsString())["rate"];
+        const auto recordings = jobFolder.getChildFile ("media");
+        auto called = File::createLegalFileName (read["name"].toString().trim()).trimCharactersAtStart (". ").substring (0, 100).trim();
+
+        if (called.isEmpty())
+            called = "Logic project";
+
+        auto name = called;
+
+        for (int n = 2; projectsFolder().getChildFile (name).exists() || name == project.name(); ++n)
+            name = called + " " + String (n);
+
+        // The whole song is made in the job's folder, as a Project of its own: the open one is not touched until this
+        // one is in place, and whatever fails leaves only the job's folder, which goes.
+        {
+            Project made;
+
+            if (! made.create (jobFolder.getChildFile ("song"), name, rate, (double) read["bpm"], (int) read["beatsPerBar"]) || made.name() != name)
+                return Laid::no;
+
+            for (int t = 0; t < read["tracks"].size(); ++t)
+            {
+                const auto& from = read["tracks"][t];
+                const auto track = made.addTrack (from["name"].toString(), "audio", {}, "wet");
+
+                for (int c = 0; c < from["clips"].size(); ++c)
+                {
+                    const auto& clip = from["clips"][c];
+                    const auto file = File::createLegalFileName (clip["file"].toString());
+
+                    if (! made.mediaFile (file).existsAsFile() && ! recordings.getChildFile (file).moveFileTo (made.mediaFolder().getChildFile (file)))
+                        return Laid::no;
+
+                    const auto laid = made.addAudioClip (track, file, (int64) clip["start"], (int64) clip["length"], (int64) clip["offset"]);
+
+                    if (! laid.isValid())
+                        return Laid::no;
+
+                    if (clip["name"].toString().isNotEmpty())
+                        made.set (laid, ids::name, clip["name"].toString());
+                }
+            }
+
+            projectsFolder().createDirectory();
+
+            if (! made.save() || ! made.folder().moveFileTo (projectsFolder().getChildFile (name)))
+                return Laid::no;
+        }
+
+        song = projectsFolder().getChildFile (name);
+
+        if (! switchSong (name))
+        {
+            song.deleteRecursively();   // (ours: made a moment ago)
+            return Laid::no;
+        }
+
+        return Laid::yes;
+    }
+
+    bool importLogic (const File& source)
+    {
+        if (busy())
+        {
+            tell (recording != nullptr ? "Import the project when the take has ended." : "Import the project when the export has finished.");
+            return false;
+        }
+
+        return jobs->startLogic (source, deviceRate() > 0.0 ? deviceRate() : 48000.0);   // (a new song's rate: newProject)
+    }
+
     int importIdOf (const File& song, const String& originalFile) const override
     {
         if (song != project.folder())
@@ -4663,6 +4747,7 @@ struct Studio::Impl final : private ValueTree::Listener,
             }
 
             set (root, "imports", list);
+            set (root, "importReport", importReport.title + (importReport.title.isEmpty() ? "" : "\n") + importReport.text);   // (until a view takes it)
             set (root, "jobs", jobs->describe());   // (the helper's jobs: MediaJobs.h)
             {
                 const auto now = jobs->now();
@@ -4926,6 +5011,11 @@ struct Studio::Impl final : private ValueTree::Listener,
             backingAnswer = importAudio (File (c["file"].toString()), (bool) c["newSong"], c["name"].toString()) ? 1 : 0;
         }
         else if (what == "cancelImport")    backingAnswer = owner.cancelImport() ? 1 : 0;
+        else if (what == "importLogic")
+        {
+            // Import Logic project... once the file is chosen: {file}; 1 started, 0 not
+            backingAnswer = importLogic (File (c["file"].toString())) ? 1 : 0;
+        }
         else if (what == "killHelper")      jobs->killHelperForTest();   // (as a crash of the helper would)
         else if (what == "probeFile")
         {
@@ -5263,6 +5353,7 @@ struct Studio::Impl final : private ValueTree::Listener,
     std::array<bool, StudioMix::inputChannels> inputClips {};     // and whether it has reached full scale since it was last cleared
     int inputHoldsGivenUp = 0;       // times the inputs' hold was not answered in time (holdInputs)
     var arrangeAnswer;               // test copies: what the arrange view answered to the last "arrange"
+    Studio::ImportReport importReport;   // what the last import has to say at length, until a view takes it
     String midiImportAnswer;         // test copies: what the last "importMidi" said
     int auditionTrack = 0;           // a take heard alone on this track (0: none): its clips, in place of what it plays
     std::set<int> auditionClips;
@@ -5508,6 +5599,8 @@ bool Studio::importMidi (const File& file, int memberId, String& said)
 }
 
 bool Studio::importAudio (const File& f, bool intoNewSong, const String& name)   { return impl->importAudio (f, intoNewSong, name); }
+bool Studio::importLogic (const File& f)                            { return impl->importLogic (f); }
+Studio::ImportReport Studio::takeImportReport()                     { return std::exchange (impl->importReport, {}); }
 int Studio::importOfClip (int clipId) const                         { return impl->importOfClip (clipId); }
 Importing Studio::importingNow() const                              { return impl->jobs->now(); }
 bool Studio::cancelImport()                                         { return impl->jobs->cancel(); }

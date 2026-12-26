@@ -525,10 +525,11 @@ public:
         : title (titleText), body (bodyText), confirmed (std::move (confirmedIt)), close (std::move (closeIt)), okButton (okText)
     {
         addAndMakeVisible (okButton);
-        addAndMakeVisible (cancelButton);
+        addChildComponent (cancelButton);
+        cancelButton.setVisible (confirmed != nullptr);   // (nothing to decide: a note, makeNoteCard)
         ui::setStyle (okButton, "primary");
         ui::setStyle (cancelButton, "ghost");
-        okButton.onClick = [this] { const auto go = confirmed; close(); go(); };
+        okButton.onClick = [this] { const auto go = confirmed; close(); if (go != nullptr) go(); };
         cancelButton.onClick = [this] { close(); };
         setWantsKeyboardFocus (true);
 
@@ -540,6 +541,9 @@ public:
         layout.createLayout (s, (float) (440 - 2 * pad));
         setSize (440, pad + 24 + 10 + (int) std::ceil (layout.getHeight()) + 20 + ui::controlHeight + pad);
     }
+
+    void parentHierarchyChanged() override   { describeForTest(); }
+    void moved() override                    { describeForTest(); }
 
     void visibilityChanged() override
     {
@@ -578,6 +582,15 @@ public:
     }
 
 private:
+    void describeForTest()
+    {
+        auto* o = new DynamicObject();
+        o->setProperty ("sheet", confirmed != nullptr ? "confirm" : "note");
+        o->setProperty ("title", title);
+        o->setProperty ("text", body);
+        writeForTest (*this, o, { &cancelButton, &okButton });
+    }
+
     String title, body;
     std::function<void()> confirmed, close;
     TextButton okButton, cancelButton { "Cancel" };
@@ -763,6 +776,11 @@ std::unique_ptr<Component> makeConfirmCard (const String& title, const String& t
                                             std::function<void()> confirmed, std::function<void()> close)
 {
     return std::make_unique<ConfirmCard> (title, text, okText, std::move (confirmed), std::move (close));
+}
+
+std::unique_ptr<Component> makeNoteCard (const String& title, const String& text, std::function<void()> close)
+{
+    return std::make_unique<ConfirmCard> (title, text, "OK", nullptr, std::move (close));
 }
 
 namespace
