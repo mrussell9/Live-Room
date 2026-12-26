@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "StageLook.h"
 #include "DrumNotesPanel.h"
 #include "Amp.h"
 
@@ -33,12 +34,26 @@ struct BandLook final : public LookAndFeel_V4
         const auto enabled = b.isEnabled();
         const auto on = b.getToggleState();
 
+        if (pt::inTree (&b) && style != "pill" && style != "tab")   // the Studio, in the Stage's look (StageLook.h)
+            return drawPtButtonBackground (g, b, style, over, down);
+
         if (style == "gear" || style == "flat")   // nothing until the pointer is over it
         {
             if (enabled && (over || down))
             {
                 g.setColour (down ? ui::bg2 : ui::bg4);
                 g.fillRoundedRectangle (area, ui::corner);
+            }
+
+            return;
+        }
+
+        if (style == "pill")   // Stage, Studio on the player tabs' top bar (Design/10 D9): the current one a lighter lozenge
+        {
+            if (on || over)
+            {
+                g.setColour (Colour (on ? 0xff353535 : 0xff2b2b2b));
+                g.fillRoundedRectangle (area.reduced (2.0f), 5.0f);
             }
 
             return;
@@ -103,6 +118,71 @@ struct BandLook final : public LookAndFeel_V4
         g.fillRoundedRectangle (area, ui::corner);
         g.setColour (ui::lineCtl);
         g.drawRoundedRectangle (area, ui::corner, 1.0f);
+    }
+
+    /** A button in the Stage's look: a dark field with a line round it and a 6 px corner; lit, white with dark words;
+        a running record red, a running play green; nav rows and flat buttons only on hover. */
+    static void drawPtButtonBackground (Graphics& g, Button& b, const String& style, bool over, bool down)
+    {
+        const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
+        const auto enabled = b.isEnabled();
+        const auto on = b.getToggleState();
+
+        if (style == "gear" || style == "flat" || style == "previous" || style == "next")
+        {
+            if (enabled && (over || down))
+            {
+                g.setColour (down ? pt::bg4 : pt::bg5);
+                g.fillRoundedRectangle (area, pt::cornerControl);
+            }
+
+            return;
+        }
+
+        if (style == "nav")
+        {
+            if (on || over)
+            {
+                g.setColour (on ? pt::bg5 : pt::bg4);
+                g.fillRoundedRectangle (area, pt::cornerControl);
+            }
+
+            if (on)
+            {
+                g.setColour (pt::text1);
+                g.fillRect (area.withWidth (2.0f).reduced (0.0f, 4.0f));
+            }
+
+            return;
+        }
+
+        if (style == "transport")
+        {
+            g.setColour (pt::bg0);
+            g.fillRoundedRectangle (area, pt::cornerControl);
+            g.setColour (over ? pt::tick : pt::line2);
+            g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+            return;
+        }
+
+        const auto active = (bool) b.getProperties()["active"];
+        auto fill = pt::bg4;
+        auto outline = pt::line2;
+
+        if (! enabled)                              { fill = pt::bg3; outline = pt::line; }
+        else if (style == "record" && active)       fill = outline = over ? pt::rec.brighter (0.1f) : pt::rec;
+        else if (style == "play" && active)         fill = outline = over ? pt::ok.brighter (0.1f) : pt::ok;
+        else if (style == "primary" || on)          fill = outline = over ? Colours::white : pt::text1;
+        else if (down)                              fill = pt::bg3;
+        else if (over)                              fill = pt::bg5;
+
+        if (style == "ghost" && ! on && ! over)
+            fill = Colours::transparentBlack;
+
+        g.setColour (fill);
+        g.fillRoundedRectangle (area, pt::cornerControl);
+        g.setColour (outline);
+        g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
     }
 
     Font getTextButtonFont (TextButton&, int) override   { return ui::strong(); }
@@ -171,6 +251,23 @@ struct BandLook final : public LookAndFeel_V4
         }
 
         const auto active = (bool) b.getProperties()["active"];
+        const auto inPt = pt::inTree (&b);
+
+        if (inPt && style != "tab" && style != "pill" && style != "nav" && style != "play" && style != "record")
+        {
+            // the Stage's buttons: their words in white, a lit one's dark (the words stay as written: the Studio's are
+            // sentences and names, and its widths were measured on them)
+            auto colour = (style == "primary" || on) ? pt::bg0 : style == "danger" ? Colour (ui::dangerText) : style == "flat" ? (over ? pt::text1 : pt::text2) : pt::text1;
+
+            if (! enabled)
+                colour = pt::textOff;
+
+            g.setFont (ui::strong());
+            g.setColour (colour);
+            g.drawText (b.getButtonText(), area.reduced (6, 0), Justification::centred, true);
+            return;
+        }
+
         auto colour = ui::text1;
         auto textArea = area.reduced (6, 0);
         auto justification = Justification::centred;
@@ -180,6 +277,11 @@ struct BandLook final : public LookAndFeel_V4
         {
             colour = on || over ? ui::text1 : ui::text3;
             font = ui::font (13.0f, ui::Weight::medium);
+        }
+        else if (style == "pill")
+        {
+            colour = on || over ? Colour (0xfff2f2f2) : Colour (0xff8a8a8a);
+            font = ui::font (12.5f, ui::Weight::bold).withExtraKerningFactor (0.06f);
         }
         else if (style == "nav")
         {
@@ -240,6 +342,9 @@ struct BandLook final : public LookAndFeel_V4
         const auto on = b.getToggleState();
         const auto enabled = b.isEnabled();
 
+        if (pt::inTree (&b))
+            return drawPtToggle (g, b, style, on, enabled, over, down);
+
         if (style == "pill" || style == "mute" || style == "solo" || style == "arm" || style == "live")   // a switch drawn as a button that lights up
         {
             // Mute is blue, solo yellow, record-arm red and live green wherever they appear; anything else lights neutral.
@@ -279,10 +384,62 @@ struct BandLook final : public LookAndFeel_V4
         g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (19), Justification::centredLeft, true);
     }
 
+    /** A switch in the Stage's look: lit buttons as the Stage's (mute blue, arm red, live green, others white);
+        a tick box as a 14 px box with a white line, a white check while on. */
+    static void drawPtToggle (Graphics& g, ToggleButton& b, const String& style, bool on, bool enabled, bool over, bool down)
+    {
+        if (style == "pill" || style == "mute" || style == "solo" || style == "arm" || style == "live")
+        {
+            const auto area = b.getLocalBounds().toFloat().reduced (0.5f);
+            const auto lit = style == "mute" ? pt::mute : style == "solo" ? ui::solo : style == "arm" ? pt::rec : style == "live" ? pt::ok : pt::text1;
+            const auto litText = style == "mute" || style == "arm" ? Colours::white : pt::bg0;
+
+            g.setColour (! enabled ? pt::bg3 : on ? (over ? lit.brighter (0.12f) : lit) : down ? pt::bg3 : over ? pt::bg5 : pt::bg4);
+            g.fillRoundedRectangle (area, pt::cornerControl);
+            g.setColour (on && enabled ? lit : pt::line2);
+            g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+
+            const auto letter = b.getWidth() <= 26;
+            g.setColour (! enabled ? pt::textOff : on ? litText : over ? pt::text1 : pt::text2);
+            g.setFont (letter ? ui::font (11.0f, ui::Weight::bold) : ui::strong());
+            g.drawText (style == "live" ? String (on ? "Live" : "Standby") : letter ? b.getButtonText().substring (0, 1).toUpperCase() : b.getButtonText(),
+                        b.getLocalBounds(), Justification::centred);
+            return;
+        }
+
+        const auto box = Rectangle<float> (0.5f, ((float) b.getHeight() - 14.0f) * 0.5f, 14.0f, 14.0f);
+        g.setColour (on && enabled ? pt::text1 : pt::bg0);
+        g.fillRoundedRectangle (box, 3.0f);
+        g.setColour (! enabled ? pt::line : on ? pt::text1 : over ? pt::text2 : pt::text3);
+        g.drawRoundedRectangle (box, 3.0f, 1.5f);
+
+        if (on)
+            pt::drawIcon (g, pt::Icon::check, box.reduced (2.0f), enabled ? pt::bg0 : pt::textOff, 2.4f);
+
+        g.setColour (enabled ? pt::text1 : pt::textOff);
+        g.setFont (ui::body());
+        g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (21), Justification::centredLeft, true);
+    }
+
     //==============================================================================
     void drawComboBox (Graphics& g, int width, int height, bool, int, int, int, int, ComboBox& box) override
     {
         const auto area = Rectangle<float> (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f);
+
+        if (pt::inTree (&box))   // the Stage's look: a dark field, a line round it, a chevron
+        {
+            g.setColour (! box.isEnabled() ? pt::bg3 : box.isMouseOver (true) ? pt::bg5 : pt::bg4);
+            g.fillRoundedRectangle (area, pt::cornerControl);
+
+            if (box.isEnabled())
+            {
+                g.setColour (box.isPopupActive() ? pt::text1 : pt::line2);
+                g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
+                pt::drawIcon (g, pt::Icon::chevronDown, Rectangle<float> ((float) width - 18.0f, 0.0f, 12.0f, (float) height), pt::text2, 2.0f);
+            }
+
+            return;
+        }
 
         // A menu with nothing to choose is drawn as a plain read-out, so it looks unavailable rather than broken.
         if (! box.isEnabled())
@@ -321,8 +478,9 @@ struct BandLook final : public LookAndFeel_V4
     void drawLabel (Graphics& g, Label& label) override
     {
         const auto area = label.getLocalBounds().toFloat().reduced (0.5f);
+        const auto corner = pt::inTree (&label) ? pt::cornerControl : ui::corner;
         g.setColour (label.findColour (Label::backgroundColourId));
-        g.fillRoundedRectangle (area, ui::corner);
+        g.fillRoundedRectangle (area, corner);
 
         if (! label.isBeingEdited())
         {
@@ -340,13 +498,13 @@ struct BandLook final : public LookAndFeel_V4
             g.setColour (label.findColour (Label::outlineColourId));
         }
 
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
+        g.drawRoundedRectangle (area, corner, 1.0f);
     }
 
     void fillTextEditorBackground (Graphics& g, int width, int height, TextEditor& editor) override
     {
         g.setColour (editor.findColour (TextEditor::backgroundColourId));
-        g.fillRoundedRectangle (0.0f, 0.0f, (float) width, (float) height, ui::corner);
+        g.fillRoundedRectangle (0.0f, 0.0f, (float) width, (float) height, pt::inTree (&editor) ? pt::cornerControl : ui::corner);
     }
 
     void drawTextEditorOutline (Graphics& g, int width, int height, TextEditor& editor) override
@@ -356,7 +514,7 @@ struct BandLook final : public LookAndFeel_V4
 
         const auto focused = editor.hasKeyboardFocus (true) && ! editor.isReadOnly();
         g.setColour (editor.findColour (focused ? TextEditor::focusedOutlineColourId : TextEditor::outlineColourId));
-        g.drawRoundedRectangle (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f, ui::corner, 1.0f);
+        g.drawRoundedRectangle (0.5f, 0.5f, (float) width - 1.0f, (float) height - 1.0f, pt::inTree (&editor) ? pt::cornerControl : ui::corner, 1.0f);
     }
 
     //==============================================================================
@@ -391,6 +549,26 @@ struct BandLook final : public LookAndFeel_V4
 
         const auto enabled = slider.isEnabled();
         const auto active = slider.isMouseOverOrDragging();
+
+        if (pt::inTree (&slider))   // the Stage's look: a black slot, the travel to the cap in white, the lit white cap
+        {
+            const auto horizontal = style == Slider::LinearHorizontal;
+            const auto c = horizontal ? std::floor ((float) y + (float) height * 0.5f) : std::floor ((float) x + (float) width * 0.5f);
+            const auto slot = horizontal ? Rectangle<float> ((float) x - 4.0f, c - 2.0f, (float) width + 8.0f, 4.0f)
+                                         : Rectangle<float> (c - 2.0f, (float) y - 5.0f, 4.0f, (float) height + 10.0f);
+            g.setColour (pt::faderSlot);
+            g.fillRoundedRectangle (slot, 2.0f);
+
+            if (enabled)
+            {
+                g.setColour (pt::text3);
+                g.fillRoundedRectangle (horizontal ? slot.withRight (sliderPos) : slot.withTop (sliderPos), 2.0f);
+            }
+
+            pt::drawFaderCap (g, horizontal ? Rectangle<float> (8.0f, 16.0f).withCentre ({ std::floor (sliderPos) + 0.5f, c })
+                                            : Rectangle<float> (20.0f, 8.0f).withCentre ({ c, std::floor (sliderPos) + 0.5f }), active, enabled);
+            return;
+        }
 
         // A flat slot and a small cap; nothing is filled in under the cap.
         if (style == Slider::LinearHorizontal)
@@ -504,9 +682,87 @@ struct BandLook final : public LookAndFeel_V4
         if (shortcut.isNotEmpty())
         {
             g.setColour (isActive ? ui::text3 : ui::textOff);
+           #if JUCE_WINDOWS
+            g.drawText (windowsShortcut (shortcut), r, Justification::centredRight, true);
+           #else
             g.drawText (shortcut, r, Justification::centredRight, true);
+           #endif
         }
     }
+
+   #if JUCE_WINDOWS
+    /** JUCE writes a shortcut on Windows as "ctrl + shift + Z", "shortcut: 'R'" or "spacebar"; Windows' own menus
+        write "Ctrl+Shift+Z", "R" and "Space". (Only the words drawn change: the menu's width was measured on JUCE's,
+        which are never shorter.) */
+    static String windowsShortcut (const String& juce)
+    {
+        if (juce.startsWith ("shortcut: '") && juce.endsWithChar ('\''))
+            return juce.substring (11, juce.length() - 1).toUpperCase();
+
+        static const std::pair<const char*, const char*> modifiers[] { { "ctrl + ", "Ctrl+" }, { "shift + ", "Shift+" }, { "alt + ", "Alt+" } };
+        static const std::pair<const char*, const char*> keys[] { { "spacebar", "Space" }, { "return", "Enter" }, { "backspace", "Backspace" },
+                                                                   { "delete", "Delete" }, { "escape", "Esc" }, { "page up", "Page Up" },
+                                                                   { "page down", "Page Down" }, { "home", "Home" }, { "end", "End" },
+                                                                   { "tab", "Tab" }, { "cursor left", "Left" }, { "cursor right", "Right" },
+                                                                   { "cursor up", "Up" }, { "cursor down", "Down" } };
+        String out, rest = juce;
+
+        for (auto more = true; more;)
+        {
+            more = false;
+
+            for (const auto& [from, to] : modifiers)
+                if (rest.startsWith (from))
+                {
+                    out << to;
+                    rest = rest.substring ((int) std::strlen (from));
+                    more = true;
+                }
+        }
+
+        for (const auto& [from, to] : keys)
+            if (rest == from)
+                return out + to;
+
+        return out + (rest.length() == 1 ? rest.toUpperCase() : rest);
+    }
+   #endif
+
+   #if JUCE_WINDOWS
+    //==============================================================================
+    /** Windows: the menu bar inside the window (the Mac's is the system's). A flat dark bar a shade under the tabs,
+        a 1 px dark line under it; the open menu's name sits on the selected-row colour the menus' rows use.
+    */
+    void drawMenuBarBackground (Graphics& g, int width, int height, bool, MenuBarComponent&) override
+    {
+        g.fillAll (ui::bg2);
+        g.setColour (ui::lineDark);
+        g.fillRect (0, height - 1, width, 1);
+    }
+
+    Font getMenuBarFont (MenuBarComponent&, int, const String&) override   { return ui::body(); }
+
+    int getMenuBarItemWidth (MenuBarComponent& bar, int index, const String& text) override
+    {
+        return GlyphArrangement::getStringWidthInt (getMenuBarFont (bar, index, text), text) + 20;
+    }
+
+    void drawMenuBarItem (Graphics& g, int width, int height, int index, const String& text, bool over, bool open,
+                          bool, MenuBarComponent& bar) override
+    {
+        const auto lit = open || (over && bar.isEnabled());
+
+        if (lit)
+        {
+            g.setColour (ui::selRow);
+            g.fillRect (0, 0, width, height - 1);
+        }
+
+        g.setColour (! bar.isEnabled() ? ui::textOff : lit ? ui::text1 : ui::text2);
+        g.setFont (getMenuBarFont (bar, index, text));
+        g.drawText (text, 0, 0, width, height - 1, Justification::centred, false);
+    }
+   #endif
 
     //==============================================================================
     /** The panels that drop down from the bars (click and tempo, MIDI, Room and phones): a flat panel with a
@@ -588,7 +844,18 @@ public:
     static bool testBuildWithoutItsOwnData()
     {
         const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
+       #if JUCE_WINDOWS   // (a path is written with backslashes here, without regard to capitals, and sometimes in short names
+                          //  ("BUILD-~1") or through a link: the Mac's text below would never be found, and this guard would do nothing.
+                          //  So the folders are asked by name, in the path given and in the file's real one (Platform.h's part 4). And
+                          //  a folder "of its own" is not the installed app's, %APPDATA%\LiveRoom, nor one inside it.
+                          //  docs/windows-port-plan.md 2.2; step W2, first run by qa-tester)
+        const auto own = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
+        const auto installed = platform::dataFolder();
+        return platform::standsInFolderNamed (exe, "build-drums")
+            && (own.isEmpty() || File (own) == installed || File (own).isAChildOf (installed));
+       #else
         return exe.contains ("/build-drums/") && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty();
+       #endif
     }
 
     void initialise (const String&) override
@@ -654,14 +921,29 @@ public:
         lf.setColour (AlertWindow::textColourId, ui::text1);
         lf.setColour (AlertWindow::outlineColourId, ui::lineDark);
 
-        // `--test-places <cases.json> <answers.json>`: the seating rules for places in the room, by table (StagePlaces.h), with no
-        // window and no band (Tests/stage_places.py). Only in a test copy.
-        if (const auto places = getCommandLineParameterArray().indexOf ("--test-places");
-            places >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        // `--test-platform <file> <report.json>`: what the system's own functions answer on this computer (Platform.h's
+        // platform::, Source/PlatformTest.cpp), with no window, no band and no audio device (Tests/platform_seam.py).
+        // Only in a test copy.
+        if (const auto platformTest = getCommandLineParameterArray().indexOf ("--test-platform");
+            platformTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
         {
             const auto words = getCommandLineParameterArray();
-            const auto problem = stage::runTableTests (File (words[places + 1]), File (words[places + 2]));
-            std::cout << (problem.isEmpty() ? String ("PLACES done") : "PLACES " + problem) << std::endl;
+            const auto problem = platform::runTests (File (words[platformTest + 1]), File (words[platformTest + 2]));
+            std::cout << (problem.isEmpty() ? String ("PLATFORM done") : "PLATFORM " + problem) << std::endl;
+            quit();
+            return;
+        }
+
+        // `--test-devices <cases.json> <report.json>`: which listed audio devices are interfaces and which one a first
+        // run would open by itself (Engine::listDevices, firstRunDevice; docs/first-run-plan.md E1 and E2), on made-up
+        // lists and on what this computer lists now. No Engine, no window, and no device is opened
+        // (Tests/first_device.py). Only in a test copy.
+        if (const auto deviceTest = getCommandLineParameterArray().indexOf ("--test-devices");
+            deviceTest >= 0 && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        {
+            const auto words = getCommandLineParameterArray();
+            const auto problem = Engine::runDeviceListTest (File (words[deviceTest + 1]), File (words[deviceTest + 2]));
+            std::cout << (problem.isEmpty() ? String ("DEVICES done") : "DEVICES " + problem) << std::endl;
             quit();
             return;
         }
@@ -956,6 +1238,72 @@ public:
                 volume.readSendPeak();
                 runStrip (24);
                 says ("muted for everyone, it shows nothing", volume.readSendPeak() == 0.0f);
+
+                // The input meter of a channel whose input pair comes straight to this stage (GainProcessor::setMetersInput;
+                // every other channel's is its feed's, checked in a test copy: Tests/stage_tabs.py). Lines of their own
+                // (INPUTMETER), read by Tests/input_meter.py; the MIXPAN lines above are as they were.
+                const auto meterSays = [] (const String& what, bool good, const String& detail = {})
+                {
+                    std::cout << "INPUTMETER " << what << (detail.isNotEmpty() ? " (" + detail + ")" : String()) << ": " << (good ? "ok" : "WRONG") << std::endl;
+                };
+
+                const auto whileOff = volume.readInputPeak();   // (25 blocks of the tone have gone through with it off)
+                volume.setMetersInput (true);
+                runStrip (25);
+                const auto mutedAndDown = volume.readInputPeak(), readAgain = volume.readInputPeak();
+                meterSays ("off, it keeps nothing", whileOff == 0.0f, String (whileOff, 3));
+                meterSays ("on, it shows the signal as it arrives, with the channel muted for everyone and turned right down", mutedAndDown > 0.49f && mutedAndDown <= 0.5f, String (mutedAndDown, 4));
+                meterSays ("a reading takes it: the next is nothing until more arrives", readAgain == 0.0f, String (readAgain, 3));
+                volume.setTrim (0.25f, 0.25f);   // (a recorded MIDI track's own level, applied after the meter)
+
+                for (int block = 26; block < 30; ++block)
+                    runStrip (block);
+
+                volume.readInputPeak();
+                runStrip (30);
+                const auto trimmed = volume.readInputPeak();
+                meterSays ("it is before a recorded track's own level too", trimmed > 0.49f && trimmed <= 0.5f, String (trimmed, 4));
+                volume.setMetersInput (false);
+                runStrip (31);
+                meterSays ("off again, nothing", volume.readInputPeak() == 0.0f);
+
+                // ...and it only listens: two stages set alike, one metering, give the same bytes on all four channels
+                GainProcessor plain, metering;
+                AudioBuffer<float> a (4, 512), b (4, 512);
+                auto sameBytes = true;
+
+                for (auto* stage2 : { &plain, &metering })
+                {
+                    stage2->setPlayConfigDetails (2, 4, 48000.0, 512);
+                    stage2->setGain (gain, gain * 0.5f);
+                    stage2->prepareToPlay (48000.0, 512);
+                }
+
+                metering.setMetersInput (true);
+
+                for (int block = 0; block < 8; ++block)
+                {
+                    if (block == 4)   // (a mute on the way: ramps running in both)
+                        for (auto* stage2 : { &plain, &metering })
+                            stage2->setMuted (true);
+
+                    for (auto* buffer2 : { &a, &b })
+                    {
+                        buffer2->clear();
+
+                        for (int i = 0; i < 512; ++i)
+                            for (int ch = 0; ch < 2; ++ch)
+                                buffer2->setSample (ch, i, (ch == 0 ? 0.5f : 0.3f) * std::sin ((float) (block * 512 + i) * 0.05f));
+                    }
+
+                    plain.processBlock (a, midi);
+                    metering.processBlock (b, midi);
+
+                    for (int ch = 0; ch < 4; ++ch)
+                        sameBytes = sameBytes && std::memcmp (a.getReadPointer (ch), b.getReadPointer (ch), 512 * sizeof (float)) == 0;
+                }
+
+                meterSays ("metering changes no sample: two stages set alike, one metering, give the same bytes", sameBytes);
             }
 
             quit();
@@ -1839,6 +2187,11 @@ private:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent(), true);
+           #if JUCE_WINDOWS
+            // Windows has no menu bar at the top of the screen: it goes inside the window, above the tabs
+            // (the Mac's goes in the system bar, MainComponent.cpp setMacMainMenu).
+            setMenuBar (dynamic_cast<MenuBarModel*> (getContentComponent()), ui::controlHeight + 2);
+           #endif
             setResizable (true, false);
             setResizeLimits (1240, 660, 10000, 10000);
             centreWithSize (getWidth(), getHeight());
@@ -1846,6 +2199,10 @@ private:
         }
 
         void closeButtonPressed() override           { JUCEApplication::getInstance()->systemRequestedQuit(); }
+
+       #if JUCE_WINDOWS
+        ~MainWindow() override                       { setMenuBar (nullptr); }   // (the bar goes before its model, the content)
+       #endif
     };
 
     BandLook look;

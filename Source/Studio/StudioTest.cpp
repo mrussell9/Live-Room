@@ -1,5 +1,4 @@
 #include "StudioView.h"
-#include "../StageArt.h"
 #include "../Presets.h"
 
 /*  A developer's aid, only in a test copy (LIVEROOM_DATA_DIR set) started with LIVEROOM_STUDIO_TEST=<folder>.
@@ -15,9 +14,16 @@
       magnify <lanes|ruler> <x> <y> <scale>
       key <description>             e.g.  key cmd + d     key spacebar     key delete     key shift + cmd + z
       shot <file.png>               a picture of the whole window
+      songmenu <file.png>           the song menu dropped down, a picture with it over the window, and closed again
+      songask [name]                Delete song... for that song (default: the open one); its question shows a moment later
+      songanswer <Delete|Cancel> <file.png>   a picture with that question over the window, then that button pressed
+      menubar <index> <file.png>    the window's own menu bar (Windows): that menu dropped down, a picture of the
+                                    window with it open over it, and the menu closed again
       dump <file.json>              where everything is: zoom, scroll, each row and clip with its rectangle in the lanes
       stats <file.json> [reset]     how long drawing has been taking
       do <fit | fitsel | export | settings | newproject | rename | close | selectall | deselect>
+      do import <file>              the import sheet for that file (Design/05-studio.md U2)
+      do quit                       the app's own Quit (the windows close, the engine ends in order); no done.txt follows
       do zone <mixer|editor|effects|close> [max]    the lower zone, as X, E, D (Shift: max) and closing do
       do panel <inspector|browser> <on|off>         a side panel
       do browser <tab effects|files | search <words> | select <row> | return | drop <x> <y>>
@@ -30,14 +36,21 @@
       do notefield <clip|pitch|start|length|velocity> <text>    the Editor's typed fields, then Return
       do rename <clip id> <name>
       do tab <stage|mixer|studio>
-      do mixertab <words>           the Mixes tab (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
-                                    output, openoutput, closemenu, clicktick, mutedlink <id> (its "Muted for everyone ›" note), dump <file.json>; pan (Design/04 1.4.1):
+      do mixertab <words>           the Stage's Mix page (MixerPanel::test): mix, select, fader, scroll, key, moreme, copy, undocopy, fold,
+                                    output, closemenu, clicktick, mutedlink <id> (its "Muted for everyone ›" note), dump <file.json>; pan (Design/04 1.4.1):
                                     pandrag <id> <dx> [shift], pandouble <id>, panalt <id> (Option-click), panwheel <id> <notches>,
                                     panread <id> (opens the read-out for typing: then type and editkey), panclick <id>; mute in this
                                     mix: mute <id> (a click on M), mutemenu <id> <0|1|2> (answers the M menu: 0 Escape), note <id>
                                     (a click on the state note), forgethint (the one-time Main mix pan line); and
                                     (MainComponent::testMixer) hover <x> <y>, unhover, windowkey <key> (a key as the whole window gets it)
-      do stagetab <words>           the Stage tab (StagePanel::test), with the same hover, unhover and windowkey; warning <id> clicks
+      do guide <words>              the setup guide (MainComponent::testGuide, Design/11-first-run.md): open (Help > Set up the band...),
+                                    launch (the launch rule again), close, next, back, skip (its confirm), confirm, keep, done,
+                                    show <n> (a rail entry), press <action> [cause] (a button: showMe, heard, notYet, thatsEveryone...),
+                                    (press hide is the caption's x, closeList, backToList; showMe [cause] a hop's or a cause's Show me),
+                                    heard <player>, sound <member> (as if its sound had come in once), home window|any (the caption's
+                                    in-window home only), focusrail, return (Return on the rail), dump <file.json> (with the caption's
+                                    home, rectangle, side, words and route)
+      do stagetab <words>           the Stage tab (StageTabs::test), with the same hover, unhover and windowkey; warning <id> clicks
                                     a row's line ("Muted in your mix" opens that player's mix); standsat <player> [show | <place>]
                                     (Stands at's rows read, its menu shown, or a row chosen); sheet wish <place|none>
       do effects <words>            a track's effects panel: open <track> <effect>, show [off], dump <file.json>, turn <effect> <control> <0..1>, and (EffectsPanel::test)
@@ -48,14 +61,12 @@
                                     each mix's limiter and each channel's meter before and after the Main mix volume);
                                     a stand-in for a doubled amp (docs/nam-plan.md 5e section 5): doubled <id> <on|off|amp>,
                                     leftonly <id> (the channel's right side silent until it is next wired);
-                                    places in the room (StagePlaces.h): station <player> <place> (Stands at), undomove,
-                                    places <file.json> (each player's station, notInRoom, kind; the undo; the last notice);
-                                    pieces <catalogue folder> <file.json> (the band laid out on that catalogue's spots by
-                                    stage::layout, StageArt.h: no picture is read or made, and no path may hold a space);
-                                    pieces <catalogue folder> <file.json> equipment <player> <instrument> (that player's gear
-                                    in an equipment room's catalogue, stage::layoutEquipment; instrument 0: the live one);
-                                    rooms <live catalogue> <equipment catalogue> <w> <h> <player> <file.json> (what the two
-                                    rooms' pictures cost together at w x h pixels, stage::measureRooms: no window)
+                                    places <file.json> (each player; each instrument's model and whether it has an amp or
+                                    No amp; the last notice; the band's player count and scene; the counts of Members, graph
+                                    nodes and slots under "made"), addplayer <type> (Engine::addPlayer), addsaved <uid>, save
+                                    (the band's file written now, Engine::save, not a few seconds after the change);
+                                    (station, picture, undomove, room, roomfit, scenefit, look, ampshown, pieces and rooms went
+                                    with the rooms: docs/stage-tabs-plan.md c1 and c2)
       type <text>                   replaces what is in the text field that is open (a rename, the tempo, a name panel)
       editkey <description>         a key pressed while that field has the keyboard: the field first, then whatever is above it
       do nameproject <new|rename> <name>     what the project-name panel does when its button is pressed
@@ -301,12 +312,125 @@ private:
         {
             if (auto* window = view.getParentComponent())
             {
-                const auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 2.0f);
+                auto image = window->createComponentSnapshot (window->getLocalBounds(), true, 2.0f);
+
+                // windows of the app's own that stand over this one and belong in its picture (the setup guide's caption
+                // in its own window over a live plugin, Design/11-first-run.md B7), composed as menus are
+                {
+                    Graphics g (image);
+                    const auto origin = window->getScreenPosition();
+
+                    for (int i = 0; i < Desktop::getInstance().getNumComponents(); ++i)
+                        if (auto* c = Desktop::getInstance().getComponent (i); c != nullptr && c != window->getTopLevelComponent() && c->isVisible()
+                                                                                && (bool) c->getProperties()["liveroom.composeInShots"])
+                        {
+                            const auto at = c->getScreenPosition() - origin;
+                            g.drawImageAt (c->createComponentSnapshot (c->getLocalBounds(), true, 2.0f), at.x * 2, at.y * 2);
+                        }
+                }
+
                 const File file (line.fromFirstOccurrenceOf ("shot ", false, false).trim());
                 file.deleteFile();
                 FileOutputStream out (file);
                 PNGImageFormat().writeImageToStream (image, out);
             }
+        }
+        else if (what == "menubar")
+        {
+            // menubar <index> <file.png>: the window's own menu bar (Windows; the Mac's is the system's, outside the
+            // window). That menu drops down, as a click on its name does, a picture is taken at once of the whole window,
+            // menu bar included, with the menu drawn where it hangs, and the menu is closed again, as Escape does. (At
+            // once: a menu closes by itself when its window is not the front one, as a test copy's often is not.)
+            auto* top = dynamic_cast<DocumentWindow*> (view.getTopLevelComponent());
+            auto* bar = top != nullptr ? dynamic_cast<MenuBarComponent*> (top->getMenuBarComponent()) : nullptr;
+
+            if (bar == nullptr)
+            {
+                errors << "no menu bar in the window: " << line << "\n";
+            }
+            else
+            {
+                bar->showMenu ((int) number (1));
+                auto* menu = Component::getCurrentlyModalComponent();
+                const auto at = menu != nullptr && menu != top ? menu->getScreenBounds() - top->getScreenPosition() : Rectangle<int>();
+                const auto whole = top->getLocalBounds().getUnion (at);
+                const auto scale = 2.0f;
+                Image image (Image::ARGB, roundToInt ((float) whole.getWidth() * scale), roundToInt ((float) whole.getHeight() * scale), true);
+                {
+                    Graphics g (image);
+                    g.drawImageAt (top->createComponentSnapshot (top->getLocalBounds(), true, scale),
+                                   roundToInt ((float) -whole.getX() * scale), roundToInt ((float) -whole.getY() * scale));
+
+                    if (! at.isEmpty())
+                        g.drawImageAt (menu->createComponentSnapshot (menu->getLocalBounds(), true, scale),
+                                       roundToInt ((float) (at.getX() - whole.getX()) * scale), roundToInt ((float) (at.getY() - whole.getY()) * scale));
+                }
+
+                PopupMenu::dismissAllActiveMenus();
+
+                if (at.isEmpty())
+                    errors << "menubar: no menu opened: " << line << "\n";
+
+                const File file (words[2]);
+                file.deleteFile();
+                FileOutputStream out (file);
+                PNGImageFormat().writeImageToStream (image, out);
+            }
+        }
+        else if (what == "songmenu" || what == "songanswer")
+        {
+            // songmenu <file.png>: the song menu (the compact form's, or the open song's tab menu) dropped down, a picture
+            // of the window with it over it, and the menu closed again.
+            // songask [name]: Delete song... for that song (the open one if none is named); the question shows a moment later.
+            // songanswer <Delete|Cancel> <file.png>: a picture of the window with the question over it, then that button pressed.
+            auto* top = view.getTopLevelComponent();
+            Component* front = nullptr;
+
+            if (what == "songmenu")
+            {
+                view.songs.openMenuForTest();
+                front = Component::getCurrentlyModalComponent();
+            }
+            else
+            {
+                for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+                    if (auto* alert = dynamic_cast<AlertWindow*> (Desktop::getInstance().getComponent (i)))
+                    {
+                        front = alert;
+                        break;
+                    }
+            }
+
+            const auto at = front != nullptr && front != top ? front->getScreenBounds() - top->getScreenPosition() : Rectangle<int>();
+            const auto whole = top->getLocalBounds().getUnion (at);
+            const auto scale = 2.0f;
+            Image image (Image::ARGB, roundToInt ((float) whole.getWidth() * scale), roundToInt ((float) whole.getHeight() * scale), true);
+            {
+                Graphics g (image);
+                g.drawImageAt (top->createComponentSnapshot (top->getLocalBounds(), true, scale),
+                               roundToInt ((float) -whole.getX() * scale), roundToInt ((float) -whole.getY() * scale));
+
+                if (! at.isEmpty())
+                    g.drawImageAt (front->createComponentSnapshot (front->getLocalBounds(), true, scale),
+                                   roundToInt ((float) (at.getX() - whole.getX()) * scale), roundToInt ((float) (at.getY() - whole.getY()) * scale));
+            }
+
+            const File file (what == "songmenu" ? words[1] : words[2]);
+            file.deleteFile();
+            FileOutputStream out (file);
+            PNGImageFormat().writeImageToStream (image, out);
+
+            if (what == "songmenu")
+                PopupMenu::dismissAllActiveMenus();
+
+            if (auto* alert = dynamic_cast<AlertWindow*> (front))
+                alert->triggerButtonClick (words[1]);
+            else if (at.isEmpty())
+                errors << what << ": nothing shown: " << line << "\n";
+        }
+        else if (what == "songask")
+        {
+            view.songs.askToDelete (words.size() > 1 ? words.joinIntoString (" ", 1) : view.arrange.daw.currentSong());
         }
         else if (what == "shotdialog")
         {
@@ -385,6 +509,7 @@ private:
             if (verb == "fit")               a.zoomToFit();
             else if (verb == "fitsel")       a.zoomToSelection();
             else if (verb == "export")       view.showExport();
+            else if (verb == "import")       view.showImport (File (words.joinIntoString (" ", 2)));   // import <file>: the import sheet (U2)
             else if (verb == "settings")     view.showSettings();
             else if (verb == "mixer")        view.showMixer (true);
             else if (verb == "zone")         // zone <mixer|editor|effects|close> [max]: as its keys do
@@ -465,6 +590,7 @@ private:
             else if (verb == "folder")       a.setFolderOpen ((int) number (2), words[3] != "closed");
             else if (verb == "newfolder")    a.addFolder();
             else if (verb == "close")        view.closeSheet();
+            else if (verb == "quit")         { if (auto* app = JUCEApplication::getInstance()) app->systemRequestedQuit(); }   // as the app's own Quit: the engine ends in order (a signal ends the copy where it stands)
             else if (verb == "selectall")    a.selectAll();
             else if (verb == "deselect")     a.select ({});
             else if (verb == "zoom")         a.setZoom (number (2), 0.0);
@@ -485,7 +611,7 @@ private:
             {
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
-                    if (words[2] == "audio")         window->showAudioSettings();
+                    if (words[2] == "audio")         window->showAudioSettings (words[3] == "more");   // (`do tab audio more`: with the full panel open)
                     else if (words[2] == "studio")   window->showStudio();
                     else                        window->showMixer (words[2] == "mixer");
                 }
@@ -509,12 +635,23 @@ private:
             }
             else if (verb == "stagetab")
             {
-                // the Stage tab (StagePanel::test): select, live, mute, state, menu, warning, drag, scene, ..., dump <file.json>
+                // the Stage tab (StageTabs::test): tab, section, instrument, live, mute, knob, ..., dump <file.json>
                 if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
                 {
                     StringArray rest (words);
                     rest.removeRange (0, 2);
                     errors << window->testStage (rest);
+                }
+            }
+            else if (verb == "guide")
+            {
+                // the setup guide (Design/11-first-run.md): open | launch | close | next | back | skip | confirm | keep | done |
+                // show <n> | press <action> [cause] | heard <player> | sound <member> | dump <file.json>
+                if (auto* window = dynamic_cast<MainComponent*> (view.getParentComponent()))
+                {
+                    StringArray rest (words);
+                    rest.removeRange (0, 2);
+                    errors << window->testGuide (rest);
                 }
             }
             else if (verb == "tempo")        a.applyTempo (number (2));
@@ -625,26 +762,6 @@ private:
                         engine.audioGraph().removeConnection (c);
             }
         }
-        else if (verb == "station")
-        {
-            // station <player id> <place id>: Stands at (Engine::setStation); the answer goes in the places dump as lastMove
-            auto* owner = person (w[1]);
-
-            if (owner == nullptr)
-                return "no such player: " + w[1] + "\n";
-
-            lastMove = moveWord (engine.setStation (*owner, w[2]));
-        }
-        else if (verb == "picture")
-        {
-            // picture <instrument id> <model>: how it looks (Engine::setPicture); the answer goes in the places dump as lastMove
-            auto* m = engine.find (w[1].getIntValue());
-
-            if (m == nullptr)
-                return "no such instrument: " + w[1] + "\n";
-
-            lastMove = engine.setPicture (*m, w[2].getIntValue()) ? "changed" : "refused";
-        }
         else if (verb == "putback")
         {
             // putback <instrument id> [which]: Put it back, as the sidebar does it: Engine::choosePlugin with the
@@ -725,13 +842,27 @@ private:
             m->processor()->getStateInformation (now);
             File (w[2]).replaceWithText (m->arrivedState.toBase64Encoding() + "\n" + now.toBase64Encoding() + "\n");
         }
-        else if (verb == "undomove")
+        else if (verb == "save")
         {
-            lastMove = engine.undoMove() ? "undone" : "nothing";
+            // save: writes the band's file now (Engine::save), as the timed save does a few seconds after a change
+            engine.save();
+        }
+        else if (verb == "addplayer")
+        {
+            // addplayer <type number>: a new player through the engine's one door (Engine::addPlayer; drums 0, guitar 1,
+            // bass 2, keys 3, vocals 4). lastMove: "added <id>"
+            auto* m = engine.addPlayer ((InstrumentType) jlimit (0, 4, w[1].getIntValue()));
+            lastMove = m != nullptr ? "added " + String (m->id) : String ("refused");
+        }
+        else if (verb == "addsaved")
+        {
+            // addsaved <uid>: a saved player (Engine::addSavedMember). lastMove: "added <id>", or "refused" (no such player)
+            auto* m = engine.addSavedMember (w[1]);
+            lastMove = m != nullptr ? "added " + String (m->id) : String ("refused");
         }
         else if (verb == "places")
         {
-            // places <file.json>: every player's place (StagePlaces.h), the undo, and what the engine last said
+            // places <file.json>: every player, every instrument's model and amp, and what the engine last said
             auto* root = new DynamicObject();
             Array<var> players;
 
@@ -742,12 +873,6 @@ private:
                     o->setProperty ("id", m->id);
                     o->setProperty ("name", m->name);
                     o->setProperty ("uid", m->uid);
-                    o->setProperty ("station", m->station);
-                    o->setProperty ("place", Engine::placeName (m->station));
-                    o->setProperty ("notInRoom", Engine::notInRoom (*m));
-                    o->setProperty ("kind", stage::kindName (engine.stationKind (*m)));
-                    o->setProperty ("bassFirst", engine.bassFirst (*m));
-                    o->setProperty ("x", m->pos.x);
                     players.add (var (o));
                 }
 
@@ -762,53 +887,44 @@ private:
                 root->setProperty ("pictures", var (pictures));
             }
 
-            root->setProperty ("canUndo", engine.canUndoMove());
-            root->setProperty ("undoName", engine.undoMoveName());
-            root->setProperty ("lastMove", lastMove);
-            root->setProperty ("notice", engine.notice);
-            root->setProperty ("room", stage::plan().roomId);
-            File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
-            return {};
-        }
-        else if (verb == "rooms")
-        {
-            if (const auto wrong = stage::measureRooms (File (w[1]), File (w[2]), w[3].getIntValue(), w[4].getIntValue(), engine, w[5].getIntValue(), File (w[6])); wrong.isNotEmpty())
-                return wrong + "\n";
+            {
+                auto* amps = new DynamicObject();   // every instrument's amp, by id: an amp, or No amp
 
-            return {};
-        }
-        else if (verb == "pieces")
-        {
-            // pieces <catalogue folder> <file.json>: what stands on each spot for the band as it is (stage::layout);
-            // with "equipment <player> <instrument>" after it, that player's gear in the equipment room (layoutEquipment)
-            String error;
-            const auto equipment = w[3] == "equipment";
-            const auto catalogue = stage::Catalogue::read (File (w[1]), error, equipment ? stage::Room::equipment : stage::Room::live);
-            auto* root = new DynamicObject();
-            Array<var> pieces;
-
-            if (catalogue != nullptr)
-                for (auto& p : equipment ? stage::layoutEquipment (*catalogue, engine, w[4].getIntValue(), w[5].getIntValue())
-                                         : stage::layout (*catalogue, engine))
+                for (auto* m : engine.members)
                 {
                     auto* o = new DynamicObject();
-                    o->setProperty ("spot", p.spot);
-                    o->setProperty ("item", p.item);
-                    o->setProperty ("place", p.station);
-                    o->setProperty ("order", p.order);
-                    o->setProperty ("owner", p.ownerId);
-                    o->setProperty ("member", p.memberId);
-                    o->setProperty ("house", p.house);
-
-                    if (auto* spot = catalogue->spot (p.spot))
-                        o->setProperty ("kind", spot->kind);
-
-                    pieces.add (var (o));
+                    o->setProperty ("shown", m->amp != noAmp);
+                    o->setProperty ("showsAmp", m->showsAmp());
+                    amps->setProperty (String (m->id), var (o));
                 }
 
-            root->setProperty ("error", error);
-            root->setProperty ("pieces", pieces);
-            File (w[2]).replaceWithText (JSON::toString (var (root)));
+                root->setProperty ("amps", var (amps));
+            }
+
+            root->setProperty ("lastMove", lastMove);
+            root->setProperty ("notice", engine.notice);
+
+            {
+                auto* band = new DynamicObject();
+                band->setProperty ("players", engine.playerCount());
+                band->setProperty ("currentScene", engine.currentScene);
+                root->setProperty ("band", var (band));
+
+                // what a refusal must leave as it was: how many Members, graph nodes and mixer slots there are
+                auto* made = new DynamicObject();
+                Array<var> slots;
+
+                for (auto* m : engine.members)
+                    slots.add (m->slot);
+
+                made->setProperty ("members", engine.members.size());
+                made->setProperty ("nodes", engine.audioGraph().getNumNodes());
+                made->setProperty ("connections", (int) engine.audioGraph().getConnections().size());
+                made->setProperty ("slots", slots);
+                root->setProperty ("made", var (made));
+            }
+
+            File (w.joinIntoString (" ", 1).unquoted()).replaceWithText (JSON::toString (var (root)));
             return {};
         }
         else if (verb == "dump")
@@ -902,21 +1018,8 @@ private:
         return {};
     }
 
-    String lastMove;   // (the last station or undomove's answer)
+    String lastMove;   // (the last answer of putback, keepedited, editedback, page, mark, addplayer, addsaved)
 
-    static String moveWord (stage::Move m)
-    {
-        switch (m)
-        {
-            case stage::Move::ok:               return "ok";
-            case stage::Move::same:             return "same";
-            case stage::Move::unknownPlace:     return "unknownPlace";
-            case stage::Move::wrongKind:        return "wrongKind";
-            case stage::Move::otherCannotSwap:  return "otherCannotSwap";
-        }
-
-        return {};
-    }
 
     var describe()
     {

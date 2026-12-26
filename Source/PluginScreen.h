@@ -2,6 +2,7 @@
 
 #include "PluginPlace.h"
 #include "PluginEditors.h"
+#include "Platform.h"   // (what only Cocoa can say or do for this, PluginScreen.mm's pluginScreen... functions, is declared there)
 
 /*  A PLAYER'S REAL PLUGIN INSIDE LIVE ROOM'S WINDOW (Design/03-stage.md revision S, S2 and S5): the native part
     behind PluginPlace.h, which is the line to the player's screen (PlayerScreen) and says what each side promises.
@@ -58,7 +59,7 @@ public:
     //==============================================================================
     // PluginPlace
     void setMember (int instrumentId) override;
-    void setEffect (std::shared_ptr<AudioProcessor>, const String& key) override;   // key: "effect <number>", the Studio's own number for it
+    void setEffect (std::shared_ptr<AudioProcessor>, const String& key) override;   // key: "effect <number>", the Studio's own number for it; "chain effect <number>": an instrument's (Engine's number)
     bool canShowEffects() const override        { return true; }
     void setAtRest (bool) override;
     void cover (const String& reason) override;
@@ -189,6 +190,7 @@ private:
 
     int shownId = 0;
     bool effects = false;                       // the Studio's place: shownId is an effect's number and effectProcessor its plugin
+    bool chain = false;                         // ...an instrument's effect on the Stage (setEffect with a key "chain effect <number>"): PluginEditors' chain kind
     std::shared_ptr<AudioProcessor> effectProcessor;   // the Studio's own pointer to it, kept while this place shows the effect: it is asked about twenty times a second (subject)
     bool yielded = false;                       // the other place went live and made this one leave: it waits until that one has left
     Point<int> scrollAsked;
@@ -221,24 +223,3 @@ private:
 };
 
 std::unique_ptr<PluginPlace> makePluginScreen (Engine&);
-
-// PluginScreen.mm: what only Cocoa can say or do
-bool pluginScreenHasKeyboard (void* hostView);      // the window's first responder is that view or inside it
-/** True only inside the call that hands a plain key from a plugin on to the main window (PluginScreen::keyFromPlugin).
-    The main window's keyPressed takes nothing while a plugin's view has the keyboard, except then. */
-bool pluginScreenHandingOn();
-/** Whether a plugin's view in any PluginScreen (the Stage's, the Studio's) has the keyboard. For the main window's
-    keyPressed, which then takes nothing but the key handed on (pluginScreenHandingOn). */
-bool pluginScreenAnyHasKeyboard();
-void pluginScreenKeyboardTo (void* windowView);     // that view becomes the window's first responder; the window's place among windows is left alone
-
-juce::String pluginScreenTestViews (void* hostView);
-bool pluginScreenDisplayAsleep();
-juce::Image pluginScreenPicture (void* nsView, int x, int y, int w, int h);   // that part of the view as it is drawn now (points from its top left), at the screen's pixels
-
-// (for a test copy: what a person does with the keyboard, through the app's own event queue)
-void pluginScreenTestActivate (void* windowView);
-bool pluginScreenTestKeyboardInto (void* hostView, float xFraction, float yFraction);
-void pluginScreenTestKey (void* windowView, int keyCode, const juce::String& characters, bool command);
-juce::String pluginScreenTestResponder (void* windowView, void* hostView);
-juce::String pluginScreenTestChildViews (void* windowView);   // "2 views, 1 not hidden": the main view's own children, as the system has them

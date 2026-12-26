@@ -59,7 +59,7 @@ void SongTabs::refresh()
 
 int SongTabs::tabWidth (const String& name)
 {
-    return jlimit (84, 220, roundToInt (GlyphArrangement::getStringWidth (ui::font (12.0f, ui::Weight::bold), name.isNotEmpty() ? name : String ("Untitled"))) + 44);
+    return jlimit (84, 220, roundToInt (GlyphArrangement::getStringWidth (pt::font (14.0f, ui::Weight::medium), name.isNotEmpty() ? name : String ("Untitled"))) + 50);
 }
 
 int SongTabs::fullWidth() const
@@ -125,8 +125,8 @@ void SongTabs::layOut()
     for (size_t i = 0; i < tabs.size(); ++i)
     {
         const auto w = jmax (60, roundToInt (widths[i] * squeeze));
-        tabs[i].area = { x, 4, w, getHeight() - 4 };
-        tabs[i].cross = { x + w - 21, 4 + (getHeight() - 4 - 18) / 2, 18, 18 };
+        tabs[i].area = { x, (getHeight() - 34) / 2, w, 34 };   // (Revision S1: the open song a pill, as the Stage / Studio pills)
+        tabs[i].cross = { x + w - 23, (getHeight() - 18) / 2, 18, 18 };
         x += w + 2;
     }
 
@@ -157,35 +157,33 @@ void SongTabs::resized()
 
 void SongTabs::paint (Graphics& g)
 {
-    g.fillAll (ui::bg3);
-    g.setColour (ui::lineDark);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    g.fillAll (pt::bg2);
 
     if (oneMenu)
     {
         // the open song's name in a menu button, with its saved light
         const auto area = menuArea.toFloat().reduced (0.5f);
-        g.setColour (ui::bg4.withMultipliedAlpha (busy ? 0.5f : 1.0f));
-        g.fillRoundedRectangle (area, ui::corner);
+        g.setColour (pt::bg4.withMultipliedAlpha (busy ? 0.5f : 1.0f));
+        g.fillRoundedRectangle (area, pt::cornerControl);
 
         if (hover == 0 && ! busy)
         {
             g.setColour (Colours::white.withAlpha (0.06f));
-            g.fillRoundedRectangle (area, ui::corner);
+            g.fillRoundedRectangle (area, pt::cornerControl);
         }
 
-        g.setColour (ui::lineCtl);
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
+        g.setColour (pt::line2);
+        g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
         auto content = menuArea.reduced (9, 0);
-        g.setColour (ui::text.withAlpha (busy ? 0.45f : 0.8f));
+        g.setColour (pt::text1.withAlpha (busy ? 0.45f : 0.8f));
         icons::draw (g, icons::chevron(), content.removeFromRight (12).toFloat(), 12.0f);
-        g.setColour (daw.project().folder() == File() ? ui::dimText.withAlpha (0.6f) : daw.project().isDirty() ? ui::warn : ui::green.withAlpha (0.85f));
+        g.setColour (daw.project().folder() == File() ? pt::text3.withAlpha (0.6f) : daw.project().isDirty() ? pt::warn : pt::ok.withAlpha (0.85f));
         g.fillEllipse (content.removeFromLeft (6).toFloat().withSizeKeepingCentre (6.0f, 6.0f));
         content.removeFromLeft (7);
 
         if (box == nullptr)
         {
-            g.setColour (ui::text.withMultipliedAlpha (busy ? 0.45f : 1.0f));
+            g.setColour (pt::text1.withMultipliedAlpha (busy ? 0.45f : 1.0f));
             g.setFont (ui::font (12.0f, ui::Weight::bold));
             g.drawText (current.isNotEmpty() ? current : String ("Untitled"), content, Justification::centredLeft, true);
         }
@@ -203,27 +201,22 @@ void SongTabs::paint (Graphics& g)
         if (open || over)
         {
             // the open song's tab runs into the bar beneath it; the others are only words until pointed at
-            Path shape;
-            shape.addRoundedRectangle (area.getX(), area.getY(), area.getWidth(), area.getHeight() + (open ? 1.0f : -3.0f), ui::corner, ui::corner, true, true, ! open, ! open);
-            g.setColour (open ? ui::panel : Colours::white.withAlpha (0.05f));
-            g.fillPath (shape);
+            g.setColour (open ? pt::bg4 : Colours::white.withAlpha (0.05f));
+            g.fillRoundedRectangle (area, pt::cornerControl);
         }
 
         if (open)
         {
-            g.setColour (ui::lit);
-            g.fillRect (area.getX(), area.getY(), area.getWidth(), 2.0f);
-
             // a light for whether it is saved (it saves itself)
-            g.setColour (daw.project().folder() == File() ? ui::dimText.withAlpha (0.6f) : daw.project().isDirty() ? ui::warn : ui::green.withAlpha (0.85f));
-            g.fillEllipse (area.getX() + 10.0f, area.getCentreY() - 3.0f, 6.0f, 6.0f);
+            g.setColour (daw.project().folder() == File() ? pt::text3.withAlpha (0.6f) : daw.project().isDirty() ? pt::warn : pt::ok.withAlpha (0.85f));
+            g.fillEllipse (area.getX() + 11.0f, area.getCentreY() - 3.5f, 7.0f, 7.0f);
         }
 
         if (! (box != nullptr && ! naming && open))
         {
-            g.setColour ((open ? ui::text : ui::dimText.brighter (over ? 0.5f : 0.15f)).withMultipliedAlpha (busy && ! open ? 0.45f : 1.0f));
-            g.setFont (open ? ui::font (12.0f, ui::Weight::bold) : ui::strong());
-            g.drawText (tab.name.isNotEmpty() ? tab.name : String ("Untitled"), tab.area.withTrimmedLeft (open ? 23 : 12).withTrimmedRight (22), Justification::centredLeft, true);
+            g.setColour ((open ? pt::text1 : pt::text3.brighter (over ? 0.5f : 0.15f)).withMultipliedAlpha (busy && ! open ? 0.45f : 1.0f));
+            g.setFont (pt::font (14.0f, open ? ui::Weight::medium : ui::Weight::regular));
+            g.drawText (tab.name.isNotEmpty() ? tab.name : String ("Untitled"), tab.area.withTrimmedLeft (open ? 25 : 12).withTrimmedRight (22), Justification::centredLeft, true);
         }
 
         // the cross puts the tab away (not the last one, and not while recording)
@@ -234,10 +227,10 @@ void SongTabs::paint (Graphics& g)
             if (lit)
             {
                 g.setColour (Colours::white.withAlpha (0.1f));
-                g.fillRoundedRectangle (tab.cross.toFloat(), ui::corner);
+                g.fillRoundedRectangle (tab.cross.toFloat(), pt::cornerControl);
             }
 
-            g.setColour (ui::text.withAlpha (lit ? 1.0f : 0.55f));
+            g.setColour (pt::text1.withAlpha (lit ? 1.0f : 0.55f));
             icons::draw (g, icons::cross(), tab.cross.toFloat(), 11.0f);
         }
     }
@@ -246,7 +239,7 @@ void SongTabs::paint (Graphics& g)
     if (dragging && dropBefore >= 0)
     {
         const auto x = dropBefore < (int) tabs.size() ? tabs[(size_t) dropBefore].area.getX() - 1 : tabs.back().area.getRight() + 1;
-        g.setColour (ui::sel);
+        g.setColour (pt::text1);
         g.fillRect (x - 1, 6, 3, getHeight() - 10);
     }
 }
@@ -457,7 +450,7 @@ void SongTabs::finish (bool keep)
 
 void SongTabs::showTabMenu (int index)
 {
-    enum { renameIt = 1, closeIt, reveal };
+    enum { renameIt = 1, closeIt, reveal, deleteIt };
     const auto name = tabs[(size_t) index].name;
     const auto isOpen = name == current;
     PopupMenu menu;
@@ -465,6 +458,8 @@ void SongTabs::showTabMenu (int index)
     menu.addItem (renameIt, "Rename...", isOpen);
     menu.addItem (closeIt, "Put this tab away (the song is kept)", tabs.size() > 1);
     menu.addItem (reveal, "Show its files in Finder", isOpen && daw.project().folder() != File());
+    menu.addSeparator();
+    menu.addItem (deleteIt, "Delete song...");
 
     menu.showMenuAsync (PopupMenu::Options(), [safe = SafePointer<SongTabs> (this), name] (int result)
     {
@@ -474,6 +469,7 @@ void SongTabs::showTabMenu (int index)
         if (result == renameIt)       safe->startRename();
         else if (result == closeIt)   safe->daw.closeSongTab (name);
         else if (result == reveal)    safe->daw.project().folder().revealToUser();
+        else if (result == deleteIt)  safe->askToDelete (name);
 
         safe->refresh();
     });
@@ -481,7 +477,7 @@ void SongTabs::showTabMenu (int index)
 
 void SongTabs::showSongMenu()
 {
-    enum { newSong = 1, renameIt, closeIt, reveal, firstTab = 100, firstOther = 1000 };
+    enum { newSong = 1, renameIt, closeIt, reveal, deleteIt, firstTab = 100, firstOther = 1000 };
     const auto open = daw.songTabs();
     StringArray others;
 
@@ -509,6 +505,8 @@ void SongTabs::showSongMenu()
     menu.addItem (renameIt, "Rename this song...");
     menu.addItem (closeIt, "Put this song away (it is kept)", open.size() > 1);
     menu.addItem (reveal, "Show its files in Finder", daw.project().folder() != File());
+    menu.addSeparator();
+    menu.addItem (deleteIt, "Delete song...");
 
     menu.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (menuArea)),
                         [safe = SafePointer<SongTabs> (this), open, others] (int result)
@@ -522,6 +520,7 @@ void SongTabs::showSongMenu()
         else if (result == renameIt)    self.startRename();
         else if (result == closeIt)     self.daw.closeSongTab (self.current);
         else if (result == reveal)      self.daw.project().folder().revealToUser();
+        else if (result == deleteIt)    self.askToDelete (self.current);
         else if (result >= firstOther && result - firstOther < others.size())
         {
             if (! self.daw.switchSong (others[result - firstOther]) && self.say != nullptr)
@@ -535,6 +534,62 @@ void SongTabs::showSongMenu()
 
         if (safe != nullptr)
             safe->refresh();
+    });
+}
+
+String SongTabs::deleteQuestion (const String& name) const
+{
+    String words ("The song, its recordings, takes and imported files go to the Mac's Trash. This can't be undone in Live Room.");
+
+    if (name != current)
+        return words;
+
+    // what opens in its place: as Studio::deleteSong chooses it
+    const auto open = daw.songTabs();
+    const auto index = open.indexOf (name);
+    String next = index > 0 ? open[index - 1] : index + 1 < open.size() ? open[index + 1] : String();
+
+    if (next.isEmpty())
+        for (const auto& other : Project::namesIn (daw.projectsFolder()))
+            if (other != name)
+            {
+                next = other;
+                break;
+            }
+
+    return words + "\n\nIt is the song that is open: " + (next.isNotEmpty() ? "\"" + next + "\" opens in its place."
+                                                                             : String ("a new empty song opens in its place."));
+}
+
+void SongTabs::askToDelete (const String& name)
+{
+    if (busy)
+    {
+        if (say != nullptr)
+            say ("Songs can't be deleted while recording or exporting");
+        return;
+    }
+
+    const auto shown = name.isNotEmpty() ? name : String ("Untitled");
+    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon)
+                                               .withTitle ("Delete \"" + shown + "\"?")
+                                               .withMessage (deleteQuestion (name))
+                                               .withButton ("Delete", 1).withButton ("Cancel", 0)
+                                               .withAssociatedComponent (this),
+                            [safe = SafePointer<SongTabs> (this), name, shown] (int result)
+    {
+        if (safe == nullptr || result != 1)
+            return;
+
+        const auto done = safe->daw.deleteSong (name);
+
+        if (safe == nullptr)
+            return;
+
+        if (safe->say != nullptr)
+            safe->say (done ? "\"" + shown + "\" was deleted (it is in the Trash)" : safe->daw.message());
+
+        safe->refresh();
     });
 }
 
@@ -562,6 +617,16 @@ void SongTabs::showOtherSongs()
         if (safe != nullptr && result > 0 && ! safe->daw.switchSong (others[result - 1]) && safe->say != nullptr)
             safe->say ("Couldn't open " + others[result - 1]);
     });
+}
+
+void SongTabs::openMenuForTest()
+{
+    if (oneMenu)
+        return showSongMenu();
+
+    for (size_t i = 0; i < tabs.size(); ++i)
+        if (tabs[i].name == current)
+            return showTabMenu ((int) i);
 }
 
 var SongTabs::describe() const

@@ -29,10 +29,26 @@ bool isInterface (const String& name)
     return name.isNotEmpty();
 }
 
+bool onePairOnly (const Engine& engine)
+{
+    int outputs = 0;
+
+    for (auto code : engine.outputChoices())
+        outputs += Engine::isStereoOutput (code) ? 0 : 1;
+
+    return outputs == 1 || outputs == 2;
+}
+
+bool hearsMainMix (const Engine& engine, const Member& player)
+{
+    return player.mixIndex >= 0 && player.mixOutput < 0 && onePairOnly (engine)
+        && engine.mainOutput >= 0 && engine.outputChoices().contains (engine.mainOutput);
+}
+
 Ears ears (const Engine& engine, const Member& player)
 {
     if (player.mixIndex < 0)        return Ears::fine;
-    if (player.mixOutput < 0)       return Ears::notChosen;
+    if (player.mixOutput < 0)       return hearsMainMix (engine, player) ? Ears::fine : Ears::notChosen;
 
     const auto there = engine.outputChoices();
     return there.isEmpty() || there.contains (player.mixOutput) ? Ears::fine : Ears::noOutputs;
@@ -62,7 +78,9 @@ String earsReason (const Engine& engine, const Member& player)
 
     auto* device = engine.deviceManager.getCurrentAudioDevice();
     const auto name = device != nullptr ? device->getName() : String();
-    return name + " has no " + lowerFirst (outputs (player.mixOutput)) + ". Connect " + (isInterface (name) ? "the interface that has" : "the audio interface") + ", or";
+    // (short: it stands first in the footer, beside the phones; the device that plays now is named at the footer's right)
+    return lowerFirst (outputs (player.mixOutput)) + (player.mixOutput >= 0 && outputs (player.mixOutput).startsWith ("Outputs") ? " are" : " is")
+         + " missing. Plug in " + (isInterface (name) ? String ("the interface that has ") + (outputs (player.mixOutput).startsWith ("Outputs") ? "them" : "it") : String ("the audio interface")) + ", or";
 }
 
 bool isDirect (const Member& m)   { return ! m.plugin && m.inputChannel >= 0; }
@@ -217,7 +235,7 @@ Array<Need> of (Engine& engine, const Member& player, const Take& take)
         n.rest = earsReason (engine, player);
         n.action = hears == Ears::notChosen ? "Choose headphones" : "choose other headphones";
         n.fix = Fix::headphones;
-        found.add (n);
+        found.insert (0, n);   // (first: a player who hears nothing cannot play along, whatever else is wrong; beginner-advocate, 2026-12-17)
     }
 
     return found;
@@ -258,7 +276,7 @@ String sign (const Array<Need>& list)
             silent = silent || n.silent;
         }
 
-    return count == 0 ? String() : String (count) + (silent ? " to fix" : " left out");
+    return count == 0 ? String() : String (count) + (silent ? " to fix" : " not recorded");
 }
 
 String signHelp (const Array<Need>& list, const Take& take)

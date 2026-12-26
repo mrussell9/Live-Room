@@ -1,5 +1,5 @@
 #include "Remote.h"
-#include "Art.h"
+#include "BinaryData.h"
 #include "Presets.h"
 #include "PluginParameters.h"
 #include "SuperiorState.h"
@@ -7,16 +7,19 @@
 #include "Amp.h"
 #include "Studio/Studio.h"
 #include <csignal>
+#if JUCE_WINDOWS
+ #include "Platform.h"   // (SHA-256 is asked of platform:: there. Windows has no SIGPIPE; Bonjour and the two socket calls
+                         //  below are left out until the plan's steps W4 and W10: docs/windows-port-plan.md 2.2)
+#else
 #include <CommonCrypto/CommonDigest.h>
 #include <sys/socket.h>
 #include <dns_sd.h>
 #include <arpa/inet.h>
+#endif
 
 namespace
 {
 constexpr int firstPort = 8750, portsToTry = 10;
-constexpr int roomBroadcastPort = 8749;              // where rooms on the network announce themselves to each other
-const char* const roomService = "liveroom-room";
 constexpr float quietestDb = -60.0f, loudestDb = 12.0f;
 
 var object()   { return var (new DynamicObject()); }
@@ -24,9 +27,13 @@ var object()   { return var (new DynamicObject()); }
 /*  A one-way scramble of some text (SHA-256, as hex), so a password need never be kept or compared as itself. */
 String sha256 (const String& text)
 {
+   #if JUCE_WINDOWS
+    return platform::sha256Hex (text.toRawUTF8(), text.getNumBytesAsUTF8());
+   #else
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256 (text.toRawUTF8(), (CC_LONG) text.getNumBytesAsUTF8(), digest);
     return String::toHexString (digest, (int) sizeof (digest), 0);
+   #endif
 }
 
 void set (var& o, const char* name, const var& value)   { o.getDynamicObject()->setProperty (name, value); }
@@ -633,6 +640,9 @@ void changeDrumMap (Engine& engine, Member& m, const var& command)
 }
 
 //==============================================================================
+// (`room` in /state, the band's room and its limit, went with the rooms: docs/stage-tabs-plan.md c2)
+
+//==============================================================================
 // ---- recording the band from a phone: the Record screen ----
 
 /*  How the last "band..." or "song..." command went, for the phone that sent it (it sends a tag to know its own). */
@@ -730,6 +740,7 @@ var describeRecording (Engine& engine)
     const auto projects = daw.projectsFolder().getFullPathName();
     set (o, "message", daw.message().replace (projects + "/", "").replace (projects, "the Projects folder"));
     set (o, "result", result);
+
     return o;
 }
 
@@ -885,7 +896,9 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 {
     // A phone that drops off the network mid-reply must not take the app down with it: by default,
     // writing to a connection the other end has closed ends the whole program.
+   #if ! JUCE_WINDOWS   // (Windows has no such signal: a send to a closed connection returns an error there)
     std::signal (SIGPIPE, SIG_IGN);
+   #endif
     superior::startIndexingPresets();
 
     // A test copy (one given its own data folder) never takes the real app's port, even when the real app
@@ -900,7 +913,8 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
     if (boundPort != 0)
     {
-        rooms = std::make_unique<NetworkServiceDiscovery::AvailableServiceList> (roomService, roomBroadcastPort);
+        // A test copy opens nothing to the network but its 127.0.0.1 listener (the owner, 2026-12-15): it does not
+        // tell the room's Wi-Fi about itself (announce), so the phone app's list never shows it.
         announce();
         timerCallback();
         startTimerHz (10);
@@ -910,8 +924,12 @@ Remote::Remote (Engine& e) : Thread ("Live Room remote"), engine (e)
 
 Remote::~Remote()
 {
+   #if JUCE_WINDOWS     // (no Bonjour on Windows yet: step W10. A phone's browser needs only the address)
+    ignoreUnused (bonjour);
+   #else
     if (bonjour != nullptr)
         DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
+   #endif
 
     stopTimer();
     signalThreadShouldExit();
@@ -1041,17 +1059,19 @@ void Remote::setPassword (const String& password)
 
 void Remote::announce()
 {
-    advertiser.reset();
-
+   #if ! JUCE_WINDOWS   // (no Bonjour on Windows yet: step W10. A phone's browser needs only the address)
     if (bonjour != nullptr)
         DNSServiceRefDeallocate (static_cast<DNSServiceRef> (std::exchange (bonjour, nullptr)));
+   #endif
 
     if (boundPort == 0 || ! isListed())
         return;   // a private room says nothing: it is reached only by its address or QR code
 
-    // The phone app finds rooms by Bonjour, as "_liveroom._tcp". (A test copy answers only on this computer,
-    // so it doesn't offer itself to phones.)
-    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+        return;   // a test copy answers only on this computer: it says nothing to the network, by Bonjour or broadcast
+
+    // The phone app finds rooms by Bonjour, as "_liveroom._tcp".
+   #if ! JUCE_WINDOWS   // (no Bonjour on Windows yet: step W10)
     {
         const auto name = roomName().substring (0, 60);
         const String locked (hasPassword() ? "locked=1" : "locked=0");
@@ -1065,37 +1085,7 @@ void Remote::announce()
                                 (uint16_t) (1 + locked.length()), text, nullptr, nullptr) == kDNSServiceErr_NoError)
             bonjour = service;
     }
-
-    // what the other rooms hear: this room's name, and whether it asks for a password
-    advertiser = std::make_unique<NetworkServiceDiscovery::Advertiser> (roomService, roomName() + "\t" + (hasPassword() ? "1" : "0"),
-                                                                        roomBroadcastPort, boundPort, RelativeTime::seconds (1.5));
-}
-
-Array<Remote::OtherRoom> Remote::otherRooms() const
-{
-    Array<OtherRoom> others;
-
-    if (rooms == nullptr)
-        return others;
-
-    StringArray mine;
-
-    for (const auto& ip : IPAddress::getAllAddresses (false))
-        mine.add (ip.toString());
-
-    for (const auto& service : rooms->getServices())
-    {
-        if (service.port == boundPort && mine.contains (service.address.toString()))
-            continue;   // this room itself
-
-        OtherRoom room;
-        room.name = service.description.upToFirstOccurrenceOf ("\t", false, false);
-        room.locked = service.description.fromFirstOccurrenceOf ("\t", false, false) == "1";
-        room.url = "http://" + service.address.toString() + ":" + String (service.port) + "/";
-        others.add (room);
-    }
-
-    return others;
+   #endif
 }
 
 String Remote::describeRoom() const
@@ -1105,18 +1095,6 @@ String Remote::describeRoom() const
     set (root, "name", roomName());
     set (root, "locked", hasPassword());
     set (root, "listed", isListed());
-    Array<var> list;
-
-    for (const auto& other : otherRooms())
-    {
-        auto o = object();
-        set (o, "name", other.name);
-        set (o, "url", other.url);
-        set (o, "locked", other.locked);
-        list.add (o);
-    }
-
-    set (root, "others", list);
     return JSON::toString (root, true);
 }
 
@@ -1134,12 +1112,14 @@ void Remote::run()
             continue;
         }
 
+       #if ! JUCE_WINDOWS   // (step W4 writes Windows' form of "never wait long on a quiet phone": SO_SNDTIMEO takes milliseconds there)
         const int on = 1;
         setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof (on));
 
         // never wait long on a phone that has gone quiet, so stalled phones can't use up every server thread
         timeval patience { 3, 0 };
         setsockopt (connection->getRawSocketHandle(), SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof (patience));
+       #endif
 
         pool.addJob ([this, connection] { serve (*connection); });
     }
@@ -1151,7 +1131,9 @@ void Remote::serve (StreamingSocket& socket)
 
     // Finish politely: say we have nothing more to send, then wait for the phone to hang up, so a long
     // reply isn't cut short on a slow connection by closing while it is still on its way.
+   #if ! JUCE_WINDOWS   // (step W4 writes Windows' form of "we have no more to send": SD_SEND. Until then the wait below runs its two seconds or until the phone hangs up)
     ::shutdown (socket.getRawSocketHandle(), SHUT_WR);
+   #endif
     char rest[512];
     const auto deadline = Time::getMillisecondCounter() + 2000;
 
@@ -1177,7 +1159,7 @@ void Remote::answer (StreamingSocket& socket)
     else if (path != "/log")
         seen (who);
 
-    // Anyone may fetch the page, ask what this room is and which others there are, and try a password.
+    // Anyone may fetch the page, ask what this room is, and try a password.
     // Everything else in a room with a password needs the key that the right password earns.
     if (method == "GET" && path == "/room")
     {
@@ -1229,7 +1211,7 @@ void Remote::answer (StreamingSocket& socket)
     }
     else if (method == "GET" && path.startsWith ("/art/") && path.endsWith (".png"))
     {
-        // the app's own pictures (amps, instruments), e.g. /art/toneking_cream.png
+        // the app's own pictures built into it: since the first room went (docs/cleanup-old-stage.md step 2), only the icon, /art/appicon.png
         const auto name = path.substring (5).replaceCharacter ('.', '_').retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789_");
         int size = 0;
 
@@ -1270,17 +1252,6 @@ void Remote::answer (StreamingSocket& socket)
 
             auto* m = target->find (id);
             return amp::testDescribe (target->ampSounds(), m != nullptr ? dynamic_cast<amp::Processor*> (m->processor()) : nullptr);
-        });
-
-        replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
-    }
-    else if (method == "GET" && path == "/pedals" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-    {
-        // developer aid, only in a test copy: what the Stage's pedal calls give for one instrument (Tests/stage_pedals.py)
-        const auto text = askMessageThread ([weak = WeakReference<Engine> (&engine), id = idIn (query)]
-        {
-            auto* target = weak.get();
-            return target != nullptr ? target->testPedals (id) : String();
         });
 
         replyText (socket, text.isEmpty() ? "503 Service Unavailable" : "200 OK", "application/json", text.isEmpty() ? String ("{}") : text);
@@ -1411,16 +1382,20 @@ void Remote::answer (StreamingSocket& socket)
     else if (method == "GET" && path == "/log")
     {
         // who has been in touch lately, for working out why a phone can't connect
+        // The text is made under the lock and sent after it is let go: a slow
+        // phone must not hold up phonesSeen(), which the Stage asks while it paints.
         String text;
-        const ScopedLock sl (logLock);
-        const auto now = Time::getCurrentTime();
+        {
+            const ScopedLock sl (logLock);
+            const auto now = Time::getCurrentTime();
 
-        text << "Devices polling (seconds since last heard):\n";
+            text << "Devices polling (seconds since last heard):\n";
 
-        for (const auto& [address, when] : lastSeen)
-            text << "  " << address << "  " << String ((now - when).inSeconds(), 1) << "\n";
+            for (const auto& [address, when] : lastSeen)
+                text << "  " << address << "  " << String ((now - when).inSeconds(), 1) << "\n";
 
-        text << "\nRecent requests:\n" << recent.joinIntoString ("\n") << "\n";
+            text << "\nRecent requests:\n" << recent.joinIntoString ("\n") << "\n";
+        }
         replyText (socket, "200 OK", "text/plain; charset=utf-8", text);
     }
     else if (method == "POST" && path == "/cmd")
@@ -1459,6 +1434,19 @@ void Remote::seen (const String& address)
     lastSeen[address] = Time::getCurrentTime();
 }
 
+int Remote::phonesSeen (double seconds) const
+{
+    const ScopedLock sl (logLock);
+    const auto now = Time::getCurrentTime();
+    auto n = 0;
+
+    for (const auto& [address, when] : lastSeen)
+        if ((now - when).inSeconds() <= seconds && ! address.startsWith ("127.") && address != "::1" && address.isNotEmpty())
+            ++n;
+
+    return n;
+}
+
 void Remote::timerCallback()
 {
     auto next = describeBand();
@@ -1476,13 +1464,19 @@ void Remote::timerCallback()
 */
 static bool givesTwoSides (const Engine& engine, const Member& m)
 {
-    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
+    if (m.pairHeardStraight())
         return true;
+
+    // With effects after it, the last one that runs is what the mixes are given: two sides if it has two outputs
+    // (the same limit as below: the engine cannot tell whether they differ). An effect that is off is still the last
+    // in the chain, and is read the same. (Engine::lastInChain)
+    auto* p = m.processor();
+
+    if (auto* last = engine.lastInChain (m); last != p)
+        return last != nullptr && last->getTotalNumOutputChannels() >= 2;
 
     if (! m.plugin)
         return false;
-
-    auto* p = m.processor();
 
     if (dynamic_cast<amp::Processor*> (p) != nullptr)
         return engine.isDoubled (m);
@@ -1579,8 +1573,6 @@ String Remote::describeBand() const
         set (person, "what", instrumentLabel (owner->type));
         set (person, "canAddMic", owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr);
         set (person, "saved", engine.isSaved (*owner));
-        set (person, "station", owner->station);           // where they stand in the room (a place id, "l2"), or "" (read-only: only a picture)
-        set (person, "notInRoom", Engine::notInRoom (*owner));
 
         Array<Member*> things;
         things.add (owner);
@@ -1637,8 +1629,31 @@ String Remote::describeBand() const
             set (row, "error", m->loadError);
             set (row, "errorKind", m->loadFailure == LoadFailure::missing ? "missing" : m->loadFailure == LoadFailure::failed ? "failed" : "");
 
+            {
+                // The effects after its plugin, in the order the sound passes through them (Member::effects): names
+                // and switches, never the settings. `error` as the row's own, with `errorKind`; `loading` until it runs.
+                Array<var> effects;
+
+                for (const auto& fx : m->effects)
+                {
+                    auto one = object();
+                    set (one, "id", fx.id);
+                    set (one, "name", fx.description.name);
+                    set (one, "on", fx.on);
+                    set (one, "loading", fx.loading);
+                    set (one, "error", fx.error);
+                    set (one, "errorKind", fx.failure == LoadFailure::missing ? "missing" : fx.failure == LoadFailure::failed ? "failed" : "");
+                    effects.add (one);
+                }
+
+                set (row, "effects", effects);
+
+                if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())   // (for the checks: the delay a wet take is moved by, and the delay the graph gives everybody)
+                    set (row, "chainLatency", engine.chainLatency (*m));
+            }
+
             const auto stringed = m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
-            set (row, "ampKind", ! stringed ? "" : m->followsToneKing() ? "toneking" : (m->followsNolly() || m->followsDarkglass()) ? "nolly" : "");
+            set (row, "ampKind", stringed && m->followsToneKing() ? "toneking" : "");
             set (row, "amp", m->amp == noAmp ? -1 : m->followsToneKing() ? jlimit (0, 3, m->toneKingColour) : 0);
             rig.add (row);
         }
@@ -1689,6 +1704,15 @@ String Remote::describeBand() const
         }
 
         set (mix, "sends", sends);
+
+        // The Song channel in this player's mix (docs/protocol.md 5): a list of its own, so that a page reading `sends`
+        // never meets an id it does not know. A level only (no pan, no M: the Mac's Song strip has none).
+        {
+            auto song = object();
+            set (song, "db", engine.sendDb (*owner, Engine::studioChannelId));
+            set (mix, "song", song);
+        }
+
         set (person, "mix", mix);
         people.add (person);
     }
@@ -1739,6 +1763,22 @@ String Remote::describeBand() const
 
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
         set (root, "saveMs", engine.lastSaveMs);   // (a test copy only: how long the band's last save took)
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // (a test copy only, for Tests/instrument_effects.py: what the last of the effects' test aids answered, how
+        //  long the engine's call held the message thread, and what an effect slot offers)
+        set (root, "lastEffect", engine.lastEffect);
+        set (root, "notice", engine.notice);   // (the status line's words: why a scene was refused)
+        set (root, "lastEffectMs", engine.lastEffectMs);
+        Array<var> offered;
+
+        if (! engine.members.isEmpty())
+            for (const auto& choice : engine.effectChoicesFor (*engine.members.getFirst()))
+                offered.add (choice.name);
+
+        set (root, "effectChoices", offered);
+    }
 
     return JSON::toString (root, true);
 }
@@ -1996,6 +2036,18 @@ void Remote::apply (Engine& engine, const var& command)
     if (owner != nullptr && owner->ownerId != 0)
         owner = nullptr;
 
+    // The Song channel's level in the owner's own mix (`id` -2): never another player's mix, no pan, no M.
+    if ((int) command["id"] == Engine::studioChannelId && (action == "send" || action == "sendMute" || action == "sendPan"))
+    {
+        if (owner != nullptr && action == "send")
+        {
+            engine.setSendDb (*owner, Engine::studioChannelId, db);
+            engine.sendChangeMessage();
+        }
+
+        return;
+    }
+
     if (action == "live" && owner != nullptr)
     {
         const auto id = (int) command["id"];
@@ -2056,17 +2108,84 @@ void Remote::apply (Engine& engine, const var& command)
     }
     else if (action == "amp" && thing != nullptr)
     {
-        const auto choice = (int) command["choice"];   // -1 hides the amp; 0-3 are the Tone King's colours
-        thing->amp = choice < 0 ? noAmp : 0;
+        // No amp, or an amp again (Member::amp), and Tone King's colour. Not while a take is recorded or counted in.
+        if (! engine.pluginChangesAllowed())
+            return;
 
-        if (choice >= 0 && thing->followsToneKing())
+        const auto choice = (int) command["choice"];   // -1: No amp; 0 or more: an amp, 0-3 are the Tone King's colours
+        const auto stringed = thing->type == InstrumentType::guitar || thing->type == InstrumentType::bass;
+
+        if (stringed && (choice >= 0) != (thing->amp != noAmp))
+        {
+            thing->amp = choice >= 0 ? 0 : noAmp;
+            engine.touch();
+        }
+
+        if (choice >= 0 && thing->followsToneKing() && thing->toneKingColour != jlimit (0, 3, choice))
+        {
             thing->toneKingColour = jlimit (0, 3, choice);
-
-        engine.touch();
+            engine.touch();
+        }
     }
     else if (action == "loadAgain" && thing != nullptr)
     {
         engine.loadPluginAgain (*thing);   // a plugin that is missing or failed: the same one again, with the settings kept for it
+    }
+    else if (action == "effectOn" && thing != nullptr)
+    {
+        // One effect of an instrument's chain switched on or off: {id, effect, on}. During a take too
+        // (Engine::setEffectOn). Adding, removing and moving effects is the Mac's for now.
+        engine.setEffectOn (*thing, (int) command["effect"], (bool) command["on"]);
+    }
+    else if ((action == "effectAdd" || action == "effectRemove" || action == "effectMove" || action == "effectAgain" || action == "effectSet")
+             && thing != nullptr && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
+    {
+        // developer aid, only in a test copy (Tests/instrument_effects.py): the Mac's own doors to an instrument's
+        // effects. effectAdd {id, name, at}: one of Engine::effectChoicesFor by name. effectRemove {id, effect}.
+        // effectMove {id, effect, to}. effectAgain {id, effect}. effectSet {id, effect, gain, ceiling}: a test
+        // effect's two settings (Source/TestEffect.h). What each answered is in /state (`lastEffect`).
+        const auto effectId = (int) command["effect"];
+        var answer;
+
+        if (action == "effectAdd")
+        {
+            answer = 0;
+
+            for (const auto& choice : engine.effectChoicesFor (*thing))
+                if (choice.name == command["name"].toString())
+                {
+                    const auto began = Time::getMillisecondCounterHiRes();
+                    answer = engine.addEffect (*thing, choice, command.hasProperty ("at") ? (int) command["at"] : -1);
+                    engine.lastEffectMs = Time::getMillisecondCounterHiRes() - began;
+                    break;
+                }
+        }
+        else if (action == "effectRemove" || action == "effectMove")
+        {
+            const auto began = Time::getMillisecondCounterHiRes();
+            answer = action == "effectRemove" ? engine.removeEffect (*thing, effectId) : engine.moveEffect (*thing, effectId, (int) command["to"]);
+            engine.lastEffectMs = Time::getMillisecondCounterHiRes() - began;
+        }
+        else if (action == "effectAgain")
+        {
+            answer = engine.loadEffectAgain (*thing, effectId);
+        }
+        else if (const auto plugin = engine.effectPlugin (*thing, effectId))
+        {
+            answer = false;
+
+            for (auto* parameter : plugin->getParameters())
+                if (auto* knob = dynamic_cast<AudioParameterFloat*> (parameter))
+                    if (command.hasProperty (knob->getParameterID()))
+                    {
+                        *knob = (float) (double) command[Identifier (knob->getParameterID())];
+                        answer = true;
+                    }
+
+            engine.touch();
+        }
+
+        engine.lastEffect = action + " " + JSON::toString (answer, true);
     }
     else if (action == "window" && thing != nullptr && thing->processor() != nullptr && ! engine.editors.showing (*thing))
     {
@@ -2093,7 +2212,9 @@ void Remote::apply (Engine& engine, const var& command)
         if (kind == "source" && action == "attach" && owner != nullptr)
             engine.attach (*owner, InstrumentType::vocals, false, true);   // an audio source: a tablet, a phone, a player
         else if (known && action == "addMember")
-            engine.addMember (type, acoustic);
+        {
+            engine.addPlayer (type, acoustic);   // (never refused: the rooms' limit went, docs/stage-tabs-plan.md c2)
+        }
         else if (known && owner != nullptr
                  && (type != InstrumentType::vocals || (owner->type != InstrumentType::vocals && engine.micOf (owner->id) == nullptr)))
             engine.attach (*owner, type, acoustic);
@@ -2149,15 +2270,10 @@ void Remote::apply (Engine& engine, const var& command)
             && amp::testCommand (engine.ampSounds(), thing != nullptr ? dynamic_cast<amp::Processor*> (thing->processor()) : nullptr, command))
             engine.touch();
     }
-    else if (action == "pedal" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
-    {
-        // developer aid, only in a test copy: the Stage's pedal calls (Engine.h, PluginPedals.cpp), for Tests/stage_pedals.py
-        engine.testPedalCommand (command);
-    }
     else if (action == "plainMember" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {
         // developer aid, only in a test copy: a member with no plugin and no input, for measuring the engine itself
-        engine.addMember (InstrumentType::vocals);
+        engine.addPlayer (InstrumentType::vocals);   // (a player: the room's limit holds for it as for any; a test copy's band is in the Big room unless it moved)
     }
     else if (action == "pretendTake" && SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())
     {

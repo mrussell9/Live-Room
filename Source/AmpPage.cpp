@@ -1,5 +1,7 @@
 #include "AmpPage.h"
+#include "Platform.h"
 #include "MainComponent.h"   // (ui:: tokens)
+#include "StageLook.h"      // (pt::bg3: the page's ground)
 
 /*  Neural Amp Modeler's page: Design/07-built-in-amp.md A2 to A9, with the owner's two changes of 2026-12-12 to A3
     (the strip's knobs in the common plugin manner; the whole page one warm surface in the plates' colour).
@@ -74,8 +76,8 @@ String signedDb (float db, int places = 1)
 }
 
 //==============================================================================
-/*  The pictures: page.json and the images beside it, read when first wanted. Plates are large (2240 x 1136), so only
-    the last few are kept decoded. */
+/*  The pictures: page.json and the images beside it, read when first wanted. Plates are large (an amp plate 4480 x 3600
+    pixels: twice its table's 2240 x 1800, its "pixels"), so only the last few are kept decoded. */
 class Art
 {
 public:
@@ -86,6 +88,15 @@ public:
     var knobStyle (const String& style) const   { return table["knobs"][Identifier (style)]; }
     var small (const String& key) const   { return table["small"][Identifier (key)]; }
     var board() const                     { return table["board"]; }   // (the Pedals page's board: Design/07 A17, 5d 10)
+
+    /** How many image pixels a plate pixel is in a plate's or knob strip's pictures: its "pixels" (2 for the amp and cab
+        plates, 2.5 for the amp's knob strips, so they are sharp on a Retina screen), 1 where it has none. The table's
+        positions and sizes are always in plate pixels. */
+    static float pixels (const var& rec)
+    {
+        const auto p = (double) rec.getProperty ("pixels", 1.0);
+        return p > 0.0 ? (float) p : 1.0f;
+    }
 
     Image image (const String& file)
     {
@@ -101,24 +112,8 @@ public:
                 return hit.second;
             }
 
-        auto loaded = ImageFileFormat::loadFrom (folder.getChildFile (file));
-
-        if (loaded.isValid() && loaded.getFormat() != Image::ARGB)
-            loaded = loaded.convertedToFormat (Image::ARGB);
-
-        kept.add ({ file, loaded });
-
-        int64 bytes = 0;
-
-        for (int i = kept.size(); --i >= 0;)
-        {
-            const auto& im = kept.getReference (i).second;
-            bytes += (int64) im.getWidth() * im.getHeight() * 4;
-
-            if (bytes > 120 * 1024 * 1024)   // (about ten plates)
-                kept.remove (i);
-        }
-
+        auto loaded = load (file);
+        keep (file, loaded);
         return loaded;
     }
 
@@ -150,7 +145,45 @@ public:
                 }
         }
 
-        kept.add ({ key, im });
+        keep (key, im);
+        return im;
+    }
+
+    /** A plate or layer cut out of its picture (art/amp_page_cutout.py: the gear, black outside, and its grey alpha;
+        the owner, 2026-12-17, one charcoal ground on every page), its outer `feather` pixels also faded to nothing. */
+    Image cutout (const String& file, const String& alpha, int feather = 0)
+    {
+        const auto key = file + "#a" + String (feather);
+
+        for (auto& k : kept)
+            if (k.first == key)
+                return k.second;
+
+        // (the picture and its alpha are read for this and let go: only the cut-out is kept)
+        const auto rgb = load (file), a = load (alpha);
+
+        if (! rgb.isValid() || ! a.isValid() || rgb.getBounds() != a.getBounds())
+            return feather > 0 ? feathered (file, feather) : rgb;
+
+        Image im (Image::ARGB, rgb.getWidth(), rgb.getHeight(), true);
+        {
+            const Image::BitmapData from (rgb, Image::BitmapData::readOnly), cover (a, Image::BitmapData::readOnly);
+            Image::BitmapData to (im, Image::BitmapData::writeOnly);
+
+            for (int y = 0; y < im.getHeight(); ++y)
+                for (int x = 0; x < im.getWidth(); ++x)
+                {
+                    auto alphaHere = cover.getPixelColour (x, y).getFloatRed();
+
+                    if (feather > 0)
+                        alphaHere *= jmin (1.0f, (float) jmin (x, y, im.getWidth() - 1 - x, im.getHeight() - 1 - y) / (float) feather);
+
+                    if (alphaHere > 0.0f)
+                        to.setPixelColour (x, y, from.getPixelColour (x, y).withAlpha (alphaHere));
+                }
+        }
+
+        keep (key, im);
         return im;
     }
 
@@ -163,6 +196,32 @@ private:
 
         if (folder != File())
             table = JSON::parse (folder.getChildFile ("page.json"));
+    }
+
+    Image load (const String& file) const
+    {
+        auto loaded = ImageFileFormat::loadFrom (folder.getChildFile (file));
+
+        if (loaded.isValid() && loaded.getFormat() != Image::ARGB)
+            loaded = loaded.convertedToFormat (Image::ARGB);
+
+        return loaded;
+    }
+
+    /** Kept, newest last; the oldest go once all of them pass about three cut-out amp plates (the newest always stays). */
+    void keep (const String& key, const Image& im)
+    {
+        kept.add ({ key, im });
+        int64 bytes = 0;
+
+        for (int i = kept.size(); --i >= 0;)
+        {
+            const auto& k = kept.getReference (i).second;
+            bytes += (int64) k.getWidth() * k.getHeight() * 4;
+
+            if (bytes > 200 * 1024 * 1024 && i < kept.size() - 1)
+                kept.remove (i);
+        }
     }
 
     var table;
@@ -713,28 +772,26 @@ Image printCover (const PedalArt& p)
     return cover;
 }
 
-/** The floor with these pedals on it, in floor pixels, cut to `region`. pedal_proof.py's rules: the floor; every
+/** The floor with these pedals on it, in floor pixels, cut to `region`. pedal_proof.py's rules: the floor (flat charcoal); every
     pedal's shadow multiplied in, before any pedal; then each pedal: the ink put in where the cover is, the paint lit
     in linear light, laid over with its alpha; the metal; the pressed footswitch while held; the knobs (when `knobs`:
     the page draws its own knobs over the picture, so that they turn); the light's glow, added, when it is on. */
 Image compose (const Array<PedalArt>& pedals, Rectangle<int> region, bool knobs)
 {
     const auto B = table();
-    const auto& floor = straight (B["floor"]["file"].toString());
     const auto W = region.getWidth(), H = region.getHeight();
     std::vector<float> img ((size_t) W * (size_t) H * 3, 0.0f);
     const auto px = [&] (int x, int y) { return img.data() + ((size_t) (y - region.getY()) * (size_t) W + (size_t) (x - region.getX())) * 3; };
     const auto clip = [&] (Rectangle<int> r) { return r.getIntersection (region); };
 
-    if (floor.ok())
-        for (int y = region.getY(); y < region.getBottom(); ++y)
-            for (int x = region.getX(); x < region.getRight(); ++x)
-                if (x >= 0 && y >= 0 && x < floor.w && y < floor.h)
-                {
-                    const auto* f = floor.at (x, y);
-                    auto* o = px (x, y);
-                    o[0] = f[0]; o[1] = f[1]; o[2] = f[2];
-                }
+    // (the floor is the page's own charcoal, flat, not the old rug picture: the owner, 2026-12-17, one charcoal ground on
+    //  every page; the pedals' shadows still fall on it)
+    for (int y = region.getY(); y < region.getBottom(); ++y)
+        for (int x = region.getX(); x < region.getRight(); ++x)
+        {
+            auto* o = px (x, y);
+            o[0] = (float) pt::bg3.getRed(); o[1] = (float) pt::bg3.getGreen(); o[2] = (float) pt::bg3.getBlue();
+        }
 
     // every shadow first
     const auto& shadow = straight (B["shadow"]["file"].toString());
@@ -924,7 +981,7 @@ File pageArtFolder()
     if (path.isNotEmpty())
         return File::isAbsolutePath (path) && File (path).getChildFile ("page.json").existsAsFile() ? File (path) : File();
 
-    const auto bundled = File::getSpecialLocation (File::currentApplicationFile).getChildFile ("Contents/Resources/amp");
+    const auto bundled = platform::resourcesFolder().getChildFile ("amp");   // (the Mac's bundle or Windows' Resources folder: step S4)
     return bundled.getChildFile ("page.json").existsAsFile() ? bundled : File();
 }
 
@@ -932,11 +989,40 @@ File pageArtFolder()
 class Page;
 static Array<Page*>& pages()   { static Array<Page*> all; return all; }
 
+/*  The ring that says "the keys go to this one" (the owner, 2026-12-17: "I don't like that we draw a circle around
+    everything I click on the NAM plugin. Seems unnecessary"). It is for someone who drives the page by its keys: it
+    is drawn once Tab has brought the keys to a control, and it goes at the next press of the mouse anywhere on the
+    page. A click still gives its control the keys (the arrows turn the knob just clicked); it draws no mark. One
+    answer for every amp page that is open: there is one keyboard and one mouse. */
+namespace keys
+{
+    static bool& inUse()   { static bool on = false; return on; }
+
+    /** Told of every press of the mouse on a page and on what stands on it (Page's constructor). */
+    struct Watch final : public MouseListener
+    {
+        void mouseDown (const MouseEvent& e) override
+        {
+            if (! std::exchange (inUse(), false))
+                return;
+
+            if (auto* had = Component::getCurrentlyFocusedComponent())   had->repaint();
+            if (e.eventComponent != nullptr)                             e.eventComponent->repaint();
+        }
+    };
+
+    static Watch& watch()   { static Watch w; return w; }
+}
+
 /** The page's controls are Components, so that the hover help, VoiceOver, Tab and the keys reach each one. */
 class Control : public Component
 {
 public:
     explicit Control (Page& p) : page (p)   { setRepaintsOnMouseActivity (true); }
+    /** Whether to draw the keys' ring on this control: it has the keys, and they came by Tab (keys, above). */
+    bool keysRing() const   { return keys::inUse() && hasKeyboardFocus (false); }
+    void focusGained (FocusChangeType cause) override   { if (cause == focusChangedByTabKey) keys::inUse() = true; repaint(); }
+    void focusLost (FocusChangeType) override           { repaint(); }
     void setHelpWords (const String& name, const String& text)
     {
         if (getProperties()[ui::helpNameId].toString() != name || getProperties()[ui::helpTextId].toString() != text)
@@ -1109,6 +1195,7 @@ public:
     Image film;
     Point<float> frameCentre { 56.0f, 56.0f };
     float frameScale = 0.5f;
+    float filmPixels = 1.0f;   // (image pixels per plate pixel in the film: Art::pixels)
     float dimmed = 1.0f, lastDim = 1.0f;
     bool bipolar = false;
     Colour ground = fallbackGround;
@@ -1130,7 +1217,7 @@ void Knob::paint (Graphics& g)
     {
         const auto frame = jlimit (0, film.getHeight() / film.getWidth() - 1, roundToInt (value() * 10.0f));
         const auto fw = (float) film.getWidth();
-        const auto size = fw * frameScale;
+        const auto size = fw / filmPixels * frameScale;
         g.setOpacity (dimmed);
         g.setImageResamplingQuality (Graphics::highResamplingQuality);
         // (the knob stands centred on the frame as seen; placeKnobs put its foot, the table's centre, where it belongs)
@@ -1145,7 +1232,7 @@ void Knob::paint (Graphics& g)
         drawFlatKnob (g, Rectangle<float> (d, d).withCentre (c).reduced (1.0f), pointing(), ground, dimmed, bipolar, 0.5f);
     }
 
-    if (hasKeyboardFocus (false))   // (a thin ring in our lit colour, not the system's blue: the page is warm)
+    if (keysRing())   // (a thin ring in our lit colour, not the system's blue: the page is warm; never after a click)
     {
         g.setColour (ui::lit.withAlpha (0.9f));
 
@@ -1347,7 +1434,7 @@ public:
         g.setFont (ui::numbers (17.0f, ui::Weight::medium));
         g.drawText (transposeNumber (n), box, Justification::centred);
 
-        if (hasKeyboardFocus (false))
+        if (keysRing())
         {
             g.setColour (ui::lit.withAlpha (0.9f));
             g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 1.25f);
@@ -1380,6 +1467,7 @@ public:
         pages().add (this);
         setOpaque (true);
         setWantsKeyboardFocus (true);
+        addMouseListener (&keys::watch(), true);   // (every press on the page, and on what stands on it: the keys' ring goes)
         make();
         setResizable (true, false);
         setResizeLimits (560, 420, 4000, 3000);
@@ -1424,6 +1512,25 @@ public:
 
         gateSwitch = press ([this] (Graphics& g, Press& b) { drawPill (g, b.getLocalBounds().toFloat().reduced (0.5f), isOn (amp, "gateOn"), true); },
                             [this] { toggle ("gateOn"); });
+
+        // The head's own switch (the owner, 2026-12-17): the toggle in the picture turns the amp on and off. The
+        // picture itself shows which way it stands (compose); this is the place to press: a pointing hand and its
+        // help while it is pointed at, a ring only while Tab has brought the keys to it (keys, above). Only when the
+        // engine has the switch.
+        if (parameter (amp, "ampOn") != nullptr)
+        {
+            ampSwitch = press ([] (Graphics& g, Press& b)
+            {
+                if (b.keysRing())
+                {
+                    const auto r = b.getLocalBounds().toFloat().reduced (1.5f);
+                    g.setColour (ui::lit.withAlpha (0.9f));
+                    g.drawEllipse (r.withSizeKeepingCentre (jmin (r.getWidth(), r.getHeight()), jmin (r.getWidth(), r.getHeight())), 1.5f);
+                }
+            }, [this] { toggle ("ampOn"); });
+            ampSwitch->setWantsKeyboardFocus (true);
+            ampSwitch->setVisible (false);
+        }
 
         // The Doubler (07 A3b; docs/nam-plan.md 5e): one column like the Gate's, Spread the knob and the switch under
         // its read-out. Drawn only when the engine has both (an amp from before it has neither).
@@ -1479,7 +1586,7 @@ public:
 
         tabs[0]->setHelpWords ("Pedals", "The Boost, before the amp. Turning a page changes no sound.");
         tabs[1]->setHelpWords ("Amp", "The amp sound and its knobs. Turning a page changes no sound.");
-        tabs[2]->setHelpWords ("Cab", "The cab: a recording of a speaker cabinet through a microphone (other apps call these IRs). Turning a page changes no sound.");
+        tabs[2]->setHelpWords ("Cab", "The cab: an impulse response (IR), a recording of a speaker cabinet through a microphone. Turning a page changes no sound.");
 
         // the chooser
         previous = press ([this] (Graphics& g, Press& b) { drawArrow (g, b, "<"); }, [this] { step (-1); });
@@ -1561,15 +1668,40 @@ public:
 
     float plateDim() const
     {
-        if (onAmp())  return amp.ampSound().id.isEmpty() || ampMissing() ? 0.4f : 1.0f;
-        if (onCab())  return amp.cab().id.isEmpty() || cabMissing() || ! isOn (amp, "cabOn") ? 0.4f : 1.0f;
+        // (no sound yet, or its file missing: drawn at full, the card is warning enough; the owner, 2026-12-14.
+        //  Only a cab that is there and switched off is dimmed.)
+        if (onCab())  return amp.cab().id.isNotEmpty() && ! cabMissing() && ! isOn (amp, "cabOn") ? 0.4f : 1.0f;
         return 1.0f;
     }
+
+    /** The head's lamp: lit while the amp plays, which is switched on and with an amp sound that is here. */
+    bool lampLit() const   { return onAmp() && amp.ampSound().id.isNotEmpty() && ! ampMissing() && ! ampOff(); }
+
+    /** Where the head's toggle is in the plate (the middle of its nut): page.json's "switch", or, for a plate written
+        before it had one, 142.3 pixels right of the lamp's middle (art/amp_page.py: LAMP_X and SWITCH_X, the same
+        height, on every head). Void when the plate has no lamp either. */
+    static var switchAt (const var& plate)
+    {
+        if (plate["switch"].isArray())
+            return plate["switch"];
+
+        if (const auto c = plate["on"]["centre"]; c.isArray())
+            return Array<var> { (double) c[0] + 142.3, (double) c[1] };
+
+        return {};
+    }
+
+    /** The amp has its switch and it is off (an amp from before the switch is always on). */
+    bool ampOff() const   { return parameter (amp, "ampOn") != nullptr && ! isOn (amp, "ampOn"); }
+
+    /** How the head alone is drawn on the Amp page: a little toward the ground while its switch is off (the cab under
+        it stays as it is: it still plays). */
+    float headDim() const   { return onAmp() && ampOff() ? 0.62f : 1.0f; }
 
     String signature() const
     {
         return String ((int) amp.view) + "|" + amp.ampSound().id + (ampMissing() ? "!" : "") + "|" + amp.cab().id + (cabMissing() ? "!" : "")
-             + "|" + String (library.version()) + "|" + (isOn (amp, "boostOn") ? "b" : "") + (isOn (amp, "cabOn") ? "c" : "") + (isOn (amp, "gateOn") ? "g" : "")
+             + "|" + String (library.version()) + "|" + (isOn (amp, "boostOn") ? "b" : "") + (isOn (amp, "cabOn") ? "c" : "") + (isOn (amp, "gateOn") ? "g" : "") + (ampOff() ? "a" : "")
              + "|" + (recording() ? "r" : "") + (amp.noteGone ? "n" : "") + "|" + said + "|" + found + "|" + String (getWidth()) + "x" + String (getHeight())
              + "|" + (onPedals() ? boardWords() : String())
              + "|" + (isOn (amp, "doubler") ? "d" : "") + String ((int) hearing (amp).sides) + (hearing (amp).ownMix ? "o" : "") + (hearing (amp).mainOneOutput ? "m" : "")
@@ -1639,7 +1771,7 @@ public:
             return;
 
         const auto cabs = onCab();
-        chooser = std::make_unique<FileChooser> (cabs ? "Add cabs" : "Add amp sounds", File::getSpecialLocation (File::userHomeDirectory), cabs ? "*.wav" : "*.nam");
+        chooser = std::make_unique<FileChooser> (cabs ? "Add impulse responses" : "Add amp sounds", File::getSpecialLocation (File::userHomeDirectory), cabs ? "*.wav" : "*.nam");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                               [safe = SafePointer<Page> (this)] (const FileChooser& fc)
         {
@@ -1759,10 +1891,10 @@ public:
         if (hearing (amp).ownMix)
             return who + " can't hear the Doubler. " + who + "'s mix plays from one output, so " + who + " hears the plain " + in + ", as with the Doubler off. "
                    "Bandmates whose mix plays from a pair of outputs (left and right) hear both " + in + "s. To hear it yourself, your headphones must be "
-                   "plugged into two outputs, left and right: then choose that pair in Hears through on the Mixes tab. Click: " + who + "'s mix, with Hears through open.";
+                   "plugged into two outputs, left and right: then choose that pair on " + who + "'s Output page. Click: " + who + "'s Output page.";
 
         return who + " can't hear the Doubler. The Main mix plays from one output, so it plays the plain " + in + ", as with the Doubler off. "
-               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair in Output on the Mixes tab. Click: the Main mix, with Output open.";
+               "To hear it, the room's speakers must be plugged into two outputs: then choose that pair on the Main mix tab's Output page. Click: the Main mix's Output page.";
     }
 
     /** The note's room: right-aligned, ending at the output meter. It may reach left of the right group, by up to 90
@@ -1848,19 +1980,22 @@ public:
     }
 
     void layout();
-    void compose();
+    void compose (float k);
 
     /** The line under the Amp page's chooser: what was just said, the cab's reminder, or the one-time line (A4, A6, A7). */
     String ampLine() const
     {
         if (said.isNotEmpty())   return said;
 
+        if (ampOff())   // (the head's switch: what is heard now, before anything about the sound that is not playing)
+            return "Amp off: the " + instrument (amp) + " goes straight to the cab. Click the switch on the amp to turn it on.";
+
         // (the one-time line first, so a player's first amp sound shows it even with no cab yet: the chain says No cab)
         if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && ! amp.noteGone)
             return "This amp sound is a recording of one amp at one setting. Gain and the tone knobs work on top of it.";
 
         if (amp.ampSound().id.isNotEmpty() && ! ampMissing() && amp.cab().id.isEmpty() && isOn (amp, "cabOn") && noSounds (true))
-            return "Add a cab too: without one most amp sounds sound thin.";
+            return "Add an impulse response (.wav) too: without one most amp sounds sound thin.";
 
         if (amp.ampSound().id.isEmpty() && ! noSounds (false))
             return "No amp sound chosen: you hear the " + instrument (amp) + " as it comes in, through the tone knobs.";
@@ -2262,6 +2397,7 @@ public:
     Press* next = nullptr;
     Press* nameButton = nullptr;
     Press* cabSwitch = nullptr;
+    Press* ampSwitch = nullptr;      // the toggle drawn on the head (`ampOn`): the picture is the switch, this is where it is pressed
     Array<Press*> tabs;
     Control inMeter { *this }, outMeter { *this }, lamp { *this };
     std::unique_ptr<Card> card;
@@ -2274,6 +2410,7 @@ public:
     Backdrop backdrop;
     String backdropKey;
     Image composed;
+    float composedScale = 0.0f;   // (the screen pixels per point `composed` was made for)
     String lastSignature, said, found, dragWords;
     uint32 saidUntil = 0;
     float inLevel = 0, outLevel = 0, inHold = 0, outHold = 0;
@@ -2338,7 +2475,7 @@ public:
             case CardKind::noAmp:
                 title = "No amp sound yet";
                 text = "An amp sound is a small file (.nam) made by recording a real amp. Add yours here. (If it came as a .zip, open it first.)";
-                linkLead = "Most amp sounds also need a cab (.wav): ";
+                linkLead = "Most amp sounds also need an impulse response (.wav): ";
                 linkWords = "add one on the Cab page";
                 first.setButtonText ("Add amp sounds...");
                 aside = "or drop .nam files on this page";
@@ -2346,9 +2483,9 @@ public:
                 break;
             case CardKind::noCab:
                 linkLead.clear(); linkWords.clear();
-                title = "No cab yet";
-                text = "A cab is a small file (.wav) made by recording a real speaker through a microphone. Most amp sounds need one: without it they sound thin and fizzy.";
-                first.setButtonText ("Add cabs...");
+                title = "No impulse response yet";
+                text = "An impulse response (IR) is a small file (.wav) made by recording a real speaker cabinet through a microphone. Most amp sounds need one: without it they sound thin and fizzy.";
+                first.setButtonText ("Add impulse responses...");
                 aside = "or drop .wav files on this page";
                 foot.clear();
                 break;
@@ -2363,10 +2500,10 @@ public:
                 break;
             case CardKind::missingCab:
                 linkLead.clear(); linkWords.clear();
-                title = "The cab " + missingName + " is not on this computer";
-                text = "Playing without its cab until it is found.";
+                title = "The impulse response " + missingName + " is not on this computer";
+                text = "Playing without its impulse response until it is found.";
                 first.setButtonText ("Find the file...");
-                second.setButtonText ("Choose another cab");
+                second.setButtonText ("Choose another impulse response");
                 aside.clear();
                 foot = page.found;
                 break;
@@ -2557,7 +2694,7 @@ public:
 
         g.setColour (recording() ? ui::textOff : (overAdd ? ui::text1 : ui::text2));
         g.setFont (ui::body());
-        g.drawText (cabs ? "+ Add cabs..." : "+ Add amp sounds...", foot.withTrimmedLeft (12), Justification::centredLeft);
+        g.drawText (cabs ? "+ Add impulse responses..." : "+ Add amp sounds...", foot.withTrimmedLeft (12), Justification::centredLeft);
     }
 
     Rectangle<int> rowArea (int i) const   { return { 0, top + i * rowH, getWidth(), rowH }; }
@@ -2679,7 +2816,7 @@ public:
 
         PopupMenu menu;
         menu.addItem (1, "Rename...");
-        menu.addSubMenu ("How it looks (picture only)", looks);
+        menu.addSubMenu ("How this sound looks (picture only)", looks);   // (never read as Gear's How it looks: Design/03-stage.md V15)
         menu.showMenuAsync (PopupMenu::Options(), [safe = SafePointer<SoundList> (this), s, all] (int chosen)
         {
             if (safe == nullptr || chosen <= 0)
@@ -2766,7 +2903,7 @@ public:
         struct LookButton final : public Component
         {
             LookButton (Row& r, const String& l) : row (r), look (l)   { setMouseCursor (MouseCursor::PointingHandCursor); setHelpText(); }
-            void setHelpText()   { getProperties().set (ui::helpNameId, lookWords (look)); getProperties().set (ui::helpTextId, "How this sound looks on the page and in the room. It changes no sound."); }
+            void setHelpText()   { getProperties().set (ui::helpNameId, lookWords (look)); getProperties().set (ui::helpTextId, "How this sound looks here and in the room. A player's own amp picture in Gear comes first. It changes no sound."); }
             void paint (Graphics& g) override
             {
                 const auto thumb = Art::get().image (Art::get().small ((row.cab ? "cab_" : "head_") + look)["list"].toString());
@@ -2839,7 +2976,7 @@ public:
             {
                 g.setColour (ui::text3);
                 g.setFont (ui::small());
-                g.drawText ("How it looks (picture only)", 0, 40, 176, 38, Justification::centredLeft);
+                g.drawFittedText ("How this sound looks (picture only)", 0, 40, 176, 38, Justification::centredLeft, 2, 1.0f);
             }
             else if (state != State::checking)
             {
@@ -2920,7 +3057,7 @@ public:
             (r->cab ? cabs : sounds) += 1;
         }
 
-        title = String ("Add ") + (sounds > 0 ? "amp sounds" : "") + (sounds > 0 && cabs > 0 ? " and " : "") + (cabs > 0 ? "cabs" : "");   // (the button carries the count)
+        title = String ("Add ") + (sounds > 0 ? "amp sounds" : "") + (sounds > 0 && cabs > 0 ? " and " : "") + (cabs > 0 ? "impulse responses" : "");   // (the button carries the count)
         const Row* only = list.size() == 1 ? list.getFirst() : nullptr;
 
         if (ready == 0 && only != nullptr && only->state == Row::State::already)
@@ -3247,12 +3384,9 @@ public:
         return false;
     }
 
-    void focusGained (FocusChangeType) override   { repaint(); }
-    void focusLost (FocusChangeType) override     { repaint(); }
-
     void paint (Graphics& g) override
     {
-        if (hasKeyboardFocus (false))
+        if (keysRing())
         {
             g.setColour (ui::lit.withAlpha (0.9f));
             g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (1.0f), 8.0f, 1.5f);
@@ -5301,7 +5435,7 @@ void Page::layoutBoard()
         const auto style = Art::get().knobStyle (spot.art.cap);
         const auto film = Art::get().image (style["file"].toString());
         const auto foot = board::pointOf (style["centre"]);
-        const auto fw = (float) film.getWidth();
+        const auto fw = (float) film.getWidth() / Art::pixels (style);
         const auto centre = board::pointOf (L["knobs"][at]["centre"]) + Point<float> ((float) spot.art.dx(), 0.0f);
         const auto c = placed.toPage (centre) - (foot - Point<float> (fw * 0.5f, fw * 0.5f)) * s;
         const auto d = roundToInt (jmax (28.0f, (float) (double) L["knobs"][at]["radius"] * s * 2.6f));
@@ -5309,6 +5443,7 @@ void Page::layoutBoard()
         k->film = film;
         k->frameCentre = foot;
         k->frameScale = s;
+        k->filmPixels = Art::pixels (style);
         k->dimmed = spot.noRoom ? 0.4f : 1.0f;
         k->ground = edges.average;
         k->setVisible (k->param != nullptr && i != dragFrom);
@@ -5430,7 +5565,7 @@ void Page::drawEditButton (Graphics& g, Press& b)
     g.setFont (ui::font (13.0f, ui::Weight::medium));
     g.drawText (editing ? "Done" : "Edit pedals", text, Justification::centred);
 
-    if (b.hasKeyboardFocus (false))
+    if (b.keysRing())
     {
         g.setColour (ui::lit.withAlpha (0.9f));
         g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.25f);
@@ -5670,7 +5805,7 @@ var Page::describeBoard() const
     const auto marks = all.size() >= 2 || (editing && ! all.isEmpty());
     o->setProperty ("marks", marks);
     o->setProperty ("chevrons", marks ? all.size() - 1 : 0);
-    o->setProperty ("tile", entries.isEmpty() ? "No pedals" : anyOn ? "Pedals" : "Pedals off");
+    o->setProperty ("tile", entries.isEmpty() ? "No pedals" : "Pedals");
     o->setProperty ("tileHelp", tabs[0]->getProperties()[ui::helpTextId]);
     o->setProperty ("drag", Array<var> { dragFrom, dragTo });
     o->setProperty ("dragOver", dragOver);
@@ -6069,9 +6204,26 @@ void Page::layout()
     //  sides: the owner, 2026-12-12, "make the floor go all the way across")
     const auto wideView = onCab() && plate["view"].isArray();
 
+    // (a tall amp plate, one with "cabTop": the cab runs past its bottom edge and its top is on the same row in every
+    //  plate, so the page fits it to its width and lets it run off the bottom; every head shows the same cab and there
+    //  is no gap under the amp: the owner, 2026-12-14)
+    const auto tallAmp = onAmp() && plate["cabTop"].isDouble() && plate["size"].isArray();
+
     if (wideView)
         placed.box = { (float) (double) plate["view"][0], (float) (double) plate["view"][1], (float) (double) plate["view"][2], (float) (double) plate["view"][3] };
-    placed.scale = jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * (onCab() ? 1.0f : 1.12f) / placed.box.getHeight());   // (the Cab page: all of it, the microphone stand's foot included)
+    if (tallAmp)
+        placed.box = { 0.0f, 0.0f, (float) (double) plate["size"][0], (float) (double) plate["size"][1] };
+    // (an amp rendered in the room is sized by the page's height, so the same amount of cab shows under every head, with
+    //  or without a card, in every window: the owner, 2026-12-14, "I want the same amount of cab on each of them"; the
+    //  room beyond the plate's sides is drawn out to the page's edges in compose)
+    // (and so is a cut-out amp, on the page's charcoal: the head and its knobs at the same size, the cab running off the
+    //  page's bottom; the owner, 2026-12-17)
+    const auto roomAmp = tallAmp && ((plate["room"].isBool() && (bool) plate["room"]) || plate["alpha"].toString().isNotEmpty());
+    constexpr auto cabShown = 260.0f;   // (plate pixels of cab under the head's feet: as at 1440 x 900 when this was approved)
+
+    placed.scale = roomAmp ? (float) pic.getHeight() / ((float) (double) plate["cabTop"] + cabShown - placed.box.getY())
+                 : tallAmp ? (float) pic.getWidth() / placed.box.getWidth()
+                           : jmin ((float) pic.getWidth() / placed.box.getWidth(), (float) pic.getHeight() * (onCab() ? 1.0f : 1.12f) / placed.box.getHeight());   // (the Cab page: all of it, the microphone stand's foot included)
 
     // (the Pedals page, when its plate says so: the floor is the whole page, edge to edge, the strip and the chain drawn
     //  over it; no ground, no fade: the owner, 2026-12-12, "no need to fade to that brown at the top")
@@ -6096,16 +6248,32 @@ void Page::layout()
         shift = jmax (0, h + 12 - roundToInt (placed.scale * (onCab() ? 80.0f : 20.0f)));
 
         // ...and smaller, if it must be, so that the knobs stay in view under the card
-        auto lowest = onCab() ? 1000.0f : 0.0f;
+        // (a cut-out cab: down to the plate's bottom, so its feet, shadow and the microphone stand's foot stay on the page)
+        auto lowest = onCab() ? (plate["alpha"].toString().isNotEmpty() && plate["size"].isArray() ? (float) (double) plate["size"][1] : 1000.0f) : 0.0f;
 
         for (int i = 0; onAmp() && i < plate["knobs"].size(); ++i)
             lowest = jmax (lowest, (float) (double) plate["knobs"][i]["centre"][1] + 110.0f);
 
         if (lowest <= 0.0f) lowest = 760.0f;
-        placed.scale = jmax (0.2f, jmin (placed.scale, (float) (pic.getHeight() - shift) / (lowest - placed.box.getY())));
+
+        if (roomAmp)
+            // (an amp in the room does not move for the card: the card stands over the room and the top of the head,
+            //  and the head, its knobs and the cab under it stay where they are on every page)
+            shift = 0;
+        else
+            placed.scale = jmax (0.2f, jmin (placed.scale, (float) (pic.getHeight() - shift) / (lowest - placed.box.getY())));
     }
 
     card->setVisible (kind != CardKind::none);
+
+    // (a tall amp plate that would still end above the page's bottom, on a page taller than the plate's shape: larger,
+    //  so it reaches the bottom, its sides cropped evenly)
+    // (and a cab in the room, the same; not a cut-out cab: it stands whole on the page's ground, its feet and shadow in view)
+    const auto roomCab = onCab() && plate["room"].isBool() && (bool) plate["room"] && plate["alpha"].toString().isEmpty();
+
+    if (((tallAmp && ! roomAmp) || roomCab) && (float) (pic.getY() + shift) + placed.box.getHeight() * placed.scale < (float) getHeight())
+        placed.scale = ((float) getHeight() - (float) (pic.getY() + shift)) / placed.box.getHeight();
+
     placed.origin = { (float) pic.getCentreX() - placed.box.getWidth() * placed.scale * 0.5f, (float) (pic.getY() + shift) };
 
     if (wideView && plate["size"].isArray())   // (the plate's own width either side of the view, as far as the page's sides)
@@ -6142,7 +6310,7 @@ void Page::layout()
             // (the table gives the knob's foot; the strip's frames say where the foot is in a frame, so the knob as seen,
             //  the frame's middle, may stand above it: the Pedals page's camera looks at the pedal from in front)
             const auto foot = centreOf (style);
-            const auto fw = (float) film (style).getWidth();
+            const auto fw = (float) film (style).getWidth() / Art::pixels (art.knobStyle (style));
             const auto c = fw > 0 ? placed.toPage (t["centre"]) - (foot - Point<float> (fw * 0.5f, fw * 0.5f)) * placed.scale
                                   : placed.toPage (t["centre"]);
             const auto r = (float) (double) t["radius"] * placed.scale;
@@ -6151,15 +6319,17 @@ void Page::layout()
             k->film = film (style);
             k->frameCentre = centreOf (style);
             k->frameScale = placed.scale;
+            k->filmPixels = Art::pixels (art.knobStyle (style));
             k->dimmed = dim;
             k->ground = edges.average;
         }
     };
 
     const auto ampTable = plate["knobs"].isArray() ? plate["knobs"] : fallbackKnobs ({ "Gain", "Bass", "Middle", "Treble", "Presence", "Volume" }, 598.1f, 593.3f, 187.9f, 35.6f);
-    placeKnobs (ampKnobs, onAmp() ? ampTable : var(), plate["knobStyle"].toString(), onAmp(), amp.ampSound().id.isEmpty() || ampMissing() ? 0.55f : 1.0f);
+    placeKnobs (ampKnobs, onAmp() ? ampTable : var(), plate["knobStyle"].toString(), onAmp(),
+                amp.ampSound().id.isEmpty() || ampMissing() ? 0.55f : headDim());   // (off, the knobs dim with the head and still turn)
 
-    // the head's lamp and toggle: not switches of their own (A16)
+    // the head's lamp: not a switch of its own (A16). The toggle beside it is one (the owner, 2026-12-17)
     lamp.setVisible (onAmp() && plate["on"]["at"].isArray());
 
     if (lamp.isVisible())
@@ -6167,7 +6337,26 @@ void Page::layout()
         const auto at = placed.toPage (plate["on"]["at"]);
         const auto size = (float) (double) plate["on"]["size"][0] * placed.scale;
         lamp.setBounds (Rectangle<float> (at.x, at.y, size * 2.0f, size).toNearestInt());
-        lamp.setHelpWords (amp.ampSound().id.isNotEmpty() && ! ampMissing() ? "On" : "Off", "The amp is on whenever it has an amp sound.");
+        lamp.setHelpWords (lampLit() ? "On" : "Off", ampSwitch != nullptr ? "Lit while the amp is switched on and has an amp sound. The switch beside it turns the amp on and off."
+                                                                         : "The amp is on whenever it has an amp sound.");
+    }
+
+    if (ampSwitch != nullptr)
+    {
+        const auto at = switchAt (plate);
+        ampSwitch->setVisible (onAmp() && at.isArray());
+
+        if (ampSwitch->isVisible())
+        {
+            // (the toggle's washer is 98 plate pixels across and its bat reaches 77 above the nut's middle when up, as
+            //  far below when down (art/amp_page.py bat_toggle): the place to press is 100 across and 170 high, and
+            //  never less than 30 points across, so it is easy to hit in a small window)
+            const auto side = jmax (30.0f, 100.0f * placed.scale);
+            ampSwitch->setBounds (Rectangle<float> (side, side * 1.7f).withCentre (placed.toPage (at)).toNearestInt());
+            ampSwitch->toFront (false);
+            ampSwitch->setHelpWords (ampOff() ? "Amp off" : "Amp on", "Amp on/off. Off: the " + instrument (amp) + " goes straight to the cab.");
+            ampSwitch->setTitle (ampOff() ? "Amp, off" : "Amp, on");
+        }
     }
 
     if (lamp.getParentComponent() == nullptr)
@@ -6319,17 +6508,25 @@ void Page::layout()
         adding->setBounds (getLocalBounds());
 }
 
-void Page::compose()
+void Page::compose (float k)
 {
-    // The page's picture, drawn once for this size and state: one warm surface (the owner, 2026-12-12). The whole page
-    // is the one ground colour, flat, behind the strip, the chain and the chooser; the plate is drawn only around its
-    // gear and fades into exactly that colour; no light, glow or vignette over it. Dimmed (no sound, a missing one,
-    // Cab off), the plate fades toward the same colour, so the surface stays one.
+    // The page's picture, drawn once for this size and state: one flat charcoal ground on every page, the Stage's own
+    // panel, so the amp reads as part of the Stage (the owner, 2026-12-17: "use a charcoal background on all pages now that
+    // we don't have the gear room. The cab should end where it ends, not get stretched"). The gear is cut out of its plate
+    // (page.json "alpha", art/amp_page_cutout.py) and drawn once at the plate's scale, nothing stretched past it; a cab
+    // stands on its own soft floor shadow. Dimmed (no sound, a missing one, Cab off), the gear fades toward the ground.
     auto& art = Art::get();
     const auto plate = art.plate (plateKey());
-    const auto image = pedalsFill() ? boardImage() : art.image (plate["file"].toString());
+    const auto cut = plate["alpha"].toString();
+    const auto image = pedalsFill() ? boardImage()
+                     : cut.isNotEmpty() ? art.cutout (plate["file"].toString(), cut)
+                                        : art.image (plate["file"].toString());
 
-    const auto k = jmax (1.0f, Component::getApproximateScaleFactorForComponent (this));
+    // k: the screen's pixels per point where it is drawn (paint's). Not Component::getApproximateScaleFactorForComponent,
+    // which counts only the components' own transforms, 1 on a Retina screen: the page was composed at 1x and doubled
+    // when painted, a third of the fine detail of the plate lost (measured 2026-12-18 on the grille: 0.030 of edge
+    // energy shown against 0.090 for the plate drawn straight at 2x).
+    composedScale = k;
     composed = Image (Image::RGB, jmax (1, roundToInt (getWidth() * k)), jmax (1, roundToInt (getHeight() * k)), false);
     Graphics g (composed);
     g.addTransform (AffineTransform::scale (k));
@@ -6337,13 +6534,15 @@ void Page::compose()
     const auto area = placed.area();
     const auto dim = plateDim();
 
+    // (a plate with no cut-out, the old pictures on a plain wall: the wall is found and taken away, as before)
     const auto key = plateKey() + "|" + placed.box.toString();
-    if (backdropKey != key)
+    if (cut.isEmpty() && ! pedalsFill() && backdropKey != key)
     {
         backdrop = backdropOf (image, placed.box.toNearestInt(), onPedals());
         backdropKey = key;
     }
 
+    backdrop.ground = pt::bg3;   // (the Stage's window panel, which this page fills)
     edges.average = backdrop.ground;
     g.setColour (backdrop.ground);
     g.fillRect (all);
@@ -6357,12 +6556,14 @@ void Page::compose()
         Graphics lg (layer);
         lg.setImageResamplingQuality (Graphics::highResamplingQuality);
         const auto src = placed.box;
-        lg.drawImage (image, 0, 0, layer.getWidth(), layer.getHeight(), roundToInt (src.getX()), roundToInt (src.getY()), roundToInt (src.getWidth()), roundToInt (src.getHeight()));
+        const auto ip = pedalsFill() ? 1.0f : Art::pixels (plate);   // (the picture's pixels per plate pixel)
+        lg.drawImage (image, 0, 0, layer.getWidth(), layer.getHeight(), roundToInt (src.getX() * ip), roundToInt (src.getY() * ip), roundToInt (src.getWidth() * ip), roundToInt (src.getHeight() * ip));
         base = layer.createCopy();   // (the plate alone: what the layers below add to it is kept, wall or not)
 
-        const auto over = [&] (const String& file, const var& at, const var& size, bool feather)
+        const auto over = [&] (const String& file, const String& alpha, const var& at, const var& size, bool feather)
         {
-            const auto im = feather ? art.feathered (file, 16) : art.image (file);
+            const auto im = alpha.isNotEmpty() ? art.cutout (file, alpha, feather ? 16 : 0)
+                          : feather ? art.feathered (file, 16) : art.image (file);
 
             if (! im.isValid() || ! at.isArray())
                 return;
@@ -6374,17 +6575,44 @@ void Page::compose()
             lg.drawImage (im, Rectangle<float> (x, y, w, h));
         };
 
-        if (onAmp() && amp.ampSound().id.isNotEmpty() && ! ampMissing())   // (lit when the amp plays; dark with no sound: A16)
-            over (plate["on"]["file"].toString(), plate["on"]["at"], plate["on"]["size"], false);
+        /*  The head's toggle (the owner, 2026-12-17): its own small picture for each position, the lever up (on) or down
+            (off), the panel round it fading into the plate (art/amp_page.py job_lever). Laid before the lamp, whose lit
+            picture reaches over the toggle's edge. */
+        if (onAmp() && plate["lever"].isObject())
+        {
+            const auto lever = plate["lever"][ampOff() ? "down" : "up"];
+            over (lever["file"].toString(), {}, lever["at"], lever["size"], false);
+        }
+
+        if (lampLit())   // (lit when the amp plays: switched on, with a sound. Dark with no sound, A16, and when switched off)
+            over (plate["on"]["file"].toString(), {}, plate["on"]["at"], plate["on"]["size"], false);
+
+        // The head switched off: drawn a little toward the ground, down to where it stands on the cab (the plate's
+        // `cabTop`, with a few rows to cross over in); the cab keeps its full strength.
+        if (const auto hd = headDim(); hd < 1.0f && cut.isNotEmpty() && plate.hasProperty ("cabTop"))
+        {
+            const auto top = ((float) (double) plate["cabTop"] - src.getY()) * (float) layer.getHeight() / src.getHeight();
+            const auto rows = jmax (2.0f, 10.0f * (float) layer.getHeight() / src.getHeight());
+            Image::BitmapData data (layer, Image::BitmapData::readWrite);
+
+            for (int y = 0; y < layer.getHeight() && (float) y < top; ++y)
+            {
+                const auto t = jlimit (0.0f, 1.0f, (top - (float) y) / rows);
+                const auto a = 1.0f - (1.0f - hd) * t;
+
+                for (int x = 0; x < layer.getWidth(); ++x)
+                    data.setPixelColour (x, y, data.getPixelColour (x, y).withMultipliedAlpha (a));
+            }
+        }
 
         if (onCab())   // (one microphone position: every cab is one file, so the microphone stands in the middle: A4)
         {
             const auto mic = plate["mics"]["Middle"];
-            over (mic["file"].toString(), mic["at"], mic["size"], true);
+            over (mic["file"].toString(), mic["alpha"].toString(), mic["at"], mic["size"], true);
         }
     }
 
-    if (! pedalsFill())
+    if (! pedalsFill() && cut.isEmpty())
     {
         // the gear only: the wall is taken away (the ground shows), the gear fading into it at its edges; the floor and
         // anything else reaching the plate's own edges fade over 24 points there
@@ -6423,15 +6651,43 @@ void Page::compose()
     }
 
     g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.setOpacity (pedalsFill() ? dim : 1.0f);   // (the whole-page floor dims as a whole, toward the ground)
+    g.setOpacity (pedalsFill() || cut.isNotEmpty() ? dim : 1.0f);   // (the board, or the cut-out gear, dims as a whole, toward the ground)
     g.drawImage (layer, area);
+    g.setOpacity (1.0f);
+
+    // (where gear runs out of its plate inside the page, a 4 x 12 wider than the frame, the cab below the head: it fades
+    //  into the ground over 48 points there rather than ending in a straight cut. Edges outside the page are not seen)
+    if (cut.isNotEmpty() && ! pedalsFill())
+    {
+        constexpr auto fade = 48.0f;
+        const auto clear = backdrop.ground.withAlpha (0.0f);
+        const auto edge = [&] (Rectangle<float> band, Point<float> from, Point<float> to)
+        {
+            if (band.intersects (all))
+            {
+                g.setGradientFill (ColourGradient (backdrop.ground, from, clear, to, false));
+                g.fillRect (band);
+            }
+        };
+
+        if (area.getX() > 0.5f)
+            edge (area.withWidth (fade), area.getTopLeft(), area.getTopLeft().translated (fade, 0.0f));
+        if (area.getRight() < all.getRight() - 0.5f)
+            edge (area.withLeft (area.getRight() - fade), area.getTopRight(), area.getTopRight().translated (-fade, 0.0f));
+        if (area.getBottom() < all.getBottom() - 0.5f)
+            edge (area.withTop (area.getBottom() - fade), area.getBottomLeft(), area.getBottomLeft().translated (0.0f, -fade));
+    }
 }
 
 //==============================================================================
 void Page::paint (Graphics& g)
 {
-    if (! composed.isValid())
-        compose();
+    // (composed for the pixels it lands on: 2 per point on a Retina screen, 1 on another; made again if the window moves
+    //  to a screen of the other kind)
+    const auto k = jmax (1.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+
+    if (! composed.isValid() || composedScale != k)
+        compose (k);
 
     g.drawImage (composed, getLocalBounds().toFloat());
     paintStrip (g);
@@ -6439,7 +6695,9 @@ void Page::paint (Graphics& g)
     // the knob names on the gear, in the panel's print colour (dark on a light panel, light on a dark one)
     auto& art = Art::get();
     const auto plate = art.plate (plateKey());
-    const auto image = art.image (plate["file"].toString());
+    const auto image = plate["alpha"].toString().isNotEmpty() ? art.cutout (plate["file"].toString(), plate["alpha"].toString())
+                                                               : art.image (plate["file"].toString());
+    const auto ip = Art::pixels (plate);
 
     for (auto* knobs : { &ampKnobs })
         for (auto* k : *knobs)
@@ -6451,7 +6709,7 @@ void Page::paint (Graphics& g)
 
                 if (image.isValid())
                 {
-                    const auto p = placed.box.getTopLeft() + (Point<float> (c.x, c.y + r * 1.9f) - placed.origin) / placed.scale;
+                    const auto p = (placed.box.getTopLeft() + (Point<float> (c.x, c.y + r * 1.9f) - placed.origin) / placed.scale) * ip;
                     const auto px = image.getPixelAt (jlimit (0, image.getWidth() - 1, roundToInt (p.x)), jlimit (0, image.getHeight() - 1, roundToInt (p.y)));
                     ink = px.getPerceivedBrightness() > 0.42f ? Colour (0xff1d1a16) : Colour (0xffeee3cf);
                 }
@@ -6473,7 +6731,7 @@ void Page::paint (Graphics& g)
     if (onCab() && ! lineArea.isEmpty())
     {
         const auto s = library.find (amp.ampSound().id);
-        String text = amp.cab().id.isEmpty() ? String ("No cab yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add a cab above.")
+        String text = amp.cab().id.isEmpty() ? String ("No impulse response yet: you hear the amp without a speaker cabinet, so it may sound thin and fizzy. Add one above.")
                     : ! isOn (amp, "cabOn") ? (s && s->includesSpeaker ? String ("This amp sound already includes its speaker, so the cab is off. Turn it on to add a second one.")
                                                                        : String ("Cab off: you hear the amp without its speaker cabinet. Most amp sounds sound thin and fizzy like this."))
                     : String ("This cab has one microphone position.");
@@ -6619,13 +6877,14 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
     // strength and underlined; a part that is off is dimmed and says so.
     const auto on = amp.view == v;
     const auto noCab = v == Processor::View::cab && amp.cab().id.isEmpty();
-    // (the Pedals tile: as many small pedals as the board has, "Pedals off" when none is on, "No pedals" when the
+    // (the Pedals tile: one pedal drawn, the word "Pedals" (dimmed when none is on), "No pedals" when the
     //  board is empty, dimmed like No cab: A17.2)
     const auto onBoard = v == Processor::View::pedals ? amp.board() : Array<Processor::BoardEntry>();
     auto anyOn = false;
     for (auto& e : onBoard) anyOn = anyOn || pedalOn (e);
     const auto noPedals = v == Processor::View::pedals && onBoard.isEmpty();
-    const auto off = (v == Processor::View::pedals && ! anyOn) || (v == Processor::View::cab && (! isOn (amp, "cabOn") || noCab));
+    const auto off = (v == Processor::View::pedals && ! anyOn) || (v == Processor::View::cab && (! isOn (amp, "cabOn") || noCab))
+                  || (v == Processor::View::amp && ampOff());   // (the head's own switch: the owner, 2026-12-17)
     const auto box = Rectangle<float> (56, 40).withCentre ({ b.getWidth() * 0.5f, 22.0f });
     const auto inkBox = Rectangle<int> (56, 40).withCentre ({ b.getX() + b.getWidth() / 2, b.getY() + 22 });
     const auto ink = readable (warm1, inkBox).withAlpha ((on ? 1.0f : b.isMouseOver() ? 0.85f : 0.7f) * (off || noPedals ? 0.45f : 1.0f));
@@ -6633,23 +6892,7 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
     g.setColour (ink);
     Path p;
 
-    if (v == Processor::View::pedals && onBoard.size() > 1)
-    {
-        // (narrower as there are more, side by side in the same 56 x 40)
-        const auto n = onBoard.size();
-        const auto gap = 3.0f, w = jmin (16.0f, (box.getWidth() - gap * (float) (n - 1)) / (float) n), h = 30.0f;
-        const auto x0 = box.getCentreX() - ((float) n * w + gap * (float) (n - 1)) * 0.5f;
-
-        for (int i = 0; i < n; ++i)
-        {
-            const auto body = Rectangle<float> (x0 + (float) i * (w + gap), box.getCentreY() - h * 0.5f, w, h);
-            p.addRoundedRectangle (body, 2.5f);
-            p.addEllipse (Rectangle<float> (5, 5).withCentre ({ body.getCentreX(), body.getBottom() - 6.0f }));
-        }
-
-        g.strokePath (p, line);
-    }
-    else if (v == Processor::View::pedals)
+    if (v == Processor::View::pedals)   // (one pedal, however many the board has: the owner, 2026-12-14)
     {
         const auto body = Rectangle<float> (22, 34).withCentre (box.getCentre());
         p.addRoundedRectangle (body, 4.0f);
@@ -6693,10 +6936,10 @@ void Page::drawTab (Graphics& g, Press& b, Processor::View v)
         g.strokePath (p, line);
     }
 
-    // ("No cab" when none is chosen; "Cab off" only for one that is there and switched off. Held to 4.5:1 against
+    // ("No cab" when none is chosen; "Cab", dimmed, for one that is there and switched off. Held to 4.5:1 against
     //  the surface behind it, on every plate)
     const auto word = v == Processor::View::pedals ? "Pedals" : v == Processor::View::amp ? "Amp" : "Cab";
-    const auto words = noCab ? String ("No cab") : noPedals ? String ("No pedals") : word + String (off ? " off" : "");
+    const auto words = noCab ? String ("No cab") : noPedals ? String ("No pedals") : word   /* (the tiles are just Pedals and Cab, dimmed when off: the owner, 2026-12-14) */;
     const auto label = Rectangle<int> (b.getWidth(), 14).withPosition (b.getX(), b.getY() + 44);
     const auto text = readable (on ? warm1 : warm2, label);
     g.setColour (text);
@@ -6770,6 +7013,30 @@ var Page::describe() const
     }
     o->setProperty ("art", Art::get().ok());
     o->setProperty ("dim", plateDim());
+
+    if (ampSwitch != nullptr)   // (the head's toggle: where it is pressed, how it stands, what the lamp and the head show)
+    {
+        auto* sw = new DynamicObject();
+        sw->setProperty ("shown", ampSwitch->isVisible());
+        sw->setProperty ("on", ! ampOff());
+        const auto r = ampSwitch->getBounds();
+        sw->setProperty ("rect", Array<var> { r.getX(), r.getY(), r.getWidth(), r.getHeight() });
+        sw->setProperty ("helpName", ampSwitch->getProperties()[ui::helpNameId].toString());
+        sw->setProperty ("help", ampSwitch->getProperties()[ui::helpTextId].toString());
+        sw->setProperty ("lamp", lampLit());
+        sw->setProperty ("lampHelpName", lamp.getProperties()[ui::helpNameId].toString());
+        sw->setProperty ("headDim", headDim());
+        o->setProperty ("ampSwitch", var (sw));
+    }
+
+    // The keys' ring (keys, at the top): whether Tab has brought the keys to a control since the last press of the
+    // mouse, and the control that draws the ring now ("" after any click).
+    {
+        auto* has = dynamic_cast<Control*> (Component::getCurrentlyFocusedComponent());
+        o->setProperty ("keysInUse", keys::inUse());
+        o->setProperty ("keysRing", has != nullptr && isParentOf (has) && has->keysRing() ? has->getProperties()[ui::helpNameId].toString() : String());
+    }
+
     o->setProperty ("chooser", onPedals() ? String() : nameButton->words);
     o->setProperty ("card", card->isVisible() ? card->title : String());
     o->setProperty ("cardText", card->isVisible() ? card->text : String());
@@ -6957,6 +7224,7 @@ String Page::test (const StringArray& w)
         if (w[2] == "drag")
         {
             const auto to = c.translated (0.0f, w[3].getFloatValue());
+            keys::watch().mouseDown (event (*k, c, c, mods, 1, false));   // (as the page's listener is told of a real press)
             k->mouseDown (event (*k, c, c, mods, 1, false));
             k->mouseDrag (event (*k, to, c, mods, 1, true));
             k->mouseUp (event (*k, to, c, mods.withoutMouseButtons(), 1, true));
@@ -6964,7 +7232,8 @@ String Page::test (const StringArray& w)
         else if (w[2] == "double")   k->mouseDoubleClick (event (*k, c, c, mods, 2, false));
         else if (w[2] == "wheel")    { MouseWheelDetails d { 0.0f, w[3].getFloatValue() * 0.1f, false, false, false }; k->mouseWheelMove (event (*k, c, c, {}, 0, false), d); }
         else if (w[2] == "key")      k->keyPressed (KeyPress::createFromDescription (w.joinIntoString (" ", 3)));
-        else                         return "knob: drag, double, wheel or key";
+        else if (w[2] == "tab")      { k->grabKeyboardFocus(); k->focusGained (Component::focusChangedByTabKey); }   // (as if Tab had brought the keys to it)
+        else                         return "knob: drag, double, wheel, key or tab";
     }
     else if (w[0] == "meterred")    // meterred in|out: as if the meter had reached the top
     {
@@ -7008,7 +7277,7 @@ String Page::test (const StringArray& w)
     else if (w[0] == "press")
     {
         Component* c = w[1] == "prev" ? (Component*) previous : w[1] == "next" ? (Component*) next : w[1] == "name" ? (Component*) nameButton
-                     : w[1] == "gate" ? (Component*) gateSwitch : w[1] == "cab" ? (Component*) cabSwitch
+                     : w[1] == "gate" ? (Component*) gateSwitch : w[1] == "cab" ? (Component*) cabSwitch : w[1] == "amp" ? (Component*) ampSwitch
                      : w[1] == "doubler" ? (Component*) doublerSwitch : w[1] == "doublernote" ? (Component*) doublerNote
                      : w[1] == "footswitch" ? [this]() -> Component* { for (auto* b : boardPresses) if (b->words == "footswitch" && b->isVisible()) return b; return nullptr; }()
                      : w[1].startsWith ("tab") ? (Component*) tabs[w[1].getTrailingIntValue()]
@@ -7110,7 +7379,7 @@ void findMissing (Processor& p, bool cab, std::function<void (const String&)> sa
             if (! a.ok || a.sound.id != wanted.id)
             {
                 if (said != nullptr)
-                    said ("That is not " + wanted.name + ". Choose " + wanted.name + "'s file, or another " + (cab ? "cab." : "amp sound."));
+                    said ("That is not " + wanted.name + ". Choose " + wanted.name + "'s file, or another " + (cab ? "impulse response." : "amp sound."));
                 return;
             }
 

@@ -1,4 +1,5 @@
 #include "Project.h"
+#include "../Possessive.h"
 
 #include <map>
 #include <set>
@@ -90,6 +91,33 @@ bool isKind (const String& kind)                                    { return kin
 bool isFolder (const ValueTree& track)                              { return textOf (track, ids::kind) == "folder"; }
 bool isMidiTrack (const ValueTree& track)                           { return textOf (track, ids::kind) == "midi"; }
 bool isTimed (const ValueTree& v)                                   { return v.hasType (ids::NOTE) || v.hasType (ids::CC) || v.hasType (ids::EVENT); }
+
+// A track of no one that may record an input of its own, and one whose input may be heard (docs/track-inputs-plan.md 1).
+bool mayHaveInput (const ValueTree& t)    { return textOf (t, ids::kind) == "audio" && textOf (t, ids::member).isEmpty() && ! boolOf (t, ids::bus); }
+bool mayMonitor (const ValueTree& t)      { return (textOf (t, ids::kind) == "audio" || isMidiTrack (t)) && textOf (t, ids::member).isEmpty() && ! boolOf (t, ids::bus); }
+
+// An input number as stored (input, inputRight): -1 if absent, not a whole number or out of range.
+int inputNumber (const ValueTree& t, const Identifier& property)
+{
+    const auto n = numberOf (t, property, -1.0);
+    return n >= 0.0 && n <= (double) Project::highestInput && exactlyEqual (n, std::floor (n)) ? (int) n : -1;
+}
+
+/*  Drops from a track what it may not have of input, inputRight and monitor, or holds nonsense in (a song from a later
+    version, or edited by hand). What is kept stays where it was among the track's properties, so a song reads back as
+    it was written. undoManager: nullptr when mending a song being opened. */
+void tidyInput (ValueTree& track, UndoManager* undoManager)
+{
+    if (! mayHaveInput (track) || inputNumber (track, ids::input) < 0)
+        track.removeProperty (ids::input, undoManager);
+
+    if (const auto left = inputNumber (track, ids::input), right = inputNumber (track, ids::inputRight); left < 0 || right < 0 || right == left)
+        track.removeProperty (ids::inputRight, undoManager);
+
+    if (const auto monitor = textOf (track, ids::monitor); ! mayMonitor (track) || (monitor != "on" && monitor != "off"))
+        track.removeProperty (ids::monitor, undoManager);
+}
+
 bool isStatus (const String& status)                                { return status == "polyAftertouch" || status == "aftertouch" || status == "pitchBend" || status == "program"; }
 
 double sensibleBpm (double bpm)                                     { return std::isfinite (bpm) ? jlimit (minBpm, maxBpm, bpm) : 120.0; }
@@ -337,6 +365,228 @@ bool isPlainFileName (const String& fileName)
 }
 
 //==============================================================================
+/*  RETIRED 2026-12-23 (Project.h): song splitting and the Clone Hero import. A song saved while they were in the app
+    is made into ordinary tracks that sound as it did, before it is mended. The names it may hold live only here.
+    Returns true if anything was changed.
+*/
+namespace retired
+{
+    inline const Identifier separated { "separated" }, part { "part" }, partWas { "partWas" }, stem { "stem" },
+                            PARTSENDS { "PARTSENDS" }, GAP { "GAP" }, from { "from" }, adds { "adds" },
+                            drumChart { "drumChart" };
+}
+
+/*  A clip with GAP children, as the pieces it played (the engine's old plan, unchanged): the gaps in the clip's file,
+    sorted and joined where they touch; a piece ends at gap.from + fade/2, fading out over the fade; the next begins at
+    gap.to - fade/2, fading in over the fade; the first piece keeps the clip's fade in and the last its fade out. Every
+    piece is a copy of the clip (file, gain, mute and take group, as splitClip gives), the first with its id.
+*/
+Array<ValueTree> piecesOfGappedClip (const ValueTree& clip)
+{
+    const auto start = intOf (clip, ids::start), end = start + intOf (clip, ids::length);
+    const auto fileStart = intOf (clip, ids::offset);
+    const auto fadeIn = jlimit ((int64) 0, jmax ((int64) 0, end - start), intOf (clip, ids::fadeIn));
+    const auto fadeOut = jlimit ((int64) 0, jmax ((int64) 0, end - start), intOf (clip, ids::fadeOut));
+
+    std::vector<std::tuple<int64, int64, int64>> gaps;   // timeline from, to, crossover
+
+    for (const auto& gap : clip)
+        if (gap.hasType (retired::GAP))
+        {
+            const auto from = start + (intOf (gap, retired::from) - fileStart), to = start + (intOf (gap, ids::to) - fileStart);
+
+            if (to > from && to > start && from < end)
+                gaps.push_back ({ jmax (start, from), jmin (end, to), jmax ((int64) 0, intOf (gap, ids::fadeIn)) });
+        }
+
+    std::sort (gaps.begin(), gaps.end());
+    std::vector<std::tuple<int64, int64, int64, int64>> joined;   // from, to, crossover at from, at to
+
+    for (const auto& [from, to, fade] : gaps)
+    {
+        if (! joined.empty() && from <= std::get<1> (joined.back()))
+        {
+            if (to > std::get<1> (joined.back()))
+            {
+                std::get<1> (joined.back()) = to;
+                std::get<3> (joined.back()) = fade;
+            }
+        }
+        else
+        {
+            joined.push_back ({ from, to, fade, fade });
+        }
+    }
+
+    Array<ValueTree> pieces;
+    const auto add = [&] (int64 pieceStart, int64 pieceEnd, int64 pieceFadeIn, int64 pieceFadeOut)
+    {
+        auto piece = clip.createCopy();
+
+        for (int i = piece.getNumChildren(); --i >= 0;)
+            if (piece.getChild (i).hasType (retired::GAP))
+                piece.removeChild (i, nullptr);
+
+        if (! pieces.isEmpty())
+            piece.removeProperty (ids::id, nullptr);   // (the mender gives it one of its own)
+
+        piece.setProperty (ids::start, pieceStart, nullptr);
+        piece.setProperty (ids::length, pieceEnd - pieceStart, nullptr);
+        piece.setProperty (ids::offset, fileStart + (pieceStart - start), nullptr);
+        piece.setProperty (ids::fadeIn, pieceFadeIn, nullptr);
+        piece.setProperty (ids::fadeOut, pieceFadeOut, nullptr);
+        pieces.add (piece);
+    };
+
+    auto pieceStart = start, pieceFadeIn = fadeIn;
+
+    for (const auto& [from, to, fadeAtFrom, fadeAtTo] : joined)
+    {
+        if (from > start)
+        {
+            const auto pieceEnd = jmin (end, from + fadeAtFrom / 2);
+
+            if (pieceEnd > pieceStart)
+                add (pieceStart, pieceEnd, jmin (pieceFadeIn, pieceEnd - pieceStart),
+                     jmin (pieceEnd - jmax (pieceStart, from - fadeAtFrom / 2), pieceEnd - pieceStart));
+        }
+
+        pieceStart = to < end ? jmax (start, to - fadeAtTo / 2) : end;
+        pieceFadeIn = to < end ? (to + fadeAtTo / 2) - pieceStart : 0;
+    }
+
+    if (pieceStart < end)
+        add (pieceStart, end, jmin (pieceFadeIn, end - pieceStart), jmin (fadeOut, end - pieceStart));
+
+    return pieces;
+}
+
+bool retireSplitting (ValueTree& song)
+{
+    bool changed = false;
+
+    const auto drop = [&changed] (ValueTree& node, const Identifier& property)
+    {
+        if (node.hasProperty (property))
+        {
+            node.removeProperty (property, nullptr);
+            changed = true;
+        }
+    };
+
+    for (int i = 0; i < song.getNumChildren(); ++i)
+    {
+        auto track = song.getChild (i);
+
+        if (! track.hasType (ids::TRACK) || isMidiTrack (track))
+            continue;
+
+        // (a) a clip with gaps becomes its pieces, in its place
+        for (int c = 0; c < track.getNumChildren(); ++c)
+        {
+            const auto clip = track.getChild (c);
+
+            if (! clip.hasType (ids::CLIP) || ! clip.getChildWithName (retired::GAP).isValid())
+                continue;
+
+            const auto pieces = piecesOfGappedClip (clip);
+            track.removeChild (c, nullptr);
+
+            for (int p = 0; p < pieces.size(); ++p)
+                track.addChild (pieces[p], c + p, nullptr);
+
+            c += pieces.size() - 1;
+            changed = true;
+        }
+
+        // (b) the moved stretches, and on a part's track the clips of another file, to a track of their own each file
+        const bool isPart = track.hasProperty (retired::stem);
+        String firstFile;
+
+        for (const auto& clip : track)
+            if (clip.hasType (ids::CLIP) && ! (bool) clip.getProperty (retired::adds))
+            {
+                firstFile = textOf (clip, ids::file);
+                break;
+            }
+
+        StringArray movedFiles;
+        std::map<String, Array<ValueTree>> moved;
+
+        for (const auto& clip : track)
+            if (clip.hasType (ids::CLIP) && ((bool) clip.getProperty (retired::adds) || (isPart && textOf (clip, ids::file) != firstFile)))
+            {
+                movedFiles.addIfNotAlreadyThere (textOf (clip, ids::file));
+                moved[textOf (clip, ids::file)].add (clip);
+            }
+
+        for (int m = 0; m < movedFiles.size(); ++m)
+        {
+            auto own = track.createCopy();   // (level, pan, mute, solo, colour, folder, bus, sends, effects, automation)
+            own.removeProperty (ids::id, nullptr);
+            own.setProperty (ids::name, textOf (track, ids::name) + " (moved in)", nullptr);
+
+            for (int c = own.getNumChildren(); --c >= 0;)
+            {
+                auto child = own.getChild (c);
+
+                if (child.hasType (ids::CLIP))
+                    own.removeChild (c, nullptr);
+                else if (child.hasType (ids::FX))
+                    child.removeProperty (ids::id, nullptr);   // (the mender gives each effect one of its own)
+            }
+
+            for (auto& clip : moved[movedFiles[m]])
+            {
+                track.removeChild (clip, nullptr);
+                own.appendChild (clip, nullptr);
+            }
+
+            song.addChild (own, i + 1 + m, nullptr);
+            changed = true;
+        }
+
+        // (c) and what is left of the parts, on the track and on its own tracks
+        for (int t = i; t <= i + movedFiles.size(); ++t)
+        {
+            auto node = song.getChild (t);
+
+            for (auto clip : node)
+                if (clip.hasType (ids::CLIP))
+                    drop (clip, retired::adds);
+
+            if (node.hasProperty (retired::stem))
+                drop (node, ids::backing);
+
+            drop (node, retired::stem);
+            drop (node, retired::part);
+            drop (node, retired::partWas);
+        }
+
+        i += movedFiles.size();
+    }
+
+    drop (song, retired::drumChart);
+
+    for (int i = song.getNumChildren(); --i >= 0;)
+    {
+        auto child = song.getChild (i);
+
+        if (child.hasType (retired::PARTSENDS))
+        {
+            song.removeChild (i, nullptr);
+            changed = true;
+        }
+        else if (child.hasType (ids::IMPORT))
+        {
+            drop (child, retired::separated);
+        }
+    }
+
+    return changed;
+}
+
+//==============================================================================
 /*  Rebuilds a project read from a file into one this code can trust, mending what it can:
     values out of range, ids that are missing or used twice, a nextId that is too low, automation points
     out of order, clips with no length or no file, clips reaching beyond their recording.
@@ -510,6 +760,7 @@ struct Mender
                               boolOf (in, ids::mute), boolOf (in, ids::solo), boolOf (in, ids::armed),
                               in.hasProperty (ids::height) ? jlimit (minTrackHeight, maxTrackHeight, smallIntOf (in, ids::height)) : defaultTrackHeight);
         carryOverUnknown (in, out);
+        tidyInput (out, nullptr);
         noteIfNeedsId (out);
 
         StringArray parametersSeen;
@@ -533,7 +784,11 @@ struct Mender
             }
             else
             {
-                out.appendChild (child.createCopy(), nullptr);
+                auto copy = child.createCopy();
+                out.appendChild (copy, nullptr);
+
+                if (copy.hasType (ids::FX) && smallIntOf (copy, ids::id) == 0)
+                    needingId.add (copy);   // (an effect with no id: one of its own, from above them all)
             }
         }
 
@@ -567,6 +822,10 @@ struct Mender
             }
             else if (! child.hasType (ids::TRACK))
             {
+                // (an IMPORT's id came from nextId like every other: no id given out from here on may be its)
+                if (child.hasType (ids::IMPORT) && intOf (child, ids::id) > 0 && intOf (child, ids::id) < highestSensibleId)
+                    highest = jmax (highest, (int) intOf (child, ids::id));
+
                 out.appendChild (child.createCopy(), nullptr);
             }
         }
@@ -776,6 +1035,20 @@ bool Project::open (const File& folderToOpen)
     if (! loaded.hasType (ids::PROJECT))
         return false;
 
+    // A song saved with parts (RETIRED 2026-12-23 in Project.h) is made into ordinary tracks first; what was read is
+    // kept beside it, once, and never written over.
+    auto read = loaded.createCopy();
+
+    if (retireSplitting (read))
+        if (const auto before = folderToOpen.getChildFile ("project.before-parts.xml"); ! before.exists())
+        {
+            // (copied whole to a name beside it, then renamed: a half copy is never taken for the file, and is tried again)
+            TemporaryFile temporary (before);
+
+            if (folderToOpen.getChildFile (projectFileName).copyFileTo (temporary.getFile()))
+                temporary.overwriteTargetFileWithTemporary();
+        }
+
     const auto media = folderToOpen.getChildFile (mediaFolderName);
     const auto rate = sensibleRate (numberOf (loaded, ids::sampleRate, 48000.0));
 
@@ -783,7 +1056,7 @@ bool Project::open (const File& folderToOpen)
     mender.fileLength = [this, media, rate] (const String& fileName) { return watcher->lengthOf (media.getChildFile (fileName), rate); };
 
     // The folder's name is the project's name: it is what the list of projects shows.
-    const auto mended = mender.mend (loaded, folderToOpen.getFileName());
+    const auto mended = mender.mend (read, folderToOpen.getFileName());
 
     tree.copyPropertiesAndChildrenFrom (mended, nullptr);
     projectFolder = folderToOpen;
@@ -1123,7 +1396,50 @@ bool Project::set (const ValueTree& nodeToChange, const Identifier& property, co
         if (property == ids::member && value.isString())
         {
             node.setProperty (property, value.toString(), &undo);
+            tidyInput (node, &undo);   // (a track given a player records through the player: its own input goes, in this step)
             return true;
+        }
+
+        if (property == ids::backing && isNumber (value) && ! isMidiTrack (node) && ! boolOf (node, ids::bus))
+        {
+            const auto id = (int) value;
+
+            if (id == 0)
+            {
+                node.removeProperty (property, &undo);
+                return true;
+            }
+
+            if (! importWithId (id).isValid())
+                return false;
+
+            node.setProperty (property, id, &undo);
+            return true;
+        }
+
+        // A track's own input (setInput, setMonitor): a whole number, -1 for none.
+        if (property == ids::input || property == ids::inputRight)
+        {
+            if (! isNumber (value) || ! exactlyEqual ((double) value, std::floor ((double) value)) || (double) value < -1.0 || (double) value > (double) highestInput)
+                return false;
+
+            const auto n = (int) value;
+
+            if (property == ids::input)
+                return setInput (node, n, n >= 0 && inputRightOf (node) != n ? inputRightOf (node) : -1);
+
+            return n < 0 ? setInput (node, inputOf (node), -1)
+                         : inputOf (node) >= 0 && setInput (node, inputOf (node), n);
+        }
+
+        if (property == ids::monitor && value.isString())
+        {
+            const auto text = value.toString();
+
+            if (text != "on" && text != "off" && text != "automatic")
+                return false;
+
+            return setMonitor (node, text == "on" ? Monitor::on : text == "off" ? Monitor::off : Monitor::automatic);
         }
 
         // (recordedDb and recordedPan are not set here, and gainDb and pan above leave them alone: see takeLevel)
@@ -1915,6 +2231,63 @@ Array<ValueTree> Project::outputTracksFor (const String& memberUid) const
 }
 
 //==============================================================================
+// A track's own input (see Project.h, docs/track-inputs-plan.md section 1).
+bool Project::takesInput (const ValueTree& track) const     { return isTrackOf (tree, track) && mayHaveInput (track); }
+bool Project::takesMonitor (const ValueTree& track) const   { return isTrackOf (tree, track) && mayMonitor (track); }
+
+bool Project::setInput (const ValueTree& trackToChange, int left, int right)
+{
+    auto track = trackToChange;
+
+    if (! takesInput (track) || left > highestInput || right > highestInput || (left >= 0 && right == left))
+        return false;
+
+    if (left < 0)
+    {
+        track.removeProperty (ids::input, &undo);
+        track.removeProperty (ids::inputRight, &undo);
+        return true;
+    }
+
+    track.setProperty (ids::input, left, &undo);
+
+    if (right >= 0)  track.setProperty (ids::inputRight, right, &undo);
+    else             track.removeProperty (ids::inputRight, &undo);
+
+    return true;
+}
+
+int Project::inputOf (const ValueTree& track) const          { return takesInput (track) ? inputNumber (track, ids::input) : -1; }
+
+int Project::inputRightOf (const ValueTree& track) const
+{
+    const auto left = inputOf (track), right = left >= 0 ? inputNumber (track, ids::inputRight) : -1;
+    return right != left ? right : -1;
+}
+
+bool Project::setMonitor (const ValueTree& trackToChange, Monitor monitor)
+{
+    auto track = trackToChange;
+
+    if (! takesMonitor (track))
+        return false;
+
+    if (monitor == Monitor::automatic)   track.removeProperty (ids::monitor, &undo);
+    else                                 track.setProperty (ids::monitor, monitor == Monitor::on ? "on" : "off", &undo);
+
+    return true;
+}
+
+Monitor Project::monitorOf (const ValueTree& track) const
+{
+    if (! takesMonitor (track))
+        return Monitor::automatic;
+
+    const auto text = textOf (track, ids::monitor);
+    return text == "on" ? Monitor::on : text == "off" ? Monitor::off : Monitor::automatic;
+}
+
+//==============================================================================
 // The level a recording took (see Project.h). Read as numbers whatever the tree holds: a project read from a file
 // holds text.
 bool Project::takesLevel (const ValueTree& track) const
@@ -2612,12 +2985,75 @@ void Project::removeMarker (const ValueTree& marker)
 }
 
 //==============================================================================
+// IMPORT (Project.h): a song brought in from outside
+ValueTree Project::addImport (const ImportInfo& info)
+{
+    if (info.name.trim().isEmpty() || ! isPlainFileName (info.file))
+        return {};
+
+    ValueTree v (ids::IMPORT);
+    v.setProperty (ids::id, takeNextId (tree), nullptr);
+    v.setProperty (ids::name, info.name.trim(), nullptr);
+    v.setProperty (ids::file, info.file, nullptr);
+    v.setProperty (ids::sourceName, File::createFileWithoutCheckingPath (info.sourceName).getFileName(), nullptr);   // (never a path)
+
+    if (info.sourceRate > 0.0 && std::isfinite (info.sourceRate))   v.setProperty (ids::sourceRate, info.sourceRate, nullptr);
+    if (info.sourceChannels > 0)                                    v.setProperty (ids::sourceChannels, info.sourceChannels, nullptr);
+    if (std::isfinite (info.lufs))                                  v.setProperty (ids::lufs, info.lufs, nullptr);
+    if (std::isfinite (info.peak))                                  v.setProperty (ids::peak, info.peak, nullptr);
+
+    v.setProperty (ids::when, Time::getCurrentTime().toISO8601 (true), nullptr);
+    v.setProperty (ids::gainDb, std::isfinite (info.gainDb) ? jlimit (minGainDb, maxGainDb, info.gainDb) : 0.0, nullptr);
+    tree.appendChild (v, &undo);   // (after the tracks, as markers and band takes are)
+    return v;
+}
+
+Array<ValueTree> Project::imports() const
+{
+    Array<ValueTree> all;
+
+    for (const auto& child : tree)
+        if (child.hasType (ids::IMPORT))
+            all.add (child);
+
+    return all;
+}
+
+ValueTree Project::importWithId (int id) const
+{
+    if (id > 0)
+        for (const auto& child : tree)
+            if (child.hasType (ids::IMPORT) && smallIntOf (child, ids::id) == id)
+                return child;
+
+    return {};
+}
+
+bool Project::hasBacking (const ValueTree& track) const   { return isTrackOf (tree, track) && smallIntOf (track, ids::backing) > 0; }
+
+ValueTree Project::importOf (const ValueTree& track) const
+{
+    return hasBacking (track) ? importWithId (smallIntOf (track, ids::backing)) : ValueTree();
+}
+
+ValueTree Project::originalOf (const ValueTree& import) const
+{
+    if (import.hasType (ids::IMPORT) && import.getParent() == tree)
+        for (const auto& child : tree)
+            if (child.hasType (ids::TRACK) && smallIntOf (child, ids::backing) == smallIntOf (import, ids::id))
+                return child;
+
+    return {};
+}
+
+//==============================================================================
 // COLOUR CODING
 const std::vector<ColourScheme>& colourSchemes()
 {
     //                          drums       guitar      bass        keys        vocals      other       (two more players)
     static const std::vector<ColourScheme> all {
-        { "Live Room",      { 0xffe5647a, 0xfff7a64f, 0xff4f9df7, 0xffb58cf2, 0xff5fd38d, 0xff8a94a6, 0xff4fd3d9, 0xffe8d24a } },
+        { "Live Room",      { 0xffe8d24a, 0xfff7a64f, 0xff4fd3d9, 0xffb58cf2, 0xff5fd38d, 0xff8a94a6, 0xfff28cc8, 0xffc9a36b } },
+        // (drums yellow and bass teal, owner 2026-12-23: the old drums pink and bass blue sat close to record red and mute blue)
         { "Bold",           { 0xffe53e3e, 0xfff6921e, 0xff2f7fe6, 0xff9b51e0, 0xff27ae60, 0xff7f8794, 0xff00b8c4, 0xfff2c81d } },
         { "Pastel",         { 0xfff4a3b0, 0xfff8cf9c, 0xffa3c8f8, 0xffd0b8f5, 0xffa8e0bd, 0xffb4bac6, 0xffa3e3e6, 0xfff1e6a0 } },
         { "Neon",           { 0xffff3b6b, 0xffff9f1c, 0xff2ec4ff, 0xffc77dff, 0xff3dff9a, 0xff9aa3b5, 0xff00f5d4, 0xfffaff00 } },

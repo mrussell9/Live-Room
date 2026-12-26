@@ -71,15 +71,28 @@ constexpr float typeStep = 1.0f;
 
 inline Font font (float points, Weight weight = Weight::regular)
 {
+   #if JUCE_WINDOWS
+    // Windows: Segoe UI, the system's own interface font (owner, 2026-12-15). It has no Medium face (Regular,
+    // Semibold, Bold), so medium is its Semibold and bold its Bold.
+    static const char* const styles[] { "Regular", "Semibold", "Bold" };
+    return Font (FontOptions().withName ("Segoe UI").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #else
     static const char* const styles[] { "Regular", "Medium", "Semibold" };
     return Font (FontOptions().withName (".AppleSystemUIFont").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #endif
 }
 
 /** For read-outs whose digits must not jiggle as they change (levels, times, tempo): fixed-width digits. */
 inline Font numbers (float points, Weight weight = Weight::regular)
 {
+   #if JUCE_WINDOWS
+    // (Segoe UI's digits are all one width already)
+    static const char* const styles[] { "Regular", "Semibold", "Bold" };
+    return Font (FontOptions().withName ("Segoe UI").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #else
     static const char* const styles[] { "Regular", "Medium", "Bold" };
     return Font (FontOptions().withName ("Helvetica Neue").withStyle (styles[(int) weight]).withPointHeight (points + typeStep));
+   #endif
 }
 
 /*  The type scale (with the step: 12 to 14 points; sentence case everywhere, no letter-spaced capitals). A title
@@ -256,186 +269,14 @@ struct PeakHold
 };
 }
 
-class RoomComponent;
 void showCredits();                  // Live Room > Credits... (Credits.cpp; Design/03-stage.md P10)
 String creditsText();                // its words, as plain text (a test copy)
-namespace stage::proof { class Art; }
-namespace stage { class Art; struct Piece; }
 class RecordBandControl;
 class MixerPanel;
-class StagePanel;
+class StageView;
+class FirstRunGuide;
+class GuideCaption;
 namespace studio { class StudioView; }
-
-//==============================================================================
-/** One band member standing in the room: draggable, selectable, double-click to open the plugin. */
-class MemberComponent final : public Component
-{
-public:
-    MemberComponent (RoomComponent&, int memberId);
-
-    void paint (Graphics&) override;
-    bool hitTest (int x, int y) override;
-    void mouseDown (const MouseEvent&) override;
-    void mouseDrag (const MouseEvent&) override;
-    void mouseUp (const MouseEvent&) override;
-    void mouseDoubleClick (const MouseEvent&) override;
-
-    const int memberId;
-    Rectangle<float> spriteArea;                       // set by the room when it lays members out
-    float floorY = 0.0f;                               // where it stands, for drawing front-most things on top
-
-private:
-    RoomComponent& room;
-    Point<float> posAtDragStart;
-    int stationId = 0;                                 // the member this belongs to (itself, or its owner)
-    bool dragged = false;
-};
-
-//==============================================================================
-class RoomComponent final : public Component,
-                            private Timer
-{
-public:
-    explicit RoomComponent (Engine&);
-    ~RoomComponent() override;
-
-    void paint (Graphics&) override;
-    void mouseMove (const MouseEvent&) override;
-    void mouseExit (const MouseEvent&) override;
-    void paintOverChildren (Graphics& g) override   { if (paintAbove != nullptr) paintAbove (g); }
-    void resized() override           { layoutMembers(); }
-    void mouseDown (const MouseEvent&) override;
-    void mouseDrag (const MouseEvent&) override;
-    void mouseUp (const MouseEvent&) override;
-    void mouseDoubleClick (const MouseEvent&) override;
-
-    void sync();                      // match the member components to the engine's band
-    void layoutMembers();
-    void select (int memberId);
-    void pick (int memberId);         // something of a member's was clicked: an instrument, its amp, its mat (0: bare floor)
-    Rectangle<float> matOf (int ownerId) const;     // the patch of floor a player's gear stands on (empty if none)
-    Rectangle<float> imageArea() const;             // where the room picture is drawn
-    Point<float> constrain (Point<float> pos) const;
-    /** The Stage's marker lane starts at this y (the room's own): gear is drawn no lower than 12 px above it. The
-        stored positions are not changed. -1: no lane. True if it changed (the band was laid out again). */
-    bool setFloorLimit (float y);
-    void setHover (int ownerId)       { if (hoverId != ownerId || (art != nullptr && hoverOwner != ownerId)) { hoverId = ownerId; hoverOwner = art != nullptr ? ownerId : hoverOwner; repaint(); } }   // a player's entry is pointed at: their gear is outlined
-    Point<float> standPoint (int ownerId) const;    // where a player stands across the picture (their tag; the old room: their mat), for the strip's order
-
-    Engine& engine;
-    int selectedId = 0, hoverId = 0;
-    std::function<void()> onSelectionChanged, onLayout;
-    std::function<void (int memberId)> onPick;         // (without it, a click selects the player)
-    std::function<void (int memberId, Component* target)> onActivate, onContextMenu;
-    std::function<void (Graphics&)> paintAbove;        // drawn over the gear, under whatever sits over the room (the Stage's leaders, under its markers)
-
-    /*  THE PHOTOREAL ROOM (Design/03-stage.md revision P; StageArt.h; drawn by StageRoom.cpp). In a test copy with
-        LIVEROOM_STAGE_ART set, the room is the rendered plate with the band's gear composited in place: no member
-        components, no mats, no backline. Players stand at places; their gear is outlined from its own shape; name tags
-        mark who stands where; a free place is offered under the pointer; a player is moved by dragging to a place. */
-    bool photoreal() const            { return art != nullptr; }
-    std::function<void (const String& place)> onOffer;                 // a free place clicked: Add player, for that place
-    std::function<void (int ownerId, const String& place)> onMoveTo;   // a drop on a place that takes them (a move or a swap)
-    std::function<void (int ownerId)> onPoint;                         // the pointer is over a player's gear or tag (0: nobody): the strip lights their entry
-    std::function<Colour (int ownerId)> identityOf, warningOf;         // a tag's stripe, and its dot (transparent: none)
-    std::function<bool()> canAdd;                                      // false while a take is recorded: free places offer nothing
-    std::function<String (int ownerId)> warningTextOf;                 // their warning lines, for VoiceOver ("No input chosen")
-    std::function<void (int ownerId, Rectangle<int> screenArea)> onMove;   // VoiceOver's Move on a place: Stands at, there
-    /** P11: Tab and Shift Tab step through the places in strip order (free ones too), Return or Space acts on the focused
-        one; VoiceOver sees a group "Room" with one element per place. */
-    bool keyPressed (const KeyPress&) override;
-    void focusLost (FocusChangeType) override;
-    void focusGained (FocusChangeType) override;
-    std::unique_ptr<AccessibilityHandler> createAccessibilityHandler() override;
-    StringArray placesInOrder() const;                                 // every place, in strip order (across the picture, nearer first)
-    String placeDescription (const String& place) const;               // VoiceOver's words for a place
-    void activatePlace (const String& place);                          // Return, Space, or VoiceOver's press: select, or Add player
-    String focusedPlace;                                               // the place Tab is on (empty: none)
-    Point<float> lastPointer { -1.0f, -1.0f };
-    std::function<String (int ownerId, const String& place)> refusalOf;   // why a player cannot be dropped at a place ("Mason plays drums.")
-    int selectedMemberId = 0;                                          // the selected instrument (selectedId is its player)
-    /** The Add player sheet: every free place it could seat its player at lit, `chosen` with the 2 pt edge and an offer
-        reading `label` (empty places: nothing lit). */
-    void lightPlaces (const StringArray& places, const String& chosen, const String& label);
-    /** Stands at's highlighted row: that place lit as a drop target, the player there outlined; and the player's own
-        place with its dashed edge while the menu is open (empty: nothing). */
-    void lightMenuPlace (int ownerId, const String& place);
-    void flashTag (int ownerId);                                       // a player who just took a place: their tag lit for about 1 s
-    /** A player's screen covers the room from lookAway to lookAgain: what of the players' gear is new or other since then
-        gets a 2 pt outline once, fading over 1.5 s, as soon as the room shows it (T4). */
-    void lookAway();
-    void lookAgain();
-    bool dragging() const             { return dragOwner != 0 && dragStarted; }
-    void cancelDrag();
-    Point<int> bareFloor() const;                                      // (a test copy) a point on bare floor: no gear, tag or free place
-    var describe() const;                                              // a test copy's dump: crop, pieces, tags, timing and memory
-    String artTest (const StringArray& words);                        // a test copy's verbs for the room (StagePanel::test, "room ...")
-    Rectangle<float> masterToView (Rectangle<float> master) const;
-    Point<float> masterToView (Point<float> master) const;
-    StringArray dragTakes() const;    // while dragging: every place that would take the dragged player (M2)
-    StringArray dragOffers() const;   // ...and of those, the free ones with no gear of their own (front mics): they show their offer
-    std::optional<Point<float>> placePoint (const String& place) const;   // where a place's tag stands, in the room (none: no art, or no such place)
-
-
-private:
-    struct Mat { int ownerId; Rectangle<float> area; bool visible; };
-
-    float floorLimit = -1.0f;
-    OwnedArray<MemberComponent> components;
-    Array<Mat> mats;                  // the patch of floor each member's gear stands on
-
-    struct BackAmp { int memberId, ownerId; Image image; Rectangle<float> area; bool standby; Image head; Rectangle<float> headArea; };
-    Array<BackAmp> backAmps;          // the backline: every amp, against the back wall, drawn behind everyone
-    int draggedAmp = 0;               // the instrument whose amp is being dragged along the wall, if any
-    float ampStartX = 0.0f;
-    bool ampMoved = false;
-
-    // the photoreal room (StageRoom.cpp)
-    std::unique_ptr<stage::Art> art;
-    std::vector<stage::Piece> pieces;                 // the band on the spots, as last asked for
-    std::shared_ptr<const void> shownFrame, fadingFrame;   // (stage::Art::Frame) the composite drawn, and the one it replaces while it fades in
-    double fadeStarted = 0.0;
-    Rectangle<int> askedSize;                          // the room area the last composite was asked for (points), and its scale
-    float askedScale = 0.0f;
-    double resizedAt = 0.0;
-
-    struct Tag { int ownerId; String place; Rectangle<float> box; bool floats; String text; };
-    OwnedArray<Component> placeElements;               // VoiceOver's elements, one per place (invisible to the mouse)
-    void layoutPlaceElements();
-    void focusPlace (const String& place);
-    std::vector<Tag> tags;                             // in-room players' name tags, as last drawn (nearest last)
-    int hoverOwner = 0, hoverMember = 0, hoverPiece = -1;
-    String hoverFree;                                  // a free place under the pointer (offered)
-    StringArray litPlaces;                             // the Add player sheet's places
-    String litChosen, litLabel;
-    int menuOwner = 0;                                 // Stands at's menu is open for this player...
-    String menuPlace;                                  // ...with this place highlighted
-    std::map<int, double> flashes;                     // tags lit since (ms)
-    bool away = false;                                 // a player's screen covers the room...
-    std::vector<stage::Piece> leftWith, news;          // ...which looked like this before; and what is outlined because it changed
-    double newsStarted = 0.0, newsAsked = 0.0;         // (ms; started 0: waiting for the picture that has it)
-    int downOwner = 0, downMember = 0, dragOwner = 0;
-    String downFree;
-    bool dragStarted = false;
-    Point<float> dragAt;
-    String dragTarget;
-    int dragSwap = 0;
-
-    void artLayout();                                  // the band changed, or the size: ask for a composite if what is wanted differs
-    void artPaint (Graphics&);
-    void artTimer();
-    void timerCallback() override     { artTimer(); }
-    void layoutTags();
-    void pointAt (Point<float>);                       // what is under a point: sets hover*, the help line, the cursor
-    struct Hit { int ownerId = 0, memberId = 0, piece = -1; String freePlace; bool tag = false; };
-    Hit hitAt (Point<float>) const;
-    Rectangle<double> currentCrop() const;
-    void dragTo (Point<float>);
-    bool acceptsDrop (int ownerId, const String& place, int* swapWith = nullptr) const;
-    void artMouseDown (const MouseEvent&);
-    void artMouseDrag (const MouseEvent&);
-    void artMouseUp (const MouseEvent&);
-};
 
 //==============================================================================
 /** Plugin, input, volume and mute for one audio channel: a member's instrument, or their microphone. */
@@ -510,16 +351,28 @@ private:
 
 //==============================================================================
 /** Shows how to open the phone remote: its web address, and a QR code to scan. */
-class RemotePanel final : public Component
+class RemotePanel final : public Component, private Timer
 {
 public:
     explicit RemotePanel (Remote&);
+    ~RemotePanel() override;
 
     void paint (Graphics&) override;
+    void paintOverChildren (Graphics&) override;
     void resized() override;
+
+    /** THE SETUP GUIDE (Design/11-first-run.md B7): the Phone app step's caption and ring, drawn in this panel (it is
+        a window of its own): the ring on the code, the caption under the address. */
+    void setGuide (std::function<bool (GuideCaption&)> fill, std::function<void (int action, int cause)> press);   // fill: sets its words, false for none
 
 private:
     void refresh();
+    void timerCallback() override;
+    std::function<bool (GuideCaption&)> guideFill;
+    std::unique_ptr<GuideCaption> cap;
+    Rectangle<int> qrBox;
+    String capKey;
+    int baseHeight = 0;
 
     Remote& remote;
     String address;
@@ -549,6 +402,7 @@ public:
     void refresh();                    // call regularly: redraws the meter when the level changes
 
     static constexpr int width = 326;
+    static constexpr int compactWidth = 238;   // the Studio's top bar (Revision S1): OUT, the meter without its scale
 
 private:
     Engine& engine;
@@ -575,6 +429,7 @@ public:
     /** `strong` is drawn bright and bold, `text` plain, `number` bright with fixed-width digits; any may be empty. */
     void set (Colour light, const String& strong, const String& text, const String& number = {}, Colour textColour = ui::text2);
     int idealWidth() const;
+    int nameCentre() const;            // where the middle of its first words is (the device's name): the setup guide aims there
     String words() const               { return (strongText + "|" + plainText + "|" + numberText); }   // (a test copy)
     void paint (Graphics&) override;
     void mouseEnter (const MouseEvent&) override   { repaint(); }
@@ -609,6 +464,12 @@ public:
 
     std::function<void()> onDismiss;
 
+    /** A song being imported, from any song and tab: its words, a small bar and its action ("Cancel"), left of
+        the message. A click on the words: onJobWords (to the clip); on the action: onJobAction. */
+    void setJob (const String& words, double fraction, bool dim, const String& action);
+    std::function<void()> onJobWords;
+    std::function<void (const String& action)> onJobAction;
+
     /** What needs fixing (Design/03-stage.md S3.1), at the left end on a dark orange ground: "Priya's keys", "will not be
         recorded:", "no plugin chosen.", a link that mends it, and how many more there are. Beside it, in grey, what
         is so and no fault (an instrument on standby). They stay whatever the pointer is over. */
@@ -624,13 +485,17 @@ public:
     void mouseExit (const MouseEvent&) override;
 
     Component::SafePointer<Component> pretendUnder;   // developer aid (StudioTest "hover"): what to treat as under the pointer
+    bool footerLook = false;           // in the player tabs' footer (Design/10 D9): its dark ground, no line on top
 
 private:
     void timerCallback() override;
 
     String name, text, idle, message, state;
     Colour messageLight;
-    Rectangle<int> messageArea, fixArea, moreArea, noteArea;
+    Rectangle<int> messageArea, fixArea, moreArea, noteArea, jobArea, jobActionArea;
+    String jobWords, jobAction;
+    double jobFraction = 0.0;
+    bool jobDim = false;
     Need need;
     bool needCut = false;
     int overLink = 0;                  // 1 the fix, 2 "1 more", 3 the note's
@@ -663,15 +528,20 @@ public:
     void showDrumNotes (int memberId); // opens the Drum Notes window for a Superior Drummer member (DrumNotesPanel.h)
     Component* drumNotes() const;      // that window's panel, if it is open
     void pinPanel (const String& name);   // developer aid: "phones" or "midi", kept open for a screenshot
-    void showMixer (bool show, int mixOwnerId = 0);   // switches between the Stage and Mixer tabs
+    void showMixer (bool show, int mixOwnerId = 0);   // the Stage; with show, on that mix (0: the Main mix tab, else that player's Mix page)
+    void showStage();                                 // the Stage tab, as it was left
     void showStudio();                 // switches to the Studio tab (Studio/StudioView.h)
     void startNewSongInTopBar();       // opens the field for a new song's name beside Record take (also what its menu's "New song..." does)
-    void showAudioSettings();
+    void showAudioSettings (bool withMore = false);   // (the plain list of interfaces; withMore: the full panel open under it)
     void setHelpShown (bool);          // the hover-help line along the bottom (View > Hover help)
     bool helpIsShown() const           { return helpShown; }
     void togglePlay();                 // plays or stops the song (and stops a recording), on any tab: the space bar
     String testMixer (const StringArray& words);   // developer aid (Studio/StudioTest.cpp): shows the Mixer tab and puts it in a given state
     String testStage (const StringArray& words);   // the same for the Stage tab
+    String testGuide (const StringArray& words);   // the setup guide (do guide <open|close|next|back|skip|done|heard <player>|dump <file.json>>)
+
+    /** THE SETUP GUIDE (Design/11-first-run.md): Help > Set up the band..., and the launch rule (docs/first-run-plan.md 1). */
+    void setUpTheBand();
 
     // THE MENU BAR (File, Edit, View, Track, Transport, Window, Help), and the commands behind it. Every
     // command is listed there with its key; MainComponent.cpp, "THE MENU BAR", says how they are wired.
@@ -703,12 +573,11 @@ private:
 
     Engine engine;
     ApplicationCommandManager commands;
-    std::unique_ptr<StagePanel> stage;            // the Stage tab (StagePanel.h): the room
+    std::unique_ptr<StageView> stage;             // the Stage tab: the player tabs (StageTabs.h)
     MasterControls masterControls { engine };
-    std::unique_ptr<MixerPanel> mixer;            // the Mixer tab (MixerPanel.h)
     Remote remote { engine };
-    bool mixerShown = false, studioShown = false;
-    TextButton stageTab { "Stage" }, mixerTab { "Mixes" }, studioTab { "Studio" };
+    bool studioShown = false;
+    TextButton stageTab { "Stage" }, studioTab { "Studio" };
     std::unique_ptr<studio::StudioView> studioView;   // the Studio tab: made when the tab is first opened, so that a band that
                                                       // never opens it pays nothing for it (it reads every recording's picture)
     String studioMessage;              // what the Studio has to tell the user (a recording that stopped, a save that failed): shown on every tab
@@ -733,10 +602,19 @@ private:
     String statusText;                 // a passing notice (a plugin scan, where a recording went), for the help line's right end
     String studioIdle, studioSaved;    // what the Studio's status line said, shown in the help line instead
     String stageIdle;                  // what the Stage tab last had to say
-    String mixerIdle;                  // what the Mixer tab last had to say (after a copy of a mix, say), shown in the help line
+    std::unique_ptr<Component> playButton;   // (a pt::Button) the tabs' top bar: Play / Stop, left of Record take (Space)
+    String lastTake;                   // the take recording now or last kept, for "Take 4 kept. Play it back" after Stop
+    bool playBackNote = false;         // the help line's grey note is "Take 4 kept." with Play it back
+    void layoutTabsMode();             // the window's own controls on the tabs' top bar and footer
     String menuState;                  // what the menus last showed that can change (so they are rebuilt only then)
     String shellWidths;                // how wide the shell strip's read-outs last were
-    std::unique_ptr<TooltipWindow> tooltips;       // floating tips, only while the help line is hidden
+    /** The floating tips: a button that shows only an icon says its name first ("Click. K"). A desktop window (no parent). */
+    struct NamedTips final : public TooltipWindow
+    {
+        NamedTips()  : TooltipWindow (nullptr, 700) {}
+        String getTipFor (Component&) override;
+    };
+    std::unique_ptr<TooltipWindow> tooltips;       // floating tips
     std::unique_ptr<Component> pinnedPanel;        // see pinPanel
     std::unique_ptr<CallOutBox> pinnedBox;
     Component::SafePointer<DialogWindow> drumWindow;   // see showDrumNotes
@@ -745,7 +623,30 @@ private:
     String takeWords;                  // recordingWords, worked out once a take is under way (it does not change while it runs)
     bool takeWordsFixed = false;
     int ticks = 0;
-    std::unique_ptr<class PluginEmbedTrial> embedTrial;   // EMBED TRIAL (PluginEmbedTrial.h): null unless a test copy asks for it
+
+    // the setup guide (Design/11-first-run.md Revision B): the rail above the footer, the caption beside the control a step
+    // names, and the ring the window draws round that control
+    std::unique_ptr<FirstRunGuide> guide;
+    std::unique_ptr<GuideCaption> caption;          // in the window, or (Mac, a plugin live in the Stage) a desktop window of its own
+    void openGuide (bool slideIn);
+    void guideAction (int action, int causeIndex);
+    void guideStepShown();
+    Rectangle<int> guideAreaOf (int ring, int memberId, int input) const;   // where a ring target is now, in the window (empty: not on screen)
+    void updateGuideRing();                         // (30 times a second) where the caption and the ring go now
+    void placeCaption (bool fade);
+    Rectangle<int> ringShown;                       // as last drawn
+    double ringStart = 0.0;
+    bool recordingSeen = false;   // (to clear "Not while recording" at Stop)
+    String guideHelpShown;
+    bool captionOnDesktop = false;                  // its home now (B7)
+    bool guideOwnsHelp = false;                     // a caption is up: the help line's idle words are the guide's (or none)
+    bool captionInWindowOnly = false;               // (a test copy: do guide home window) the in-window home and its fallback only
+    int studioPill = 0;                             // the one caption in the Studio, on the Stage pill: 1 from Play back, 2 a rail entry clicked there
+    String captionShownKey;                         // the step and hop the caption last appeared for (it fades in again when they change)
+    double introStart = 0.0;                        // (B6) no interface at the first launch: shown in the middle of the page first
+    bool introDone = false;
+    String captionHome;                             // "window", "desktop", "rail" (the fallback), "none": for the dump
+    Rectangle<int> captionRect;                     // the panel, in the window's coordinates, as last placed
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

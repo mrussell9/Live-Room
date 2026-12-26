@@ -1,14 +1,17 @@
 #include "MainComponent.h"
+#include "FirstRunGuide.h"
+#include "GuideCaption.h"
+#include "Hints.h"
+#include "Platform.h"
 #include "DrumNotesPanel.h"
 #include "PluginParameters.h"
 #include "PluginScreen.h"
-#include "Art.h"
 #include "Studio/StudioView.h"
 #include "Studio/StudioSheets.h"
+#include "Studio/TrackInput.h"
 #include "MixerPanel.h"
-#include "StagePanel.h"
-#include "StageArt.h"
-#include "PluginEmbedTrial.h"   // EMBED TRIAL
+#include "StageTabs.h"
+#include "StageControls.h"
 #include "AmpPage.h"
 
 namespace
@@ -25,596 +28,6 @@ void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justific
     g.setFont (ui::caption());
     g.drawText (text, area, justification);
 }
-
-/*  The room as rendered (Design/03-stage.md P1 and P12): no dimming of the room, no tone on the gear, and standby
-    changes nothing in the room (P8): the strip says it. (The older room picture, drawn when there is no catalogue.) */
-const Image& gearOrStandby (const Image& source, bool)   { return source; }
-}
-
-//==============================================================================
-MemberComponent::MemberComponent (RoomComponent& r, int id)  : memberId (id), room (r) {}
-
-bool MemberComponent::hitTest (int x, int y)
-{
-    const Point<float> p ((float) x, (float) y);
-    auto* m = room.engine.find (memberId);
-
-    if (m == nullptr)
-        return false;
-
-    // Only the instrument itself (and its shadow) is clickable, not the empty corners of its picture.
-    auto hits = [p] (const Image& image, Rectangle<float> area)
-    {
-        if (area.isEmpty() || ! area.contains (p))
-            return false;
-
-        const auto ix = roundToInt ((p.x - area.getX()) / area.getWidth() * (float) image.getWidth());
-        const auto iy = roundToInt ((p.y - area.getY()) / area.getHeight() * (float) image.getHeight());
-        return image.getBounds().contains (ix, iy) && image.getPixelAt (ix, iy).getAlpha() > 40;
-    };
-
-    return hits (art::sprite (m->type, m->model).image, spriteArea);
-}
-
-void MemberComponent::paint (Graphics& g)
-{
-    auto* m = room.engine.find (memberId);
-
-    if (m == nullptr)
-        return;
-
-    // Only the instrument is drawn here; the player's marker (StagePanel) floats over the room.
-    const auto& picture = art::sprite (m->type, m->model).image;
-    g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    g.drawImage (gearOrStandby (picture, m->standby), spriteArea);
-}
-
-void MemberComponent::mouseDown (const MouseEvent& e)
-{
-    // Everything a member carries acts as one unit: clicking any of it selects them, dragging moves them.
-    auto* m = room.engine.find (memberId);
-    stationId = m != nullptr && m->ownerId != 0 ? m->ownerId : memberId;
-    room.pick (memberId);
-    dragged = false;
-
-    if (auto* owner = room.engine.find (stationId))
-        posAtDragStart = owner->pos;
-
-    if (e.mods.isPopupMenu() && room.onContextMenu)
-        room.onContextMenu (memberId, this);
-}
-
-void MemberComponent::mouseDrag (const MouseEvent& e)
-{
-    auto* owner = room.engine.find (stationId);
-
-    // (a move starts only after 4 px, so a click is never a move)
-    if (owner == nullptr || e.mods.isPopupMenu() || (! dragged && e.getDistanceFromDragStart() < 4))
-        return;
-
-    const auto area = room.imageArea();
-    const auto delta = (e.getScreenPosition() - e.getMouseDownScreenPosition()).toFloat();
-    owner->pos = room.constrain ({ posAtDragStart.x + delta.x / area.getWidth(), posAtDragStart.y + delta.y / area.getHeight() });
-    dragged = true;
-    room.layoutMembers();
-}
-
-void MemberComponent::mouseUp (const MouseEvent&)
-{
-    // (a click only selects: which instrument is live is the marker's live light, so a stray click never changes the sound)
-    if (std::exchange (dragged, false))
-        room.engine.touch();
-}
-
-void MemberComponent::mouseDoubleClick (const MouseEvent& e)
-{
-    if (! e.mods.isPopupMenu() && room.onActivate)
-        room.onActivate (memberId, this);
-}
-
-//==============================================================================
-RoomComponent::RoomComponent (Engine& e)  : engine (e)
-{
-    setOpaque (true);
-
-    if (const auto dir = stage::artFolder(); dir != File())   // (test copies only: LIVEROOM_DATA_DIR set; the catalogue from LIVEROOM_STAGE_ART or the bundle)
-    {
-        String error;
-
-        if (auto catalogue = stage::Catalogue::read (dir, error))
-        {
-            art = std::make_unique<stage::Art> (std::move (catalogue));
-            art->background = ui::bg0;
-            setWantsKeyboardFocus (true);   // (Tab through the places, P11)
-            setTitle ("Room");
-            art->onReady = [this]
-            {
-                auto latest = art->latest();
-
-                if (latest == nullptr || latest.get() == shownFrame.get())
-                    return;
-
-                // a new band in the same picture fades in over about 150 ms (P6; none with Reduce motion); a new size does not
-                auto* old = static_cast<const stage::Art::Frame*> (shownFrame.get());
-
-                if (old != nullptr && old->crop == latest->crop && old->picture.getBounds() == latest->picture.getBounds() && ! systemReducesMotion())
-                {
-                    fadingFrame = shownFrame;
-                    fadeStarted = Time::getMillisecondCounterHiRes();
-                    startTimerHz (60);
-                }
-
-                shownFrame = latest;
-                repaint();
-            };
-        }
-        else
-        {
-            Logger::writeToLog ("stage art: " + error);   // (the room keeps its older picture)
-        }
-    }
-}
-
-RoomComponent::~RoomComponent() = default;
-
-void RoomComponent::mouseMove (const MouseEvent& e)
-{
-    // (JUCE sends a move after the room changes even if the pointer has not: that one must not undo a place Tab is on)
-    const auto moved = e.position != lastPointer;
-    lastPointer = e.position;
-
-    if (art != nullptr && ! dragging() && (moved || focusedPlace.isEmpty()))
-    {
-        if (moved)
-            focusedPlace = {};
-
-        pointAt (e.position);
-    }
-}
-
-void RoomComponent::mouseExit (const MouseEvent&)
-{
-    if (art == nullptr || dragging() || focusedPlace.isNotEmpty())
-        return;
-
-    if (hoverOwner != 0 && onPoint != nullptr)
-        onPoint (0);
-
-    hoverOwner = hoverMember = hoverId = 0;
-    hoverPiece = -1;
-    hoverFree = {};
-    repaint();
-}
-
-Rectangle<float> RoomComponent::imageArea() const
-{
-    // The room picture always covers the whole component, anchored to the bottom: the floor is always seen,
-    // the ceiling crops first, the sides crop evenly.
-    const auto w = (float) getWidth(), h = (float) getHeight();
-    const auto height = jmax (h, w / art::roomAspect);
-    auto area = Rectangle<float> (height * art::roomAspect, height).withCentre ({ w * 0.5f, h - height * 0.5f });
-
-    // With many players the Stage's marker lanes can rise so high that too little floor is left above them for
-    // the gear (three lanes in a small window). Then the picture moves up, so at least about half the floor's
-    // depth stands above the lanes; the ceiling crops more, and below the picture its floor carries on (paint).
-    if (floorLimit >= 0.0f)
-    {
-        const auto floorTopY = area.getY() + art::floorTop * area.getHeight();
-        const auto available = floorLimit - 12.0f - floorTopY;
-        const auto wanted = 0.55f * (1.0f - art::floorTop) * area.getHeight();
-
-        if (available < wanted)
-            area = area.translated (0.0f, -jmin (wanted - available, jmax (0.0f, floorTopY - 24.0f)));
-    }
-
-    return area;
-}
-
-Point<float> RoomComponent::constrain (Point<float> pos) const
-{
-    // Keep members on the floor and inside the part of the room that's on screen.
-    const auto area = imageArea();
-    const auto left = (60.0f - area.getX()) / area.getWidth(), right = ((float) getWidth() - 60.0f - area.getX()) / area.getWidth();
-    const auto front = floorLimit >= 0.0f ? floorLimit - 12.0f : (float) getHeight() - 60.0f;   // (above the Stage's marker lane)
-    const auto bottom = (front - area.getY()) / area.getHeight();
-    return { jlimit (jmax (0.04f, left), jmin (0.96f, right), pos.x),
-             jlimit (art::floorTop + 0.04f, jmax (art::floorTop + 0.05f, jmin (0.97f, bottom)), pos.y) };
-}
-
-void RoomComponent::paint (Graphics& g)
-{
-    if (art != nullptr)
-        return artPaint (g);
-
-    g.fillAll (Colours::black);
-    g.setImageResamplingQuality (Graphics::highResamplingQuality);
-    const auto& picture = art::room();
-    const auto area = imageArea();
-    g.drawImage (picture, area);
-
-    if (area.getBottom() < (float) getHeight() - 0.5f)   // (the picture moved up for the marker lanes: its front row of floor carries on below)
-        g.drawImage (picture, (int) area.getX(), (int) area.getBottom() - 1, (int) std::ceil (area.getWidth()), getHeight() - (int) area.getBottom() + 1,
-                     0, picture.getHeight() - 2, picture.getWidth(), 2);
-
-    // Amps that live against the back wall go in first, so the whole band is drawn in front of them.
-    for (auto& amp : backAmps)
-    {
-        g.drawImage (gearOrStandby (amp.image, amp.standby), amp.area);
-
-        if (amp.head.isValid())   // a separate head standing on the cabinet
-            g.drawImage (gearOrStandby (amp.head, amp.standby), amp.headArea);
-    }
-
-    // Each member's gear stands together on a patch of floor: a faint oval shadow under it normally, and a thin
-    // light-blue ring on the floor when they are selected. The ring has a dark edge under it, to hold up on the wood.
-    for (auto& mat : mats)
-    {
-        const auto selected = mat.ownerId == selectedId;
-        const auto h = jmin (mat.area.getWidth() * 0.26f, 64.0f);
-        const auto floor = Rectangle<float> (mat.area.getX(), mat.area.getBottom() - h * 0.75f, mat.area.getWidth(), h);
-
-        if (mat.visible)
-        {
-            g.setColour (Colours::black.withAlpha (0.16f));
-            g.fillEllipse (floor);
-        }
-
-        if (selected)
-        {
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.drawEllipse (floor, 3.5f);
-            g.setColour (ui::sel);
-            g.drawEllipse (floor, 1.5f);
-        }
-        else if (mat.ownerId == hoverId)   // (their marker is pointed at)
-        {
-            g.setColour (Colours::black.withAlpha (0.25f));
-            g.drawEllipse (floor, 3.0f);
-            g.setColour (ui::sel.withAlpha (0.55f));
-            g.drawEllipse (floor, 1.0f);
-        }
-    }
-}
-
-void RoomComponent::mouseDown (const MouseEvent& e)
-{
-    if (art != nullptr)
-        return artMouseDown (e);
-
-    draggedAmp = 0;
-    ampMoved = false;
-
-    for (auto& amp : backAmps)   // an amp selects whoever plays through it, and can be dragged along the wall
-    {
-        if (amp.area.reduced (amp.area.getWidth() * 0.12f, amp.area.getHeight() * 0.12f).contains (e.position))
-        {
-            if (auto* m = engine.find (amp.memberId); m != nullptr)
-            {
-                draggedAmp = amp.memberId;
-                ampStartX = m->ampX >= 0.0f ? m->ampX : 0.5f;
-            }
-
-            return pick (amp.memberId);
-        }
-    }
-
-    for (auto& mat : mats)   // clicking a member's mat selects them; clicking bare floor selects nobody
-        if (mat.area.contains (e.position))
-            return pick (mat.ownerId);
-
-    pick (0);
-}
-
-void RoomComponent::pick (int memberId)
-{
-    if (onPick != nullptr)
-        return onPick (memberId);
-
-    auto* m = engine.find (memberId);
-    select (m != nullptr && m->ownerId != 0 ? m->ownerId : memberId);
-}
-
-bool RoomComponent::setFloorLimit (float y)
-{
-    if (std::abs (y - floorLimit) < 0.5f)
-        return false;
-
-    floorLimit = y;
-    layoutMembers();
-    repaint();   // (the picture may move with the lanes: imageArea)
-    return true;
-}
-
-Rectangle<float> RoomComponent::matOf (int ownerId) const
-{
-    for (auto& mat : mats)
-        if (mat.ownerId == ownerId)
-            return mat.area;
-
-    return {};
-}
-
-void RoomComponent::mouseDrag (const MouseEvent& e)
-{
-    if (art != nullptr)
-        return artMouseDrag (e);
-
-    if (auto* m = engine.find (draggedAmp); m != nullptr && (ampMoved || e.getDistanceFromDragStart() >= 4))   // (after 4 px: a click is never a move)
-    {
-        m->ampX = jlimit (0.04f, 0.96f, ampStartX + (float) e.getDistanceFromDragStartX() / imageArea().getWidth());
-        ampMoved = true;
-        layoutMembers();
-    }
-}
-
-void RoomComponent::mouseUp (const MouseEvent& e)
-{
-    if (art != nullptr)
-        return artMouseUp (e);
-
-    if (std::exchange (ampMoved, false))
-        engine.touch();
-
-    draggedAmp = 0;
-}
-
-void RoomComponent::select (int memberId)
-{
-    if (selectedId == memberId)
-        return;
-
-    selectedId = memberId;
-    repaint();
-
-    if (onSelectionChanged)
-        onSelectionChanged();
-}
-
-void RoomComponent::sync()
-{
-    if (art != nullptr)   // (the photoreal room draws the band from the catalogue: no member components)
-    {
-        components.clear();
-
-        if (selectedId != 0 && engine.find (selectedId) == nullptr)
-            select (0);
-
-        artLayout();
-        return;
-    }
-
-    for (int i = components.size(); --i >= 0;)
-        if (engine.find (components[i]->memberId) == nullptr)
-            components.remove (i);
-
-    for (auto* m : engine.members)
-    {
-        auto exists = false;
-
-        for (auto* c : components)
-            exists = exists || c->memberId == m->id;
-
-        if (! exists)
-            addAndMakeVisible (components.add (new MemberComponent (*this, m->id)));
-    }
-
-    if (selectedId != 0 && engine.find (selectedId) == nullptr)
-        select (0);
-
-    layoutMembers();
-    repaint();
-}
-
-void RoomComponent::layoutMembers()
-{
-    if (art != nullptr)
-        return artLayout();
-
-    /*  Each member gets a compact "station": their instruments side by side, each one's amp directly
-        behind it, their microphone at the front corner, all on one mat with one name plate.
-        Distances here are in metres; `across` runs along the stage and `towardsAudience` out of it.
-    */
-    struct Item { Member* member; float across, towardsAudience; };
-
-    auto widthOf = [] (const Member& m)
-    {
-        switch (m.type)
-        {
-            case InstrumentType::drums:   return 2.5f;
-            case InstrumentType::keys:    return 1.5f;
-            case InstrumentType::vocals:  return 0.4f;
-            case InstrumentType::guitar:
-            case InstrumentType::bass:    break;
-        }
-        return 0.46f;   // guitars stand close together, like a rack
-    };
-
-    auto componentFor = [this] (int id) -> MemberComponent*
-    {
-        for (auto* c : components)
-            if (c->memberId == id)
-                return c;
-
-        return nullptr;
-    };
-
-    const auto area = imageArea();
-    mats.clear();
-    backAmps.clear();
-
-    // Where each drum kit stands, as a stretch of the screen's width. Nothing at the back wall may sit behind one.
-    Array<Range<float>> kits;
-
-    for (auto* owner : engine.members)
-    {
-        if (owner->ownerId != 0 || owner->type != InstrumentType::drums)
-            continue;
-
-        const auto y = jmax (owner->pos.y, art::floorTop + 0.02f);
-        const auto zoom = jmap (jlimit (art::floorTop, 1.0f, y), art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-        const auto scale = art::pixelsPerMetre (y, area.getHeight()) * zoom;
-        auto rowWidth = 0.0f;
-
-        for (auto* m : engine.instrumentsOf (*owner))
-            rowWidth += widthOf (*m);
-
-        const auto kitCentre = area.getX() + owner->pos.x * area.getWidth() + (widthOf (*owner) - rowWidth) * 0.5f * scale;
-        kits.add ({ kitCentre - 1.3f * scale, kitCentre + 1.3f * scale });
-    }
-
-    for (auto* owner : engine.members)
-    {
-        if (owner->ownerId != 0)
-            continue;
-
-        const auto instruments = engine.instrumentsOf (*owner);
-        auto* mic = owner->type == InstrumentType::vocals ? owner : engine.micOf (owner->id);
-        Array<Item> items;
-
-        auto rowWidth = 0.0f;
-
-        for (auto* m : instruments)
-            rowWidth += widthOf (*m);
-
-        auto left = -rowWidth * 0.5f, right = rowWidth * 0.5f, behind = 0.25f, inFront = 0.36f;
-        auto x = left;
-
-        for (auto* m : instruments)
-        {
-            const auto w = widthOf (*m);
-            items.add ({ m, x + w * 0.5f, 0.0f });
-
-            if (m->type == InstrumentType::drums)   { behind = jmax (behind, 1.15f); inFront = jmax (inFront, 0.8f); }
-            if (m->type == InstrumentType::keys)    { behind = jmax (behind, 0.35f); inFront = jmax (inFront, 0.45f); }
-
-            x += w;
-        }
-
-        if (mic != nullptr)
-        {
-            if (instruments.isEmpty())
-            {
-                items.add ({ mic, 0.0f, 0.0f });
-                left = -0.32f;
-                right = 0.32f;
-            }
-            else
-            {
-                // at the front corner nearer the middle of the stage
-                const auto side = owner->pos.x < 0.5f ? 1.0f : -1.0f;
-                const auto micX = side > 0 ? right + 0.12f : left - 0.12f;
-                items.add ({ mic, micX, 0.22f });
-                left = jmin (left, micX - 0.22f);
-                right = jmax (right, micX + 0.22f);
-                inFront = jmax (inFront, 0.5f);
-            }
-        }
-
-        // Size follows the room's perspective, though things at the back are enlarged a little to stay readable.
-        // The front of the gear stays 12 px above the Stage's marker lane: where it is drawn moves back, the
-        // stored position does not.
-        auto y = jmax (owner->pos.y, art::floorTop + 0.02f);
-        float pixelsPerMetre = 0.0f, depthPixels = 0.0f;
-        const auto scaleAt = [&] (float at)
-        {
-            const auto zoom = jmap (jlimit (art::floorTop, 1.0f, at), art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-            pixelsPerMetre = art::pixelsPerMetre (at, area.getHeight()) * zoom;
-            depthPixels = art::depthToScreen * pixelsPerMetre;
-        };
-        scaleAt (y);
-
-        for (int i = 0; i < 8 && floorLimit >= 0.0f; ++i)
-        {
-            const auto excess = area.getY() + y * area.getHeight() + inFront * depthPixels - (floorLimit - 12.0f);
-
-            if (excess <= 0.5f || y <= art::floorTop + 0.021f)
-                break;
-
-            y = jmax (art::floorTop + 0.02f, y - excess / area.getHeight());
-            scaleAt (y);
-        }
-
-        const Point<float> centre (area.getX() + owner->pos.x * area.getWidth(), area.getY() + y * area.getHeight());
-        const auto margin = 0.1f;
-        const Rectangle<float> mat (centre.x + (left - margin) * pixelsPerMetre, centre.y - behind * depthPixels,
-                                    (right - left + margin * 2.0f) * pixelsPerMetre, (behind + inFront) * depthPixels);
-        // A lone drum kit already sits on its own rug, so it needs no mat.
-        mats.add ({ owner->id, mat, ! (items.size() == 1 && owner->type == InstrumentType::drums) });
-
-        for (auto& item : items)
-        {
-            auto* c = componentFor (item.member->id);
-
-            if (c == nullptr)
-                continue;
-
-            const auto& sprite = art::sprite (item.member->type, item.member->model);
-            const auto w = sprite.metresWide * pixelsPerMetre;
-            const auto h = w * (float) sprite.image.getHeight() / (float) sprite.image.getWidth();
-            const Point<float> feet (centre.x + item.across * pixelsPerMetre, centre.y + item.towardsAudience * depthPixels);
-            const Rectangle<float> spriteArea (feet.x - w * 0.5f, feet.y - h * sprite.anchorY, w, h);
-            auto bounds = spriteArea;
-
-            const auto origin = bounds.getSmallestIntegerContainer().getPosition().toFloat();
-            c->spriteArea = spriteArea - origin;
-            c->floorY = feet.y;
-            c->setBounds (bounds.getSmallestIntegerContainer());
-            c->repaint();
-
-            if (item.member != owner)   // keep its saved position in step with where it now stands
-                item.member->pos = { (feet.x - area.getX()) / area.getWidth(), (feet.y - area.getY()) / area.getHeight() };
-        }
-    }
-
-    // The backline: every electric guitar and bass has its own amp in a row behind the band, a little way
-    // off the back wall, on its owner's side of the room. Drag an amp to move it along the row.
-    const auto backY = art::floorTop + 0.085f;
-    const auto ampScale = art::pixelsPerMetre (backY, area.getHeight())
-                            * jmap (backY, art::floorTop, 1.0f, art::zoomAtBack, art::zoomAtFront);
-
-    for (auto* m : engine.members)
-    {
-        if (auto* amp = art::ampSprite (*m))
-        {
-            auto ampX = area.getX() + (m->ampX >= 0.0f ? m->ampX : 0.5f) * area.getWidth();
-
-            // Never behind (or in front of) a drum kit: there it snaps to the nearer side of the kit.
-            const auto half = (amp->footprint * 0.5f + 0.1f) * ampScale;
-
-            for (auto& kit : kits)
-                if (ampX + half > kit.getStart() && ampX - half < kit.getEnd())
-                    ampX = ampX < (kit.getStart() + kit.getEnd()) * 0.5f ? kit.getStart() - half : kit.getEnd() + half;
-
-            const auto aw = amp->metresWide * ampScale;
-            const auto ah = aw * (float) amp->image.getHeight() / (float) amp->image.getWidth();
-            const auto floorY = area.getY() + backY * area.getHeight();
-            BackAmp entry { m->id, m->ownerId != 0 ? m->ownerId : m->id, amp->image,
-                            { ampX - aw * 0.5f, floorY - ah * amp->anchorY, aw, ah }, m->standby, {}, {} };
-
-            if (auto* head = art::ampHead (*m))
-            {
-                const auto hw = head->metresWide * ampScale;
-                const auto hh = hw * (float) head->image.getHeight() / (float) head->image.getWidth();
-                entry.head = head->image;
-                entry.headArea = { ampX - hw * 0.5f, floorY - art::cabTop (*m) * ampScale - hh * head->anchorY, hw, hh };
-            }
-
-            backAmps.add (entry);
-        }
-    }
-
-    // Whatever stands closest to the front is drawn on top.
-    Array<MemberComponent*> order;
-    order.addArray (components);
-    std::stable_sort (order.begin(), order.end(), [] (auto* a, auto* b) { return a->floorY < b->floorY; });
-
-    for (auto* c : order)
-        c->toFront (false);
-
-    repaint();
-
-    if (onLayout != nullptr)
-        onLayout();
 }
 
 //==============================================================================
@@ -840,7 +253,11 @@ MidiMonitor::MidiMonitor (Engine& e)  : engine (e)
     list.setMultiLine (true);
     list.setReadOnly (true);
     list.setScrollbarsShown (true);
+   #if JUCE_WINDOWS
+    list.setFont (Font (FontOptions ("Consolas", 12.5f, Font::plain)));   // (JUCE's Windows default is Lucida Console)
+   #else
     list.setFont (Font (FontOptions (Font::getDefaultMonospacedFontName(), 12.5f, Font::plain)));
+   #endif
     ui::setStyle (clearButton, "ghost");
     ui::setStyle (copyButton, "ghost");
 
@@ -1153,7 +570,71 @@ RemotePanel::RemotePanel (Remote& r) : remote (r), address (r.address())
     clearPassword.onClick = [this] { remote.setPassword ({}); refresh(); };
 
     refresh();
-    setSize (300, (code.isValid() ? 392 : 150) + 168);
+    baseHeight = (code.isValid() ? 392 : 150) + 168;
+    setSize (300, baseHeight);
+}
+
+RemotePanel::~RemotePanel() = default;
+
+void RemotePanel::setGuide (std::function<bool (GuideCaption&)> fill, std::function<void (int, int)> press)
+{
+    guideFill = std::move (fill);
+    cap = std::make_unique<GuideCaption>();
+    cap->onPress = [press] (firstrun::Action a, int cause) { if (press != nullptr) press ((int) a, cause); };
+    addChildComponent (*cap);
+    timerCallback();
+    startTimer (250);   // (the guide's words, four times a second)
+}
+
+void RemotePanel::timerCallback()
+{
+    if (cap == nullptr || guideFill == nullptr || ! code.isValid() || ! guideFill (*cap))
+    {
+        if (cap != nullptr && cap->isVisible())
+        {
+            cap->setVisible (false);
+            setSize (300, baseHeight);
+            repaint();
+        }
+
+        return;
+    }
+
+    const auto size = cap->panelSize();
+    const auto& shown = cap->content();
+    const auto wanted = baseHeight + size.y + 24;
+
+    if (getHeight() != wanted)
+        setSize (300, wanted);   // (the call-out follows its content)
+
+    // under the address pill, arrow up at the code
+    GuideCaption::Placement p;
+    p.panel = { 16, baseHeight - 16 + 14, size.x, size.y };
+    p.side = GuideCaption::Side::below;
+    p.arrowAt = qrBox.getCentreX() - p.panel.getX();
+    cap->setPlacement (p);
+
+    if (! cap->isVisible())
+    {
+        cap->setVisible (true);
+        repaint();
+    }
+
+    if (const auto key = shown.title + shown.line; key != capKey)
+    {
+        capKey = key;
+        cap->fadeIn();
+        AccessibilityHandler::postAnnouncement (shown.title + ". " + shown.line, AccessibilityHandler::AnnouncementPriority::medium);
+    }
+}
+
+void RemotePanel::paintOverChildren (Graphics& g)
+{
+    if (cap == nullptr || ! cap->isVisible() || qrBox.isEmpty())
+        return;
+
+    g.setColour (Colours::white);   // (the ring, 4 pt outside the code)
+    g.drawRoundedRectangle (qrBox.toFloat().expanded (4.0f), 10.0f, 2.0f);
 }
 
 void RemotePanel::refresh()
@@ -1188,6 +669,7 @@ void RemotePanel::resized()
     area.removeFromTop (12);
     noteArea = area.removeFromTop (address.isEmpty() ? 80 : 52);
     codeArea = area;
+    qrBox = code.isValid() ? codeArea.withHeight (252).withSizeKeepingCentre (240, 240) : Rectangle<int>();
 }
 
 void RemotePanel::paint (Graphics& g)
@@ -1239,6 +721,7 @@ void RemotePanel::paint (Graphics& g)
 //==============================================================================
 MasterControls::MasterControls (Engine& e)  : engine (e)
 {
+    pt::markTree (*this);   // (on the Studio's shell strip, in the Stage's look)
     addAndMakeVisible (volume);
     volume.setRange (-60.0, 6.0, 0.1);
     volume.setTextValueSuffix (" dB");
@@ -1255,14 +738,17 @@ void MasterControls::resized()
 {
     // "Output", the meter over its scale, the limiter light, then the fader and its number.
     auto area = getLocalBounds();
-    labelArea = area.removeFromLeft (GlyphArrangement::getStringWidthInt (ui::caption(), "Output") + 8);   // (as wide as its word, whatever the type step)
-    volume.setBounds (area.removeFromRight (76 + 6 + textBoxWidth).withSizeKeepingCentre (76 + 6 + textBoxWidth, ui::controlHeight));
+    const auto compact = getWidth() < width;
+    labelArea = area.removeFromLeft (pt::width (pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f), compact ? "OUT" : "OUTPUT") + 8);   // (as wide as its word, in the Stage's label type)
+    const auto box = compact ? 52 : textBoxWidth, run = compact ? 64 : 76;
+    volume.setTextBoxStyle (Slider::TextBoxRight, false, box, ui::controlHeight);
+    volume.setBounds (area.removeFromRight (run + 6 + box).withSizeKeepingCentre (run + 6 + box, ui::controlHeight));
     area.removeFromRight (6);
     lightArea = area.removeFromRight (26).withSizeKeepingCentre (26, 14);
     area.removeFromRight (8);
     area.removeFromLeft (2);
-    meterArea = { area.getX(), getHeight() / 2 - 7, area.getWidth(), 6 };
-    scaleArea = { area.getX(), meterArea.getBottom() + 1, area.getWidth(), 12 };
+    meterArea = { area.getX(), getHeight() / 2 - (compact ? 3 : 7), area.getWidth(), 6 };
+    scaleArea = compact ? Rectangle<int>() : Rectangle<int> (area.getX(), meterArea.getBottom() + 1, area.getWidth(), 12);
 }
 
 void MasterControls::refresh()
@@ -1280,13 +766,14 @@ void MasterControls::refresh()
 
 void MasterControls::paint (Graphics& g)
 {
-    drawCaption (g, "Output", labelArea);
+    pt::drawLabel (g, getWidth() < width ? "Out" : "Output", labelArea, pt::text3, Justification::centredLeft, pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 
     shownLevel = engine.masterLevel;
     shownLimit = engine.limiterDb;
     const auto at = meterPosition (shownLevel);
-    drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));
-    ui::drawMeterScale (g, scaleArea.toFloat(), false);
+    pt::drawMeter (g, meterArea.toFloat(), at, false, peak.update (at));   // (the Stage's white meter)
+    if (! scaleArea.isEmpty())
+        ui::drawMeterScale (g, scaleArea.toFloat(), false);
 
     // the limiter light: orange (a caution, not a fault): an outline while the limiter is reducing the output, filled
     // while it is too loud (as the Mixes tab's Lim, ui::drawLimLight)
@@ -1330,6 +817,14 @@ int StatusReadout::idealWidth() const
     if (numberText.isNotEmpty())   w += 6 + GlyphArrangement::getStringWidthInt (ui::numbers (11.0f, ui::Weight::medium), numberText) + 1;
 
     return w + 8;
+}
+
+int StatusReadout::nameCentre() const
+{
+    const auto bold = strongText.isNotEmpty();
+    const auto name = bold ? strongText : plainText.upToFirstOccurrenceOf (String::fromUTF8 (" \xc2\xb7 "), false, false);
+    const auto w = GlyphArrangement::getStringWidthInt (bold ? ui::font (11.0f, ui::Weight::bold) : ui::small(), name);
+    return jmin (getWidth() - 8, 8 + 8 + 6 + w / 2);
 }
 
 void StatusReadout::paint (Graphics& g)
@@ -1407,6 +902,18 @@ void HelpLine::setMessage (const String& newMessage, Colour light, const String&
     }
 }
 
+void HelpLine::setJob (const String& words, double fraction, bool dim, const String& action)
+{
+    if (words != jobWords || action != jobAction || dim != jobDim || std::abs (fraction - jobFraction) > 0.002)
+    {
+        jobWords = words;
+        jobAction = action;
+        jobDim = dim;
+        jobFraction = fraction;
+        repaint();
+    }
+}
+
 void HelpLine::setNeed (const Need& now)
 {
     if (! (need == now))
@@ -1474,10 +981,37 @@ void HelpLine::timerCallback()
     }
 }
 
+/*  A help sentence in the width there is: whole if it fits, else as many whole sentences as fit, else whole words and an
+    ellipsis; never cut mid-word (beginner-advocate, 2026-12-17: "Gain is set on t..."). */
+static String fittedHelp (const Font& f, const String& text, int width)
+{
+    const auto fits = [&] (const String& t) { return GlyphArrangement::getStringWidthInt (f, t) + 1 <= width; };
+
+    if (fits (text))
+        return text;
+
+    for (auto end = text.lastIndexOf (". "); end > 0; end = text.substring (0, end).lastIndexOf (". "))
+        if (fits (text.substring (0, end + 1)))
+            return text.substring (0, end + 1);
+
+    auto words = StringArray::fromTokens (text, " ", "");
+
+    while (words.size() > 1)
+    {
+        words.remove (words.size() - 1);
+        const auto t = words.joinIntoString (" ").trimCharactersAtEnd (",;:") + String::fromUTF8 ("\xe2\x80\xa6");
+
+        if (fits (t))
+            return t;
+    }
+
+    return {};
+}
+
 void HelpLine::paint (Graphics& g)
 {
-    g.fillAll (ui::bg3);
-    g.setColour (ui::lineDark);
+    g.fillAll (footerLook ? pt::bg0 : ui::bg3);
+    g.setColour (footerLook ? pt::bg0 : ui::lineDark);
     g.fillRect (0, 0, getWidth(), 1);
     auto area = getLocalBounds().withTrimmedTop (1).reduced (8, 0);
 
@@ -1599,12 +1133,48 @@ void HelpLine::paint (Graphics& g)
         g.drawText (message, r, Justification::centredLeft, true);
     }
 
+    // before the message: a song being imported, from any song and tab: the words, a small bar, Cancel
+    jobArea = jobActionArea = {};
+
+    if (jobWords.isNotEmpty())
+    {
+        const auto small = ui::small(), strong = ui::font (11.0f, ui::Weight::bold);
+        const auto width = widthIn (small, jobWords) + 8 + 40 + (jobAction.isNotEmpty() ? 10 + widthIn (strong, jobAction) : 0);
+
+        if (width < area.getWidth() / 2)
+        {
+            auto r = area.removeFromRight (width);
+            area.removeFromRight (16);
+            jobArea = r;
+            g.setColour (ui::text2);
+            g.setFont (small);
+            g.drawText (jobWords, r.removeFromLeft (widthIn (small, jobWords)), Justification::centredLeft, false);
+            r.removeFromLeft (8);
+            const auto bar = r.removeFromLeft (40).toFloat().withSizeKeepingCentre (40.0f, 3.0f);
+            g.setColour (ui::text3.withAlpha (0.35f));
+            g.fillRect (bar);
+            g.setColour (ui::text1.withAlpha (jobDim ? 0.45f : 0.9f));
+            g.fillRect (bar.withWidth (bar.getWidth() * (float) jlimit (0.0, 1.0, jobFraction)));
+
+            if (jobAction.isNotEmpty())
+            {
+                r.removeFromLeft (10);
+                jobActionArea = r.withTop (0).withBottom (getHeight());
+                g.setColour (ui::text1);
+                g.setFont (strong);
+                g.drawText (jobAction, r, Justification::centredLeft, false);
+            }
+
+            jobArea = jobArea.withTop (0).withBottom (getHeight()).withRight (jobActionArea.isEmpty() ? jobArea.getRight() : jobActionArea.getX());
+        }
+    }
+
     // the left: the name of what is under the pointer, in bold, and a sentence about it
     if (name.isEmpty() && text.isEmpty())
     {
         g.setColour (ui::text3);
         g.setFont (ui::small());
-        g.drawText (idle, area, Justification::centredLeft, true);
+        g.drawText (fittedHelp (ui::small(), idle, area.getWidth()), area, Justification::centredLeft, false);
         return;
     }
 
@@ -1619,7 +1189,7 @@ void HelpLine::paint (Graphics& g)
 
     g.setColour (ui::text2);
     g.setFont (ui::small());
-    g.drawText (text, area, Justification::centredLeft, true);
+    g.drawText (fittedHelp (ui::small(), text, area.getWidth()), area, Justification::centredLeft, false);
 }
 
 void HelpLine::mouseUp (const MouseEvent& e)
@@ -1630,6 +1200,18 @@ void HelpLine::mouseUp (const MouseEvent& e)
         case 2:   if (onMore != nullptr) onMore (localAreaToGlobal (moreArea));   return;
         case 3:   if (onNote != nullptr) onNote();  return;
         default:  break;
+    }
+
+    if (onJobAction != nullptr && jobActionArea.contains (e.getPosition()))
+    {
+        onJobAction (jobAction);
+        return;
+    }
+
+    if (onJobWords != nullptr && jobArea.contains (e.getPosition()))
+    {
+        onJobWords();
+        return;
     }
 
     if (onDismiss != nullptr && messageArea.contains (e.getPosition()))
@@ -1937,9 +1519,14 @@ enum Commands : CommandID
     cmdPrevScene, cmdNextScene, cmdUpdateScene, cmdSaveScene,
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
-    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance,
+    cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdHearInput,
+    cmdImportAudio, cmdImportMidi, cmdSetUpRoom,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
+
+#if JUCE_WINDOWS
+constexpr int winExitItem = 0x1f00;   // File > Exit on Windows: a plain menu item, below the commands and the lists
+#endif
 
 struct CommandRow
 {
@@ -1960,6 +1547,8 @@ const std::vector<CommandRow>& commandRows()
         { cmdNewSong,       "New song",                 "File", KeyPress ('n', cmd, 0),           false, false, "A fresh song, in a tab of its own" },
         { cmdRenameSong,    "Rename song...",           "File", {},                               false, false, "Give the open song another name" },
         { cmdCloseSong,     "Put song away",            "File", KeyPress ('w', cmd, 0),           false, false, "Take the open song's tab away. The song is kept, and opens again from Open song" },
+        { cmdImportAudio,   "Import audio...",          "File", KeyPress ('i', cmd | shift, 0),   false, false, "A song to play along to" },
+        { cmdImportMidi,    "Import MIDI file...",      "File", KeyPress(),                       false, false, "Notes to play through a player's instrument: a song's drum part heard through the drummer's own kit" },
         { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
         { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
         { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
@@ -1979,7 +1568,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdSnap,          "Snap",                     "Edit", KeyPress ('n'),                   true,  true,  "Moves and cuts snap to the grid" },
 
         { cmdStage,         "Stage",                    "View", KeyPress ('1', cmd, 0),           false, false, "The room: who is playing what" },
-        { cmdMixer,         "Mixes",                    "View", KeyPress ('2', cmd, 0),           false, false, "The Main mix, and each player's own mix" },
+        { cmdMixer,         "Main mix",                 "View", KeyPress ('2', cmd, 0),           false, false, "The Stage's Main mix tab: what the room hears, and where it plays" },
         { cmdStudio,        "Studio",                   "View", KeyPress ('3', cmd, 0),           false, false, "The song: its tracks, takes and timeline" },
         { cmdInspector,     "Inspector",                "View", KeyPress ('i'),                   true,  true,  "The panel at the left: everything about the track or clip you clicked last" },
         { cmdBrowser,       "Browser",                  "View", KeyPress ('b'),                   true,  true,  "The panel at the right: the song's recordings, to drag onto a track" },
@@ -2000,6 +1589,7 @@ const std::vector<CommandRow>& commandRows()
 
         { cmdMuteTrack,     "Mute track",               "Track", KeyPress ('m'),                  true,  false, "Silence the track you clicked last, or let it sound again. Changes what you hear, not what is recorded" },
         { cmdSoloTrack,     "Solo track",               "Track", KeyPress ('s'),                  true,  false, "Hear only the track you clicked last (and any other soloed track), or everything again" },
+        { cmdHearInput,     "Hear the input",           "Track", KeyPress ('i', shift, 0),        true,  false, "An audio track's Hear it, as its headphones button: heard now, never; not heard, always" },
         { cmdAudioTrack,    "New audio track",          "Track", KeyPress ('t', cmd | shift, 0),  true,  false, "" },
         { cmdMidiTrack,     "New MIDI track",           "Track", KeyPress ('t', cmd | alt, 0),    true,  false, "" },
         { cmdBus,           "New bus",                  "Track", {},                              true,  false, "A track that other tracks play into, or send to" },
@@ -2007,7 +1597,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdMaster,        "Add song master",          "Track", {},                              true,  false, "The last track of the song: everything passes through it" },
 
         { cmdPlay,          "Play / Stop",              "Transport", KeyPress (KeyPress::spaceKey), false, false, "Play or stop the song; stops a recording" },
-        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage and Mixes: record the whole band as one take. Studio: what its Record take says, the band or the armed tracks" },
+        { cmdRecord,        "Record take",              "Transport", KeyPress ('r'),              false, false, "Stage: record the whole band as one take. Studio: what its Record take says, the band or the armed tracks" },
         { cmdToStart,       "Go to start",              "Transport", KeyPress (KeyPress::returnKey), true, true, "" },
         { cmdPrevMarker,    "Previous marker",          "Transport", KeyPress (','),              true,  true,  "" },
         { cmdNextMarker,    "Next marker",              "Transport", KeyPress ('.'),              true,  true,  "" },
@@ -2028,7 +1618,9 @@ const std::vector<CommandRow>& commandRows()
         { cmdHatPedal,      "Hi-hat pedal...",          "Window", {},                             false, false, "What the kit's hi-hat pedal sends" },
         { cmdDrumNotes,     "Drum notes...",            "Window", {},                             false, false, "Which note each pad of the kit plays, with Learn" },
 
-        { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free models and pictures the room is built from, with their makers and licences" },
+        { cmdSetUpRoom,     "Set up the band...",       "Help", {},                               false, false, "The setup guide: one step at a time, from plugging in the interface to playing back the first take" },
+
+        { cmdCredits,       "Credits...",               "App", {},                                false, false, "Opens the list of the free works and software Live Room is made with, with their makers and licences" },
         { cmdSettings,      "Settings...",              "App", KeyPress (',', cmd, 0),            false, false, "" },
         { cmdAppearance,    "Appearance...",            "App", {},                                false, false, "The colours of the Studio's tracks" },
         { cmdAudioSettings, "Audio settings...",        "App", {},                                false, false, "" },
@@ -2051,14 +1643,6 @@ const CommandRow* commandRow (CommandID id)
 MainComponent::MainComponent()
 {
     addAndMakeVisible (masterControls);
-    mixer = std::make_unique<MixerPanel> (engine);
-    addChildComponent (*mixer);
-    mixer->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Mixer's own toolbar
-    mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8;   // (with many players: no "Song" caption, an 80 px song menu)
-    mixer->onRightNarrow = [this] { placeRecordBand(); };
-    mixer->onGoToStage = [this] { showMixer (false); };
-    mixer->onShowOnStage = [this] (int channelId) { showMixer (false); stage->select (channelId); };
-    mixer->onMessage = [this] (const String& text) { mixerIdle = text; updateHelpLine(); };
 
     // Neural Amp Modeler's page asks whether its player hears the Doubler as two sides (Design/07 A3b): the engine's
     // hearsTwoSides, and when not, whether that is one output (said under the Doubler) or none (said elsewhere)
@@ -2086,8 +1670,9 @@ MainComponent::MainComponent()
             {
                 const auto* person = m->ownerId != 0 ? engine.find (m->ownerId) : m;
                 const auto ownMix = person != nullptr && person->mixIndex >= 0 && person->mixOutput >= 0;
-                showMixer (true, ownMix ? person->id : 0);
-                MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
+
+                showStage();   // (the player's own Output page: the list is there, no menu to open)
+                stage->showMix (ownMix ? person->id : 0, true);
                 return;
             }
     };
@@ -2097,18 +1682,16 @@ MainComponent::MainComponent()
     recordBand->onStart = [this] { stage->refresh(); };   // (the Stage names, until Stop, any live instrument left out of the take)
     addAndMakeVisible (*recordBand);
 
-    for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+    for (auto* tab : { &stageTab, &studioTab })
     {
         addAndMakeVisible (tab);
         ui::setStyle (*tab, "tab");
         tab->setWantsKeyboardFocus (false);
     }
 
-    stageTab.setTooltip ("The room: who is playing what, and through which plugin (Cmd-1)");
-    mixerTab.setTooltip ("The Main mix, and each player's own mix (Cmd-2)");
+    stageTab.setTooltip ("The band: the Main mix, and a tab for each player with their input, plugin, mix and headphones (Cmd-1)");
     studioTab.setTooltip ("The song: its tracks, takes and timeline (Cmd-3)");
-    stageTab.onClick = [this] { showMixer (false); };
-    mixerTab.onClick = [this] { showMixer (true); };
+    stageTab.onClick = [this] { showStage(); };
     studioTab.onClick = [this] { showStudio(); };
 
     // THE SHELL STRIP holds only what is global: the tabs, the recording state with Stop, the audio engine's
@@ -2121,7 +1704,20 @@ MainComponent::MainComponent()
     needsSign->onClick = [this] { showNeeds (needsSign->getScreenBounds()); };
     helpLine.onFix = [this] { if (deviceGone) showAudioSettings(); else if (! needList.isEmpty()) mend (needList.getFirst()); };
     helpLine.onMore = [this] (Rectangle<int> at) { showNeeds (at); };
-    helpLine.onNote = [this] { if (stage != nullptr) stage->makeLive (needNote.memberId); };
+    helpLine.onNote = [this]
+    {
+        if (playBackNote && needNote.text.isEmpty())   // "Take 4 kept. Play it back": the song from its start
+        {
+            playBackNote = false;
+            engine.studio().locate (0);
+            engine.setPlaying (true);
+            updateNeeds();
+            return;
+        }
+
+        if (stage != nullptr)
+            stage->makeLive (needNote.memberId);
+    };
 
     addChildComponent (stopButton);
     stopButton.setTooltip ("Stop the recording (space bar)");
@@ -2141,7 +1737,33 @@ MainComponent::MainComponent()
     settingsButton.onClick = [this] { showSettingsMenu(); };
 
     setWantsKeyboardFocus (true);
-    stage = std::make_unique<StagePanel> (engine);
+    {   // the Stage: the player tabs (Design/10-player-tabs.md). Each mix is on a tab of it (D2); the Output master is on the Main mix tab (D9)
+        auto tabs = std::make_unique<StageTabs> (engine);
+        helpLine.footerLook = true;
+        tabs->phonesSeen = [this] { return remote.phonesSeen(); };
+        stage = std::move (tabs);
+        masterControls.setVisible (false);
+
+        for (auto* tab : { &stageTab, &studioTab })
+            ui::setStyle (*tab, "pill");
+
+        auto play = std::make_unique<pt::Button>();
+        play->icon = pt::Icon::play;
+        play->text = "Play";
+        play->onClick = [this]
+        {
+            playBackNote = false;
+
+            if (engine.studio().isRecording())   engine.studio().stop();
+            else                                 engine.setPlaying (! (engine.studio().isPlaying() || engine.transport.playing.load()));
+
+            updateNeeds();
+        };
+        ui::setHelp (*play, "Play / Stop", "Play the song from the top of the bar the playhead is in; Stop goes back there. (Space)");
+        playButton = std::move (play);
+        addAndMakeVisible (*playButton);
+    }
+
     addAndMakeVisible (*stage);
     stage->toolbarRightReserve = RecordBandControl::width + 8;   // Record take sits at the right end of the Stage's own toolbar
     stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8;   // (a narrow Stage: no "Song" caption)
@@ -2154,14 +1776,26 @@ MainComponent::MainComponent()
     stage->onDrumNotes = [this] (int id) { showDrumNotes (id); };
     stage->onHatPedal = [this] { showHatPedal(); };
     stage->onMidiMonitor = [this] (Component* from) { showMidi (from); };
-    stage->onOpenMix = [this] (int playerId, bool withOutputMenu)
-    {
-        showMixer (true, playerId);
+    stage->onOpenMix = [this] (int playerId, bool withOutputMenu) { stage->showMix (playerId, withOutputMenu); };
 
-        if (withOutputMenu)   // ("No headphones chosen" on a marker: that player's mix, with Hears through's menu open)
-            MessageManager::callAsync ([safe = SafePointer<MixerPanel> (mixer.get())] { if (safe != nullptr) safe->openOutputMenu(); });
-    };
-    showMixer (false);
+    // THE SETUP GUIDE (Design/11-first-run.md, Revision B): a rail above the footer while the band is set up, and a
+    // caption beside the control each step names
+    guide = std::make_unique<FirstRunGuide> (engine);
+    addChildComponent (*guide);
+    caption = std::make_unique<GuideCaption>();
+    addChildComponent (*caption);
+    caption->onPress = [this] (firstrun::Action a, int cause) { if (guide != nullptr) guide->press (a, cause); updateGuideRing(); };
+    guide->playersInOrder = [this] { return stage->playersInOrder(); };
+    guide->phonesSeen = [this] { return remote.phonesSeen(); };
+    guide->missingDevice = [this] { return missingDevice(); };
+    guide->pointerOnCaption = [this] { return caption != nullptr && caption->pointerIsOver(); };
+    guide->onAction = [this] (firstrun::Action a, const firstrun::Step&, int cause) { guideAction ((int) a, cause); };
+    guide->onStepShown = [this] (const firstrun::Step*) { guideStepShown(); };
+    guide->onHeightChanged = [this] { stage->guideShown = guide->isOpen(); stage->repaint(); resized(); updateGuideRing(); };
+    guide->onClosed = [this] { stage->guideShown = false; stage->guideQuietAdd = false; ringShown = {}; studioPill = 0; stage->repaint(); resized(); updateGuideRing(); repaint(); };
+    guide->onSay = [this] (const String& text) { stageIdle = text; updateHelpLine(); };
+
+    showStage();
 
     // The hover-help line: shown unless it was hidden from the View menu (which is remembered).
     helpShown = ! engine.dataFolder().getChildFile ("hide-help").existsAsFile();
@@ -2183,13 +1817,6 @@ MainComponent::MainComponent()
     }
    #endif
 
-    // EMBED TRIAL (PluginEmbedTrial.h): only in a test copy started with LIVEROOM_EMBED_TRIAL=1
-    if (PluginEmbedTrial::wanted())
-    {
-        embedTrial = std::make_unique<PluginEmbedTrial> (engine, stage->room, *this, [this] { return stage->selected(); }, [this] (int id) { stage->select (id); });
-        engine.editors.onLeavingStage = [this] (int id) { embedTrial->pluginGoing (id); };
-    }
-
     // Developer aid, only in a test copy: the Studio's test driver (StudioTest.cpp) lives in the Studio tab, so open it.
     if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty() && SystemStats::getEnvironmentVariable ("LIVEROOM_STUDIO_TEST", {}).isNotEmpty())
         MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)] { if (safe != nullptr) safe->showStudio(); });
@@ -2198,10 +1825,24 @@ MainComponent::MainComponent()
     changeListenerCallback (nullptr);
     startTimerHz (30);
     setSize (1440, 900);
+
+    // the setup guide at launch, once the band is loaded and the window exists (docs/first-run-plan.md section 1)
+    MessageManager::callAsync ([safe = SafePointer<MainComponent> (this)]
+    {
+        if (safe == nullptr)
+            return;
+
+        auto& e = safe->engine;
+        const auto never = ui::hints::get (e.dataFolder(), "firstRun").isEmpty();
+
+        if (ui::hints::guideAtLaunch (e.dataFolder(), e.members.isEmpty(), e.sessionWasUnreadable()))
+            safe->openGuide (never);   // (the slide-in only the first time it ever opens)
+    });
 }
 
 MainComponent::~MainComponent()
 {
+    caption.reset();   // (the setup guide's caption may be a window of its own associated with this one)
     amp::pageHost().hearing = nullptr;   // (it asks this engine)
     amp::pageHost().openHearsThrough = nullptr;
 
@@ -2210,8 +1851,6 @@ MainComponent::~MainComponent()
    #endif
 
     setApplicationCommandManagerToWatch (nullptr);
-    engine.editors.onLeavingStage = nullptr;   // EMBED TRIAL
-    embedTrial.reset();               // (its editors go before the Stage and the engine do)
     studioView.reset();   // (it listens to the engine, so it goes first)
     engine.studio().removeChangeListener (this);
     engine.removeChangeListener (this);
@@ -2220,6 +1859,17 @@ MainComponent::~MainComponent()
 void MainComponent::paint (Graphics& g)
 {
     g.fillAll (ui::bg1);
+
+    if (studioShown)   // the Studio: its view draws the top bar (Revision S1); the footer, as the Stage's
+    {
+        const auto foot = getLocalBounds().removeFromBottom (pt::footHeight);
+        g.setColour (pt::bg0);
+        g.fillRect (foot);
+        g.setColour (pt::line);
+        g.fillRect (foot.getX(), foot.getY(), foot.getWidth(), 1);
+        g.fillRect (engineStatus.getX() - 7, foot.getY() + 7, 1, foot.getHeight() - 14);
+        return;
+    }
 
     // the shell strip
     g.setColour (ui::bg3);
@@ -2266,7 +1916,31 @@ void MainComponent::paint (Graphics& g)
 
 }
 
-void MainComponent::paintOverChildren (Graphics&) {}
+void MainComponent::paintOverChildren (Graphics& g)
+{
+    // THE RING (Design/11-first-run.md 2.2): 2 pt white, 4 pt outside the control, a soft white glow; it pulses twice
+    // (100 > 40 > 100 %, 0.8 s each) when it first appears, then stays still. White: it is next, not wrong.
+    if (ringShown.isEmpty())
+        return;
+
+    const auto age = Time::getMillisecondCounterHiRes() - ringStart;
+    auto alpha = 1.0f;
+
+    if (age < 1600.0)
+        alpha = 1.0f - 0.6f * (float) std::sin (MathConstants<double>::pi * std::fmod (age, 800.0) / 800.0);
+
+    const auto box = ringShown.toFloat().expanded (4.0f);
+    const auto corner = 10.0f;
+
+    for (int i = 5; i >= 1; --i)   // the glow, about 10 pt, at 25 %
+    {
+        g.setColour (Colours::white.withAlpha (alpha * 0.05f));
+        g.drawRoundedRectangle (box.expanded ((float) i * 1.6f), corner + (float) i * 1.6f, 3.0f);
+    }
+
+    g.setColour (Colours::white.withAlpha (alpha));
+    g.drawRoundedRectangle (box, corner, 2.0f);
+}
 
 void MainComponent::selectMember (int memberId)
 {
@@ -2275,63 +1949,193 @@ void MainComponent::selectMember (int memberId)
 
 void MainComponent::resized()
 {
-    auto area = getLocalBounds();
+    if (! studioShown)
+        return layoutTabsMode();
 
-    // the shell strip: logo, tabs, then from the right the gear, the output master, the engine's health and the recording state
-    auto shell = area.removeFromTop (ui::shellHeight).withTrimmedBottom (1);
-    shell.removeFromLeft (38);
-    stageTab.setBounds (shell.removeFromLeft (62));
-    mixerTab.setBounds (shell.removeFromLeft (62));
-    studioTab.setBounds (shell.removeFromLeft (64));
-    shell.removeFromLeft (14);
-    shell.removeFromRight (8);
-    settingsButton.setBounds (shell.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, ui::controlHeight));
-    shell.removeFromRight (13);
-    masterControls.setBounds (shell.removeFromRight (MasterControls::width));
-    shell.removeFromRight (13);
-    const auto signInShell = needsSign != nullptr && needsSign->isVisible() && stage != nullptr && stage->take().recording;
-    const auto signWidth = signInShell ? static_cast<NeedsSign&> (*needsSign).idealWidth() : 0;
-    const auto statusWidth = jmin (engineStatus.idealWidth(), 380, jmax (120, shell.getWidth() - (signInShell ? jmax (300, 13 + 56 + recordingState.idealWidth() + 6 + signWidth) : 300)));   // (a long name is cut short, never the recording clock)
-    engineStatus.setBounds (shell.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, ui::controlHeight));
-    shell.removeFromRight (13);
+    // the Studio (Revision S1, Design/05-studio.md): the view has the whole window above the footer; its top bar (drawn by
+    // the view, with the transport in it) as tall as the Stage's. The window's own things stand over it: Stage / Studio at
+    // the left, the Output master and, while something records, the recording clock and Stop at the right. The footer,
+    // as the Stage's: the help line, then the audio read-out and Settings at the right.
+    auto area = getLocalBounds();
+    auto top = area.removeFromTop (pt::topHeight).withTrimmedBottom (1);
+    auto pill = Rectangle<int> (146, 0, 148, 34).withCentre ({ 146 + 74, top.getCentreY() });   // (where layoutTabsMode puts them)
+    stageTab.setBounds (pill.removeFromLeft (72));
+    studioTab.setBounds (pill.removeFromLeft (76));
+    top.setLeft (studioTab.getRight() + 14);
+    top.removeFromRight (14);
+    masterControls.setBounds (top.removeFromRight (MasterControls::compactWidth).withSizeKeepingCentre (MasterControls::compactWidth, pt::topHeight - 1));
+    masterControls.setVisible (true);
+    top.removeFromRight (12);
+
+    const auto recordingAny = engine.studio().isRecording() || engine.isRecording();
+    recordingState.setVisible (recordingAny);
 
     if (stopButton.isVisible())
     {
-        stopButton.setBounds (shell.removeFromRight (52).withSizeKeepingCentre (52, ui::controlHeight));
-        shell.removeFromRight (4);
+        stopButton.setBounds (top.removeFromRight (52).withSizeKeepingCentre (52, ui::controlHeight));
+        top.removeFromRight (4);
     }
 
-    const auto stateWidth = jmin (recordingState.idealWidth(), shell.getWidth() - (signInShell ? signWidth + 6 : 0));
-    recordingState.setBounds (shell.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, ui::controlHeight));
+    if (recordingAny)
+    {
+        const auto stateWidth = jmin (recordingState.idealWidth(), 300);
+        recordingState.setBounds (top.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, ui::controlHeight));
+        top.removeFromRight (8);
+    }
+
+    const auto signInShell = needsSign != nullptr && needsSign->isVisible() && stage != nullptr && stage->take().recording;
 
     if (signInShell)
     {
-        shell.removeFromRight (6);
-        needsSign->setBounds (shell.removeFromRight (signWidth).withSizeKeepingCentre (signWidth, ui::controlHeight));
+        const auto signWidth = static_cast<NeedsSign&> (*needsSign).idealWidth();
+        needsSign->setBounds (top.removeFromRight (signWidth).withSizeKeepingCentre (signWidth, ui::controlHeight));
+        top.removeFromRight (8);
     }
 
-    // the hover-help line along the bottom
+    // the footer
+    auto foot = area.removeFromBottom (pt::footHeight);
+
+    // the setup guide's rail stays over the Studio too (B4): above the footer, the view stops above it
+    if (guide != nullptr)
+    {
+        const auto h = guide->heightFor (getHeight());
+        guide->setVisible (h > 0);
+        guide->setBounds (area.removeFromBottom (h));
+    }
+
+    foot.removeFromRight (10);
+    settingsButton.setBounds (foot.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, 24));
+    foot.removeFromRight (8);
+    const auto statusWidth = jmin (engineStatus.idealWidth(), 320);
+    engineStatus.setBounds (foot.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, 24));
+    foot.removeFromRight (8);
+
     if (helpLine.isVisible())
-        helpLine.setBounds (area.removeFromBottom (ui::helpHeight));
+        helpLine.setBounds (foot);
 
     if (studioView != nullptr)
-        studioView->setBounds (area);   // the Studio takes everything between the shell strip and the help line
+    {
+        studioView->bar.leftReserve = studioTab.getRight();
+        studioView->bar.rightReserve = getWidth() - top.getRight();
+        studioView->setBounds (area.withTop (0));   // (from the window's top: its top bar is the view's)
+
+        if (studioView->bar.getWidth() > 0)
+            studioView->resized();
+    }
+
+    for (auto* c : std::initializer_list<Component*> { &stageTab, &studioTab, &masterControls, &recordingState, &stopButton, &settingsButton, &engineStatus, &helpLine })
+        c->toFront (false);
+
+    if (signInShell)
+        needsSign->toFront (false);
+
+    if (guide != nullptr && guide->isVisible())
+        guide->toFront (false);
 
     // the Stage and the Mixer bring their own toolbars, and keep room at the right end for Record take
-    mixer->setBounds (area);
+
     stage->setBounds (area);
     recordBandArea = area;
     placeRecordBand();
+    placeCaption (false);
+}
+
+void MainComponent::layoutTabsMode()
+{
+    // The player tabs have the whole window (Design/10 D9): the window's own controls stand on their top bar and footer.
+    auto& tabs = static_cast<StageTabs&> (*stage);
+
+    // the setup guide's rail: docked above the footer, full width; the Stage's pages stop above it (Design/11-first-run.md B5)
+    if (guide != nullptr)
+    {
+        const auto h = guide->heightFor (getHeight());
+        stage->bottomReserve = h;
+        guide->setVisible (h > 0);
+        guide->setBounds (0, getHeight() - pt::footHeight - h, getWidth(), h);
+        guide->toFront (false);
+    }
+
+    stage->setBounds (getLocalBounds());
+    stage->toBack();
+
+    // the top bar: LIVE ROOM (drawn by the tabs), Stage / Studio, the scene bar; at the right Record take, Play, the clock, what a take would lose
+    auto top = getLocalBounds().removeFromTop (pt::topHeight).withTrimmedBottom (1);
+    auto pill = Rectangle<int> (146, 0, 148, 34).withCentre ({ 146 + 74, top.getCentreY() });
+    stageTab.setBounds (pill.removeFromLeft (72));
+    studioTab.setBounds (pill.removeFromLeft (76));
+    top.removeFromRight (16);
+
+    if (recordBand != nullptr)
+    {
+        recordBand->narrow = false;
+        recordBand->noCaption = getWidth() < 1300;
+        recordBand->setBounds (top.removeFromRight (recordBand->currentWidth()).withSizeKeepingCentre (recordBand->currentWidth(), 40));
+        recordBand->toFront (false);
+        top.removeFromRight (10);
+    }
+
+    const auto playing = engine.studio().isPlaying() || engine.transport.playing.load();
+    auto& play = static_cast<pt::Button&> (*playButton);
+    play.icon = playing || engine.studio().isRecording() ? pt::Icon::stop : pt::Icon::play;
+    play.text = playing || engine.studio().isRecording() ? "Stop" : "Play";
+    playButton->setBounds (top.removeFromRight (86).withSizeKeepingCentre (86, pt::controlHeight));
+    playButton->toFront (false);
+    top.removeFromRight (12);
+    stopButton.setVisible (false);
+
+    // the clock only while something records (idle, Record take says all there is; the scene bar has the room)
+    const auto recordingAny = engine.studio().isRecording() || engine.isRecording();
+    recordingState.setVisible (recordingAny);
+
+    if (recordingAny)
+    {
+        const auto stateWidth = recordingState.idealWidth();
+        recordingState.setBounds (top.removeFromRight (stateWidth).withSizeKeepingCentre (stateWidth, pt::controlHeight));
+        recordingState.toFront (false);
+    }
+
+    if (needsSign != nullptr && needsSign->isVisible())   // (during a take too: "1 left out" stays beside the clock)
+    {
+        top.removeFromRight (10);
+        const auto width = static_cast<NeedsSign&> (*needsSign).idealWidth();
+        needsSign->setBounds (top.removeFromRight (width).withSizeKeepingCentre (width, pt::controlHeight));
+        needsSign->toFront (false);
+    }
+
+    tabs.topRightReserve = getWidth() - top.getRight() + 16;
+    stageTab.toFront (false);
+    studioTab.toFront (false);
+
+    // the footer: the tabs' Click, Tap, tempo and phones; the help line; the audio read-out and Settings at the right
+    auto foot = getLocalBounds().removeFromBottom (pt::footHeight);
+    foot.removeFromRight (10);
+    settingsButton.setBounds (foot.removeFromRight (ui::controlHeight).withSizeKeepingCentre (ui::controlHeight, 24));
+    foot.removeFromRight (8);
+    const auto statusWidth = jmin (engineStatus.idealWidth(), 300);
+    engineStatus.setBounds (foot.removeFromRight (statusWidth).withSizeKeepingCentre (statusWidth, 24));
+    foot.removeFromRight (8);
+    foot.removeFromLeft (stage->footerLeftWidth());
+    helpLine.setBounds (foot);
+
+    for (auto* c : std::initializer_list<Component*> { &settingsButton, &engineStatus, &helpLine })
+        c->toFront (false);
+
+    masterControls.setVisible (false);
+    tabs.resized();
+    placeCaption (false);   // (re-placed when the window is resized: B3)
 }
 
 void MainComponent::placeRecordBand()
 {
+    if (! studioShown)
+        return layoutTabsMode();
+
     // Record take at the toolbar's right end; narrow only while the Mixes tab needs the room for its mix buttons
     if (recordBand == nullptr)
         return;
 
-    const auto narrow = mixerShown && ! studioShown && mixer->wantsNarrowRight();
-    const auto noCaption = ! mixerShown && ! studioShown && stage->wantsNoCaption();
+    const auto narrow = false;
+    const auto noCaption = ! studioShown && stage->wantsNoCaption();
 
     if (recordBand->narrow != narrow || recordBand->noCaption != noCaption)
     {
@@ -2372,7 +2176,7 @@ studio::StudioView& MainComponent::studioTab_()
             studioSaved = right;
             updateHelpLine();
         };
-        studioView->onOpenOnStage = [this] (int memberId) { showMixer (false); stage->openFromStudio (memberId); };
+        studioView->onOpenOnStage = [this] (int memberId) { showStage(); stage->openFromStudio (memberId); };
         studioView->drawOwnStatus = ! helpLine.isVisible();
         resized();
     }
@@ -2484,7 +2288,7 @@ void MainComponent::updateShell()
     {
         shellWidths = widths;
         resized();
-        repaint (0, 0, getWidth(), ui::shellHeight);
+        repaint (0, 0, getWidth(), studioShown ? pt::topHeight : ui::shellHeight);
     }
 }
 
@@ -2510,7 +2314,29 @@ void MainComponent::updateHelpLine()
         helpLine.setMessage (statusText, ui::text3, studioShown ? studioSaved : String());
     }
 
-    helpLine.setIdleText (studioShown ? studioIdle : mixerShown ? mixerIdle : stageIdle.isNotEmpty() || stage == nullptr ? stageIdle : stage->idleHelp());
+    // (while a setup-guide caption is up the idle words are its help line, or nothing: never the page's own hint beside it)
+    helpLine.setIdleText (studioShown ? studioIdle : stageIdle.isNotEmpty() || stage == nullptr || guideOwnsHelp ? stageIdle : stage->idleHelp());
+
+    // a song being imported, from any song and tab: its words, bar and Cancel
+    {
+        const auto job = engine.studio().importingNow();
+        const auto words = studio::ImportingWords::of (job);
+        const auto ofOpenSong = job.inOpenSong;
+        helpLine.setJob (words.text.isEmpty() ? String() : (ofOpenSong ? words.text : job.name + ": " + words.text),
+                         job.percent / 100.0, words.dim, words.actions.isEmpty() ? String() : words.actions[0]);
+        helpLine.onJobAction = [this] (const String& action)
+        {
+            if (action == "Cancel")
+                engine.studio().cancelImport();
+        };
+        helpLine.onJobWords = [this]
+        {
+            const auto now = engine.studio().importingNow();
+
+            if (now.inOpenSong)
+                showStudio();
+        };
+    }
 
     // A message must be seen even with the help line hidden: the line comes back while there is one.
     const auto wanted = helpShown || studioMessage.isNotEmpty() || ! needList.isEmpty() || deviceGone;
@@ -2525,23 +2351,27 @@ void MainComponent::updateHelpLine()
         // floating tips are only for when the help line is not there to say the same thing. Each is a window of its own
         // on the desktop (no parent): drawn inside this window it would fall under a plugin's view (Design/03-stage.md S5,
         // line 394: a tip that is needed is a desktop window)
-        if (wanted)   tooltips.reset();
-        else          tooltips = std::make_unique<TooltipWindow> (nullptr, 700);
-
         resized();
         repaint();
     }
+
+    // ...but the Stage's player tabs keep their help in hover tips (Design/10 Revision E: few words on the page), and so
+    // does the Studio since its toolbar became icons (Revision S1): the tips float whether or not the help line shows
+    const auto tipsWanted = true;
+
+    if (tipsWanted && tooltips == nullptr)        tooltips = std::make_unique<NamedTips> ();
+    else if (! tipsWanted && tooltips != nullptr) tooltips.reset();
 }
 
 void MainComponent::updateNeeds()
 {
     // S3.1: a take must not lose a player unnoticed. This player's first, then whoever a take would lose, in the strip's
     // order. The Studio tab has no Record take (its Record is the armed tracks), so before a band take it says nothing.
-    if (stage == nullptr || recordBand == nullptr || needsSign == nullptr || ! stage->screens)
+    if (stage == nullptr || recordBand == nullptr || needsSign == nullptr)
         return;
 
     const auto take = stage->take();
-    const auto onStage = ! mixerShown && ! studioShown;
+    const auto onStage = ! studioShown;
     const auto quiet = studioShown && ! take.recording;
     const auto had = ! needList.isEmpty();
     needList = quiet ? Array<needs::Need>() : needs::all (engine, onStage ? stage->openPlayer() : 0, stage->playersInOrder(), take);
@@ -2567,6 +2397,12 @@ void MainComponent::updateNeeds()
 
     line.note = needNote.text;
     line.noteAction = needNote.action;
+
+    if (line.note.isEmpty() && playBackNote && ! take.recording)
+    {
+        line.note = lastTake.substring (0, 1).toUpperCase() + lastTake.substring (1) + " kept.";
+        line.noteAction = String::fromUTF8 ("\xe2\x96\xb6 Play it back");
+    }
     helpLine.setNeed (line);
 
     auto& sign = static_cast<NeedsSign&> (*needsSign);
@@ -2583,11 +2419,9 @@ void MainComponent::updateNeeds()
         sign.setVisible (show);
         stage->toolbarRightReserve = RecordBandControl::width + 8 + room;
         stage->toolbarRightReserveNoCaption = RecordBandControl::noCaptionWidth + 8 + room;
-        mixer->toolbarRightReserve = RecordBandControl::width + 8 + room;
-        mixer->toolbarRightReserveNarrow = RecordBandControl::narrowWidth + 8 + room;
         resized();
         stage->resized();
-        mixer->resized();
+
         placeRecordBand();
         repaint();
     }
@@ -2602,7 +2436,7 @@ void MainComponent::mend (const needs::Need& n)
         return;
 
     if (n.fix != needs::Fix::headphones)
-        showMixer (false);
+        showStage();
 
     stage->goToFix (n);
 }
@@ -2641,7 +2475,7 @@ void MainComponent::setHelpShown (bool shouldShow)
     else if (! flag.existsAsFile())    flag.create();
 
     if (! shouldShow && tooltips == nullptr && ! helpLine.isVisible())
-        tooltips = std::make_unique<TooltipWindow> (nullptr, 700);   // (a desktop window: see above)
+        tooltips = std::make_unique<NamedTips>();   // (a desktop window: see above)
 
     updateHelpLine();
     commands.commandStatusChanged();
@@ -2656,10 +2490,22 @@ void MainComponent::studioChanged()
     recordBand->refresh();
     updateShell();
 
+    if (state != 0)
+    {
+        if (recorder.isRecordingBand() && recorder.recordingTakeName().isNotEmpty())
+            lastTake = recorder.recordingTakeName();
+
+        playBackNote = false;
+    }
+
     if (message != studioMessage || state != studioState)
     {
         if (state == 0 && studioState != 0)
+        {
             engine.forgetRefusal();   // (Stop was pressed: "Press Stop first." is answered)
+            playBackNote = lastTake.isNotEmpty();   // ("Take 4 kept. Play it back": the beginner-advocate's MUST 2)
+            updateNeeds();
+        }
 
         studioMessage = message;
         studioState = state;
@@ -2670,7 +2516,7 @@ void MainComponent::studioChanged()
 
     // The menus are rebuilt only when something they show has changed: what Undo would take back, what can be done now.
     String now;
-    now << state << "|" << (int) studioShown << (int) mixerShown << "|" << recorder.currentSong() << "|" << recorder.songTabs().size()
+    now << state << "|" << (int) studioShown << "|" << recorder.currentSong() << "|" << recorder.songTabs().size()
         << "|" << (recorder.canUndo() ? recorder.project().undo.getUndoDescription() : String()) << "|" << (int) recorder.canRedo()
         << "|" << recorder.countInBars() << (int) engine.transport.clickOn.load() << engine.currentScene << engine.scenes.size();
 
@@ -2692,7 +2538,7 @@ void MainComponent::changeListenerCallback (ChangeBroadcaster* source)
 
     studioChanged();
     stage->refresh();
-    mixer->refresh();
+
     resized();
     const auto showNotice = engine.notice.isNotEmpty() && Time::getMillisecondCounterHiRes() < engine.noticeUntil;
     statusText = engine.isScanning() ? engine.scanStatus : showNotice ? engine.notice : String();
@@ -2818,17 +2664,14 @@ bool MainComponent::keyPressed (const KeyPress& key)
 
     if (key.getTextCharacter() == '?')   { setHelpShown (! helpShown); return true; }
 
-    if (mixerShown && mixer->keyPressed (key))
-        return true;
-
-    if (! studioShown && ! mixerShown && stage->keyPressed (key))
+    if (! studioShown && stage->keyPressed (key))
         return true;
 
     // Everything else is a command of the menu bar, found by its key: space plays and stops the song on every
     // tab, K is the click, Cmd-1, 2 and 3 are the tabs.
     if (const auto id = commands.getKeyMappings()->findCommandForKeyPress (key); id != 0)
         if (auto* row = commandRow (id); row != nullptr && (! (row->studioOnly && row->sentAsKey)          // (the Studio has already had its own keys)
-                                                            || (id == cmdUndo && ! studioShown && ! mixerShown)))   // (on the Stage, Cmd Z undoes a move: P6)
+                                                            ))
         {
             if (commands.invokeDirectly (id, false))
                 return true;
@@ -2847,23 +2690,39 @@ void MainComponent::timerCallback()
     if (ticks % 5 == 0)   // (the count-in ends without a change message, and the recording clock runs)
         studioChanged();
 
+    if (ticks % 5 == 2 && engine.studio().importingNow().state != studio::Importing::State::none)
+        updateHelpLine();   // (an import's percent in the help line: its words change without a change message)
+
     engine.updateMeters();
 
-    if (ticks % 6 == 0)   // a few times a second is plenty for following a plugin's amp choice
-    {
-        engine.followPluginAmps();
-        engine.followPluginPedals();   // (and the lamps of its pedals)
-    }
     if (stage->isVisible())
         stage->tick();
+
+    updateGuideRing();
 
     if (ticks % 6 == 0)
         updateNeeds();
 
     masterControls.refresh();
 
-    if (mixerShown)
-        mixer->tick();
+    if (! studioShown && playButton != nullptr)   // Play turns to Stop while the song plays or a take records
+    {
+        auto& play = static_cast<pt::Button&> (*playButton);
+        const auto going = engine.studio().isPlaying() || engine.transport.playing.load() || engine.studio().isRecording();
+
+        if ((play.text == "Stop") != going)
+        {
+            play.text = going ? "Stop" : "Play";
+            play.icon = going ? pt::Icon::stop : pt::Icon::play;
+            play.repaint();
+
+            if (going && playBackNote)
+            {
+                playBackNote = false;
+                updateNeeds();
+            }
+        }
+    }
 
     if (engine.studio().isCountingIn() && ticks % 4 == 0)   // (the count-in's light blinks)
         recordBand->repaint();
@@ -2883,8 +2742,13 @@ void MainComponent::tabChanged()
 {
     recordBand->setVisible (! studioShown);   // (in the Stage's and the Mixer's own toolbars)
 
-    stageTab.setToggleState (! mixerShown && ! studioShown, dontSendNotification);
-    mixerTab.setToggleState (mixerShown, dontSendNotification);
+    for (auto* tab : { &stageTab, &studioTab })
+        ui::setStyle (*tab, "pill");   // (the Studio's shell strip too, in the Stage's look)
+
+    masterControls.setVisible (studioShown);   // (on the Stage the Output master is on the Main mix tab, Design/10 D9)
+    playButton->setVisible (! studioShown);
+    recordingState.setVisible (true);   // (the Studio's shell strip always has it; the tabs' top bar only while recording)
+    stageTab.setToggleState (! studioShown, dontSendNotification);
     studioTab.setToggleState (studioShown, dontSendNotification);
     resized();
     studioChanged();
@@ -2895,35 +2759,24 @@ void MainComponent::tabChanged()
 
 void MainComponent::showMixer (bool show, int mixOwnerId)
 {
-    // the selection goes with the switch, both ways (one instrument selected on the Stage is that channel in the Mixer)
-    // (nobody selected on the Stage, Player settings closed: nobody on the Mixes tab either, so coming back does not open it)
-    const auto handOver = show && ! mixerShown;
+    // (no Mixes tab: the Main mix tab, or the player's own Mix page, on the Stage: Design/10 D1)
+    showStage();
 
-    // (with a player's screen: only while one is open. The whole room stays the whole room: revision S)
-    if (! show && mixerShown && mixer->selected() != 0 && (! stage->screens || stage->selected() != 0))
-        stage->select (mixer->selected());
+    if (show)
+        stage->showMix (mixOwnerId, false);
+}
 
-    mixerShown = show;
+void MainComponent::showStage()
+{
     studioShown = false;
+    studioPill = 0;
 
     if (studioView != nullptr)
         studioView->setVisible (false);
 
-    mixer->setVisible (show);
-    stage->setVisible (! show);
-
-    if (! show)
-        stage->tick();
-
-    placeRecordBand();   // (narrow on the Mixes tab when its mix buttons need the room)
-
-    if (show)
-    {
-        mixer->selectMix (mixOwnerId);
-
-        if (handOver)
-            mixer->selectChannel (stage->selected());
-    }
+    stage->setVisible (true);
+    stage->tick();
+    placeRecordBand();
 
     if (recordBand != nullptr)
         tabChanged();
@@ -2934,12 +2787,6 @@ void MainComponent::showMixer (bool show, int mixOwnerId)
 
 bool MainComponent::testWindow (const StringArray& words, String& result)
 {
-    if (words[0] == "embed" && embedTrial != nullptr)   // EMBED TRIAL: embed <verb> ... (PluginEmbedTrial::test)
-    {
-        result = embedTrial->test (words);
-        return true;
-    }
-
     if (words[0] == "hover")   // hover <x> <y> (window coordinates): as if the pointer rested there, for the help line
     {
         const Point<int> at (words[1].getIntValue(), words[2].getIntValue());
@@ -2985,7 +2832,7 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         auto* root = new DynamicObject();
         Array<var> tabs;
 
-        for (auto* tab : { &stageTab, &mixerTab, &studioTab })
+        for (auto* tab : { &stageTab, &studioTab })
         {
             auto* t = new DynamicObject();
             t->setProperty ("text", tab->getButtonText());
@@ -3168,7 +3015,7 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
         root->setProperty ("clockRight", recordingState.getRight());
         root->setProperty ("shellY", needsSign->getY());
         root->setProperty ("studio", studioShown);
-        root->setProperty ("mixer", mixerShown);
+        root->setProperty ("mixer", false);   // (no Mixes tab: kept so older checks read "not shown")
         root->setProperty ("appearance", appearanceWindow != nullptr);
         File (words[1]).replaceWithText (JSON::toString (var (root)));
         return true;
@@ -3262,7 +3109,9 @@ bool MainComponent::testWindow (const StringArray& words, String& result)
     if (words[0] == "windowkey")   // windowkey <key description>: a key as the window gets it (the tab first, then the keys every tab shares)
     {
         const auto key = KeyPress::createFromDescription (words.joinIntoString (" ", 1));
-        result = key.isValid() && keyPressed (key) ? String() : "key not taken: " + words.joinIntoString (" ") + "\n";
+        auto* focused = getCurrentlyFocusedComponent();
+        result = key.isValid() && keyPressed (key) ? String()
+               : "key not taken: " + words.joinIntoString (" ") + (focused != nullptr ? " (keyboard with " + String (typeid (*focused).name()) + " " + focused->getName() + ")" : String()) + "\n";
         return true;
     }
 
@@ -3283,16 +3132,28 @@ String MainComponent::testMixer (const StringArray& words)
         return testWindow (rest, result) ? result : "no such window word: " + rest[0] + "\n";
     }
 
-    if (! mixerShown)
-        showMixer (true, 0);
+    // (no Mixes tab: the mixer embedded in the Stage, on the tab and page showing; "mix <id>" opens that one)
+    if (studioShown)
+        showStage();
 
-    return testWindow (words, result) ? result : mixer->test (words);
+    if (testWindow (words, result))
+        return result;
+
+    if (words[0] == "mix")
+    {
+        stage->showMix (words[1].getIntValue(), false);
+        return {};
+    }
+
+    StringArray rest (words);
+    rest.insert (0, "mixer");
+    return stage->test (rest);
 }
 
 String MainComponent::testStage (const StringArray& words)
 {
-    if (mixerShown || studioShown)
-        showMixer (false);
+    if (studioShown)
+        showStage();
 
     String result;
     return testWindow (words, result) ? result : stage->test (words);
@@ -3300,16 +3161,19 @@ String MainComponent::testStage (const StringArray& words)
 
 void MainComponent::showStudio()
 {
-    mixerShown = false;
-    studioShown = true;
+    // arriving from the Play back caption ("Click Studio"): one caption on the Stage pill (B4)
+    if (guide != nullptr && guide->isOpen() && ! studioShown && caption != nullptr && caption->isVisible())
+        if (auto* s = guide->shown(); s != nullptr && s->kind == firstrun::Kind::playBack && s->ring == firstrun::Ring::studioTab)
+            studioPill = 1;
 
-    for (auto* c : std::initializer_list<Component*> { mixer.get(), static_cast<Component*> (stage.get()) })
-        c->setVisible (false);
+    studioShown = true;
+    stage->setVisible (false);
 
     auto& view = studioTab_();
     tabChanged();
     view.setVisible (true);
     view.toFront (true);
+    resized();   // (the window's own things in the top bar and footer stand over the view)
 }
 
 //==============================================================================
@@ -3342,29 +3206,21 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
     switch (id)
     {
         case cmdUndo:
-            if (! studioShown && ! mixerShown)   // on the Stage, Undo is the Stage's own (Design/03-stage.md P6, R7), never the song's
-                about = "Take back the last thing done on the Stage: a knob or switch of a pedal, or a move to another place";
+            // (the Stage has nothing of its own to undo since its moves and pictures went: docs/stage-tabs-plan.md 7, keys)
+            if (! studioShown)
+                about = "Undo works in the Studio. What is set on the Stage is changed back where it was set";
 
-            if (! studioShown && ! mixerShown && engine.canUndoOnStage())   // (a move, or a pedal's knob: whichever was last)
-            {
-                active = true;
-                name = engine.undoOnStageName();
-            }
-            else
-            {
-                active = active && song.canUndo();
+            active = studioShown && song.canUndo();
 
-                if (song.canUndo())
-                    name = "Undo " + song.project().undo.getUndoDescription();
-            }
+            if (song.canUndo())
+                name = "Undo " + song.project().undo.getUndoDescription();
             break;
         case cmdRedo:           active = active && song.canRedo(); break;
         case cmdNewSong:
         case cmdRenameSong:     active = ! recording; break;
         case cmdCloseSong:      active = ! recording && song.songTabs().size() > 1; break;
         case cmdShowSongFiles:  active = song.project().folder() != File(); break;
-        case cmdStage:          ticked = ! mixerShown && ! studioShown; break;
-        case cmdMixer:          ticked = mixerShown; break;
+        case cmdStage:          ticked = ! studioShown; break;
         case cmdStudio:         ticked = studioShown; break;
         case cmdHelpLine:       ticked = helpShown; break;
         case cmdTrackEffects:   ticked = studioShown && studioView != nullptr && studioView->effects.isVisible(); active = studioShown && studioView != nullptr && studioView->effects.available(); break;
@@ -3398,6 +3254,24 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         case cmdMidiTrack:
         case cmdBus:
         case cmdFolder:         active = active && ! recording; break;
+        case cmdHearInput:
+        {
+            // (an audio track clicked last, with an input: ticked while its input is heard)
+            active = false;
+
+            if (studioShown && studioView != nullptr)
+                if (const auto track = song.project().trackWithId (studioView->arrange.selectedTrack);
+                    track.isValid() && song.project().takesInput (track) && song.project().inputOf (track) >= 0)
+                {
+                    active = true;
+                    ticked = engine.studio().trackInputHeard (studioView->arrange.selectedTrack);
+                    name << ": " << track.getProperty (studio::ids::name).toString();
+                }
+
+            break;
+        }
+        case cmdImportAudio:    active = ! recording && song.canImport(); break;
+        case cmdImportMidi:     active = ! recording; break;
         case cmdPrevScene:      active = engine.currentScene > 0; break;
         case cmdNextScene:      active = ! engine.scenes.isEmpty() && engine.currentScene < engine.scenes.size() - 1; break;
         case cmdUpdateScene:    active = isPositiveAndBelow (engine.currentScene, engine.scenes.size()); break;
@@ -3412,6 +3286,12 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
         }
         default: break;
     }
+
+   #if JUCE_WINDOWS
+    // Windows' own words for two of the Mac's items: its file browser, and a window made as big as the screen.
+    if (id == cmdShowSongFiles)   name = "Show song files in File Explorer";
+    if (id == cmdZoomWindow)      name = "Maximise";
+   #endif
 
     info.setInfo (name, about, row->menu, 0);
     info.setActive (active);
@@ -3457,7 +3337,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
         }
 
         menu.addSubMenu ("Open song", songs);
-        add ({ cmdCloseSong, cmdRenameSong, 0, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
+        add ({ cmdCloseSong, cmdRenameSong, 0, cmdImportAudio, cmdImportMidi, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
 
         if (const auto saved = engine.savedMembers(); ! saved.isEmpty())
         {
@@ -3469,10 +3349,27 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
 
             menu.addSubMenu ("Saved players", players);
         }
+
+
+       #if JUCE_WINDOWS
+        // Windows: the Mac's Live Room > Quit is File > Exit, at the foot of File as in every Windows program
+        // (Alt F4 is Windows' own key for it: it arrives as the window's close button).
+        menu.addSeparator();
+        PopupMenu::Item exitItem ("Exit");
+        exitItem.setID (winExitItem);
+        exitItem.shortcutKeyDescription = KeyPress (KeyPress::F4Key, ModifierKeys::altModifier, 0).getTextDescription();   // (written as the other keys are)
+        menu.addItem (exitItem);
+       #endif
     }
     else if (name == "Edit")
     {
         add ({ cmdUndo, cmdRedo, 0, cmdCut, cmdCopy, cmdPaste, cmdDuplicate, cmdDelete, cmdSelectAll, 0, cmdSplit, cmdMuteClip, 0, cmdPointer, cmdSplitTool, cmdSnap });
+
+       #if JUCE_WINDOWS
+        // Windows has no app menu: the Mac's Settings, Audio settings and Appearance go at the foot of Edit, where
+        // Windows programs and DAWs (Cubase, Audacity) keep their settings (Ctrl , as on the Mac).
+        add ({ 0, cmdSettings, cmdAudioSettings, cmdAppearance });
+       #endif
     }
     else if (name == "View")
     {
@@ -3488,7 +3385,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Track")
     {
-        add ({ cmdMuteTrack, cmdSoloTrack, 0, cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
+        add ({ cmdMuteTrack, cmdSoloTrack, cmdHearInput, 0, cmdAudioTrack, cmdMidiTrack, cmdBus, cmdFolder, cmdMaster });
     }
     else if (name == "Transport")
     {
@@ -3508,7 +3405,11 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
     }
     else if (name == "Help")
     {
-        add ({ cmdHelpLine });
+        add ({ cmdHelpLine, cmdSetUpRoom });
+
+       #if JUCE_WINDOWS
+        add ({ 0, cmdCredits });   // (Windows: what the Mac's app menu holds about the app itself goes at the foot of Help)
+       #endif
     }
 
     return menu;
@@ -3519,13 +3420,27 @@ void MainComponent::menuItemSelected (int itemId, int)
     // (the items that are not commands: the lists inside the submenus)
     auto& song = engine.studio();
 
+   #if JUCE_WINDOWS
+    if (itemId == winExitItem)
+    {
+        MessageManager::callAsync ([] { if (auto* app = JUCEApplication::getInstance()) app->systemRequestedQuit(); });   // (as the window's close button does)
+        return;
+    }
+   #endif
+
     if (itemId >= firstSavedPlayer)
     {
         const auto saved = engine.savedMembers();
 
         if (isPositiveAndBelow (itemId - firstSavedPlayer, saved.size()))
-            if (auto* m = engine.addSavedMember (saved.getReference (itemId - firstSavedPlayer).uid))
+        {
+            const auto uid = saved.getReference (itemId - firstSavedPlayer).uid;
+
+            if (auto* m = engine.addSavedMember (uid))
+            {
                 stage->select (m->id);
+            }
+        }
     }
     else if (itemId >= firstCountIn)
     {
@@ -3557,14 +3472,6 @@ bool MainComponent::perform (const InvocationInfo& info)
     if (row == nullptr)
         return false;
 
-    if (id == cmdUndo && ! studioShown && ! mixerShown)   // on the Stage: the last move to another place, or the last turn of a pedal's knob
-    {
-        if (engine.undoOnStage())
-            stage->refresh();
-
-        return true;
-    }
-
     if (row->studioOnly && ! studioShown)
         return true;
 
@@ -3582,12 +3489,15 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdRenameSong:     showStudio(); studioTab_().songs.startRename(); break;
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
-        case cmdAddPlayer:      showMixer (false); stage->showAddSheet(); break;
+        case cmdAddPlayer:      showStage(); stage->showAddSheet(); break;
+        case cmdImportAudio:    showStudio(); studioTab_().chooseImportFile(); break;
+        case cmdImportMidi:     showStudio(); studioTab_().chooseMidiFile(); break;
 
-        case cmdStage:          showMixer (false); break;
-        case cmdMixer:          showMixer (true); break;
+        case cmdStage:          showStage(); break;
+        case cmdMixer:          showMixer (true); break;   // View > Main mix: the Stage on its Main mix tab
         case cmdStudio:         showStudio(); break;
         case cmdHelpLine:       setHelpShown (! helpShown); break;
+        case cmdSetUpRoom:      setUpTheBand(); break;
         case cmdAppearance:     showAppearance(); break;
         case cmdMuteClip:       studioTab_().arrange.toggleMuteSelected(); break;
         case cmdPointer:
@@ -3632,6 +3542,18 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdShorter:        studioTab_().arrange.setHeightScale (studioTab_().arrange.heightScale / 1.25); break;
 
         case cmdAudioTrack:     studioTab_().addTrack ("audio"); break;
+        case cmdHearInput:
+        {
+            auto& a = studioTab_().arrange;
+            const auto track = song.project().trackWithId (a.selectedTrack);
+
+            if (track.isValid() && song.project().takesInput (track) && song.project().inputOf (track) >= 0)
+                studio::trackinput::hearItClicked (a, a.selectedTrack);
+            else
+                a.say ("Click an audio track with an input first: Shift I then switches what you hear of it.");
+
+            break;
+        }
         case cmdMidiTrack:      studioTab_().addTrack ("midi"); break;
         case cmdBus:            studioTab_().addTrack ("bus"); break;
         case cmdFolder:         studioTab_().addTrack ("folder"); break;
@@ -3645,7 +3567,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdPrevScene:      engine.stepScene (-1); break;
         case cmdNextScene:      engine.stepScene (1); break;
         case cmdUpdateScene:    stage->updateScene(); break;
-        case cmdSaveScene:      showMixer (false); stage->saveNewScene(); break;
+        case cmdSaveScene:      showStage(); stage->saveNewScene(); break;
 
         case cmdSettings:       showSettingsMenu(); break;
         case cmdCredits:        showCredits(); break;
@@ -3673,13 +3595,28 @@ bool MainComponent::perform (const InvocationInfo& info)
 //==============================================================================
 void MainComponent::showPhones()
 {
-    StagePanel::callOut (std::make_unique<RemotePanel> (remote), settingsButton, *this, stage->pluginMayShow());
+    auto panel = std::make_unique<RemotePanel> (remote);
+
+    if (guide != nullptr && guide->isOpen())   // (B7: it carries the Phone app step's ring and caption itself)
+        panel->setGuide ([safe = SafePointer<MainComponent> (this)] (GuideCaption& c)
+                         {
+                             if (safe == nullptr || safe->guide == nullptr || ! safe->guide->isOpen())
+                                 return false;
+
+                             auto words = safe->guide->windowCaption (firstrun::Ring::phonesCode);
+                             words.width = 300 - 32;
+                             c.setContent (words);
+                             return ! words.empty();
+                         },
+                         [safe = SafePointer<MainComponent> (this)] (int a, int cause) { if (safe != nullptr && safe->guide != nullptr) safe->guide->press ((firstrun::Action) a, cause); });
+
+    StageView::callOut (std::move (panel), settingsButton, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showMidi (Component* from)
 {
     auto* target = from != nullptr ? from : static_cast<Component*> (&settingsButton);
-    StagePanel::callOut (std::make_unique<MidiMonitor> (engine), *target, *this, stage->pluginMayShow());
+    StageView::callOut (std::make_unique<MidiMonitor> (engine), *target, *this, stage->pluginMayShow());
 }
 
 void MainComponent::showHatPedal()
@@ -3823,25 +3760,948 @@ void MainComponent::showAppearance()
     appearanceWindow = options.launchAsync();
 }
 
-void MainComponent::showAudioSettings()
+/*  AUDIO SETTINGS (docs/first-run-plan.md E1; Design/11-first-run.md 4.1): the audio interfaces connected to this
+    computer as a plain list, one click each (Engine::listedDevices, useDevice), and under More the full panel as it
+    was (separate devices for input and output, channels, sample rate, buffer size). The list is read once a second,
+    so an interface plugged in while the window is open appears by itself, and a change made in the full panel shows.
+    While this window is open, the device picked in it is the band's: the engine stops looking for the old one.
+*/
+namespace
 {
-    // (while this window is open, the device picked in it is the band's: the engine stops looking for the old one)
-    struct Chooser final : AudioDeviceSelectorComponent
+struct AudioSettingsPage final : public Component, private Timer
+{
+    static String thisComputer()
     {
-        explicit Chooser (Engine& e) : AudioDeviceSelectorComponent (e.deviceManager, 0, 256, 0, 256, true, false, false, false), engine (e) { engine.choosingDevice = true; }
-        ~Chooser() override   { engine.doneChoosingDevice(); }
-        Engine& engine;
+       #if JUCE_MAC
+        return "this Mac";
+       #else
+        return "this computer";
+       #endif
+    }
+
+    struct Row final : public Button
+    {
+        Row (AudioSettingsPage& p, const Engine::ListedDevice& d) : Button (d.name), page (p), device (d)
+        {
+            setTitle (d.name + (d.inUse ? ", in use" : ! d.ready ? ", only just connected" : ""));
+            ui::setHelp (*this, d.name, d.inUse ? "Sound goes through " + d.name + " now."
+                                      : ! d.ready ? d.name + " has only just been connected. It can be chosen in a few seconds."
+                                                  : "Click: sound goes through " + d.name + ", its inputs and its outputs." + (d.ownSound ? " It works, with more delay." : ""));
+            onClick = [this] { page.choose (device); };
+        }
+
+        static String note (const Engine::ListedDevice& d)
+        {
+            if (! d.ready && ! d.inUse)
+                return "Only just connected: ready in a few seconds";
+
+            if (d.isInterface)
+                return "Audio interface";
+
+            return "T" + thisComputer().substring (1) + "'s own speakers" + (d.inputName.isNotEmpty() ? " and microphone" : "") + ": it works, with more delay";
+        }
+
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            const auto area = getLocalBounds().reduced (0, 2).toFloat();
+            const auto waiting = ! device.ready && ! device.inUse;   // (not ready: drawn dim, and a click only says why)
+            g.setColour (device.inUse ? ui::selRow : waiting ? ui::bg3 : down || over ? ui::bg5 : ui::bg4);
+            g.fillRoundedRectangle (area, 4.0f);
+            g.setColour (device.inUse ? ui::sel : ui::lineCtl);
+            g.drawRoundedRectangle (area.reduced (0.5f), 4.0f, 1.0f);
+
+            auto text = getLocalBounds().reduced (14, 6);
+            auto right = text.removeFromRight (device.inUse ? 70 : 0);
+
+            if (device.inUse)
+            {
+                g.setColour (ui::ok);
+                g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre ({ (float) right.getX() + 6.0f, (float) right.getCentreY() }));
+                g.setColour (ui::text1);
+                g.setFont (ui::font (11.0f, ui::Weight::bold));
+                g.drawText ("IN USE", right.withTrimmedLeft (16), Justification::centredLeft);
+            }
+
+            g.setColour (waiting ? ui::textOff : ui::text1);
+            g.setFont (ui::font (14.0f, ui::Weight::medium));
+            g.drawText (device.name, text.removeFromTop (text.getHeight() / 2 + 1), Justification::bottomLeft, true);
+            g.setColour (ui::text3);
+            g.setFont (ui::font (11.0f));
+            g.drawText (note (device), text, Justification::topLeft, true);
+        }
+
+        AudioSettingsPage& page;
+        const Engine::ListedDevice device;
     };
 
-    auto* selector = new Chooser (engine);
-    selector->setSize (520, 480);
+    AudioSettingsPage (Engine& e, bool withMore) : engine (e)
+    {
+       #if JUCE_WINDOWS
+        withMore = true;   // (the plain list is not designed for Windows yet, step W7: under Windows Audio it is empty with an interface connected)
+       #endif
+        engine.choosingDevice = true;
+        more.setButtonText ("More");
+        more.setClickingTogglesState (true);
+        more.setToggleState (withMore, dontSendNotification);
+        ui::setHelp (more, "More", "Every setting of the audio device: other devices for input and for output, which channels are on, the sample rate and the buffer size.");
+        more.onClick = [this] { showMore (more.getToggleState()); };
+        addAndMakeVisible (more);
+        addChildComponent (cap);
+        cap.onPress = [this] (firstrun::Action a, int cause) { if (onGuidePress != nullptr) onGuidePress (a, cause); place(); };
+        read();
+        showMore (withMore);
+        startTimer (1000);
+    }
 
+    /*  THE SETUP GUIDE (Design/11-first-run.md B7): this is a modal window of Live Room's own drawing, so it carries the
+        ring and the caption itself, on its plain list: the interface's row if it is listed, else the list. The caption is
+        below the list, arrow up; the page grows to hold it while the guide wants it. */
+    std::function<GuideCaption::Content()> guideWords;
+    std::function<void (firstrun::Action, int)> onGuidePress;
+    GuideCaption cap;
+    Rectangle<int> ringBox;
+    String capKey;
+
+    Rectangle<int> guideTarget() const
+    {
+        if (rows.isEmpty())
+            return saysNoInterface() ? Rectangle<int> (edge, edge + 22, width - 2 * edge, 36) : Rectangle<int>();
+
+        for (auto* row : rows)
+            if (row->device.isInterface)
+                return row->getBounds();
+
+        return rows.getFirst()->getBounds().getUnion (rows.getLast()->getBounds());
+    }
+
+    void paintOverChildren (Graphics& g) override
+    {
+        if (ringBox.isEmpty())
+            return;
+
+        g.setColour (Colours::white);
+        g.drawRoundedRectangle (ringBox.toFloat().expanded (4.0f), 10.0f, 2.0f);
+    }
+
+    ~AudioSettingsPage() override   { engine.doneChoosingDevice(); }
+
+    static bool same (const Array<Engine::ListedDevice>& a, const Array<Engine::ListedDevice>& b)
+    {
+        if (a.size() != b.size())
+            return false;
+
+        for (int i = 0; i < a.size(); ++i)
+            if (a.getReference (i).name != b.getReference (i).name || a.getReference (i).inUse != b.getReference (i).inUse || a.getReference (i).ready != b.getReference (i).ready
+                 || a.getReference (i).inputName != b.getReference (i).inputName || a.getReference (i).isInterface != b.getReference (i).isInterface)
+                return false;
+
+        return true;
+    }
+
+    void timerCallback() override
+    {
+        startTimer (guideWords != nullptr ? 250 : 1000);   // (the guide's words are read four times a second, as the rail's)
+        read();
+        place();
+    }
+
+    void read()
+    {
+        auto now = engine.listedDevices();
+        auto* device = engine.deviceManager.getCurrentAudioDevice();
+        const auto name = device != nullptr ? device->getName() : String();
+
+        if (! rows.isEmpty() && same (now, listed) && name == playing)
+            return;
+
+        listed = std::move (now);
+        playing = name;
+        rows.clear();
+
+        for (auto& d : listed)
+            addAndMakeVisible (rows.add (new Row (*this, d)));
+
+        place();
+    }
+
+    bool anyInterface() const
+    {
+        for (auto& d : listed)
+            if (d.isInterface)
+                return true;
+
+        return false;
+    }
+
+    bool anyInUse() const
+    {
+        for (auto& d : listed)
+            if (d.inUse)
+                return true;
+
+        return false;
+    }
+
+    /** Under the list: what is wrong with the last choice, or what plays now when no row says so. */
+    String footLine() const
+    {
+        if (problem.isNotEmpty())                   return problem;
+        if (playing.isNotEmpty() && ! anyInUse())   return "Sound is going through " + playing + " (see More).";
+        return {};
+    }
+
+    /** The computer's own speakers with its microphone, clicked while an interface plays: asked first. With players
+        on the interface's first input, that is the computer's microphone through their amps into its own speakers,
+        which howls (what Engine::refuseStandIn is there to prevent; docs/realtime-rules.md 3.16). */
+    void choose (const Engine::ListedDevice& device)
+    {
+        if (device.ownSound && device.inputName.isNotEmpty() && ! device.inUse && engine.currentDeviceIsInterface())
+        {
+            AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon)
+                                                       .withTitle ("Leave the audio interface?")
+                                                       .withMessage ("Everyone's headphones will go quiet: only " + thisComputer() + "'s speakers will play. A microphone that hears the speakers howls: turn the volume down first, or plug headphones into " + thisComputer() + ".")
+                                                       .withButton ("Switch to the speakers", 1).withButton ("Cancel", 0).withAssociatedComponent (this),
+                                    [safe = SafePointer<AudioSettingsPage> (this), name = device.name] (int result)
+                                    {
+                                        if (result == 1 && safe != nullptr)
+                                            safe->use (name);
+                                    });
+            return;
+        }
+
+        use (device.name);
+    }
+
+    void use (const String& name)
+    {
+        problem = engine.useDevice (name);   // (the window stands still while the device opens, as it does for the full panel)
+        startTimer (20);                     // (the rows are built again from the timer, not from inside a row's own click)
+    }
+
+    /** Whether to say "No audio interface found" and how to plug one in. Not on Windows yet: under Windows Audio no
+        interface is ever in this list, so the words would be untrue with one connected (step W7 designs it). */
+    bool saysNoInterface() const
+    {
+       #if JUCE_WINDOWS
+        return false;
+       #else
+        return ! anyInterface();
+       #endif
+    }
+
+    void showMore (bool shown)
+    {
+        if (shown && full == nullptr)
+        {
+            full = std::make_unique<AudioDeviceSelectorComponent> (engine.deviceManager, 0, 256, 0, 256, true, false, false, false);
+            addAndMakeVisible (*full);
+        }
+        else if (! shown)
+        {
+            full.reset();
+        }
+
+        place();
+    }
+
+    static constexpr int width = 520, edge = 16, rowHeight = 48, fullHeight = 480;
+
+    void place()
+    {
+        auto y = edge + 22;
+        y += saysNoInterface() ? 40 : 0;
+
+        for (auto* row : rows)
+        {
+            row->setBounds (edge, y, width - 2 * edge, rowHeight);
+            y += rowHeight;
+        }
+
+        footY = y + 4;
+        y += footLine().isNotEmpty() ? 26 : 8;
+
+        // the guide's caption, under the list (and its foot line), arrow up at the interface's row
+        const auto words = guideWords != nullptr ? guideWords() : GuideCaption::Content();
+        const auto target = guideTarget();
+        ringBox = {};
+
+        if (! words.empty() && ! target.isEmpty())
+        {
+            auto shown = words;
+            shown.width = jmin (shown.width, width - 2 * edge);
+            const auto none = ! anyInterface();   // (nothing to click yet: no ring, and words for plugging it in)
+
+            if (none)
+            {
+                shown.title = "Plug in the interface";
+                shown.line = "It appears in this list by itself; then click its name. Not listed? Check its USB cable and that it is switched on.";
+            }
+
+            cap.setContent (shown);
+            const auto size = cap.panelSize();
+            const auto listBottom = rows.isEmpty() ? target.getBottom() : rows.getLast()->getBottom();
+            const auto aim = target.withBottom (jmax (target.getBottom(), listBottom)).expanded (6);
+            auto placed = GuideCaption::place (aim, { "below" }, {}, Rectangle<int> (0, 0, width, 100000), size);
+            placed.panel.setY (jmax (placed.panel.getY(), y - 4 + 10));
+
+            if (none)
+                placed.side = GuideCaption::Side::none;   // (no arrow: it points at nothing)
+
+            cap.setPlacement (placed);
+            ringBox = none ? Rectangle<int>() : target;
+
+            if (! cap.isVisible())
+            {
+                cap.setVisible (true);
+                cap.toFront (false);
+            }
+
+            if (const auto key = shown.title + shown.line; key != capKey)
+            {
+                capKey = key;
+                cap.fadeIn();
+                AccessibilityHandler::postAnnouncement (shown.title + ". " + shown.line, AccessibilityHandler::AnnouncementPriority::medium);
+            }
+
+            y = placed.panel.getBottom() + 10;
+        }
+        else if (cap.isVisible())
+        {
+            cap.setVisible (false);
+        }
+
+        more.setBounds (edge, y, 84, 26);
+        y += 26 + edge;
+
+        if (full != nullptr)
+        {
+            y += 24;   // (a plain line above JUCE's own panel: most bands never change these)
+            full->setBounds (0, y, width, fullHeight);
+            y += fullHeight;
+        }
+
+        setSize (width, y);   // (the window follows its content)
+        repaint();
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.setColour (ui::text2);
+        g.setFont (ui::font (11.0f, ui::Weight::bold));
+        g.drawText ("AUDIO INTERFACE", edge, edge, width - 2 * edge, 16, Justification::centredLeft);
+
+        if (saysNoInterface())
+        {
+            g.setColour (ui::warn);
+            g.setFont (ui::font (13.0f, ui::Weight::medium));
+            g.drawText ("No audio interface found", edge, edge + 22, width - 2 * edge, 18, Justification::centredLeft);
+            g.setColour (ui::text2);
+            g.setFont (ui::font (12.0f));
+            g.drawText ("Plug it into " + thisComputer() + " by USB and switch it on. It appears here by itself.", edge, edge + 40, width - 2 * edge, 16, Justification::centredLeft);
+        }
+
+        if (const auto line = footLine(); line.isNotEmpty())
+        {
+            g.setColour (problem.isNotEmpty() ? ui::warn : ui::text3);
+            g.setFont (ui::font (12.0f));
+            g.drawText (line, edge, footY, width - 2 * edge, 18, Justification::centredLeft, true);
+        }
+
+        if (full != nullptr)
+        {
+            g.setColour (ui::lineSoft);
+            g.fillRect (0, full->getY() - 32, width, 1);
+            g.setColour (ui::text2);
+            g.setFont (ui::font (12.0f));
+            g.drawText ("Leave these as they are unless someone who knows asks you to change them.", edge, full->getY() - 26, width - 2 * edge, 18, Justification::centredLeft, true);
+        }
+    }
+
+    Engine& engine;
+    Array<Engine::ListedDevice> listed;
+    String playing, problem;
+    OwnedArray<Row> rows;
+    TextButton more;
+    std::unique_ptr<AudioDeviceSelectorComponent> full;
+    int footY = 0;
+};
+}
+
+void MainComponent::showAudioSettings (bool withMore)
+{
     DialogWindow::LaunchOptions options;
-    options.content.setOwned (selector);
+    auto* page = new AudioSettingsPage (engine, withMore);
+
+    if (guide != nullptr && guide->isOpen())   // (B7: it carries the Interface step's ring and caption itself)
+    {
+        page->guideWords = [safe = SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr || safe->guide == nullptr || ! safe->guide->isOpen())
+                return GuideCaption::Content();
+
+            return safe->guide->windowCaption (firstrun::Ring::audioList);
+        };
+        page->onGuidePress = [safe = SafePointer<MainComponent> (this)] (firstrun::Action a, int cause) { if (safe != nullptr && safe->guide != nullptr) safe->guide->press (a, cause); };
+        page->place();
+    }
+
+    options.content.setOwned (page);
     options.dialogTitle = "Audio settings";
     options.dialogBackgroundColour = ui::bg2;
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
     options.resizable = false;
     options.launchAsync();
+}
+
+
+String MainComponent::NamedTips::getTipFor (Component& c)
+{
+    const auto tip = TooltipWindow::getTipFor (c);
+
+    if (auto* b = dynamic_cast<studio::IconButton*> (&c); b != nullptr && b->label.isEmpty() && tip.isNotEmpty() && ! tip.startsWith (b->getName()))
+        return b->getName() + ". " + tip;
+
+    return tip;
+}
+
+//==============================================================================
+// THE SETUP GUIDE (Design/11-first-run.md Revision B; docs/first-run-plan.md): the rail, the caption, Show me and the ring
+void MainComponent::openGuide (bool slideIn)
+{
+    if (studioShown)
+        showStage();
+
+    introDone = false;   // (B6: the no-interface caption starts in the middle of the page, once per opening)
+    captionShownKey.clear();
+    guide->open (slideIn);
+    stage->guideShown = true;
+    stage->repaint();
+    resized();
+    updateGuideRing();
+}
+
+void MainComponent::setUpTheBand()
+{
+    // Help > Set up the band... (spec 6): the guide on the Stage whatever the flag says, without the slide-in
+    if (engine.studio().isRecording() || engine.studio().isCountingIn())
+    {
+        stageIdle = "Not while recording: press Stop first.";
+        updateHelpLine();
+        return;
+    }
+
+    openGuide (false);
+}
+
+void MainComponent::guideStepShown()
+{
+    // Revision B (B4, decided): a new step no longer opens its screen by itself. Its caption appears on the first hop
+    // from where the person is, so they make the clicks themselves; only Show me does them. In the Studio, a rail entry
+    // clicked there puts one caption on the Stage pill.
+    if (studioShown)
+        studioPill = 2;
+
+    updateGuideRing();
+}
+
+void MainComponent::guideAction (int actionNumber, int cause)
+{
+    using firstrun::Action;
+    using firstrun::Ring;
+    const auto action = (Action) actionNumber;
+    auto& tabs = static_cast<StageTabs&> (*stage);
+    auto* s = guide->shown();
+
+    switch (action)
+    {
+        case Action::addPlayer:          showStage(); stage->showAddSheet(); return;
+        case Action::giveName:           if (s != nullptr && s->playerId != 0) { showStage(); stage->renamePlayerNow (s->playerId); } return;
+        case Action::chooseInterface:    showAudioSettings (false); return;
+        case Action::audioSettingsMore:  showAudioSettings (true); return;
+        case Action::microphoneSettings: platform::openMicrophoneSettings(); return;
+        case Action::openStudio:         showStudio(); return;
+        case Action::showCode:           showPhones(); return;
+        case Action::fix:
+        {
+            // the first thing to fix, as the help line's link mends it (goToFix); for an instrument, its own
+            const auto list = needs::all (engine, stage->openPlayer(), stage->playersInOrder(), stage->take());
+
+            for (auto& n : list)
+                if (s == nullptr || s->memberId == 0 || n.memberId == s->memberId)
+                {
+                    showStage();
+                    mend (n);
+                    return;
+                }
+
+            if (! list.isEmpty())
+                mend (list.getFirst());
+
+            return;
+        }
+        case Action::showMe:   break;
+        default:               return;
+    }
+
+    if (s == nullptr)
+        return;
+
+    // Show me: the remaining clicks at once, as a person following the trail would make them (B4)
+    showStage();
+
+    if (cause >= 0 && cause < (int) s->causes.size())   // "Not yet": that cause's home
+    {
+        const auto& c = s->causes[(size_t) cause];
+
+        if (stage->openPlayer() != s->playerId)
+            tabs.showTab (s->playerId);
+
+        if (c.ring == Ring::soundBlock)       { tabs.chooseInstrument (c.memberId); tabs.showPage (StageTabs::Page::plugins); }
+        else if (c.ring == Ring::muteNode)    { tabs.chooseInstrument (c.memberId); }
+        else                                  stage->showMix (s->playerId, true);
+
+        updateGuideRing();
+        return;
+    }
+
+    switch (s->kind)
+    {
+        case firstrun::Kind::player:
+        {
+            if (s->playerId == 0)
+                break;
+
+            if (stage->openPlayer() != s->playerId)
+                tabs.showTab (s->playerId);
+
+            if (s->ring == Ring::advanced || s->ring == Ring::playerTab)
+                break;
+
+            if (s->part == firstrun::Part::plugIn || s->tooLoud)   // (Hear yourself while too loud: the INPUT window)
+            {
+                tabs.chooseInstrument (s->memberId);
+                tabs.showPage (s->ring == Ring::soundBlock || s->ring == Ring::pluginList ? StageTabs::Page::plugins : StageTabs::Page::input);
+            }
+            else
+            {
+                stage->showMix (s->playerId, true);
+            }
+            break;
+        }
+        case firstrun::Kind::interface:
+        case firstrun::Kind::band:
+        case firstrun::Kind::record:
+        case firstrun::Kind::playBack:
+        case firstrun::Kind::phones:      break;   // (their controls are on every screen of the Stage: nothing to click on the way)
+    }
+
+    updateGuideRing();
+}
+
+Rectangle<int> MainComponent::guideAreaOf (int ringNumber, int member, int input) const
+{
+    using firstrun::Ring;
+    const auto ring = (Ring) ringNumber;
+    const auto shown = [] (const Component& c) { return c.isVisible() ? c.getBounds() : Rectangle<int>(); };
+
+    switch (ring)
+    {
+        case Ring::none:          return {};
+        case Ring::audioReadout:  return studioShown ? Rectangle<int>() : shown (engineStatus);
+        case Ring::recordTake:
+            if (auto* rb = dynamic_cast<RecordBandControl*> (recordBand.get()); rb != nullptr && rb->isVisible() && ! studioShown)
+                return rb->pressArea() + rb->getPosition();
+            return {};
+        case Ring::play:          return playButton != nullptr && ! studioShown ? shown (*playButton) : Rectangle<int>();
+        case Ring::fixSign:       return needsSign != nullptr && ! studioShown ? shown (*needsSign) : Rectangle<int>();
+        case Ring::studioTab:     return studioShown ? Rectangle<int>() : shown (studioTab);
+        case Ring::stageTab:      return studioShown ? shown (stageTab) : Rectangle<int>();
+        case Ring::railEntry:     return guide != nullptr && guide->isVisible() ? guide->railEntryArea() + guide->getPosition() : Rectangle<int>();
+        case Ring::phonesCode:
+        case Ring::audioList:     return {};   // (inside windows of their own: they draw their own ring, B7)
+        default:
+            break;
+    }
+
+    if (studioShown)
+        return {};
+
+    const auto area = stage->ringArea (ring, member, input);
+    return area.isEmpty() ? area : area + stage->getPosition();
+}
+
+void MainComponent::placeCaption (bool fade)
+{
+    using firstrun::Ring;
+
+    if (guide == nullptr || caption == nullptr)
+        return;
+
+    const auto t = Time::getMillisecondCounterHiRes();
+    GuideCaption::Content words;
+    Rectangle<int> target, ringNow;
+    String sides = "below,above,right,left";
+    Array<Rectangle<int>> keep;
+    auto onRail = false;
+    auto aimed = Ring::none;
+    String key;
+    auto intro = false;
+
+    // the Interface step blocked: the empty Band page's ADD PLAYER drawn outlined, so the caption is the brightest thing (B6)
+    const auto quiet = guide->isOpen() && ! guide->steps().empty() && guide->steps().front().state == firstrun::State::blocked;
+
+    if (stage->guideQuietAdd != quiet)
+    {
+        stage->guideQuietAdd = quiet;
+        stage->repaint();
+    }
+
+    // hidden while the guide is closed, × was pressed, the Skip question is asked, or a modal window (Audio settings,
+    // Room and phones, a menu) is open: those draw their own (B7)
+    const auto modal = Component::getCurrentlyModalComponent() != nullptr;
+
+    if (guide->isOpen() && guide->captionWanted() && ! modal && isShowing())
+    {
+        if (studioShown)   // no step caption in the Studio, but the one on the Stage pill (B4)
+        {
+            if (studioPill != 0)
+            {
+                words = guide->studioCaption (studioPill == 1);
+                target = ringNow = guideAreaOf ((int) Ring::stageTab, 0, -1);
+                sides = "below,right";
+                key = "studio:" + String (studioPill);
+            }
+        }
+        else
+        {
+            const auto list = guide->targets();
+            auto hop = -1;
+
+            // the caption sits on the first hop not yet reached from where the person is: the furthest one on screen
+            for (int i = (int) list.size() - 1; i >= 0; --i)
+            {
+                const auto a = guideAreaOf ((int) list[(size_t) i].ring, list[(size_t) i].memberId, list[(size_t) i].input);
+
+                if (! a.isEmpty())
+                {
+                    hop = i;
+                    target = a;
+                    sides = list[(size_t) i].sides;
+                    aimed = list[(size_t) i].ring;
+                    onRail = aimed == Ring::railEntry;
+                    break;
+                }
+            }
+
+            if (hop < 0 && ! list.empty())   // (nothing of the trail on screen: the step's own rail entry, arrow down)
+            {
+                target = guideAreaOf ((int) Ring::railEntry, 0, -1);
+                sides = "above";
+                onRail = true;
+                hop = (int) list.size() - 1;
+            }
+
+            guide->setHop (hop);
+            words = guide->caption();
+
+            if (! onRail && hop >= 0)
+            {
+                ringNow = target;
+                const auto& x = list[(size_t) hop];
+
+                for (auto r : stage->keepClear (x.ring, x.memberId))
+                    keep.add (r + stage->getPosition());
+            }
+
+            key = String (guide->shownIndex()) + ":" + String (hop) + ":" + words.title + ":" + String ((int) guide->notYetShown()) + String (guide->causeShown());
+
+            if (auto* s = guide->shown(); s != nullptr && s->intro && ! introDone)
+                intro = true;
+        }
+    }
+
+    if (words.empty() || target.isEmpty())
+    {
+        if (caption->isVisible())
+            caption->setVisible (false);
+
+        captionHome = "none";
+        captionRect = {};
+        ringShown.isEmpty() ? void() : repaint (ringShown.expanded (16));
+        ringShown = {};
+        return;
+    }
+
+    // its home: in the window; or, while a plugin is live in the Stage, a desktop window of its own over it (Mac only:
+    // Windows embeds no plugin)
+    const auto plugin = studioShown ? Rectangle<int>() : stage->livePluginArea().translated (stage->getX(), stage->getY());
+    auto desktop = false;
+
+   #if JUCE_MAC
+    desktop = ! plugin.isEmpty() && ! captionInWindowOnly && getPeer() != nullptr;
+   #endif
+
+    auto shownWords = words;
+    caption->setContent (shownWords);
+    auto size = caption->panelSize();
+    auto ringBox = onRail ? target : target.expanded (6);
+    keep.add (ringBox);
+    auto room = getLocalBounds();   // (where it may stand: never over the rail or the footer, but on the rail's own entry)
+
+    // the rail is never covered: a target under it (the footer's read-out, its phones) is reached from above the rail,
+    // the arrow ending at the rail's top edge over the ringed control
+    if (guide->isVisible() && ! onRail)
+    {
+        const auto rail = guide->getBounds();
+
+        if (ringBox.getY() >= rail.getY())
+            ringBox = ringBox.withTop (rail.getY() - 2);
+        else
+            keep.add (rail);
+
+        room.setBottom (rail.getY());
+    }
+
+    // the footer's read-out: the arrow points at the middle of the device's name, not of the whole read-out
+    if (aimed == Ring::audioReadout && ! studioShown)
+        ringBox = ringBox.withX (engineStatus.getX() + engineStatus.nameCentre() - 1).withWidth (2);
+
+    // a plugin live in the Stage (B7): its own sizing hint line above it stays readable, and the chain's blocks under the
+    // ringed one may be covered (the caption goes below it, arrow up at it); in the window it never covers the plugin
+    if (! plugin.isEmpty() && ! onRail)
+    {
+        keep.add ({ plugin.getX(), plugin.getY() - 32, plugin.getWidth(), 32 });
+
+        for (int i = keep.size(); --i >= 0;)
+        {
+            const auto k = keep.getReference (i);
+
+            if (k != ringBox && k.getY() >= ringBox.getBottom() - 6 && k.getRight() <= plugin.getX() && k.getX() < ringBox.getRight() && k.getRight() > ringBox.getX())
+                keep.remove (i);
+        }
+
+        if (! desktop)
+            keep.add (plugin);
+
+        if (! sides.containsIgnoreCase ("below"))
+            sides << ",below";
+    }
+
+    const auto window = room.withBottom (room.getBottom() + GuideCaption::margin / 3);
+    auto placed = GuideCaption::place (ringBox, StringArray::fromTokens (sides, ",", {}), keep, window, size);
+
+    // in the window, left of a live plugin: narrower, to stand beside the plugin under the ringed block. The arrow stays
+    // on the ringed control whatever happens (never moved to the rail: review must-fix 1)
+    if (! placed.fitted && ! desktop && ! plugin.isEmpty() && ringBox.getRight() <= plugin.getX())
+    {
+        const auto w = plugin.getX() - window.getX() - 16;
+
+        if (w >= 240 && w < shownWords.width)
+        {
+            shownWords.width = w;
+            caption->setContent (shownWords);
+            size = caption->panelSize();
+            placed = GuideCaption::place (ringBox, StringArray::fromTokens (sides, ",", {}), keep, window, size);
+        }
+    }
+
+    // B6: with no interface, first in the middle of the empty page for 0.6 s, then a 300 ms move onto the read-out
+    if (intro)
+    {
+        if (introStart <= 0.0)
+            introStart = t;
+
+        const auto age = t - introStart;
+        const auto middle = Rectangle<int> (size.x, size.y).withCentre (getLocalBounds().getCentre());
+        auto band = guideAreaOf ((int) Ring::addPlayerBand, 0, -1);
+        const auto start = band.isEmpty() ? middle : middle.withY (band.getBottom() + 28);
+
+        if (age < 600.0 && ! systemReducesMotion())
+        {
+            placed.panel = start;
+            placed.side = GuideCaption::Side::none;
+            ringNow = {};
+        }
+        else if (age < 900.0 && ! systemReducesMotion())
+        {
+            const auto k = (float) ((age - 600.0) / 300.0);
+            const auto eased = k * k * (3.0f - 2.0f * k);
+            placed.panel.setPosition (start.getPosition() + (placed.panel.getPosition() - start.getPosition()).toFloat().operator* (eased).roundToInt());
+            placed.side = GuideCaption::Side::none;
+            ringNow = {};
+        }
+        else
+        {
+            introDone = true;
+            introStart = 0.0;
+        }
+    }
+
+    // the home, then the place
+   #if JUCE_MAC
+    if (desktop != captionOnDesktop)
+    {
+        caption->setVisible (false);
+
+        if (desktop)   // a child window associated with the main one: never focusable, ignores key presses, no window shadow
+            caption->addToDesktop (DesktopWindowOptions().withStyleFlags (ComponentPeer::windowIsTemporary | ComponentPeer::windowIgnoresKeyPresses)
+                                                         .withAssociatedComponent (this));
+        else
+            addChildComponent (*caption);
+
+        captionOnDesktop = desktop;
+        captionShownKey.clear();
+    }
+   #endif
+
+    caption->setPlacement (placed, captionOnDesktop ? localPointToGlobal (Point<int>()) : Point<int>());
+    captionRect = placed.panel;
+    captionHome = captionOnDesktop ? "desktop" : onRail && ! plugin.isEmpty() ? "rail" : "window";
+
+    if (! caption->isVisible())
+        caption->setVisible (true);
+
+    // in the window: above everything of the window's own (the rail and the footer included)
+    if (! captionOnDesktop && getIndexOfChildComponent (caption.get()) != getNumChildComponents() - 1)
+        caption->toFront (false);
+
+    ignoreUnused (fade);
+
+    // it fades in when it appears or moves on (B2); a screen reader is told the step (B10)
+    if (key != captionShownKey)
+    {
+        captionShownKey = key;
+        caption->fadeIn();
+        AccessibilityHandler::postAnnouncement (words.label.replace (String::fromUTF8 (" \xc2\xb7 "), ", ") + ". " + words.title + ". " + words.line,
+                                                AccessibilityHandler::AnnouncementPriority::medium);
+    }
+
+    // the ring: on the target, with the caption (one ring, always together: B3)
+    if (ringNow != ringShown)
+    {
+        if (! ringShown.isEmpty())   repaint (ringShown.expanded (16));
+        if (ringShown.isEmpty() || ! ringNow.expanded (40).intersects (ringShown))   ringStart = t;
+        ringShown = ringNow;
+    }
+}
+
+void MainComponent::updateGuideRing()
+{
+    if (guide == nullptr)
+        return;
+
+    placeCaption (false);
+
+    if (guide->shownSince() > ringStart && ! ringShown.isEmpty())
+        ringStart = guide->shownSince();
+
+    if (! ringShown.isEmpty() && Time::getMillisecondCounterHiRes() - ringStart < 1700.0)
+        repaint (ringShown.expanded (16));
+
+    // recording stopped: "Not while recording: press Stop first." is over (as the Studio's status line, StudioView)
+    const auto recordingNow = engine.studio().isRecording() || engine.studio().isCountingIn();
+
+    if (recordingNow != recordingSeen)
+    {
+        recordingSeen = recordingNow;
+
+        if (! recordingNow && stageIdle.startsWith ("Not while recording"))
+        {
+            stageIdle.clear();
+            updateHelpLine();
+        }
+    }
+
+    // the help line while a caption shows: the same in one short sentence, or nothing (B3); hidden: where it went
+    const auto line = guide->isOpen() ? guide->helpLine() : String();
+    const auto owns = guide->isOpen() && caption != nullptr && caption->isVisible() && ! studioShown;
+
+    if (owns != guideOwnsHelp)
+    {
+        guideOwnsHelp = owns;
+        updateHelpLine();
+    }
+
+    if (line != guideHelpShown)
+    {
+        if (line.isNotEmpty() || stageIdle == guideHelpShown)
+        {
+            stageIdle = line;
+            updateHelpLine();
+        }
+
+        guideHelpShown = line;
+    }
+}
+
+
+String MainComponent::testGuide (const StringArray& w)
+{
+    // developer aid (Studio/StudioTest.cpp: do guide ...): the setup guide as its buttons and the launch rule drive it
+    const auto verb = w[0];
+
+    if (verb == "open")         openGuide (false);
+    else if (verb == "launch")  { const auto never = ui::hints::get (engine.dataFolder(), "firstRun").isEmpty();
+                                  if (ui::hints::guideAtLaunch (engine.dataFolder(), engine.members.isEmpty(), engine.sessionWasUnreadable())) openGuide (never); }
+    else if (verb == "close")   guide->close();
+    else if (verb == "next")    guide->next();
+    else if (verb == "back")    guide->back();
+    else if (verb == "skip")    guide->press (firstrun::Action::skip);
+    else if (verb == "confirm") guide->press (firstrun::Action::confirmSkip);
+    else if (verb == "keep")    guide->press (firstrun::Action::keepGoing);
+    else if (verb == "done")    { guide->showStep ((int) guide->steps().size()); guide->press (firstrun::Action::done); }
+    else if (verb == "show")    guide->showStep (w[1].getIntValue());
+    else if (verb == "press")   // press <action word> [cause]: as a click on that button
+    {
+        for (int a = 0; a <= (int) firstrun::Action::backToList; ++a)
+            if (firstrun::actionWord ((firstrun::Action) a) == w[1])
+            {
+                guide->press ((firstrun::Action) a, w[2].isNotEmpty() ? w[2].getIntValue() : -1);
+                return {};
+            }
+
+        return "no such guide button: " + w[1] + "\n";
+    }
+    else if (verb == "heard")   { guide->memory().heard.insert (w[1].getIntValue()); guide->refreshNow(); }
+    else if (verb == "sound")   { guide->memory().soundSeen.insert (w[1].getIntValue()); guide->refreshNow(); }   // sound <member>: as if its sound had come in once
+    else if (verb == "home")    { captionInWindowOnly = w[1] == "window"; }   // home window|any: the caption's in-window home and its fallback only (B7)
+    else if (verb == "return")  { guide->keyPressed (KeyPress (KeyPress::returnKey)); }   // Return on the rail: the caption's main button (B5)
+    else if (verb == "focusrail") { guide->grabKeyboardFocus(); }
+    else if (verb == "dump")
+    {
+        updateGuideRing();
+        auto d = guide->describe();
+
+        if (auto* o = d.getDynamicObject())
+        {
+            o->setProperty ("ringArea", ringShown.toString());
+            o->setProperty ("helpLine", stageIdle);
+            o->setProperty ("quietAddPlayer", stage->guideQuietAdd);
+            o->setProperty ("studioPill", studioPill);
+
+            // the caption: its home, rectangle (window coordinates), side, words and route (B7: do guide dump)
+            auto c = caption != nullptr && caption->isVisible() ? caption->describe() : var (new DynamicObject());
+
+            if (auto* co = c.getDynamicObject())
+            {
+                co->setProperty ("shown", caption != nullptr && caption->isVisible());
+                co->setProperty ("home", captionHome);
+                co->setProperty ("rect", captionRect.toString());
+                co->setProperty ("onDesktop", caption != nullptr && caption->isOnDesktop());
+                co->setProperty ("screenRect", caption != nullptr && caption->isOnDesktop() ? caption->getScreenBounds().toString() : String());
+                co->setProperty ("hasFocus", caption != nullptr && caption->hasKeyboardFocus (true));
+                co->setProperty ("plugin", stage->livePluginArea().translated (stage->getX(), stage->getY()).toString());
+            }
+
+            o->setProperty ("caption", c);
+            o->setProperty ("railHasFocus", guide->hasKeyboardFocus (true));
+        }
+
+        File (w.joinIntoString (" ", 1)).replaceWithText (JSON::toString (d));
+    }
+    else
+        return "unknown guide words: " + w.joinIntoString (" ") + "\n";
+
+    return {};
 }

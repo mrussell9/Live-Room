@@ -25,7 +25,7 @@ String helpOf (LowerZone::Tab t)
 {
     switch (t)
     {
-        case LowerZone::Tab::mixer:    return "Levels of the recorded song. What the band hears live is on the Mixes tab. X";
+        case LowerZone::Tab::mixer:    return "Levels of the recorded song. What the band hears live is on the Stage. X";
         case LowerZone::Tab::editor:   return "The notes of a MIDI clip: double-click one to open it here. E";
         case LowerZone::Tab::effects:  return "The effects of the track you clicked, each with its own controls. D";
         case LowerZone::Tab::none:     break;
@@ -47,9 +47,11 @@ public:
         setMouseCursor (MouseCursor::PointingHandCursor);
     }
 
+    static Font nameFont()   { return pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f); }   // (the Stage's tab names)
+
     int idealWidth() const
     {
-        return GlyphArrangement::getStringWidthInt (ui::small(), nameOf (tab)) + GlyphArrangement::getStringWidthInt (ui::small(), keyOf (tab)) + 26;
+        return pt::width (nameFont(), nameOf (tab).toUpperCase()) + GlyphArrangement::getStringWidthInt (ui::small(), keyOf (tab)) + 36;
     }
 
     void paint (Graphics& g) override
@@ -57,25 +59,27 @@ public:
         const auto current = zone.showing() == tab;
         const auto over = isMouseOver();
 
-        if (current)
+        // the Stage's tabs: the name in upper case, the one showing in white with a white line along its top
+        if (current || over)
         {
-            g.setColour (ui::bg2);
+            g.setColour (current ? pt::bg2 : pt::bg4);
             g.fillRect (getLocalBounds());
-            g.setColour (ui::lit);
-            g.fillRect (0, 0, getWidth(), 1);   // the light top line of the tab that is showing
         }
 
-        g.setColour (ui::lineDark);
-        g.fillRect (getWidth() - 1, 3, 1, getHeight() - 6);
+        if (current)
+        {
+            g.setColour (pt::text1);
+            g.fillRect (0, 0, getWidth(), 2);
+        }
 
-        auto area = getLocalBounds().reduced (10, 0);
-        g.setFont (ui::small());
-        g.setColour (current ? ui::text1 : over ? ui::text1.withAlpha (0.9f) : ui::text2);
-        const auto nameWidth = GlyphArrangement::getStringWidthInt (ui::small(), nameOf (tab)) + 1;
-        g.drawText (nameOf (tab), area.removeFromLeft (nameWidth), Justification::centredLeft, false);
+        auto area = getLocalBounds().reduced (12, 0);
+        const auto name = nameOf (tab).toUpperCase();
+        const auto nameWidth = pt::width (nameFont(), name) + 1;
+        pt::drawLabel (g, name, area.removeFromLeft (nameWidth), current || over ? pt::text1 : pt::text3, Justification::centredLeft, nameFont());
         area.removeFromLeft (5);
-        g.setColour (ui::textOff);
-        g.drawText (keyOf (tab), area, Justification::centredLeft, false);
+        g.setFont (ui::small());
+        g.setColour (pt::text3.withAlpha (0.7f));
+        g.drawText (keyOf (tab), area.withWidth (area.getWidth() + 8), Justification::centredLeft, false);
     }
 
     void mouseEnter (const MouseEvent&) override   { repaint(); }
@@ -101,13 +105,13 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (ui::bg3);
-        g.setColour (ui::lineDark);
+        g.fillAll (pt::bg1);
+        g.setColour (pt::line);
         g.fillRect (0, getHeight() - 1, getWidth(), 1);
 
         if (zone.active() && zone.isOpen())
         {
-            g.setColour (ui::sel);   // the focused panel's line (02 section 7)
+            g.setColour (pt::text3);   // the focused panel's line (02 section 7; white is the tab's own)
             g.fillRect (0, 0, getWidth(), 1);
         }
     }
@@ -301,21 +305,21 @@ void LowerZone::layOutBar()
 void LowerZone::paint (Graphics& g)
 {
     // the divider: a dark line with a short grip in its middle
-    g.setColour (ui::bg1);
+    g.setColour (pt::bg2);
     g.fillRect (0, 0, getWidth(), divider);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (0, 0, getWidth(), 1);
-    g.setColour (ui::tick);
+    g.setColour (pt::tick);
     g.fillRect (getWidth() / 2 - 14, 2, 28, 1);
 
     if (! body.isEmpty())
     {
-        g.setColour (ui::bg1);
+        g.setColour (pt::bg2);
         g.fillRect (body);
 
         if (tab == Tab::editor && pianoRoll.shownClip() == 0)
         {
-            g.setColour (ui::text3);
+            g.setColour (pt::text3);
             g.setFont (ui::body());
             g.drawText (hint, body, Justification::centred, true);
         }

@@ -6,12 +6,22 @@
 # the bundle beside the new ones, and they would have gone into the installed app with them.
 # TO is only ever touched when it is a folder directly inside the Resources of an app bundle under one of this
 # project's build folders (build-drums/ or build/): anything else is refused, the installed app in dist/ above all.
+# On Windows, where there is no bundle, the shape is the Resources folder beside Live Room.exe under the same two
+# build folders (docs/windows-port-plan.md 2.4; step W1's build mirrored the three sets there). A Mac accepts only the Mac's shape.
 if(NOT DEFINED FROM OR NOT DEFINED TO)
     message(FATAL_ERROR "mirror_folder.cmake: give -D FROM=<folder> -D TO=<folder>")
 endif()
 
-if(NOT TO MATCHES "/(build-drums|build)/.*\\.app/Contents/Resources/[^/]+$" OR TO MATCHES "/dist/" OR TO MATCHES "/\\.\\./")
-    message(FATAL_ERROR "mirror_folder.cmake: ${TO} is not a folder directly inside the Resources of an app bundle under build-drums/ or build/")
+if(CMAKE_HOST_WIN32)
+    set(shape "/(build-drums|build)/LiveRoom_artefacts/([^/]+/)?Resources/[^/]+$")
+    set(shapeSaid "the Resources folder beside Live Room.exe")
+else()
+    set(shape "/(build-drums|build)/.*\\.app/Contents/Resources/[^/]+$")
+    set(shapeSaid "the Resources of an app bundle")
+endif()
+
+if(NOT TO MATCHES "${shape}" OR TO MATCHES "/dist/" OR TO MATCHES "/\\.\\./")
+    message(FATAL_ERROR "mirror_folder.cmake: ${TO} is not a folder directly inside ${shapeSaid} under build-drums/ or build/")
 endif()
 
 if(NOT IS_DIRECTORY "${FROM}")

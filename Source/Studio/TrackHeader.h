@@ -65,7 +65,8 @@ public:
     void mouseMove (const MouseEvent&) override;
     void mouseExit (const MouseEvent&) override;
     void mouseDoubleClick (const MouseEvent&) override;
-    bool reordering = false;             // being dragged up or down the list
+    bool reordering = false;
+    static constexpr int iconSize = 26;  // the player's icon in its dark circle (Revision S1)             // being dragged up or down the list
     void refresh();                      // after the track or the band changed
     void tick();                         // follows the meter, the clip light and an automated level
     void clearClip();
@@ -101,7 +102,7 @@ private:
     bool isBandFolder() const;
     bool hasEffects() const;             // an audio track (wet or dry): its sound can pass through plugins of its own
     bool hasLevel() const                { return ! isFolder() && ! isMidi(); }
-    bool canArm() const                  { return ! isFolder() && ! a.project.isBus (track); }
+    bool canArm() const                  { return ! isFolder() && ! a.project.isBus (track) && ! a.project.hasBacking (track); }   // (an imported song's tracks record nothing: no R, U2)
     void showMenu();
     void showEffectsMenu();
     void showBandTakeMenu();
@@ -112,7 +113,9 @@ private:
 
     Arrange& a;
     HeaderList& list;
-    std::unique_ptr<Letter> armButton, muteButton, soloButton;
+    std::unique_ptr<Letter> armButton, muteButton, soloButton, hearButton;   // (hear: Hear it, on audio tracks with an input; Design/05-studio.md T3)
+    bool isAudioTrack() const;           // a track of no one that records an input of its own (Project::takesInput)
+    float meterGain() const;             // what the meter shows: the input while an audio track is armed, else its playback
     IconButton openButton { "Folder", icons::chevron(), "Shows or hides the tracks inside" },
                previousTake { "Previous take", icons::chevronLeft(), "The band take before this one" },
                nextTake { "Next take", icons::chevronRight(), "The band take after this one" },
@@ -124,6 +127,12 @@ private:
     bool levelGesture = false;           // a gesture of the level is going on: its later changes join its undo step
     std::unique_ptr<TextEditor> nameBox;
     Rectangle<int> nameArea, kindArea, readingArea, throughArea, meterArea, lightArea;
+    Rectangle<int> iconArea, chainArea, chainHit, statusArea;   // Revision S1: the player's icon, the small chain and its word
+    std::unique_ptr<TextEditor> levelEditor;   // the slim level's typed value (a double-click on it)
+    void typeLevel();
+    bool hovered = false;                // the pointer is over it (its take lanes, automation and Dry buttons show)
+    String statusWord() const;           // "Silent" when its MIDI plays through no plugin; empty when all is well
+    void chainClicked();
     mutable String shownReading;         // the wording last drawn (a test copy)
     int takesShown = 0;                  // how many takes the take-lanes button counts
     int helpShown = 0;                   // the hover help of a part of the header (1 the clip light, 2 the reading, 3 a take's play, 4 Use this take), 0 its own
@@ -159,6 +168,7 @@ public:
     std::function<void (const MouseEvent&, const MouseWheelDetails&)> onWheel;
     std::function<void()> onShowMixer;                   // the track menu's "In the Song mixer"
     std::function<void (int trackId)> onShowEffects;     // ... "Effects"
+    std::function<void (int trackId)> onShowInput;       // an audio track's chain: its INPUT block (Design/05-studio.md T4)
     std::function<void (int memberId)> onOpenOnStage;    // ... "Open on the Stage"
 
 private:

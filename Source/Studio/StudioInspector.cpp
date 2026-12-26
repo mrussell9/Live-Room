@@ -1,4 +1,5 @@
 #include "StudioInspector.h"
+#include "TrackInput.h"
 #include "../ChannelStrip.h"
 #include <deque>
 
@@ -14,7 +15,7 @@ const char* const handColourNames[] = { "Blue", "Orange", "Green", "Rose", "Viol
 
 constexpr int inset = 12, labelWidth = 78, rowHeight = 24, titleHeight = 26, buttonHeight = 22;
 
-Font titleFont()     { return ui::font (11.0f, ui::Weight::bold); }   // a section's title, 12 semibold
+Font titleFont()     { return pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f); }   // a section's title: the Stage's label, upper case
 Font textFont()      { return ui::body(); }                           // readings, 13
 Font sentenceFont()  { return ui::body(); }
 
@@ -111,12 +112,12 @@ struct StudioInspector::Content final : public Component
             {
                 const auto b = box (i).toFloat();
                 g.setColour (colours[(size_t) i]);
-                g.fillRoundedRectangle (b.reduced (2.0f), ui::corner);
+                g.fillRoundedRectangle (b.reduced (2.0f), 3.0f);
 
                 if (i == current || i == over)
                 {
-                    g.setColour (i == current ? ui::text1 : ui::text3);
-                    g.drawRoundedRectangle (b.reduced (0.5f), ui::corner + 1.0f, 1.0f);
+                    g.setColour (i == current ? pt::text1 : pt::text3);
+                    g.drawRoundedRectangle (b.reduced (0.5f), 4.5f, 1.5f);
                 }
             }
         }
@@ -233,19 +234,33 @@ struct StudioInspector::Content final : public Component
             plate.helpName = name;
             plate.help = "The track's name. Double-click rename";
 
-            const auto canArm = ! folder && ! bus && ! master;
+            const auto canArm = ! folder && ! bus && ! master && ! a.project.hasBacking (track);   // (an imported song's tracks record nothing)
+
+            const auto audioTrack = trackinput::isAudioTrack (a, track);
 
             if (canArm)
-                letter (plate, "R", ui::rec, ui::recDim, flagIn (track, ids::armed), m != nullptr,
-                        "Record", m != nullptr ? "Record this track when Record take is pressed. Shift R" : "Its player is not in the room: add them on the Stage to record them",
-                        [this, track] (const ModifierKeys&)
+                letter (plate, "R", pt::rec, ui::recDim, flagIn (track, ids::armed), audioTrack ? a.daw.canRecord (track) || flagIn (track, ids::armed) : m != nullptr,
+                        "Record", audioTrack ? (a.daw.canRecord (track) ? String ("Record its input when Record take is pressed") : a.daw.trackInputProblem (id) + ". Choose an input in its chain (D)")
+                                  : m != nullptr ? "Record this track when Record take is pressed. Shift R" : "Its player is not in the band: add them on the Stage to record them",
+                        [this, track, audioTrack] (const ModifierKeys&)
                         {
                             if (auto* who = memberOf (track))
                                 a.daw.armMember (who->id, ! flagIn (track, ids::armed),
                                                  a.project.folderOf (track).isValid() && a.project.folderOf (track) == a.daw.bandFolder (false));
+                            else if (audioTrack)
+                            {
+                                const auto trackId = (int) numberIn (track, ids::id);
+                                const auto on = ! flagIn (track, ids::armed);
+
+                                if (a.daw.armTrack (trackId, on))
+                                {
+                                    if (on)   trackinput::sayArmed (a, trackId);
+                                    else      trackinput::sayDisarmed (a, trackId);
+                                }
+                            }
                         });
 
-            letter (plate, "M", ui::mute, ui::muteDim, flagIn (track, ids::mute), true, "Mute", "Silences this track in the song. M",
+            letter (plate, "M", pt::mute, ui::muteDim, flagIn (track, ids::mute), true, "Mute", "Silences this track in the song. M",
                     [this, track] (const ModifierKeys&) { const auto on = ! flagIn (track, ids::mute); a.project.beginEdit (on ? "Mute track" : "Unmute track"); a.project.set (track, ids::mute, on); });
 
             if (! master)
@@ -260,6 +275,11 @@ struct StudioInspector::Content final : public Component
             else if (folder && track == bandFolder)
                 what = "The band's takes: every instrument recorded at once, one row each.";
             else if (folder)            what = "A folder of " + String (a.project.tracksIn (track).size()) + " tracks. Its M and S act on all of them.";
+            else if (a.project.hasBacking (track))   // an imported song's Original (U2)
+                what = textIn (a.project.importOf (track), ids::name) + ": the imported song. A song to play along to, never in a take.";
+            else if (uid.isEmpty() && audioTrack)
+                what = a.project.inputOf (track) < 0 ? String ("An audio track of its own, for files.")
+                                                     : "An audio track of its own. It records " + trackinput::inputWords (a.engine, a.project.inputOf (track), a.project.inputRightOf (track)) + ".";
             else if (uid.isEmpty())     what = midi ? "A MIDI track of its own." : "An audio track of its own.";
             else if (m == nullptr)      what = "Its player is not in the room now.";
             else if (midi)              what = "The notes " + player + " played. They play through " + (soundName.isNotEmpty() ? soundName : String ("the plugin")) + " as it is set now.";
@@ -308,7 +328,7 @@ struct StudioInspector::Content final : public Component
             if (title.isEmpty())
                 title = count == 0 ? String ("Recorded") : String ("Take");
 
-            if ((! folder && ! uid.isEmpty()) || inBand)
+            if ((! folder && (! uid.isEmpty() || trackinput::isAudioTrack (a, track)) && (count > 0 || ! uid.isEmpty())) || inBand)
             {
                 auto& t = add (Line::Kind::title, "take", title, right);
                 t.helpName = "Take";
@@ -356,7 +376,7 @@ struct StudioInspector::Content final : public Component
             if (m == nullptr)
             {
                 add (Line::Kind::row, "from", "Player", "not in the room");
-                add (Line::Kind::sentence, "from", "Add them on the Stage to record this track again.").colour = ui::text3;
+                add (Line::Kind::sentence, "from", "Add them on the Stage to record this track again.").colour = pt::text3;
             }
             else
             {
@@ -380,6 +400,47 @@ struct StudioInspector::Content final : public Component
                     button (row, "Open on the Stage", "", [this, memberId] { if (owner.onOpenOnStage != nullptr) owner.onOpenOnStage (memberId); },
                             "Open on the Stage", "Shows " + player + " on the Stage, where the input and the sound are changed");
                 }
+            }
+        }
+
+        // --- an audio track's input: readings, and a link to its INPUT block, where it is chosen (Design/05-studio.md T6)
+        if (trackinput::isAudioTrack (a, track) && ! a.project.hasBacking (track))   // (an imported song's tracks have no input)
+        {
+            add (Line::Kind::title, "from", "Where it comes from").help = "The input this track records and how you hear it. Chosen in its INPUT block (D)";
+            const auto left = a.project.inputOf (track), right = a.project.inputRightOf (track);
+            const auto problem = a.daw.trackInputProblem (id);
+            const auto players = trackinput::livePlayersOn (a, track);
+            const auto input = trackinput::inputWords (a.engine, left, right);
+            String inputText, hearText;
+
+            if (left < 0)                                   inputText = "none: for files";
+            else if (problem.isNotEmpty())                  inputText = input + dot + "not on this interface";
+            else if (! players.isEmpty())                   inputText = input + dot + (right >= 0 ? "stereo pair" : "mono") + ", with " + a.daw.trackInputSharedWith (id);
+            else                                            inputText = input + dot + (right >= 0 ? "stereo pair" : "mono");
+
+            const auto monitor = a.project.monitorOf (track);
+            const auto heardNow = a.daw.trackInputHeard (id);
+            hearText = (monitor == Monitor::on ? String ("Always") : monitor == Monitor::off ? String ("Never") : String ("When armed"));
+
+            if (left >= 0 && monitor != Monitor::off)
+                hearText << dot << (heardNow ? String ("heard") : ! players.isEmpty() ? "not heard: " + a.daw.trackInputSharedWith (id) + " plays it" : String ("not heard now"));
+
+            auto& inputRow = add (Line::Kind::row, "from", "Input", inputText);
+            inputRow.helpName = "Input";
+            inputRow.help = problem.isNotEmpty() && left >= 0 ? problem + ". Its takes still play. Choose another input to record on it, or connect the interface it was on"
+                                                              : String ("The socket on the interface this track records");
+            auto& hearRow = add (Line::Kind::row, "from", "Hear it", hearText);
+            hearRow.helpName = "Hear it";
+            hearRow.help = "When armed: you hear the input while its record button is lit. Always: even when it is off. Never: not heard";
+            auto& keptRow = add (Line::Kind::row, "from", "Kept", "As it comes in");
+            keptRow.helpName = "Kept as it comes in";
+            keptRow.help = "One file a take, before the effects, so they can still be changed. Export makes a copy with them";
+
+            if (owner.onShowInput != nullptr)
+            {
+                auto& row = add (Line::Kind::buttons, "from");
+                button (row, "Choose input", "D", [this, id] { if (owner.onShowInput != nullptr) owner.onShowInput (id); },
+                        "Choose input", "Opens the Effects tab on this track's INPUT block, where its input and Hear it are chosen");
             }
         }
 
@@ -435,10 +496,10 @@ struct StudioInspector::Content final : public Component
                     const auto who = m != nullptr ? player + "'s" : String ("the player's");
                     const auto took = a.project.recordedDb (track);
                     auto& rec = add (Line::Kind::sentence, "song", "Recorded at " + who + " Main mix level, " + inspectorLevel (took));
-                    rec.colour = ui::text2;
+                    rec.colour = pt::text2;
                     rec.helpName = "Recorded at " + who + " Main mix level";
                     rec.help = (m != nullptr ? player : String ("The player")) + "'s level and pan in the Main mix when this was recorded: this track's own level and pan started there. "
-                               + "Changing the Mixes tab no longer changes it."
+                               + "Changing the Main mix no longer changes it."
                                + (a.project.levelUntouched (track) ? " Until its level or pan is changed in the Studio, the next take sets them again." : String());
                 }
             }
@@ -647,7 +708,7 @@ struct StudioInspector::Content final : public Component
                     auto area = line.area;
                     g.setColour (line.colour);
                     g.fillRect (area.removeFromTop (3));
-                    g.setColour (ui::text1);
+                    g.setColour (pt::text1);
                     g.setFont (look::stage4::trackName());
                     const auto lettersWidth = (int) line.controls.size() * (ui::smallHeight + 4);
                     g.drawText (line.left, area.reduced (inset, 0).withTrimmedRight (lettersWidth + 4), Justification::centredLeft, true);
@@ -655,30 +716,25 @@ struct StudioInspector::Content final : public Component
                 }
 
                 case Line::Kind::sentence:
-                    drawWrapped (g, line.left, sentenceFont(), line.colour.isTransparent() ? ui::text2 : line.colour, line.area.withTrimmedTop (2));
+                    drawWrapped (g, line.left, sentenceFont(), line.colour.isTransparent() ? pt::text2 : line.colour, line.area.withTrimmedTop (2));
                     break;
 
                 case Line::Kind::title:
                 {
                     const auto isClosed = owner.closed[line.section];
                     auto area = line.area.reduced (inset, 0);
-                    g.setColour (ui::lineSoft);
+                    g.setColour (pt::line);
                     g.fillRect (line.area.withHeight (1));
 
-                    Path p;
-                    const auto c = Point<float> ((float) area.getX() + 4.0f, (float) area.getCentreY());
-                    if (isClosed) p.addTriangle (c.x - 2.0f, c.y - 3.5f, c.x - 2.0f, c.y + 3.5f, c.x + 2.5f, c.y);
-                    else          p.addTriangle (c.x - 3.5f, c.y - 2.0f, c.x + 3.5f, c.y - 2.0f, c.x, c.y + 2.5f);
-                    g.setColour (over == i ? ui::text1 : ui::text2);
-                    g.fillPath (p);
+                    pt::drawIcon (g, isClosed ? pt::Icon::chevronRight : pt::Icon::chevronDown,
+                                  Rectangle<float> ((float) area.getX() - 1.0f, (float) area.getCentreY() - 5.5f, 11.0f, 11.0f), over == i ? pt::text1 : pt::text3, 2.0f);
 
-                    area.removeFromLeft (14);
-                    g.setFont (titleFont());
-                    g.setColour (ui::text1);
-                    const auto titleWidth = roundToInt (GlyphArrangement::getStringWidth (titleFont(), line.left)) + 2;
-                    g.drawText (line.left, area.removeFromLeft (titleWidth), Justification::centredLeft, true);
+                    area.removeFromLeft (16);
+                    const auto title = line.left.toUpperCase();
+                    const auto titleWidth = roundToInt (GlyphArrangement::getStringWidth (titleFont(), title)) + 2;
+                    pt::drawLabel (g, title, area.removeFromLeft (titleWidth), over == i ? pt::text1 : pt::text2, Justification::centredLeft, titleFont());
                     g.setFont (ui::small());
-                    g.setColour (ui::text3);
+                    g.setColour (pt::text3);
                     g.drawText (line.right, area.withTrimmedLeft (8), Justification::centredRight, true);
                     break;
                 }
@@ -687,17 +743,17 @@ struct StudioInspector::Content final : public Component
                 {
                     auto area = line.area;
                     g.setFont (textFont());
-                    g.setColour (ui::text3);
+                    g.setColour (pt::text3);
                     g.drawText (line.left, area.removeFromLeft (labelWidth).withHeight (textHeight ("A", textFont(), 100) + 8), Justification::centredLeft, true);
 
                     if (! line.colour.isTransparent())   // (a colour reading: its swatch before the words)
                     {
                         g.setColour (line.colour);
-                        g.fillRoundedRectangle (area.removeFromLeft (12).withHeight (12).withY (area.getY() + 6).toFloat(), ui::corner);
+                        g.fillRoundedRectangle (area.removeFromLeft (12).withHeight (12).withY (area.getY() + 6).toFloat(), pt::cornerControl);
                         area.removeFromLeft (6);
                     }
 
-                    drawWrapped (g, line.right, textFont(), ui::text1, area.withTrimmedTop (4).withWidth (jmin (area.getWidth(), value)));
+                    drawWrapped (g, line.right, textFont(), pt::text1, area.withTrimmedTop (4).withWidth (jmin (area.getWidth(), value)));
                     break;
                 }
 
@@ -708,27 +764,27 @@ struct StudioInspector::Content final : public Component
 
                     if (line.lit)
                     {
-                        g.setColour (ui::mon);
+                        g.setColour (pt::ok);
                         g.fillEllipse (light);
                     }
                     else
                     {
-                        g.setColour (ui::text3);
+                        g.setColour (pt::text3);
                         g.drawEllipse (light.reduced (0.5f), 1.0f);
                     }
 
                     g.setFont (textFont());
-                    g.setColour (ui::text1);
+                    g.setColour (pt::text1);
                     const auto w = roundToInt (GlyphArrangement::getStringWidth (textFont(), line.left)) + 8;
                     g.drawText (line.left, area.removeFromLeft (w), Justification::centredLeft, false);
-                    g.setColour (ui::text3);
+                    g.setColour (pt::text3);
                     g.drawFittedText (line.right, area, Justification::centredLeft, 1, 0.85f);
                     break;
                 }
 
                 case Line::Kind::colours:
                     g.setFont (ui::small());
-                    g.setColour (ui::text3);
+                    g.setColour (pt::text3);
                     g.drawText (line.right, line.area, Justification::centredRight, true);
                     break;
 
@@ -866,19 +922,19 @@ void StudioInspector::resized()
 
 void StudioInspector::paint (Graphics& g)
 {
-    g.fillAll (ui::bg2);
+    g.fillAll (pt::bg3);
 
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (getWidth() - 1, 0, 1, getHeight());
 
     if (content->empty)
     {
         // nothing chosen: what to do to see something here (02 section 5, empty states)
         auto area = getLocalBounds().reduced (inset, 0).withSizeKeepingCentre (getWidth() - inset * 2, 80);
-        g.setColour (ui::text1);
+        g.setColour (pt::text1);
         g.setFont (ui::font (12.0f, ui::Weight::bold));
         g.drawText ("No track chosen", area.removeFromTop (22), Justification::centred, false);
-        drawWrapped (g, "Click a track's name to see what it is here.", ui::body(), ui::text3, area.withTrimmedTop (4), Justification::centredTop);
+        drawWrapped (g, "Click a track's name to see what it is here.", ui::body(), pt::text3, area.withTrimmedTop (4), Justification::centredTop);
     }
 }
 

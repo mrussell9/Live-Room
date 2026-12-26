@@ -216,7 +216,7 @@
   /* the amp: Tone King Imperial. Its control panel is the colour of the cabinet, with a fine silver line round each group of knobs */
   .amp { --tolex:#2f9d98; --face:#1f7a76; --front:#ece6d8; --cloth:#e4e2da; --stripe:#2f9d98; --tink:#fff; border-radius:16px; overflow:hidden; margin-bottom:12px; background:var(--front); }
   .amp-head { position:relative; display:flex; align-items:center; gap:12px; height:92px; overflow:hidden; padding:0 14px 0 106px; color:var(--tink); background:linear-gradient(180deg, rgba(255,255,255,.14), rgba(0,0,0,.14)), var(--tolex); }
-  .amp-head img { position:absolute; left:-16px; top:-33px; height:173px; width:139px; max-width:none; filter:drop-shadow(0 4px 6px rgba(0,0,0,.45)); pointer-events:none; }
+  .amp-head img { position:absolute; left:-8px; top:1px; height:90px; width:120px; max-width:none; object-fit:contain; filter:drop-shadow(0 4px 6px rgba(0,0,0,.45)); pointer-events:none; }
   .amp-ttl { flex:1; min-width:0; }
   .amp-ttl b { display:block; white-space:nowrap; font:italic 700 28px/1 "Snell Roundhand", "Savoye LET", "Brush Script MT", cursive; text-shadow:0 1px 2px rgba(0,0,0,.25); }
   .amp-ttl b i { font:700 10.5px/1 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; letter-spacing:.14em; margin-left:7px; }
@@ -361,7 +361,7 @@
   .namp-stage { position:relative; display:flex; align-items:center; gap:4px; height:104px; overflow:hidden; border-radius:12px; padding-right:10px;
                 background:radial-gradient(circle, rgba(255,255,255,.055) 1.3px, transparent 1.8px) 0 0/10px 10px, radial-gradient(circle, rgba(255,255,255,.055) 1.3px, transparent 1.8px) 5px 5px/10px 10px, linear-gradient(180deg, #121317, #0a0b0d);
                 box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), inset 0 8px 16px rgba(0,0,0,.5); }
-  .namp-stage img { flex:none; height:128px; width:230px; margin:0 -24px 0 -12px; filter:drop-shadow(0 5px 6px rgba(0,0,0,.6)); pointer-events:none; transition:filter .2s, opacity .2s; }
+  .namp-stage img { flex:none; height:96px; width:104px; margin:0 4px 0 4px; object-fit:contain; filter:drop-shadow(0 5px 6px rgba(0,0,0,.6)); pointer-events:none; transition:filter .2s, opacity .2s; }
   .namp-ttl { flex:1; min-width:0; padding-left:14px; }
   .namp-stage img + .namp-ttl { padding-left:0; }
   .namp-ttl b { display:block; font-size:19px; letter-spacing:.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -409,7 +409,7 @@
     .namp .kn, .namp .kn.chicken { --d:52px; }
     .nface .kl { font-size:9.5px; letter-spacing:.03em; }
     .namp-stage { height:92px; }
-    .namp-stage img { height:96px; width:173px; margin:0 -20px 0 -10px; }
+    .namp-stage img { height:84px; width:92px; margin:0 2px 0 2px; }
     .namp-ttl b { font-size:16px; }
     .tile svg { width:38px; height:24px; }
     .tile span { font-size:10px; letter-spacing:.06em; }
@@ -1288,15 +1288,19 @@ function openChoices(title, groups) {
   choices = box;
 }
 
-// What a new member plays, or what can be added to one. A guitar is asked for as electric or acoustic;
-// which guitar is pictured in the room is chosen by Live Room.
+// What a new member plays, or what can be added to one. A guitar is asked for as electric or acoustic.
 const KINDS = [['Electric guitar', 'guitar', false], ['Acoustic guitar', 'guitar', true], ['Bass', 'bass', false],
                ['Drums', 'drums', false], ['Keys', 'keys', false], ['Vocals', 'vocals', false]];
 
+// (The band's room and its limit went with the rooms, 2026-12-17: adding a player is never refused.)
+function addPlayer(cmd) {
+  post(cmd);
+}
+
 function chooseNewMember() {
   openChoices('Add a player', [
-    { heading: 'Saved members', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => post({ a: 'addSaved', uid: m.uid }) })) },
-    { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => post({ a: 'addMember', type, acoustic }) })) }
+    { heading: 'Saved players', rows: (band.saved || []).map(m => ({ name: m.name, sub: m.summary, go: () => addPlayer({ a: 'addSaved', uid: m.uid }) })) },
+    { heading: (band.saved || []).length ? 'New player' : '', rows: KINDS.map(([name, type, acoustic]) => ({ name, go: () => addPlayer({ a: 'addMember', type, acoustic }) })) }
   ]);
 }
 
@@ -1350,7 +1354,6 @@ function showPicker() {
   add.addEventListener('click', chooseNewMember);
   app.append(add);
   app.append(el('h2', '', 'The band'), recordEntry());
-  app.append(otherRooms('Other rooms on this network'));
 
   if (shell) {   // in the phone app: back to its list of rooms
     const leave = el('button', 'wide', 'Change room');
@@ -1435,13 +1438,6 @@ function rigCard(p, r) {
     updaters.push(() => { const t = thing(id) || {}; setup.style.display = /superior\s*drummer/i.test(t.plugin || '') && !t.loading && !t.error ? '' : 'none'; });
     card.append(setup);
   }
-
-  if (r.ampKind === 'toneking')
-    card.append(chooser('amp' + id, 'Amp', AMP_COLOURS.map((c, i) => [i, c]).concat([[-1, 'No amp in the room']]),
-                        () => (thing(id) || {}).amp, v => ({ a: 'amp', id, choice: +v })));
-  else if (r.ampKind === 'nolly')
-    card.append(chooser('amp' + id, 'Amp', [[0, 'Show the amp'], [-1, 'No amp in the room']],
-                        () => (thing(id) || {}).amp, v => ({ a: 'amp', id, choice: +v })));
 
   if (r.type !== 'Drums' && r.type !== 'Keys')
     card.append(chooser('in' + id, 'Input', [[-1, 'None']].concat(band.inputs.map((n, i) => [i, n])),
@@ -2424,7 +2420,7 @@ function drawToneKing(tab) {
       shown = colour;
       const skin = TONEKING_SKIN[colour] || TONEKING_SKIN.Turquoise;
       for (const k in skin) amp.style.setProperty('--' + k, skin[k]);
-      show('/art/toneking_' + colour.toLowerCase() + '.png');
+      picture.style.display = 'none'; head.style.paddingLeft = '16px';   // (the rooms' pictures of the amp went with the rooms)
     });
     badge.append(el('i', '', 'MK II'));
     title.append(badge, state);
@@ -2662,13 +2658,13 @@ function drawNolly(tab) {
     });
     follow(ampNow, faces);
     let shown = null;
-    watchers.push(() => {
-      const name = names[rig.amp] || '';
-      if (name === shown) return;
-      shown = name;
+    watchers.push(() => {   // the stack the room draws: the amp sounding on the cab it plays through
+      const name = names[rig.amp] || '', cab = names[cabNow()] || '';
+      if (name + '/' + cab === shown) return;
+      shown = name + '/' + cab;
       called.textContent = name || 'Amp';
       amp.setAttribute('data-amp', name.toLowerCase());
-      if (name) show('/art/nolly_head_' + name.toLowerCase() + '.png'); else picture.style.display = 'none';
+      picture.style.display = 'none';   // (the rooms' pictures of the amp went with the rooms)
     });
     amp.append(stage, ...faces.filter(Boolean));
     add(amp, linkRow());
@@ -5736,23 +5732,6 @@ function shapeOf() {
           p.mix.sends.map(s => [s.id, s.who, s.label, s.mine]).join(';')].join('|');
 }
 
-// Other rooms on this network that have chosen to be seen: tap one to go to it.
-function otherRooms(heading) {
-  const box = el('div');
-  const others = (room && room.others) || [];
-  if (!others.length) return box;
-  box.append(el('h2', '', heading));
-
-  for (const other of others) {
-    const b = el('button', 'who', other.name);
-    b.append(el('span', '', other.locked ? 'Password needed' : 'Open'));
-    b.addEventListener('click', () => { window.location.href = other.url; });
-    box.append(b);
-  }
-
-  return box;
-}
-
 function showLock() {
   app.replaceChildren(topBar());
   app.append(el('h1', '', (room && room.name) || 'Live Room'), el('p', 'hint', 'This room asks for a password.'));
@@ -5779,7 +5758,7 @@ function showLock() {
     } catch (x) { said.textContent = 'Could not reach the room. Try again.'; }
     go.disabled = false;
   });
-  app.append(form, otherRooms('Other rooms'));
+  app.append(form);
 }
 
 function render() {
@@ -5811,7 +5790,7 @@ function render() {
 async function poll() {
   try {
     if (!room || tick % 15 === 0) {
-      room = await (await fetch('/room', { cache: 'no-store' })).json();   // its name, whether it is locked, and the other rooms
+      room = await (await fetch('/room', { cache: 'no-store' })).json();   // its name and whether it is locked
 
       if (room.id && room.id !== memoryOf) {   // first sight of this room (or a different room at this address): take up its own memory
         memoryOf = room.id;

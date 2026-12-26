@@ -92,21 +92,20 @@ public:
 
             if (row.header)
             {
-                g.setColour (ui::text3);
-                g.setFont (ui::font (11.0f, ui::Weight::medium));
-                g.drawText (row.text, r.reduced (10, 0).withTrimmedTop (6), Justification::centredLeft, true);
+                pt::drawLabel (g, row.text, r.reduced (10, 0).withTrimmedTop (6), pt::text3, Justification::centredLeft,
+                               pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));   // (the Stage's labels)
                 continue;
             }
 
             if (i == browser.selected)
             {
-                g.setColour (ui::bg4);
+                g.setColour (pt::bg4);
                 g.fillRect (r);
                 look::stage4::drawSelectionLine (g, r);
             }
             else if (i == over)
             {
-                g.setColour (ui::bg3);
+                g.setColour (pt::bg3);
                 g.fillRect (r);
             }
 
@@ -115,13 +114,13 @@ public:
 
             if (row.side.isNotEmpty())
             {
-                g.setColour (ui::text3);
+                g.setColour (pt::text3);
                 g.setFont (sideFont);
                 g.drawText (row.side, inside.removeFromRight (GlyphArrangement::getStringWidthInt (sideFont, row.side) + 2), Justification::centredRight, false);
                 inside.removeFromRight (6);
             }
 
-            g.setColour (ui::text1);
+            g.setColour (pt::text1);
             g.setFont (ui::font (13.0f));
 
             if (row.sub.isEmpty())
@@ -131,7 +130,7 @@ public:
             else
             {
                 g.drawText (row.text, inside.withHeight (r.getHeight() / 2 + 2).withTrimmedTop (2), Justification::centredLeft, true);
-                g.setColour (ui::text3);
+                g.setColour (pt::text3);
                 g.setFont (sideFont);
                 g.drawText (row.sub, inside.withTrimmedTop (r.getHeight() / 2), Justification::centredLeft, true);
             }
@@ -210,7 +209,7 @@ StudioBrowser::StudioBrowser (Arrange& arrange)  : a (arrange)
 
     addAndMakeVisible (search);
     search.getProperties().set ("alwaysShown", true);   // (the Studio's keys still work while it is not being typed in)
-    search.setTextToShowWhenEmpty ("Search effects", ui::text3);
+    search.setTextToShowWhenEmpty ("Search effects", pt::text3);
     search.setFont (ui::font (13.0f));
     search.setIndents (8, 5);
     search.onTextChange = [this] { selected = -1; rebuildRows(); };
@@ -490,9 +489,9 @@ void StudioBrowser::startDrag (int row)
     Image picture (Image::ARGB, width, 24, true);
     {
         Graphics g (picture);
-        g.setColour (ui::bg4.withAlpha (0.92f));
+        g.setColour (pt::bg4.withAlpha (0.92f));
         g.fillRoundedRectangle (picture.getBounds().toFloat(), 4.0f);
-        g.setColour (ui::text1);
+        g.setColour (pt::text1);
         g.setFont (font);
         g.drawText (r.text, picture.getBounds().reduced (10, 0), Justification::centredLeft, true);
     }
@@ -534,8 +533,8 @@ bool StudioBrowser::keyPressed (const KeyPress& key)
 //==============================================================================
 void StudioBrowser::paint (Graphics& g)
 {
-    g.fillAll (ui::bg2);
-    g.setColour (ui::lineDark);
+    g.fillAll (pt::bg3);
+    g.setColour (pt::bg0);
     g.fillRect (0, tabsHeight - 1, getWidth(), 1);
 }
 

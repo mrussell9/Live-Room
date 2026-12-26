@@ -1,6 +1,7 @@
 #include "StudioView.h"
 #include "StudioSheets.h"
 #include "StudioEmpty.h"
+#include "TrackInput.h"
 
 namespace studio
 {
@@ -8,7 +9,7 @@ namespace
 {
 namespace frame   // Design/05-studio.md section 1
 {
-    constexpr int toolbar = look::stage4::toolbarHeight;       // 32: the song tabs, then the transport, in one row
+    constexpr int toolbar = TransportBar::topRow + TransportBar::toolRow;   // Revision S1: the window's top bar (the transport) and the toolbar row
     constexpr int onePanelBelow = look::stage4::onePanelBelow; // narrower than this, the inspector and the browser take turns
     constexpr int panelWidth = look::stage4::sidePanelWidth, panelMin = look::stage4::sidePanelMin, panelMax = look::stage4::sidePanelMax;
     constexpr int panelTitle = ui::controlHeight;              // 22: "Inspector", "Browser"
@@ -74,7 +75,7 @@ public:
 
     void resized() override
     {
-        card->setTopLeftPosition ((getWidth() - card->getWidth()) / 2, look::stage4::toolbarHeight);
+        card->setTopLeftPosition ((getWidth() - card->getWidth()) / 2, TransportBar::toolRow);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -158,6 +159,7 @@ private:
 //==============================================================================
 StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 {
+    pt::markTree (*this);   // its buttons, menus, fields and sliders in the Stage's look (owner, 2026-12-17)
     setWantsKeyboardFocus (true);
     setOpaque (true);
 
@@ -221,6 +223,10 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     headers.onShowMixer = inspector.onShowMixer;
     headers.onOpenOnStage = inspector.onOpenOnStage;
     headers.onShowEffects = inspector.onShowEffects;
+
+    if (effects.available())
+        headers.onShowInput = inspector.onShowInput = [this] (int id) { lastTrack = id; effects.showInput (id); showEffects (true); trackClicked (id); };
+
     headerEdge = std::make_unique<HeaderEdge> (*this);
     addAndMakeVisible (*headerEdge);
 
@@ -278,7 +284,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     {
         addAndMakeVisible (s);
         s->setAutoHide (false);
-        s->setColour (ScrollBar::thumbColourId, ui::line.brighter (0.12f));
+        s->setColour (ScrollBar::thumbColourId, pt::line.brighter (0.12f));
         s->addListener (this);
     }
 
@@ -294,6 +300,8 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
 
     emptyState = std::make_unique<StudioEmpty> (arrange);
     emptyState->onAddEmptyTrack = [this] { showAddMenu(); };
+    emptyState->onNewAudioTrack = [this] { addAudioTrack (Studio::firstFree, -1, true); };
+    emptyState->onImport = [this] { chooseImportFile(); };
     addChildComponent (*emptyState);
 
     bar.onExport = [this] { showExport(); };
@@ -347,31 +355,44 @@ void StudioView::resized()
 {
     auto area = getLocalBounds();
 
-    // ONE TOOLBAR ROW: the song tabs, then the transport and the rest (05 section 2). It never wraps: when it is
-    // short of room things give way, in this order: the song tabs become one song menu, "bpm" goes, the zoom buttons go
-    // into the overflow menu (their keys and a pinch still zoom), Record take says only its target ("Band"), and last
-    // the time counter hides (a click on the bars counter swaps). (The time stays longest since the beginner review.)
+    // THE TOP BAR AND THE TOOLBAR ROW (Revision S1): the transport in the window's top bar, the song tabs and the icons
+    // under it. Short of room things give way, in this order: the song tabs become one song menu, "bpm" goes, the zoom
+    // buttons go into the overflow menu (their keys and a pinch still zoom), Record take says only its target ("Band")
+    // and the sign its number, and last the time counter hides (a click on the bars counter swaps).
     auto toolbar = area.removeFromTop (frame::toolbar);
     songsWidths = { songs.fullWidth(), songs.compactWidth() };
     TransportBar::GiveWay giveWay;
     auto compact = false;
 
-    for (int level = 0; level <= 5; ++level)
+    // the top bar: the time counter first (under about 1400 wide, as the mock-up), then "bpm", then Record take's target
+    // and the sign's words; the toolbar row: the song tabs become one menu, then zoom goes into the overflow
+    for (int level = 0; level <= 3; ++level)
     {
-        compact = level >= 1;                // (05 section 2: the song tabs first, then the time counter, then zoom)
-        giveWay.tempoUnit = level < 2;       // ("bpm", zoom and the long Record take words go before the time does:
-        giveWay.zoom = level < 3;            //  the beginner review)
-        giveWay.longRecord = level < 4;
-        giveWay.time = level < 5;
+        giveWay.time = level < 1;
+        giveWay.tempoUnit = level < 2;
+        giveWay.longRecord = level < 3;
 
-        if ((compact ? songsWidths.second : songsWidths.first) + bar.widthFor (giveWay) <= toolbar.getWidth())
+        if (bar.widthFor (giveWay, songsWidths.first, true) <= toolbar.getWidth())
+            break;
+    }
+
+    for (int level = 0; level <= 2; ++level)
+    {
+        compact = level >= 1;
+        giveWay.zoom = level < 2;
+
+        if (bar.widthFor (giveWay, compact ? songsWidths.second : songsWidths.first, false) <= toolbar.getWidth())
             break;
     }
 
     songs.setCompact (compact);
-    songs.setBounds (toolbar.removeFromLeft (jmin (toolbar.getWidth() / 2, compact ? songsWidths.second : songsWidths.first)));
+    const auto songsRow = toolbar.withTrimmedTop (TransportBar::topRow).withTrimmedBottom (1);
+    songs.setBounds (songsRow.withWidth (jmin (toolbar.getWidth() / 2, compact ? songsWidths.second : songsWidths.first)));
+    songs.toFront (false);
+    bar.songsRight = songs.getRight();
     bar.setGiveWay (giveWay);
     bar.setBounds (toolbar);
+    bar.resized();
 
     // THE SIDE PANELS, each with its title bar; in a narrow window only the one opened last
     const auto showInspectorNow = inspectorShown(), showBrowserNow = browserShown();
@@ -465,7 +486,7 @@ void StudioView::resized()
     headerEdge->toFront (false);
 
     if (sheet != nullptr)
-        sheet->setBounds (getLocalBounds());
+        sheet->setBounds (getLocalBounds().withTrimmedTop (TransportBar::topRow));
 
     if (fitWhenSized && lanes.getWidth() > 100)
     {
@@ -554,15 +575,15 @@ void StudioView::mouseExit (const MouseEvent&)
 
 void StudioView::paint (Graphics& g)
 {
-    g.fillAll (ui::panel);
+    g.fillAll (pt::bg3);
 
     // the corner above the track headers: the count, and the markers' caption when there is room for it
-    g.setColour (ui::text3);
+    g.setColour (pt::text3);
     g.setFont (ui::small());
     g.drawText (countWords(), countArea, Justification::centredLeft, true);
 
-    if (! markersCaption.isEmpty())
-        g.drawText ("Markers", markersCaption, Justification::centredLeft, true);
+    if (! markersCaption.isEmpty())   // (the Stage's labels: upper case, spaced)
+        pt::drawLabel (g, "Markers", markersCaption, pt::text3, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
 
     g.setColour (Colours::black.withAlpha (0.55f));
 
@@ -575,16 +596,14 @@ void StudioView::paint (Graphics& g)
         if (panelArea.isEmpty())
             return;
 
-        g.setColour (ui::bg2);
+        g.setColour (pt::bg3);
         g.fillRect (panelArea);
-        g.setColour (ui::bg3);
+        g.setColour (pt::bg3);
         g.fillRect (title);
-        g.setColour (ui::lineDark);
+        g.setColour (pt::bg0);
         g.fillRect (title.getX(), title.getBottom() - 1, title.getWidth(), 1);
         g.fillRect (atRight ? panelArea.getX() : panelArea.getRight() - 1, panelArea.getY(), 1, panelArea.getHeight());
-        g.setColour (ui::text2);
-        g.setFont (ui::strong());
-        g.drawText (name, title.withTrimmedLeft (10), Justification::centredLeft, true);
+        pt::drawLabel (g, name, title.withTrimmedLeft (12), pt::text3, Justification::centredLeft, pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f));
     };
 
     drawPanel (inspectorArea, inspectorTitle, "Inspector", false);
@@ -593,6 +612,12 @@ void StudioView::paint (Graphics& g)
 
 void StudioView::paintOverChildren (Graphics& g)
 {
+    if (fileOver)   // a song file dragged over the Studio: the selection outline round it (U2)
+    {
+        g.setColour (pt::text1.withAlpha (0.7f));
+        g.drawRect (getLocalBounds().withTrimmedTop (bar.getBottom()), 2);
+    }
+
     if (emptyState->isVisible())
         return;
 
@@ -800,8 +825,36 @@ void StudioView::timerCallback()
 
     const auto rolling = arrange.daw.isPlaying() || arrange.daw.isRecording();
 
-    if (const auto recording = arrange.daw.isRecording(); std::exchange (recordingSeen, recording) && ! recording)
-        arrange.statusText.clear();   // recording stopped: "Not while recording" and the like are over
+    if (const auto recording = arrange.daw.isRecording(); recording != recordingSeen)
+    {
+        recordingSeen = recording;
+
+        if (recording)
+        {
+            // a take of armed tracks: which, and the newest clip before it (the band's take has its own note)
+            takeTracks.clear();
+            clipBeforeTake = 0;
+            afterTakeTicks = 0;
+
+            for (const auto& row : arrange.rows())
+            {
+                for (const auto* list : { &row.clips, &row.beneath })
+                    for (const auto& clip : *list)
+                        clipBeforeTake = jmax (clipBeforeTake, clip.id);
+
+                if (row.armed && ! arrange.daw.isRecordingBand())
+                    takeTracks.push_back (row.id);
+            }
+        }
+        else
+        {
+            arrange.statusText.clear();   // recording stopped: "Not while recording" and the like are over
+            afterTakeTicks = takeTracks.empty() ? 0 : 40;   // (the new clip is in the rows within a tick or two)
+        }
+    }
+
+    if (afterTakeTicks > 0)
+        sayAfterTake();
 
     // an undo by any way (the Edit menu, a phone) that said nothing: what was said before it ("Chorus at 5.1") is
     // about what was undone
@@ -1153,7 +1206,9 @@ void StudioView::showAddMenu()
     if (arrange.locked())
         return;
 
-    enum { audioTrack = 5000, midiTrack, newFolder, newBus, newMaster };
+    // Design/05-studio.md T2: Record a player; New track: Audio track (on the first input no live player uses, armed),
+    // Audio track on (every input, with who plays it), MIDI track, Folder; Mixing
+    enum { audioTrack = 5000, midiTrack, newFolder, newBus, newMaster, inputChoice = 6000 };
     PopupMenu menu;
     menu.addSectionHeader ("Record a player");
 
@@ -1161,13 +1216,22 @@ void StudioView::showAddMenu()
         menu.addItem (m->id + 1, memberLabel (engine, *m), ! arrange.daw.isRecording(), isArmed (arrange.project, *m));
 
     if (engine.members.isEmpty())
-        menu.addItem (-1, "No one is in the room: add them on the Stage tab", false);
+        menu.addItem (-1, "Nobody in the band yet: add them on the Stage", false);
 
     menu.addSeparator();
-    menu.addSectionHeader ("Empty track");
-    menu.addItem (audioTrack, "Audio track");
-    menu.addItem (midiTrack, "MIDI track");
-    menu.addItem (newFolder, "New folder");
+    menu.addSectionHeader ("New track");
+    const auto free = arrange.daw.firstFreeInput();
+    PopupMenu::Item audio ("Audio track" + String::fromUTF8 (" \xc2\xb7 ") + (free >= 0 ? trackinput::inputWords (engine, free, -1) + ", armed" : String ("no free input")));
+    audio.itemID = audioTrack;
+    audio.shortcutKeyDescription = String::fromUTF8 ("\xe2\x87\xa7\xe2\x8c\x98T");
+    menu.addItem (audio);
+    auto choices = std::make_shared<std::vector<std::pair<int, int>>>();
+    menu.addSubMenu ("Audio track on", trackinput::inputMenu (arrange, 0, inputChoice, *choices));
+    PopupMenu::Item midi ("MIDI track");
+    midi.itemID = midiTrack;
+    midi.shortcutKeyDescription = String::fromUTF8 ("\xe2\x8c\xa5\xe2\x8c\x98T");
+    menu.addItem (midi);
+    menu.addItem (newFolder, "Folder");
     menu.addSeparator();
     menu.addSectionHeader ("Mixing");
     menu.addItem (newBus, "Bus (tracks play into it, or send to it)");
@@ -1175,18 +1239,102 @@ void StudioView::showAddMenu()
     const auto hasMaster = arrange.project.masterTrack().isValid();
     menu.addItem (newMaster, hasMaster ? String ("Song master (in this song)") : String ("Song master (everything passes through it)"), ! hasMaster, false);
 
-    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this] (int result)
+    menu.showMenuAsync (PopupMenu::Options().withTargetComponent (emptyState->isVisible() ? (Component*) emptyState.get() : &addButton), [this, choices] (int result)
     {
         if (result == newFolder)        addTrack ("folder");
         else if (result == newBus)      addTrack ("bus");
         else if (result == newMaster)   addTrack ("master");
         else if (result == audioTrack)  addTrack ("audio");
         else if (result == midiTrack)   addTrack ("midi");
+        else if (isPositiveAndBelow (result - inputChoice, (int) choices->size()))
+            addAudioTrack ((*choices)[(size_t) (result - inputChoice)].first, (*choices)[(size_t) (result - inputChoice)].second, false);
         else if (auto* m = engine.find (result - 1); m != nullptr && result > 0)
         {
             arrange.daw.armMember (m->id, ! isArmed (arrange.project, *m));   // (makes their tracks, the first time)
         }
     });
+}
+
+void StudioView::addAudioTrack (int left, int right, bool openInput)
+{
+    if (arrange.locked())
+        return;
+
+    // an audio track of no one: on the input given, or the first no live player uses (armed when it can record), one
+    // undo step (Studio::addAudioTrack)
+    const auto id = arrange.daw.addAudioTrack ({}, left, right);
+
+    if (id == 0)
+    {
+        arrange.say (arrange.daw.message().isNotEmpty() ? arrange.daw.message() : String ("No track was added: not while recording or exporting."));
+        return;
+    }
+
+    // (the rows are laid out again on the change message: the new header is chosen once it is there)
+    MessageManager::callAsync ([safe = SafePointer<StudioView> (this), id, openInput]
+    {
+        if (safe == nullptr || ! safe->arrange.project.trackWithId (id).isValid())
+            return;
+
+        auto& v = *safe;
+        const auto track = v.arrange.project.trackWithId (id);
+        const auto name = textIn (track, ids::name);
+
+        if (openInput)   // only from the empty song's New track (T1): the first thing seen is its input, its meter and its sockets
+        {
+            v.lastTrack = id;
+            v.effects.showInput (id);
+            v.showEffects (true);
+        }
+
+        v.trackClicked (id);
+
+        if (flagIn (track, ids::armed))   // (and the first time in a session, the howl caution: sayArmed)
+            trackinput::sayArmed (v.arrange, id, name + " records " + trackinput::inputWords (v.engine, v.arrange.project.inputOf (track), v.arrange.project.inputRightOf (track))
+                                                 + ": its record button is lit. Meter still? Click the socket whose meter moves.");
+        else if (v.arrange.project.inputOf (track) < 0)
+            v.arrange.say (name + " has no input: it plays the files put on it. Choose an input in its chain (D) to record on it.");
+        else
+            v.arrange.say (name + ": " + v.arrange.daw.trackInputProblem (id) + ".");
+    });
+}
+
+void StudioView::sayAfterTake()
+{
+    // Design/05-studio.md T7: "Take 1 recorded on Audio 1. Space plays it back. R records another." (Stop put the
+    // playhead back where the take began, so Space plays it.)
+    --afterTakeTicks;
+    const TrackRow* first = nullptr;
+    const ClipBox* made = nullptr;
+    StringArray names;
+
+    for (const auto& row : arrange.rows())
+        if (std::find (takeTracks.begin(), takeTracks.end(), row.id) != takeTracks.end())
+        {
+            names.add (textIn (arrange.project.trackWithId (row.id), ids::name));
+
+            if (first == nullptr)
+                first = &row;
+        }
+
+    if (first != nullptr)
+        for (const auto& clip : first->clips)
+            if (clip.id > clipBeforeTake && (made == nullptr || clip.id > made->id))
+                made = &clip;
+
+    if (made == nullptr)
+    {
+        if (afterTakeTicks == 0)
+            takeTracks.clear();   // (stopped in the count-in, or nothing was kept: nothing to say)
+
+        return;
+    }
+
+    afterTakeTicks = 0;
+    takeTracks.clear();
+    const auto number = jmax (1, made->pass);
+    const auto who = names.size() == 1 ? names[0] : names.size() == 2 ? names[0] + " and " + names[1] : String (names.size()) + " tracks";
+    arrange.say ("Take " + String (number) + " recorded on " + who + ". Space plays it back. R records another.");
 }
 
 void StudioView::addTrack (const String& kind)
@@ -1208,11 +1356,14 @@ void StudioView::addTrack (const String& kind)
         arrange.project.beginEdit (isMaster ? "Add master track" : "Add bus");
         arrange.project.addBus (isMaster ? "Master" : "Bus " + String (arrange.project.buses().size() + 1), isMaster);
     }
-    else if (kind == "audio" || kind == "midi")
+    else if (kind == "audio")
     {
-        const auto midi = kind == "midi";
+        addAudioTrack (Studio::firstFree, -1, false);
+    }
+    else if (kind == "midi")
+    {
         arrange.project.beginEdit ("Add track");
-        arrange.project.addTrack (midi ? "MIDI" : "Audio", midi ? "midi" : "audio", {}, midi ? "" : "wet");
+        arrange.project.addTrack ("MIDI", "midi", {}, "");
     }
 }
 
@@ -1602,5 +1753,129 @@ void StudioView::setAllHeights (int height)
             arrange.project.set (t, ids::height, height);
 
     arrange.setHeightScale (1.0);
+}
+}
+
+//==============================================================================
+// IMPORT (Design/05-studio.md Revision U; docs/architecture.md, "Importing a song")
+namespace studio
+{
+namespace
+{
+bool isSongFile (const String& path)
+{
+    return File (path).hasFileExtension ("wav;wave;aif;aiff;aifc;flac;ogg;mp3;m4a;mp4;aac;caf");
+}
+
+bool isMidiFile (const String& path)
+{
+    return File (path).hasFileExtension ("mid;midi;smf");
+}
+}
+
+void StudioView::chooseImportFile()
+{
+    if (! arrange.daw.canImport())
+    {
+        arrange.say ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
+        return;
+    }
+
+    auto chooser = std::make_shared<FileChooser> ("Import audio", File::getSpecialLocation (File::userMusicDirectory),
+                                                  "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.ogg;*.mp3;*.m4a;*.mp4;*.aac;*.caf");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult().existsAsFile())
+            safe->showImport (fc.getResult());
+    });
+}
+
+void StudioView::chooseMidiFile()
+{
+    auto chooser = std::make_shared<FileChooser> ("Import MIDI file", File::getSpecialLocation (File::userMusicDirectory), "*.mid;*.midi;*.smf");
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult().existsAsFile())
+            safe->importMidi (fc.getResult());
+    });
+}
+
+void StudioView::importMidi (const File& file)
+{
+    const auto players = arrange.daw.midiPlayers();
+    auto go = [safe = SafePointer<StudioView> (this), file] (int memberId)
+    {
+        if (safe == nullptr)
+            return;
+
+        String said;
+        safe->arrange.daw.importMidi (file, memberId, said);
+        safe->arrange.say (said);
+    };
+
+    if (players.empty())
+    {
+        arrange.say ("Nobody in the band plays MIDI yet: add a drummer or keys on the Stage first.");
+        return;
+    }
+
+    if (players.size() == 1)
+    {
+        go (players.front().first);
+        return;
+    }
+
+    // (who plays it: their instrument is what is heard. A drum part goes to the drummer's kit)
+    PopupMenu menu;
+    menu.addSectionHeader ("Who plays " + file.getFileName() + "?");
+
+    for (const auto& [id, words] : players)
+        menu.addItem (id + 1, words);
+
+    menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
+}
+
+void StudioView::showImport (const File& file)
+{
+    if (arrange.daw.isRecording())
+    {
+        arrange.say ("Stop recording first, then import.");
+        return;
+    }
+
+    showSheet (makeImportCard (arrange, file, [this] { closeSheet(); }));
+}
+
+bool StudioView::isInterestedInFileDrag (const StringArray& files)
+{
+    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0]))
+        && ! arrange.daw.isRecording();
+}
+
+void StudioView::fileDragEnter (const StringArray& files, int, int)
+{
+    fileOver = true;
+    arrange.say ((isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + File (files[0]).getFileName());
+    repaint();
+}
+
+void StudioView::fileDragExit (const StringArray&)
+{
+    fileOver = false;
+    arrange.say ({});
+    repaint();
+}
+
+void StudioView::filesDropped (const StringArray& files, int, int)
+{
+    fileOver = false;
+    repaint();
+
+    if (! files.isEmpty() && isMidiFile (files[0]))
+        importMidi (File (files[0]));
+    else if (! files.isEmpty())
+        showImport (File (files[0]));
 }
 }

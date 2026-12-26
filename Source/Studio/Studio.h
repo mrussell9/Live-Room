@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Project.h"
+#include "MediaJobs.h"
 
 class Engine;
 struct Member;
@@ -60,6 +61,12 @@ public:
     bool renameSong (const String& newName);     // the open one
     void closeSongTab (const String& name);      // takes the tab away; the project stays on disk. Not the last tab.
     void moveSongTab (const String& name, int toIndex);
+    /** Deletes a song for good: its folder (project, recordings, takes, imported files) goes to the
+        Trash (in a test copy, to <data>/Deleted songs instead), and its tab with it. Live Room cannot undo it. When it
+        is the open song, the tab beside it opens first; with no other tab, another song on the disk; with none, a fresh
+        empty song. False, with message() saying why: recording or exporting, a song import of its own still running
+        or waiting, no such song, or the Mac refused to move it. */
+    bool deleteSong (const String& name);
 
     // ---- recording the whole band in one go, from anywhere in the app
     /** Records every band member at once as one band take: makes sure each has their tracks, inside the folder
@@ -106,10 +113,11 @@ public:
     struct RecordTarget
     {
         bool band = true;
+        bool nobody = false;                     // the band, and nobody is in it: nothing to name (Design/05-studio.md T1)
         StringArray tracks;                      // empty for the band
         struct LeftOut { String uid, name, why; };   // name: "Mason's vocals"; why: "No input chosen"
         std::vector<LeftOut> leftOut;
-        String words() const   { return band ? String ("Band") : tracks.size() == 1 ? String ("1 track") : String (tracks.size()) + " tracks"; }
+        String words() const   { return nobody ? String() : band ? String ("Band") : tracks.size() == 1 ? String ("1 track") : String (tracks.size()) + " tracks"; }
     };
 
     RecordTarget recordTarget() const;
@@ -131,6 +139,8 @@ public:
     bool isCountingIn() const;
     int64 position() const;                      // the playhead, in samples (safe to call at screen refresh rate)
     void locate (int64 position);                // works while stopped or playing
+    /** Bars of click before recording starts, 0..4, kept for the band in studio.xml. A new band (no studio.xml
+        yet) starts with 1 bar; a band that has a studio.xml keeps what it saved (0 if it saved none). */
     void setCountInBars (int bars);              // 0..4
     int countInBars() const;
 
@@ -175,6 +185,49 @@ public:
 
     float trackLevel (int trackId) const;        // 0..1 peak since last asked, for the meters
 
+    // ---- a track's own input (docs/track-inputs-plan.md): an audio track with no player records an interface input
+    //      of its own and plays it through its own effects, level, pan and bus, as Pro Tools and Logic do. Inputs are
+    //      numbered as Member::inputChannel (from 0; the second device's from Engine::secondInputBase), so
+    //      Engine::inputName names them. Message thread only. Phase 1: audio tracks; a MIDI track of no one is silent.
+    /** Chooses a track's input: one (`left`), a pair (`left`, `right`), or none (-1). One undo step. False, nothing
+        changed: a track with a player, a bus, a folder, a MIDI track; while a take is recorded or an export runs;
+        a number out of range. A number the interface lacks is kept (trackInputProblem says so). An armed track
+        left with nothing it could record is disarmed. */
+    bool setTrackInput (int trackId, int left, int right = -1);
+    /** Hear it: when armed (automatic), always (on), never (off). One undo step. Allowed during a take, like a
+        mute: it changes what is heard, never what is recorded. Left to itself, an input a player in use also plays
+        is not heard here (it is heard through that player): trackInputHeard is the answer as it stands. */
+    bool setTrackMonitor (int trackId, Monitor);
+    /** The one rule behind R, the armed tracks Record take records, and recordTarget: a player's track while its
+        player is in the band (an output pair's while the plugin has that pair); a track of no one while its input
+        is chosen and the interface has it. */
+    bool canRecord (const ValueTree& track) const;
+    /** R on a track of no one (a player's tracks are armed together: armMember). Not an edit. False: during a
+        take, a track with a player, or arming one that cannot be recorded. */
+    bool armTrack (int trackId, bool armed);
+    /** A new audio track of no one, in one undo step, and its id (0: refused, during a take or an export). With
+        `firstFree` it is on the first interface input no player in use plays and is armed, so Record take records it
+        at once and it is heard (Hear it left to itself); with every input taken it has no input and is not armed.
+        Otherwise on the input or pair given (-1: none, a track for files), armed if it can be recorded. An empty
+        name: "Audio 1", the first number no track has. */
+    static constexpr int firstFree = -2;
+    int addAudioTrack (const String& name = {}, int left = firstFree, int right = -1);
+    int firstFreeInput() const;                                  // what addAudioTrack would take now, or -1
+    int interfaceInputs() const;                                 // how many of the interface's inputs a track can take now: inputs 0 to n-1
+    String trackInputProblem (int trackId) const;                // "", "No input chosen", "Input 9 is not on this interface" (a pair: "Input 9 and Input 10 are..."; the second device's: "... is not connected")
+    String trackInputSharedWith (int trackId) const;             // the players in use who play its input: "Yash's electric", or empty
+    bool trackInputHeard (int trackId) const;                    // its input is in what is heard now (the rule of setTrackMonitor)
+    float trackInputLevel (int trackId) const;                   // 0..1, the loudest sample that came in over the last reading (about 50 ms), before the effects
+    /** The same for any interface input, for a meter at each socket. Asking switches every input's meter on, and
+        they go off two seconds after the last asking (a track's own inputs are metered for as long as the song has
+        them). One timer reads them all from the audio thread; any number of views may ask, as often as they like,
+        and each is given the same figure. inputClipped: the input has reached full scale since clearInputClips
+        (a latch, for a Clip light a click puts out). */
+    float inputLevel (int input) const;
+    bool inputClipped (int input) const;
+    void clearInputClips();
+    int trackInputDelay (int trackId) const;                     // how late its input is heard through its effects, its bus's and the Song master's, in samples (0: none). A take is not late.
+
     /** One take heard alone (Option-click a take lane): this track is heard as if it were soloed, whatever its mute,
         playing these clips (one take's pieces, muted or not) in place of what it plays. Not an edit, not saved,
         nothing to undo: it reaches the audio thread as a new snapshot. It ends with endAudition(), at Stop, at any
@@ -183,6 +236,51 @@ public:
     bool auditionTake (int trackId, const Array<int>& clipIds);
     void endAudition();
     int auditionedTrack() const;                 // 0 when no take is heard alone
+
+    // ---- backing: a song brought in from outside to play along to (an IMPORT and its Original, Project.h). Message
+    //      thread. Each refuses while a take is recorded (or counted in) or an export runs, as other edits do, with
+    //      nothing changed and no undo step.
+    struct Import
+    {
+        File file;                      // the Original, already at the song's rate (the helper converts it): copied into the
+                                        // song's media/ unless it is there already. Never kept: only sourceName is
+        String name;                    // "Everlong": the track's name, the IMPORT's, a new song's
+        String sourceName;              // the file's own name as the user had it ("Everlong.m4a"), never its path
+        double sourceRate = 0.0, lufs = std::numeric_limits<double>::quiet_NaN(), peak = std::numeric_limits<double>::quiet_NaN();
+        int sourceChannels = 0;
+        double gainDb = 0.0;            // the starting level (target minus measured, -12..0 dB: the helper's figure)
+    };
+    /** One undo step, "Import <name>": the IMPORT, an audio track of no one named after it (`backing`, the starting level)
+        and a clip of the whole file at the song's start. Into the open song, or (intoNewSong) into a new song
+        named after it, in a tab of its own, which is opened. Returns the IMPORT's id; 0, nothing changed: busy, a file
+        that cannot be read, or one not at the song's rate (newSong: the device's), with message() saying which. */
+    int importSong (const Import&, bool intoNewSong);
+
+    // ---- import (Design/05-studio.md Revision U). The helper does the work (MediaJobs.h); these are the screens' doors
+    //      to it. Message thread.
+    /** What the helper reads in the file's header (its length, rate, channels, or why it can't be read), on the message
+        thread. Live Room never opens a stranger's file itself. */
+    void readFileFacts (const File&, std::function<void (FileFacts)> then);
+    bool canImport() const;                       // the helper is there
+    /** Import audio... (U2): the file is read by the helper into the open song or a new song named `name` (opened now; the
+        Original is laid as one undo step, "Import <name>", once it is read).
+        intoEmpty: the open song has nothing in it and its own automatic name: the file goes there and the song takes its name.
+        False, with message() saying why: no helper, a take or an export runs, no song could be made. */
+    bool importAudio (const File& file, bool intoNewSong, const String& name);
+    /** Import MIDI file... (owner, 2026-12-22: a song's drum part from a chart, heard through the drummer's own kit): every
+        note and controller of a standard MIDI file, its own tempo changes followed to the sample, as one MIDI clip from
+        the start of the song on this player's MIDI track (made if they have none), which is unmuted so it is heard
+        through their instrument. One undo step, "Import MIDI file". `said`: what happened, or why nothing did
+        (not a player who plays MIDI, an unreadable file, no notes, recording). */
+    bool importMidi (const File& file, int memberId, String& said);
+    /** The players whose instrument plays MIDI (a drum kit, keys, any instrument plugin): who an imported MIDI file can
+        go to, {member id, words for them}. */
+    std::vector<std::pair<int, String>> midiPlayers() const;
+    /** The import a clip plays the Original of (0: none). */
+    int importOfClip (int clipId) const;
+    /** What the import running or first in line, from any song, is doing (state none: nothing): the footer's message area. */
+    Importing importingNow() const;
+    bool cancelImport();                          // the one running or first in line
 
     /** Test copies only: the word "trackMix" of the test commands (`studio do=trackMix`) is passed on here, so a
         test changes a track's level, pan, mute or solo through the same one door as the headers and the strips
@@ -223,6 +321,10 @@ public:
     /** While recordBand's take is being recorded: the name it will get ("Take 3"). Empty otherwise. */
     String recordingTakeName() const;
 
+    /** How many band takes the open song holds (its BANDTAKE children): the takes recordBand made and stopped, less
+        any removed. A take still being recorded is not counted until it stops. Read-only; message thread only. */
+    int bandTakeCount() const;
+
     // ---- what the user must be told
     /** The latest thing the user has to know about, in a sentence or two ready to show: a recording that stopped
         and why, a project that couldn't be saved, a damaged project opened from its backup, a disk nearly full,
@@ -242,9 +344,12 @@ public:
     /** Renders a stretch of the timeline to WAV files faster than real time, exactly as it would play: the mix,
         and optionally a file per track. `progress` is called on the message thread with 0..1; returning false
         from it cancels. Returns false if it could not start (already exporting, or recording).
+        includeBacking false: every track that came from an imported song (`backing`, its Original) is left out of the export's own snapshot, so it is not in the mix and has no file
+        of its own. The song has it again when the export ends. A song with no such track is exported as before.
     */
     bool exportMix (const File& folder, int64 from, int64 to, bool stemsToo,
-                    std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished);
+                    std::function<bool (double)> progress, std::function<void (bool ok, String message)> finished,
+                    bool includeBacking = true);
     bool isExporting() const;
 
 private:

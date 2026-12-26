@@ -2,9 +2,20 @@
 #include "AmpTranspose.h"
 #include "AmpDoubler.h"
 
+#if JUCE_WINDOWS
+ #include "Platform.h"   // (what the Mac's three headers below are for is asked of platform:: there: Source/win/PlatformWin.cpp)
+ // Windows: the whole program is built for a processor with AVX2 (CMakeLists.txt, LIVEROOM_ARCH; docs/windows-port-plan.md
+ // 2.5.1), and this line stops a build that is not. A file's own options only add to its target's, so it speaks for
+ // every file of the target LiveRoom, JUCE's among them. Source/win/NamBuiltAs.cpp says the same for Core's target,
+ // and Source/win/StartCheck.c is the one file built the other way.
+ #ifndef __AVX2__
+  #error "Live Room for Windows is built with /arch:AVX2 on the whole program (docs/windows-port-plan.md 2.5.1): this file is being built without it."
+ #endif
+#else
 #include <CommonCrypto/CommonDigest.h>
 #include <pthread/qos.h>
 #include <sys/sysctl.h>
+#endif
 #include <deque>
 #include <filesystem>
 #include <mutex>
@@ -14,6 +25,15 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 #include "NAM/activations.h"
+#include "NAM/lstm.h"                // (what Core makes of a file's settings, to count its weights by: checkWeights)
+#include "NAM/wavenet/model.h"
+#include "NAM/wavenet/slimmable.h"
+
+#if JUCE_WINDOWS
+ // Eigen lays its types out by what the compiler is told: lined up to 32 bytes with AVX2, as Core's objects are built
+ // (Source/win/NamBuiltAs.cpp has the same line). 16 here would be two layouts in one program, and no word said.
+ static_assert (EIGEN_MAX_ALIGN_BYTES == 32, "Eigen in Amp.cpp is not laid out for AVX2 (32 bytes): docs/windows-port-plan.md 2.5.1, point 4");
+#endif
 
 namespace amp
 {
@@ -23,6 +43,8 @@ namespace
 constexpr int pieceSize = 64;            // the amp works in pieces of at most this many samples, whatever the device's block
 constexpr double modelRate = 48000.0;    // amp sounds are made for this rate; at any other device rate the amp is silent and says so
 constexpr double swapFadeSeconds = 0.010;
+constexpr double ampFadeSeconds = 0.015;   // the head's own switch (`ampOn`): the amp and the way past it cross over in this long
+constexpr double gainRampSeconds = 0.03;   // Input, Gain, Volume and Output level, the Boost's and the pedals' levels: a change arrives in this long
 constexpr double loudnessTargetDb = -18.0;
 constexpr double longestCabSeconds = 0.2;
 
@@ -32,6 +54,7 @@ constexpr float pedalDbAtEnds = 12.0f;        // Level and Drive: 0 to 10 is -12
 constexpr float pedalToneDb = 10.0f;          // Tone: a high shelf, -10 to +10 dB at the ends, 5 is the samples that came in
 constexpr double pedalToneHz = 1500.0;
 constexpr int pedalRestSamples = 8192;        // a pedal switched off is run on silence this long, then not at all (5d 4.7)
+constexpr int ampRestSamples = pedalRestSamples;   // and so is the amp sound, once the head is switched off
 constexpr float turnsOverBelow = -0.3f;       // a pedal whose output goes against its input this much turns the signal over (5d 4.9)
 
 std::atomic<int> modelsAliveNow { 0 };
@@ -76,9 +99,13 @@ bool sameRate (double a, double b)   { return std::abs (a - b) < 0.5; }
 
 String fingerprintOf (const MemoryBlock& data)
 {
+   #if JUCE_WINDOWS
+    return platform::sha256Hex (data.getData(), data.getSize());
+   #else
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256 (data.getData(), (CC_LONG) data.getSize(), digest);
     return String::toHexString (digest, CC_SHA256_DIGEST_LENGTH, 0);
+   #endif
 }
 
 //==============================================================================
@@ -191,9 +218,196 @@ bool everyKindPlaysLive (const nlohmann::json& j, std::string& kind, int depth =
     return true;
 }
 
-/*  Builds a model and sizes it for pieces of pieceSize at 48 kHz, warmed up. `get (data, options)` is Core's
-    get_dsp on a file (loadNam) or on numbers made in the code (the reference work, below): everything after it is
-    one path. Loader thread (or a test's own thread): it allocates and takes milliseconds. */
+/*  HOW MANY WEIGHTS A FILE MUST HOLD, counted before Core builds anything (docs/nam-plan.md 10, "Count the weights
+    before building"). Core v0.6.2 reads a model's weights one after another and does not look where they end
+    until it has read them: of a file that holds too few it reads past the end (a WaveNet of the older kind, one
+    that holds its own sizes, an LSTM, a ConvNet; seen under the address sanitizer), and an LSTM takes any number
+    too many without a word. Only "Linear" and A2's quick path count first.
+
+    So every model in the file, and every model inside one (a container's sizes, a chain's links, a WaveNet's
+    conditioner), is counted here, and a file that does not hold exactly what its settings call for is refused as
+    unreadable. The settings are read by Core itself (its parse_config_json, and the structures that gives); what
+    is our own is the adding up, in the order Core's set_weights_ walks: WHEN CORE'S PIN MOVES IT IS READ AGAIN
+    beside NAM/wavenet/model.cpp and detail.h (Layer, LayerArray, Head), conv1d.cpp, dsp.cpp (Conv1x1), film.h and
+    lstm.cpp, and Tests/amp_weights.py is run. */
+struct WeightsNeeded
+{
+    uint64 count = 0;
+    bool sane = true;   // false: a size that is none (zero, negative, groups that do not divide it), beyond any amp sound,
+                        //   or one that does not fit another (checkWeights)
+
+    static constexpr int64 largest = 1 << 16;   // (channels or taps. No amp sound comes near, and no count can overflow)
+
+    // One convolution as Conv1D and Conv1x1 keep it (grouped and depthwise ones count the same): for each group,
+    // out/groups by in/groups for each tap, then a bias for each output if it has them.
+    void conv (int64 in, int64 out, int64 taps, bool bias, int64 groups = 1)
+    {
+        if (in < 1 || out < 1 || taps < 1 || groups < 1 || in > largest || out > largest || taps > largest || in % groups != 0 || out % groups != 0)
+            sane = false;
+        else
+            count += (uint64) ((in / groups) * (out / groups) * groups * taps + (bias ? out : 0));
+    }
+};
+
+/*  Throws what loadNamWith turns into "unreadable". Called after everyKindPlaysLive, which has refused a file whose
+    models nest too deep and every kind not counted here. */
+void checkWeights (const nlohmann::json& model)
+{
+    const auto kind = model.at ("architecture").get<std::string>();
+    const auto& config = model.at ("config");
+    const auto rate = nam::get_sample_rate_from_nam_file (model);
+    WeightsNeeded needs;
+
+    if (kind == "Linear")   // (Core counts this kind itself before it reads: linear.cpp)
+        return;
+
+    if (kind == "SlimmableContainer")   // (its own weights are never read)
+    {
+        for (const auto& size : config.at ("submodels"))
+            checkWeights (size.at ("model"));
+
+        return;
+    }
+
+    const auto held = (uint64) model.at ("weights").size();
+
+    if (kind == "Sequential")   // (it may hold none of its own: 0 is what it needs)
+    {
+        for (const auto& link : config.at ("models"))
+            checkWeights (link);
+    }
+    else if (kind == "LSTM")
+    {
+        const auto c = nam::lstm::parse_config_json (config);
+        // (in_channels samples are written into input_size places: more channels than places, and Core writes past them)
+        needs.sane = c.num_layers >= 0 && c.num_layers <= WeightsNeeded::largest && c.in_channels >= 1 && c.in_channels <= c.input_size;
+
+        // (a cell: four gates of hidden_size, each from the input and the hidden state, with a bias; then the hidden
+        //  and the cell state it starts from)
+        for (int i = 0; i < c.num_layers && needs.sane; ++i)
+        {
+            needs.conv ((int64) (i == 0 ? c.input_size : c.hidden_size) + c.hidden_size, 4 * (int64) c.hidden_size, 1, true);
+            needs.count += 2 * (uint64) c.hidden_size;
+        }
+
+        needs.conv (c.hidden_size, c.out_channels, 1, true);   // (the head)
+    }
+    else if (kind == "WaveNet")
+    {
+        // Core builds a WaveNet's conditioner (a model of its own, inside) while it reads the settings. So they are
+        // read here without it, and it is counted as any model is: nothing is built that has not been counted.
+        const auto without = [] (const nlohmann::json& all)
+        {
+            if (! all.is_object())
+                throw std::runtime_error ("weights: no settings");
+
+            auto rest = nlohmann::json::object();
+
+            for (const auto& [setting, value] : all.items())
+                if (setting != "condition_dsp")
+                    rest[setting] = value;
+
+            return rest;
+        };
+
+        // Core's own choice among its three WaveNets says whether this is the one that holds its own sizes, whose
+        // settings may stand one level in (as SlimmableWavenetConfig::create looks). All three are laid out alike.
+        const auto holdsSizes = dynamic_cast<const nam::slimmable_wavenet::SlimmableWavenetConfig*> (nam::parse_model_config_json (kind, without (config), rate).get()) != nullptr;
+        const auto& settings = holdsSizes && config.contains ("model") ? config["model"] : config;
+
+        const auto inside = settings.find ("condition_dsp");
+        const auto conditioned = inside != settings.end() && ! inside->is_null();
+
+        if (conditioned)
+            checkWeights (*inside);
+
+        const auto net = nam::wavenet::parse_config_json (without (settings), rate);
+        int64 fed = net.in_channels;   // (the first array is fed the instrument, each later one the array before it)
+
+        for (const auto& a : net.layer_array_params)
+        {
+            // (an array that takes more channels than it is fed, or more conditioning than there is, has Core read
+            //  past its own buffers while it plays; a dilation below 1 has it write past one. Seen under the address
+            //  sanitizer. With a conditioner, Core itself holds its channels against condition_size)
+            if (a.input_size > fed || (! conditioned && a.condition_size > net.in_channels) || a.head_dilation < 1)
+                needs.sane = false;
+
+            fed = a.channels;
+
+            const auto film = [&needs, &a, holdsSizes] (const nam::wavenet::_FiLMParams& f, int64 size)
+            {
+                if (f.active)
+                    needs.conv (a.condition_size, (f.shift ? 2 : 1) * size, 1, true, f.groups);
+
+                // (cut down to a smaller size, its weights are walked as if no FiLM had groups: slimmable.cpp. With
+                //  groups that walk leaves the file's end, however many the file holds)
+                if (f.active && holdsSizes && f.groups != 1)
+                    needs.sane = false;
+            };
+
+            needs.conv (a.input_size, a.channels, 1, false);   // (the way in)
+
+            for (size_t i = 0; i < a.dilations.size(); ++i)
+            {
+                const auto wide = (a.gating_modes[i] != nam::wavenet::GatingMode::NONE ? 2 : 1) * (int64) a.bottleneck;   // (gated or blended: twice)
+                needs.sane = needs.sane && a.dilations[i] >= 1;
+                needs.conv (a.channels, wide, a.kernel_sizes[i], true, a.groups_input);
+                needs.conv (a.condition_size, wide, 1, false, a.groups_input_mixin);
+
+                if (a.layer1x1_params.active)
+                    needs.conv (a.bottleneck, a.channels, 1, true, a.layer1x1_params.groups);
+
+                if (a.head1x1_params.active)
+                    needs.conv (a.bottleneck, a.head1x1_params.out_channels, 1, true, a.head1x1_params.groups);
+
+                film (a.conv_pre_film_params, a.channels);
+                film (a.conv_post_film_params, wide);
+                film (a.input_mixin_pre_film_params, a.condition_size);
+                film (a.input_mixin_post_film_params, wide);
+                film (a.activation_pre_film_params, wide);
+                film (a.activation_post_film_params, a.bottleneck);
+
+                if (a.layer1x1_params.active)
+                    film (a._layer1x1_post_film_params, a.channels);
+
+                if (a.head1x1_params.active)
+                    film (a.head1x1_post_film_params, a.head1x1_params.out_channels);
+            }
+
+            needs.conv (a.head1x1_params.active ? a.head1x1_params.out_channels : a.bottleneck, a.head_size, a.head_kernel_size, a.head_bias);   // (the way out)
+        }
+
+        if (net.with_head && net.head_params.has_value())   // (the head after the last array: a row of convolutions)
+        {
+            const auto& head = *net.head_params;
+            int64 in = head.in_channels;
+
+            for (size_t i = 0; i < head.kernel_sizes.size(); ++i)
+            {
+                const int64 out = i + 1 == head.kernel_sizes.size() ? head.out_channels : head.channels;
+                needs.conv (in, out, head.kernel_sizes[i], true);
+                in = out;
+            }
+        }
+
+        needs.count += 1;   // (the head's scale, the last weight of every WaveNet)
+    }
+    else
+    {
+        throw std::runtime_error ("weights: a kind that is not counted (" + kind + ")");
+    }
+
+    if (! needs.sane)
+        throw std::runtime_error ("weights: a size in the settings is not one that can be");
+
+    if (! model.at ("weights").is_array() || needs.count != held)
+        throw std::runtime_error ("weights: needs " + std::to_string (needs.count) + ", holds " + std::to_string (held));
+}
+
+/*  Builds a model and sizes it for pieces of pieceSize at 48 kHz, warmed up. `get()` gives the file as Core read it
+    (loadNam) or numbers made in the code (the reference work, below): everything after it is one path. Nothing is
+    built before the file's kinds and its weights have been looked at. Loader thread (or a test's own thread): it
+    allocates and takes milliseconds. */
 template <typename Get>
 Loaded loadNamWith (Get&& get, bool lite)
 {
@@ -201,10 +415,23 @@ Loaded loadNamWith (Get&& get, bool lite)
 
     try
     {
+        const nlohmann::json& file = get();
+
+        // (a kind that would touch the heap on the audio thread is never built, whether the file is being added or
+        //  was put in the folder by hand. Before the building, not after it: Core's ConvNet reads past the end of a
+        //  file that holds too few weights too, and is not counted below)
+        if (std::string kind = file.at ("architecture").get<std::string>(); ! kindPlaysLive (kind) || ! everyKindPlaysLive (file.at ("config"), kind))
+        {
+            result.error = "kind: " + String (kind);
+            return result;
+        }
+
+        checkWeights (file);
+
         nam::dspData data;
         nam::DspLoadOptions options;
         options.prewarm = false;   // (warmed once, below, at the size it will run at)
-        auto dsp = get (data, options);
+        auto dsp = nam::get_dsp (file, data, options);
 
         if (dsp == nullptr)
         {
@@ -215,14 +442,6 @@ Loaded loadNamWith (Get&& get, bool lite)
         if (dsp->NumInputChannels() != 1 || dsp->NumOutputChannels() != 1)
         {
             result.error = "channels";
-            return result;
-        }
-
-        // (a kind that would touch the heap on the audio thread is never built into something playable, whether the
-        //  file is being added or was put in the folder by hand)
-        if (std::string kind = data.architecture; ! kindPlaysLive (kind) || ! everyKindPlaysLive (data.config, kind))
-        {
-            result.error = "kind: " + String (kind);
             return result;
         }
 
@@ -264,11 +483,18 @@ Loaded loadNamWith (Get&& get, bool lite)
     return result;
 }
 
-/*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. */
+/*  Reads a .nam (loadNamWith). It reads a file: loader thread, or a test's own. Core's validate_nam_file is what its
+    get_dsp reads a .nam with (a .wav, which get_dsp would make a "Linear" of, is never brought here). */
 Loaded loadNam (const File& file, bool lite)
 {
-    return loadNamWith ([&file] (nam::dspData& data, const nam::DspLoadOptions& options)
-                        { return nam::get_dsp (std::filesystem::path (file.getFullPathName().toStdString()), data, options); }, lite);
+   #if JUCE_WINDOWS
+    // (the path in Windows' own wide letters: narrow text is read there in the PC's code page, and a data folder
+    //  under a user name with an accent, or with letters that page has not, would load none of its sounds.
+    //  Tests/amp_wide_path.py)
+    return loadNamWith ([&file] { return nam::validate_nam_file (std::filesystem::path (file.getFullPathName().toWideCharPointer())); }, lite);
+   #else
+    return loadNamWith ([&file] { return nam::validate_nam_file (std::filesystem::path (file.getFullPathName().toStdString())); }, lite);
+   #endif
 }
 
 /*  THE REFERENCE WORK (docs/nam-plan.md 5d 15b, 1): what a file's time is kept beside. Two small models with their
@@ -331,7 +557,7 @@ struct ReferenceWork
         const auto build = [] (int first, int second, uint32 seed)
         {
             const auto shape = referenceShape (first, second, seed);
-            return loadNamWith ([&shape] (nam::dspData& data, const nam::DspLoadOptions& options) { return nam::get_dsp (shape, data, options); }, false).dsp;
+            return loadNamWith ([&shape] () -> const nlohmann::json& { return shape; }, false).dsp;
         };
 
         small = build (4, 2, 0x51ed270bu);
@@ -408,8 +634,12 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
 {
     // (measured as the audio thread would run it, on the fast cores, whatever thread asks: the loader is a low
     //  priority thread, which macOS keeps on the slow cores, where the same sound costs twice as much)
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority raised;
+   #else
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+   #endif
     auto& reference = referenceHere();
     const auto withReference = reference.there();
     finite = true;
@@ -484,8 +714,12 @@ Timed costPercentOf (nam::DSP& dsp, bool& finite)
     counts them rightly from the first launch in which it is not. 0 if there is no reference. */
 double referencePercentAlone()
 {
+   #if JUCE_WINDOWS
+    const platform::MeasuringPriority raised;
+   #else
     auto* raised = pthread_override_qos_class_start_np (pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
     const ScopeGuard lower { [raised] { if (raised != nullptr) pthread_override_qos_class_end_np (raised); } };
+   #endif
     auto& reference = referenceHere();
 
     if (! reference.there())
@@ -1030,6 +1264,7 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
     AudioParameterBool* boostOn = nullptr; AudioParameterFloat* drive = nullptr; AudioParameterFloat* tight = nullptr;
     AudioParameterFloat* gain = nullptr; AudioParameterFloat* bass = nullptr; AudioParameterFloat* middle = nullptr;
     AudioParameterFloat* treble = nullptr; AudioParameterFloat* presence = nullptr; AudioParameterFloat* volume = nullptr;
+    AudioParameterBool* ampOn = nullptr;   // the switch on the head (after `volume`: `cabOn` stays last)
     AudioParameterBool* cabOn = nullptr;
 
     // The pool (5d 5.3): parameters for three places, whatever stands in them; and the Boost's three, which hide too.
@@ -1141,6 +1376,38 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
     float fadeNow[pieceSize] = {};
     bool boardDip = false;
 
+    /*  The switch on the head (`ampOn`; the owner, 2026-12-17; realtime-rules 3.10). Off, the amp is passed by: Gain,
+        the amp sound, the tone controls and Volume. What the board hands on goes, through the gate's closing, straight
+        to the cab, the Doubler and Output level, as a modeller does with its amp block off.
+
+        The two ways cross over in `ampFadeSeconds`, sample by sample (`ampMix`: 1 the amp, 0 past it), and what goes
+        INTO the amp is faded with the same numbers: switched off, the amp sound winds down on a signal that shrinks to
+        nothing; switched on, it starts from rest on a signal that grows, and is never given a step (as a change of
+        board: `fadeNow`, above). Neither way has a delay (the amp sound looks only backwards, the tone controls are
+        filters with none; what does delay, Transpose, stands before both), so the two are the same piece of time,
+        sample for sample, and nothing combs while they cross.
+
+        On, with the fade over, nothing here touches a sample: the amp is, bit for bit, the amp it was before it had
+        the switch (--test-amp holds the prints). Off, with the fade over, the amp sound is run on silence for
+        `ampRestSamples` more, so that it is at rest when it is next switched on, and then not at all (as a pedal:
+        runStage); the tone controls are cleared and start fresh, where their knobs then are. The switch is read once
+        for each piece; nothing is allocated and nothing is locked.
+
+        Volume is the head's, and is passed by with it; but it is applied after the cab, in `outputGain`, one gain
+        for both ways (moving it would move bits of the amp as it was). So a switch is two changes, the crossing
+        (`mixOn`) and Volume's share of that gain going in or out (`volumeIn`, on outputGain's own ramp), and they
+        are made ONE AFTER THE OTHER, whichever makes the sound quieter first (`ampLead` counts the first one out).
+        Made together, with Volume far from 5, the way past the amp would be heard for a moment at the amp's Volume,
+        or the amp at none: a bump as large as the knob's range. With Volume at 5 there is nothing to put in order
+        and the crossing starts at once. */
+    SmoothedValue<float> ampMix;
+    bool ampPlaying = true;          // the amp sound is run and heard, or fading (false: passed by, at rest or coming to it)
+    int ampRestLeft = 0;             // samples of silence still to go through the amp sound after the fade reached 0
+    bool mixOn = true;               // where the crossing is going (ampMix's target)
+    bool volumeIn = true;            // Volume is in outputGain's target
+    int ampLead = 0;                 // samples before the second of a switch's two changes is begun
+    float dry[pieceSize] = {}, mixNow[pieceSize] = {};
+
     // Transpose (docs/nam-plan.md 5c): our own pitch shifter, all of it in this object (Source/AmpTranspose.h)
     Transposer transposer;
     bool transposeTold = false;   // (the test's read-out of its delay is written only while it runs, and once after)
@@ -1210,11 +1477,11 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
         easeShare = (float) (1.0 - std::exp (-(double) pieceSize / (0.030 * rate)));
 
         for (auto* s : { &trimGain, &boostMix, &driveGain, &inputGain, &outputGain })
-            s->reset (rate, 0.03);
+            s->reset (rate, gainRampSeconds);
 
         for (auto& s : stages)
             for (auto* v : { &s.mix, &s.drive, &s.blend, &s.level })
-                v->reset (rate, 0.03);
+                v->reset (rate, gainRampSeconds);
 
         // (a change of board caught half-way, as the amp sound above. The Board goes back for the loader to free: its
         //  `outgoing` is empty, which takeArrivals saw to before it took this one. It snaps every stage.
@@ -1233,7 +1500,13 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
         boostMix.setCurrentAndTargetValue (boostWanted ? 1.0f : 0.0f);
         driveGain.setCurrentAndTargetValue (Decibels::decibelsToGain (drive->get() / 10.0f * driveDbAtTen));
         inputGain.setCurrentAndTargetValue (Decibels::decibelsToGain (knobToDb (gain->get(), gainDbAtEnds)));
-        outputGain.setCurrentAndTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
+        // (the head's switch: where it is set, with no fade. Off, Volume is passed by with the rest of the head)
+        ampMix.reset (rate, ampFadeSeconds);
+        ampPlaying = mixOn = volumeIn = ampOn->get();
+        ampMix.setCurrentAndTargetValue (ampPlaying ? 1.0f : 0.0f);
+        ampRestLeft = ampPlaying ? 0 : ampRestSamples;   // (off: an amp sound that played before this is run to rest)
+        ampLead = 0;
+        outputGain.setCurrentAndTargetValue ((volumeIn ? volumeGain (volume->get()) : 1.0f) * Decibels::decibelsToGain (output->get()));
         tightNow.snap (tight->get());
         bassNow.snap (bass->get());
         middleNow.snap (middle->get());
@@ -1492,8 +1765,11 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
                 swap = Swap::down;
                 owner.dips.fetch_add (1, std::memory_order_relaxed);
 
-                if (current == nullptr)
-                    swapGain = 0.0f;   // (nothing is playing yet: nothing to fade out)
+                // (nothing is playing yet: nothing to fade out. But with the head switched off, or crossing, the way
+                //  past the amp is heard with no amp sound at all, and a board's dip multiplies it: that fades down
+                //  as any other; realtime-rules 3.10)
+                if (current == nullptr && (nextBoard == nullptr || (ampPlaying && ! ampMix.isSmoothing())))
+                    swapGain = 0.0f;
             }
         }
 
@@ -1693,40 +1969,136 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
             boardDip = swap != Swap::steady;
         }
 
-        // Gain.
-        for (int i = 0; i < n; ++i)
-            pre[i] = pre[i] * inputGain.getNextValue();
-
         if (inPeak > owner.inputPeak.load (std::memory_order_relaxed))
             owner.inputPeak.store (inPeak, std::memory_order_relaxed);
 
-        // The amp sound.
-        if (current != nullptr)   current->process (pre, post, n);
-        else                      FloatVectorOperations::clear (post, n);
+        // The switch on the head, read once for this piece (see ampMix), and Volume with it. A switch is two changes,
+        // one after the other: the one that makes the sound quieter, and when that has had its time, the other.
+        const auto ampWanted = ampOn->get();
+        const auto volumeNow = volumeGain (volume->get());
 
-        auto finite = true;
-        const auto level = current != nullptr ? current->gain : 0.0f;
-
-        for (int i = 0; i < n; ++i)
+        if (mixOn != ampWanted || volumeIn != ampWanted)
         {
-            finite = finite && std::isfinite (post[i]);
-            post[i] *= level * fadeNow[i] * gateNow[i];
+            // (putting Volume in makes it quieter when Volume is under 5, taking it out when it is over 5)
+            const auto volumeFirst = ampWanted ? volumeNow <= 1.0f : volumeNow >= 1.0f;
+            auto& first = volumeFirst ? volumeIn : mixOn;
+            auto& second = volumeFirst ? mixOn : volumeIn;
+
+            if (first != ampWanted)
+            {
+                first = ampWanted;
+                // (Volume at 5, or as good as: its share is 1 either way, and there is nothing to wait for)
+                ampLead = std::abs (volumeNow - 1.0f) < 0.02f ? 0 : roundToInt ((volumeFirst ? gainRampSeconds : ampFadeSeconds) * rate);
+            }
+
+            if (ampLead <= 0)   second = ampWanted;
+            else                ampLead -= n;
         }
 
-        if (! finite)   // (an amp sound gone wrong: silence in its place, counted; realtime-rules 7)
+        ampMix.setTargetValue (mixOn ? 1.0f : 0.0f);
+
+        if (mixOn && ! ampPlaying)
         {
-            FloatVectorOperations::clear (post, n);
-            owner.bad.fetch_add (1, std::memory_order_relaxed);
+            // Switched on: the amp sound is at rest (or new from the loader, which hands it over at rest); Gain and the
+            // tone controls start where their knobs are now, with nothing left in the filters. All of it under the fade.
+            ampPlaying = true;
+            ampRestLeft = 0;
+            inputGain.setCurrentAndTargetValue (inputGain.getTargetValue());
+            bassNow.snap (bass->get());
+            middleNow.snap (middle->get());
+            trebleNow.snap (treble->get());
+            presenceNow.snap (presence->get());
+
+            for (auto* f : { &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+                f->fresh();
         }
 
-        // Our tone controls.
-        if (bassNow.step (bass->get(), easeShare, 0.005f))           eqBass.lowShelf (rate, bassHz, knobToDb (bassNow.now, bassDb));
-        if (middleNow.step (middle->get(), easeShare, 0.005f))       eqMiddle.peak (rate, middleHz, 0.7, knobToDb (middleNow.now, middleDb));
-        if (trebleNow.step (treble->get(), easeShare, 0.005f))       eqTreble.highShelf (rate, trebleHz, knobToDb (trebleNow.now, trebleDb));
-        if (presenceNow.step (presence->get(), easeShare, 0.005f))   eqPresence.highShelf (rate, presenceHz, knobToDb (presenceNow.now, presenceDb));
+        if (ampPlaying)
+        {
+            // (crossing: this piece is part amp, part the way past it. Otherwise the amp is on and steady, and the
+            //  lines between here and the cab are the arithmetic they always were)
+            const auto crossing = ampMix.isSmoothing();
 
-        for (int i = 0; i < n; ++i)
-            post[i] = eqPresence.tick (eqTreble.tick (eqMiddle.tick (eqBass.tick (post[i]))));
+            if (crossing)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    const auto mix = ampMix.getNextValue();
+                    mixNow[i] = mix;
+                    dry[i] = pre[i] * gateNow[i];   // (past the amp: what the board hands on, closed by the gate as the amp's own is)
+                    pre[i] *= mix;                  // (into the amp: it grows from nothing, or shrinks to it)
+                }
+            }
+
+            // Gain.
+            for (int i = 0; i < n; ++i)
+                pre[i] = pre[i] * inputGain.getNextValue();
+
+            // The amp sound.
+            if (current != nullptr)   current->process (pre, post, n);
+            else                      FloatVectorOperations::clear (post, n);
+
+            auto finite = true;
+            const auto level = current != nullptr ? current->gain : 0.0f;
+
+            for (int i = 0; i < n; ++i)
+            {
+                finite = finite && std::isfinite (post[i]);
+                post[i] *= level * fadeNow[i] * gateNow[i];
+            }
+
+            if (! finite)   // (an amp sound gone wrong: silence in its place, counted; realtime-rules 7)
+            {
+                FloatVectorOperations::clear (post, n);
+                owner.bad.fetch_add (1, std::memory_order_relaxed);
+            }
+
+            // Our tone controls.
+            if (bassNow.step (bass->get(), easeShare, 0.005f))           eqBass.lowShelf (rate, bassHz, knobToDb (bassNow.now, bassDb));
+            if (middleNow.step (middle->get(), easeShare, 0.005f))       eqMiddle.peak (rate, middleHz, 0.7, knobToDb (middleNow.now, middleDb));
+            if (trebleNow.step (treble->get(), easeShare, 0.005f))       eqTreble.highShelf (rate, trebleHz, knobToDb (trebleNow.now, trebleDb));
+            if (presenceNow.step (presence->get(), easeShare, 0.005f))   eqPresence.highShelf (rate, presenceHz, knobToDb (presenceNow.now, presenceDb));
+
+            for (int i = 0; i < n; ++i)
+                post[i] = eqPresence.tick (eqTreble.tick (eqMiddle.tick (eqBass.tick (post[i]))));
+
+            if (crossing)
+            {
+                for (int i = 0; i < n; ++i)
+                    post[i] = dry[i] + mixNow[i] * (post[i] - dry[i]);
+
+                if (! ampMix.isSmoothing() && ampMix.getTargetValue() <= 0.0f)   // (faded right out: from the next piece it is passed by)
+                {
+                    ampPlaying = false;
+                    ampRestLeft = ampRestSamples;
+
+                    for (auto* f : { &eqBass, &eqMiddle, &eqTreble, &eqPresence })
+                        f->clear();
+                }
+            }
+        }
+        else
+        {
+            // The head is switched off: the amp is passed by. Its sound is run on silence until it is at rest (what
+            // it gives is not heard), and then not at all.
+            if (ampRestLeft > 0)
+            {
+                if (current != nullptr)
+                {
+                    FloatVectorOperations::clear (wetIn, n);
+                    current->process (wetIn, wetOut, n);
+                }
+
+                ampRestLeft -= n;
+            }
+            else
+            {
+                owner.ampPassed.fetch_add (1, std::memory_order_relaxed);
+            }
+
+            for (int i = 0; i < n; ++i)
+                post[i] = pre[i] * gateNow[i];
+        }
 
         // The cab (JUCE's convolution; passed by, with its own crossfade, when switched off or none is chosen).
         {
@@ -1749,9 +2121,9 @@ struct Processor::Impl final : AudioProcessorParameter::Listener
 
         // Volume and Output, the meter, and the last look for bad numbers (a filter that has gone wrong stays wrong:
         // everything with a memory is cleared). One gain for both sides on each sample; the meter takes the louder.
-        outputGain.setTargetValue (volumeGain (volume->get()) * Decibels::decibelsToGain (output->get()));
+        outputGain.setTargetValue ((volumeIn ? volumeNow : 1.0f) * Decibels::decibelsToGain (output->get()));   // (the head off: its Volume is passed by too)
         auto outPeak = 0.0f;
-        finite = true;
+        auto finite = true;
 
         for (int i = 0; i < n; ++i)
         {
@@ -1902,6 +2274,10 @@ Processor::Processor (Library& l)
     auto gain = knob ("gain", "Gain", 5.0f);                         auto bass = knob ("bass", "Bass", 5.0f);
     auto middle = knob ("middle", "Middle", 5.0f);                   auto treble = knob ("treble", "Treble", 5.0f);
     auto presence = knob ("presence", "Presence", 5.0f);             auto volume = knob ("volume", "Volume", 5.0f);
+    // (the switch on the head, the owner, 2026-12-17: the last of the Amp group, after `volume`. Every parameter before
+    //  it keeps its place in the list, and `cabOn` stays last. ITS START, ON, CAN NEVER MOVE: the settings leave it
+    //  out while it is on, so settings from before the switch are the same bytes written again and open with the amp on)
+    auto ampOn = onOff ("ampOn", "Amp", true);
     auto cabOn = onOff ("cabOn", "Cab", true);
 
     keep (impl->input, input);
@@ -1910,7 +2286,7 @@ Processor::Processor (Library& l)
     impl->doublerOn->addListener (impl.get());
     impl->boostOn = impl->boostShown = boostOn.get(); impl->drive = impl->driveShown = drive.get(); impl->tight = impl->tightShown = tight.get();
     keep (impl->gain, gain); keep (impl->bass, bass); keep (impl->middle, middle); keep (impl->treble, treble);
-    keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->cabOn, cabOn);
+    keep (impl->presence, presence); keep (impl->volume, volume); keep (impl->ampOn, ampOn); keep (impl->cabOn, cabOn);
 
     AudioProcessorParameterGroup tree;
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (input));
@@ -1947,7 +2323,7 @@ Processor::Processor (Library& l)
         tree.addChild (std::move (pedals));
     }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (gain)); v.push_back (std::move (bass)); v.push_back (std::move (middle));
-      v.push_back (std::move (treble)); v.push_back (std::move (presence)); v.push_back (std::move (volume));
+      v.push_back (std::move (treble)); v.push_back (std::move (presence)); v.push_back (std::move (volume)); v.push_back (std::move (ampOn));
       tree.addChild (group ("amp", "Amp", std::move (v))); }
     { std::vector<std::unique_ptr<RangedAudioParameter>> v; v.push_back (std::move (cabOn));
       tree.addChild (group ("cab", "Cab", std::move (v))); }
@@ -1956,7 +2332,8 @@ Processor::Processor (Library& l)
     // (the amp sound looks only backwards and the cab's convolution is the kind with no delay. Transpose does add a
     //  delay, one that moves with what is played, and it is NOT reported: docs/nam-plan.md 5c.6, realtime-rules 5)
     //  A pedal on the board adds none: a .nam file looks only backwards, and our own Tone is a filter with no delay.
-    //  The Doubler adds none to the played take; the right side's time is the effect itself: 5e 7.)
+    //  The Doubler adds none to the played take; the right side's time is the effect itself: 5e 7.
+    //  The head's switch adds none either way: the amp and the way past it are the same piece of time.)
     setLatencySamples (0);
     library.arrived (*this);
 }
@@ -1964,7 +2341,11 @@ Processor::Processor (Library& l)
 Processor::~Processor()
 {
     impl->doublerOn->removeListener (impl.get());
+    left();
+}
 
+void Processor::left()
+{
     if (libraryAlive != nullptr)
         library.gone (*this);
 }
@@ -2894,7 +3275,7 @@ void Processor::readBoard (const XmlElement* boardXml)
 /*  The settings: small, and in a fixed order with fixed figures, so that the same settings are the same bytes.
     <LiveRoomAmp version amp ampName cab cabName preset  [input] gate gateOn output [transpose] [doubler]
     [doublerSpread] boostOn drive tight
-    gain bass middle treble presence volume cabOn/>. The sounds by fingerprint, with the name shown beside each.
+    gain bass middle treble presence volume [ampOn] cabOn/>. The sounds by fingerprint, with the name shown beside each.
 
     `input` (the Input knob, added after settings were first written) is there only when it is not 0 dB. At 0 dB it
     does nothing, and settings without it are what every build before the knob wrote: left out, those settings are
@@ -2908,6 +3289,11 @@ void Processor::readBoard (const XmlElement* boardXml)
     `doubler` and `doublerSpread` (docs/nam-plan.md 5e 6) the same again: `doubler` is there only when it is on, and
     `doublerSpread` only when it is not 6 ms. Their starting values, off and 6 ms, can never move. Settings from
     before the Doubler are the same bytes written again, and read back they switch it off and put Spread at 6.
+
+    `ampOn` (the switch on the head, 2026-12-17) the same once more: it is there, as 0, only when the head is switched
+    off. Its starting value, on, can never move. Settings from before the switch are the same bytes written again,
+    and read back the amp is on. Unlike the four above it belongs to the sound: a preset holds it, and is "edited"
+    when it is changed.
 
     The board (docs/nam-plan.md 5d 6) is a child, <Board>, written only when the board is not the one every amp
     starts with (the Boost alone): settings from before boards are the same bytes written again. Its children are
@@ -2938,6 +3324,9 @@ std::unique_ptr<XmlElement> Processor::createState() const
             continue;
 
         if (p == impl->doublerSpread && std::abs (impl->doublerSpread->get() - spreadAtStart) < 0.005f)   // (6 ms, as it would be written: "6.00")
+            continue;
+
+        if (p == impl->ampOn && impl->ampOn->get())   // (on, the start: not written)
             continue;
 
         if (impl->inPool (p))   // (the board's: in <Board>, under the pedal they are the knobs of)
@@ -3068,6 +3457,9 @@ Library::~Library() = default;
 
 String Library::macModel()
 {
+   #if JUCE_WINDOWS
+    return platform::computerModel();
+   #else
     char name[128] = {};
     size_t size = sizeof (name) - 1;
 
@@ -3075,6 +3467,7 @@ String Library::macModel()
         return "unknown";
 
     return String (CharPointer_UTF8 (name)).trim();
+   #endif
 }
 
 /*  What every sound and pedal counts, from its two figures and the reference as it now stands. Nothing is

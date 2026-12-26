@@ -4,14 +4,10 @@
 
 Live Room is a macOS app that runs a whole band through one computer and one audio interface. Every player plugs in and gets their own sound: an amp sim, a vocal chain or a drum sampler. Each player also has their own headphone mix and controls both from their phone. One press records the whole band. The Studio tab is a full multitrack editor for working on takes afterwards.
 
-![The live room: every player and their gear on the Stage](docs/images/desktop-room.png)
-
 ## What it does
 
-- **The Stage.** The band stands in a room drawn like a real studio, each player at their own place with their instruments, amps and pedals. Click a player to open their gear; double-click to open their sound. Drag a player to move them.
-- **The equipment room.** Each player's own instruments, side by side. A player has one live instrument at a time, plus any microphones. Instruments on standby are faded, the selected one is outlined, and "Make live" switches between them, though never during a take.
-- **Real plugins inside Live Room.** Amp sims, effects and drum samplers open on the Stage, next to the player's settings, not in a separate window. Clicking a player's pedals or amp in the room opens their plugin on that page. Kept settings and "Put my edited … back" mean a preset tried by mistake never costs a sound.
-- **A built-in amp.** Neural Amp Modeler is built in: an amp sound, a cab and pedals, each loaded from a file, plus a Doubler that turns one guitar into two.
+- **The Stage.** One tab per player, plus the Main mix. A player's tab is their signal chain: the instrument's input, its plugins, the player's headphone mix and where it goes out. A player can have several instruments; one is live at a time, plus any microphones, and "Make live" switches between them, though never during a take.
+- **Real plugins inside Live Room.** Amp sims, effects and drum samplers open on the player's tab, not in a separate window. Kept settings and "Put my edited … back" mean a preset tried by mistake never costs a sound. The built-in amp (Neural Amp Modeler) has its own amp, cab and pedal pages.
 - **Mixes.** A Main mix plus one mix per player, each sent to its own headphone outputs, so everyone hears what they want.
 - **Record take.** One press records the whole band. Each instrument is kept both with its sound and dry, and drums and keys played over MIDI also as MIDI, so a take can be re-amped or re-voiced later.
 - **The Studio.** A multitrack timeline for recording, editing, comping, track effects (VST3 and Audio Units) and export.
@@ -21,9 +17,9 @@ Live Room is a macOS app that runs a whole band through one computer and one aud
 - **E-drums.** Choose kits and drums, set levels, map pads to notes, and edit velocity curves and hi-hat positions. Live Room keeps a copy of the curves and hi-hat settings and puts them back when the kit changes.
 - **Other audio.** A second audio device (for example an e-drum module's own sound over USB) and line-in sources such as a tablet or phone, in mono or stereo.
 
-| The equipment room | A player's own mix |
-|---|---|
-| ![A player's equipment room: the live guitar outlined, the one on standby faded](docs/images/desktop-gear.png) | ![A player's own headphone mix](docs/images/desktop-mixer.png) |
+| A player's own mix |
+|---|
+| ![A player's own headphone mix](docs/images/desktop-mixer.png) |
 
 | The Studio |
 |---|
@@ -35,7 +31,7 @@ Live Room is a macOS app that runs a whole band through one computer and one aud
 
 ## Download
 
-The ready-to-run app for Apple silicon Macs is on the [Releases page](https://github.com/mrussell9/Live-Room/releases/latest). Unzip it and move **Live Room** into Applications.
+The ready-to-run app for Apple silicon Macs is on the [Releases page](https://github.com/mrussell9/Live-Room/releases/latest). Unzip it and move **Live Room** into Applications. The packaged app is 0.1.0, which is older than the source on this branch; build from source for the newest version.
 
 The app is not notarized by Apple, so the first time you open it macOS will refuse. Open **System Settings > Privacy & Security**, scroll down to the message about Live Room and click **Open Anyway**. Live Room then asks for the microphone, which it needs to hear your audio interface.
 
@@ -62,10 +58,14 @@ open "build/LiveRoom_artefacts/Release/Live Room.app"
 
 The Eigen commit is the one NeuralAmpModelerCore v0.6.2 pins.
 
+Configuring changes three lines of JUCE in `third_party/JUCE` the first time it runs (`cmake/juce_changes.cmake`), so that JUCE's audio graph never asks for memory while sound is playing. It says so when it does, changes nothing after that, and stops with an explanation if the JUCE in that folder is not 9.0.5 as fetched above.
+
 ## Development
 
-This branch holds only what is needed to build and run Live Room. Design documents, tests, the scripts that render the rooms and the full history are on the [`devel`](https://github.com/mrussell9/Live-Room/tree/devel) branch.
+This branch holds only what is needed to build and run Live Room. Design documents, tests, the scripts that render the amp's pictures and the full history are on the [`devel`](https://github.com/mrussell9/Live-Room/tree/devel) branch.
 
 ## Credits
 
-The rooms and gear are rendered from 3D models, textures and a typeface by other people, under CC0, CC BY 4.0 and Apache 2.0 licences. Every author, source and licence is listed in [Assets/stage/credits.json](Assets/stage/credits.json) and in the app's Credits window. Live Room is built with [JUCE](https://juce.com); the built-in amp's software (NeuralAmpModelerCore, JSON for Modern C++, Eigen) is listed in [Assets/software_credits.json](Assets/software_credits.json).
+The built-in amp's pictures are modelled for Live Room; the figures printed on them are set in Roboto (Apache License 2.0). It is listed in [Assets/credits.json](Assets/credits.json) and in the app's Credits window, with the notices of the software built in ([Assets/software_credits.json](Assets/software_credits.json)).
+
+The amp, effect and drum plugins a band uses belong to their makers. Live Room is not affiliated with any of them.

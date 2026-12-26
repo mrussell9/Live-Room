@@ -6,6 +6,8 @@
 #include "Amp.h"
 #include "AmpPage.h"
 #include "PlayerNeeds.h"
+#include "TestEffect.h"
+#include "Platform.h"
 
 String instrumentLabel (InstrumentType t)
 {
@@ -342,6 +344,11 @@ void GainProcessor::prepareToPlay (double sampleRate, int)
     gate.setCurrentAndTargetValue (muted.load() ? 0.0f : 1.0f);
     playedSide.reset (sampleRate, 0.03);
     playedSide.setCurrentAndTargetValue (mainPlayedSide.load (std::memory_order_relaxed));
+    chainGate.reset (sampleRate, holdSeconds);
+    chainGate.setCurrentAndTargetValue (chainOpen.load (std::memory_order_acquire));
+
+    if (chainGate.getCurrentValue() == 0.0f)   // (prepared while held: it starts at nothing, and says so)
+        silentSerial.store (holdSerial.load (std::memory_order_acquire), std::memory_order_release);
 }
 
 void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
@@ -349,9 +356,46 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     const auto n = buffer.getNumSamples();
     const auto isMuted = muted.load();
 
-    // The Studio records this member's sound here: after their plugin, before any volume.
+    // The chain's hold (Engine::holdChain): while the wiring before this stage is changed, what arrives is faded to
+    // nothing, kept there, and faded in again. First of all, so that the take's tap, the players' mixes and the Main
+    // mix hear one and the same fade. At rest at 1 (every stage nobody holds, always) no sample is touched; at rest at
+    // 0 the two sides are cleared, whatever arrives (a bad number too). The hold's number is read before "open or
+    // closed", and stored once the fade down has ended: see holdChainNow in Engine.h for why in that order.
+    const auto hold = holdSerial.load (std::memory_order_acquire);
+    const auto open = chainOpen.load (std::memory_order_acquire);
+    chainGate.setTargetValue (open);
+
+    if (chainGate.isSmoothing() || chainGate.getCurrentValue() != 1.0f)
+    {
+        const auto from = chainGate.getCurrentValue();
+        const auto to = chainGate.skip (n);
+
+        for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
+        {
+            if (from == 0.0f && to == 0.0f)   buffer.clear (ch, 0, n);
+            else                              buffer.applyGainRamp (ch, 0, n, from, to);
+        }
+
+        if (open == 0.0f && to == 0.0f && ! chainGate.isSmoothing())
+            silentSerial.store (hold, std::memory_order_release);   // (every block after this one begins at nothing, until the hold is let go)
+    }
+
+    // The Studio records this member's sound here: after their plugin and their effects, before any volume.
     if (auto* sink = wetSink.load (std::memory_order_acquire))
         sink->push (buffer.getArrayOfReadPointers(), jmin (2, buffer.getNumChannels()), n);
+
+    // The input meter of a member whose input pair comes straight here (setMetersInput): the samples as they arrive,
+    // before the trim and the mute. Off for everyone else, whose input the feed meters before the plugin.
+    if (metersInput.load (std::memory_order_relaxed))
+    {
+        auto in = 0.0f;
+
+        for (int ch = 0; ch < jmin (2, buffer.getNumChannels()); ++ch)
+            in = jmax (in, buffer.getMagnitude (ch, 0, n));
+
+        if (in > inputPeak.load (std::memory_order_relaxed))
+            inputPeak.store (in, std::memory_order_relaxed);
+    }
 
     // A recorded track playing through this member's plugin has a volume and pan of its own.
     if (const auto wantL = trimL.load (std::memory_order_relaxed), wantR = trimR.load (std::memory_order_relaxed);
@@ -763,42 +807,13 @@ void MasterProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
 }
 
 //==============================================================================
-namespace
-{
-Point<float> pickSpot (InstrumentType type, const OwnedArray<Member>& members)
-{
-    using P = Point<float>;
-    Array<P> spots;
-
-    switch (type)
-    {
-        case InstrumentType::drums:   spots = { P (0.50f, 0.60f), P (0.30f, 0.60f), P (0.70f, 0.60f) }; break;
-        case InstrumentType::guitar:  spots = { P (0.18f, 0.74f), P (0.66f, 0.84f), P (0.34f, 0.84f) }; break;
-        case InstrumentType::bass:    spots = { P (0.82f, 0.74f), P (0.18f, 0.74f) }; break;
-        case InstrumentType::keys:    spots = { P (0.30f, 0.60f), P (0.72f, 0.60f) }; break;
-        case InstrumentType::vocals:  spots = { P (0.56f, 0.84f), P (0.44f, 0.84f), P (0.50f, 0.86f) }; break;
-    }
-
-    for (auto s : spots)
-    {
-        auto taken = false;
-
-        for (auto* m : members)
-            taken = taken || m->pos.getDistanceFrom (s) < 0.09f;
-
-        if (! taken)
-            return s;
-    }
-
-    auto& r = Random::getSystemRandom();
-    return { 0.15f + 0.7f * r.nextFloat(), 0.6f + 0.3f * r.nextFloat() };
-}
-}
-
-//==============================================================================
 Engine::Engine()
 {
     const auto overrideDir = SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {});
+   #if JUCE_WINDOWS   // (%APPDATA%\LiveRoom: the Mac's lines below would give %APPDATA%\Application Support\LiveRoom. And nothing
+                      //  to carry over: Live Room never had another name on Windows. docs/windows-port-plan.md 2.2, step W2)
+    dataDir = overrideDir.isNotEmpty() ? File (overrideDir) : platform::dataFolder();
+   #else
     dataDir = overrideDir.isNotEmpty() ? File (overrideDir)
                                        : File::getSpecialLocation (File::userApplicationDataDirectory)
                                              .getChildFile ("Application Support").getChildFile ("LiveRoom");
@@ -807,12 +822,18 @@ Engine::Engine()
     if (overrideDir.isEmpty() && ! dataDir.exists())
         if (const auto old = dataDir.getSiblingFile ("Band" "Room"); old.isDirectory())
             old.moveFileTo (dataDir);
+   #endif
 
     dataDir.createDirectory();
 
     // Neural Amp Modeler, built in: its sound files, and the format that makes it (Amp.h)
     amps = std::make_unique<amp::Library> (dataDir.getChildFile ("Amps"));
     formatManager.addFormat (std::make_unique<amp::Format> (*amps));
+
+    // (a test copy only: effects of our own with a known gain and delay, for the checks of an instrument's effects
+    //  chain. Source/TestEffect.h. The installed app has no such format and can load none of them.)
+    if (overrideDir.isNotEmpty())
+        formatManager.addFormat (std::make_unique<testfx::Format>());
 
     // Its saved pedals (docs/nam-plan.md 5d 7.5): the library deletes one only while no take is running, names the
     // scenes that hold it (scenes are the band's file, which it cannot see), and has the band saved when deleting
@@ -867,9 +888,11 @@ Engine::Engine()
     auto format = std::make_unique<VST3PluginFormat>();
     vst3 = format.get();
     formatManager.addFormat (std::move (format));
+   #if JUCE_PLUGINHOST_AU   // (the Mac's: CMakeLists.txt. Elsewhere the Studio's track effects are VST3 only)
     auto unitFormat = std::make_unique<AudioUnitPluginFormat>();
     audioUnits = unitFormat.get();
     formatManager.addFormat (std::move (unitFormat));
+   #endif
 
     using IO = AudioProcessorGraph::AudioGraphIOProcessor;
     audioIn  = graph.addNode (std::make_unique<IO> (IO::audioInputNode));
@@ -879,13 +902,15 @@ Engine::Engine()
     secondIn = graph.addNode (std::make_unique<SecondInputNode> (secondInput));
     graph.setPlayHead (&transport);
 
-    // The Studio's recorded tracks: into the main mix, and into their own slot of the monitor mixer.
+    // The Studio's recorded tracks: the node's one pair into the main mix, and the same pair into its own slot of
+    // the monitor mixer, the Song channel of the players' mixes (docs/architecture.md section 2).
     studioMix = graph.addNode (std::make_unique<studio::StudioMix> (timeline));
 
     for (int ch = 0; ch < 2; ++ch)
     {
-        graph.addConnection ({ { studioMix->nodeID, ch }, { master->nodeID, ch } });
-        graph.addConnection ({ { studioMix->nodeID, ch }, { master->nodeID, MasterProcessor::firstSendChannel + studioSlot * 2 + ch } });
+        using Mix = studio::StudioMix;
+        graph.addConnection ({ { studioMix->nodeID, Mix::mainPair + ch }, { master->nodeID, ch } });
+        graph.addConnection ({ { studioMix->nodeID, Mix::mainPair + ch }, { master->nodeID, MasterProcessor::firstSendChannel + studioSlot * 2 + ch } });
     }
 
     // (a test copy may ask to play through whatever is there when the band's interface is not)
@@ -894,7 +919,29 @@ Engine::Engine()
     // The band's own interface or nothing: with it away, the computer's microphone and speakers would be opened
     // in its place, and a live microphone beside its own speakers howls.
     auto savedDevice = parseXML (dataDir.getChildFile ("audio.xml"));
-    deviceManager.initialise (256, 256, savedDevice.get(), savedDevice == nullptr || standInAllowed);
+
+    // A first run (nothing saved) with exactly one audio interface connected opens that, not the computer's own
+    // microphone and speakers (docs/first-run-plan.md E2; owner, 2026-12-23). With none or several it does what it
+    // did. The device keeps the sample rate it has: one that has only just been plugged in is not asked to change it
+    // (watchDevice's note on a UMC1820 at 44.1 kHz). Never in a test copy: it would open the interface the band is
+    // playing through; the rule is tested on made-up lists (Tests/first_device.py).
+   #if JUCE_WINDOWS
+    // (not on Windows until its own first run is designed, docs/windows-port-plan.md 3.3 and step W7: every kind is
+    //  unknown there, so a name alone would pick, and Windows Audio can list a headset for input and output by one name)
+    const String firstDevice;
+   #else
+    const auto firstDevice = savedDevice == nullptr && overrideDir.isEmpty() ? firstRunDevice (listedDevices()) : String();
+   #endif
+
+    if (firstDevice.isNotEmpty())
+    {
+        AudioDeviceManager::AudioDeviceSetup first;
+        first.inputDeviceName = first.outputDeviceName = firstDevice;
+        deviceManager.initialise (256, 256, nullptr, true, {}, &first);
+    }
+
+    if (firstDevice.isEmpty() || ! deviceRunning())   // (an interface that would not open: the first run there was before)
+        deviceManager.initialise (256, 256, savedDevice.get(), savedDevice == nullptr || standInAllowed);
 
     if (savedDevice == nullptr)
     {
@@ -914,6 +961,7 @@ Engine::Engine()
                                              || now.inputDeviceName != savedDevice->getStringAttribute ("audioInputDeviceName");
     }
 
+    noteListedDevices();   // (what is listed at launch counts as settled: DeviceAges)
     deviceWatch = std::make_unique<DeviceWatch> (*this);
 
     // developer aid, only in a test copy: LIVEROOM_TEST_DROP_DEVICE=<seconds> closes the audio device once, as an
@@ -936,6 +984,7 @@ Engine::Engine()
     deviceManager.addMidiInputDeviceCallback ({}, &hatTrace);
     deviceManager.addMidiInputDeviceCallback ({}, &midiRouter);
     deviceManager.addChangeListener (this);
+    wireStudioInputs();   // (the graph has the device's channels by now; a change of device wires them again: rewireAll)
 
     enableMidiInputs();
     midiListConnection = MidiDeviceListConnection::make ([this] { enableMidiInputs(); });
@@ -984,7 +1033,14 @@ Engine::~Engine()
     deviceManager.removeMidiInputDeviceCallback ({}, &player);
     deviceManager.removeAudioCallback (probe != nullptr ? static_cast<AudioIODeviceCallback*> (probe.get()) : &timeline);
     player.setProcessor (nullptr);
+
+    for (auto* m : members)   // (the effects' editors go before their plugins do: onEffectGoing)
+        dropEffects (*m);
+
     graph.clear();
+    // The plugins that were on their way out are destroyed now. (Seldom the Studio's effects: the timeline's last
+    // snapshot still holds those, and they go with it, after `leaving`, deleted where their deleter finds it gone.)
+    leaving->close();
 }
 
 void Engine::enableMidiInputs()
@@ -1101,7 +1157,7 @@ int Engine::pickPicture (InstrumentType type, bool acoustic) const
                 if (i != acousticModel)
                     candidates.add (i);
     }
-    else if (type == InstrumentType::bass)    candidates = { 0, 1, 2 };
+    else if (type == InstrumentType::bass)    candidates = { 0, 1 };   // (the two the rooms have)
     else if (type == InstrumentType::drums)   candidates = { 0, 1 };
     else                                      candidates = { 0 };
 
@@ -1165,7 +1221,6 @@ Member& Engine::addMember (InstrumentType type, bool acoustic)
     auto* m = new Member();
     m->id = nextId++;
     m->type = type;
-    m->pos = pickSpot (type, members);
 
     auto count = 1;
 
@@ -1184,6 +1239,11 @@ Member& Engine::addMember (InstrumentType type, bool acoustic)
     rewire (*m);
     touch();
     return *m;
+}
+
+Member* Engine::addPlayer (InstrumentType type, bool acoustic)
+{
+    return &addMember (type, acoustic);   // (never refused: the rooms' limit went with them, docs/stage-tabs-plan.md c2)
 }
 
 Array<Member*> Engine::attachmentsOf (int ownerId) const
@@ -1293,382 +1353,29 @@ Member& Engine::attach (Member& owner, InstrumentType type, bool acoustic, bool 
 {
     const auto ownerId = owner.id;
     const auto ownerName = owner.name;
-    const auto ownerPos = owner.pos;
-    const auto alreadyAttached = attachmentsOf (ownerId).size();
 
-    ++seatingHeld;   // (it is not a player of its own for a moment: it must not take a place)
     auto& extra = addMember (type, acoustic);
-    --seatingHeld;
     extra.ownerId = ownerId;
     extra.source = source && type == InstrumentType::vocals;
     extra.name = ownerName + (extra.source ? " audio" : type == InstrumentType::vocals ? " mic" : " " + instrumentLabel (type).toLowerCase());
     extra.amp = 0;                                  // every guitar and bass brings its own amp
-
-    // Stand it beside them, on the side nearer the middle of the stage.
-    const auto side = ownerPos.x < 0.5f ? 1.0f : -1.0f;
-    extra.pos = ownerPos + Point<float> (side * 0.065f * (float) (alreadyAttached + 1), 0.02f);
 
     updateStandby();
     touch();
     return extra;
 }
 
-void Engine::updateBackline()
-{
-    // Each amp stands on the same side of the room as whoever plays through it, in the row of amps
-    // behind the band. It only moves when its owner crosses to the other side of the room.
-    for (auto* m : members)
-    {
-        if (! m->usesAmp())
-        {
-            m->ampX = -1.0f;        // an acoustic, or "No amp": its place in the row is free again
-            m->ampSide = 0;
-            continue;
-        }
-
-        auto* owner = m->ownerId != 0 ? find (m->ownerId) : m;
-        const auto x = owner != nullptr ? owner->pos.x : 0.5f;
-        const auto side = x < 0.49f ? -1 : x > 0.51f ? 1 : (m->type == InstrumentType::bass ? 1 : -1);
-
-        if (m->ampX < 0.0f || m->ampSide == 0)
-        {
-            m->ampSide = side;
-            placeAmp (*m);
-        }
-        else if (side != m->ampSide && std::abs (x - 0.5f) > 0.04f)   // clearly on the other side now
-        {
-            m->ampSide = side;
-            m->ampX = -1.0f;
-            placeAmp (*m);
-        }
-    }
-}
-
-void Engine::placeAmp (Member& m)
-{
-    // Spots work outwards from the drums on the amp's side of the room; if that side is full, the other.
-    const auto side = (float) (m.ampSide != 0 ? m.ampSide : -1);
-
-    auto isFree = [this, &m] (float x)
-    {
-        for (auto* other : members)
-            if (other != &m && other->ampX >= 0.0f && std::abs (other->ampX - x) < 0.07f)
-                return false;
-
-        return true;
-    };
-
-    for (auto direction : { side, -side })
-        for (auto step : { 0.21f, 0.31f, 0.41f })
-            if (const auto x = 0.5f + direction * step; isFree (x))
-            {
-                m.ampX = x;
-                return;
-            }
-
-    m.ampX = 0.5f + side * 0.46f;
-}
-
 //==============================================================================
-// Places in the room (StagePlaces.h; docs/stage-photoreal-plan.md 1.4 to 1.8)
-stage::Kind Engine::stationKind (const Member& player) const
+// The band's size (players: ownerId == 0). The rooms, their limits and the places in them went on 2026-12-17
+// (docs/stage-tabs-plan.md c2).
+int Engine::playerCount() const
 {
-    auto kit = false, keys = false, stringed = false;
-    Array<Member*> things { find (player.id) };
-    things.addArray (attachmentsOf (player.id));
-
-    for (auto* m : things)
-        if (m != nullptr && ! m->source)
-        {
-            kit = kit || m->type == InstrumentType::drums;
-            keys = keys || m->type == InstrumentType::keys;
-            stringed = stringed || m->type == InstrumentType::guitar || m->type == InstrumentType::bass;
-        }
-
-    return kit ? stage::Kind::drum : keys ? stage::Kind::keys : stringed ? stage::Kind::stringed : stage::Kind::vocal;
-}
-
-bool Engine::bassFirst (const Member& player) const
-{
-    if (player.type == InstrumentType::guitar || player.type == InstrumentType::bass)
-        return player.type == InstrumentType::bass;
-
-    for (auto* m : attachmentsOf (player.id))
-        if (m->type == InstrumentType::guitar || m->type == InstrumentType::bass)
-            return m->type == InstrumentType::bass;
-
-    return false;
-}
-
-String Engine::placeName (const String& station)
-{
-    auto* s = stage::plan().find (station);
-    return s != nullptr ? s->name : String();
-}
-
-Member* Engine::playerAt (const String& station) const
-{
-    for (auto* m : members)
-        if (m->ownerId == 0 && station.isNotEmpty() && m->station == station)
-            return m;
-
-    return nullptr;
-}
-
-namespace
-{
-/** The band as the seating rules see it: every player, in the band's order. */
-std::vector<stage::Player> bandForSeating (const Engine& engine, Array<Member*>& players)
-{
-    std::vector<stage::Player> band;
-
-    for (auto* m : engine.members)
-    {
-        if (m->ownerId != 0)
-            continue;
-
-        stage::Player p;
-        p.key = m->uid;
-        p.kind = engine.stationKind (*m);
-        p.bassFirst = engine.bassFirst (*m);
-        p.station = m->station;
-        band.push_back (p);
-        players.add (m);
-    }
-
-    return band;
-}
-}
-
-void Engine::seatEveryone()
-{
-    if (seatingHeld > 0)
-        return;
+    auto count = 0;
 
     for (auto* m : members)
-        if (m->ownerId != 0)   // (an instrument has no place: its player has)
-            m->station = {};
+        count += m->ownerId == 0 ? 1 : 0;
 
-    Array<Member*> players;
-    auto band = bandForSeating (*this, players);
-    stage::seat (stage::plan(), band);
-    StringArray seated;
-
-    for (int i = 0; i < players.size(); ++i)
-    {
-        auto* m = players[i];
-        m->station = band[(size_t) i].station;
-
-        // someone already in the band who was put at a place without being moved there: a player who was not in the
-        // room taking one that came free, or a change of kind (a drummer who put the sticks down) (Design/03-stage.md P5)
-        if (const auto last = seatedLast.find (m->uid); seatedOnce && last != seatedLast.end() && last->second != m->station && m->station.isNotEmpty())
-            seated.add (m->name + " now stands at " + placeName (m->station) + ".");
-    }
-
-    if (! seated.isEmpty())
-    {
-        notice = seated.joinIntoString (" ");
-        noticeUntil = Time::getMillisecondCounterHiRes() + 5000.0;
-    }
-
-    rememberSeats();
-}
-
-void Engine::rememberSeats()
-{
-    seatedLast.clear();
-
-    for (auto* m : members)
-        if (m->ownerId == 0)
-            seatedLast[m->uid] = m->station;
-
-    seatedOnce = true;
-}
-
-stage::Move Engine::canSetStation (const Member& player, const String& station, Member** other) const
-{
-    Array<Member*> players;
-    const auto band = bandForSeating (*this, players);
-    int otherIndex = -1;
-    const auto result = stage::check (stage::plan(), band, players.indexOf (const_cast<Member*> (&player)), station, otherIndex);
-
-    if (other != nullptr)
-        *other = otherIndex >= 0 ? players[otherIndex] : nullptr;
-
-    return result;
-}
-
-stage::Move Engine::setStation (Member& player, const String& station)
-{
-    Member* other = nullptr;
-    const auto result = canSetStation (player, station, &other);
-
-    if (result != stage::Move::ok)
-        return result;
-
-    moveUndo.push_back ({ player.uid, other != nullptr ? other->uid : String(), player.station, station, ++stageUndoSerial });
-
-    if (moveUndo.size() > 50)
-        moveUndo.erase (moveUndo.begin());
-
-    if (other != nullptr)
-        other->station = player.station;
-
-    player.station = station;
-    rememberSeats();   // (moved on purpose: nothing to say)
-    seatEveryone();
-    dirty = true;      // (no touch: nothing about the sound or the mixes changes)
-    sendChangeMessage();
-    return result;
-}
-
-bool Engine::canUndoMove() const
-{
-    if (moveUndo.empty() || stageUndoIsControl())   // (a pedal's knob was turned since: that is what Undo takes back first)
-        return false;
-
-    const auto& last = moveUndo.back();
-
-    if (last.pictureTo >= 0)   // a picture: while the instrument is here and still looks as that step left it
-    {
-        if (! pluginChangesAllowed())
-            return false;   // (not during a take, as setPicture itself: the sidebar's one rule has no back door)
-
-        for (auto* m : members)
-            if (m->uid == last.uid)
-                return m->model == last.pictureTo;
-
-        return false;
-    }
-
-    Member* mover = nullptr;
-    Member* other = nullptr;
-
-    for (auto* m : members)
-        if (m->ownerId == 0)
-        {
-            if (m->uid == last.uid)       mover = m;
-            if (m->uid == last.otherUid)  other = m;
-        }
-
-    // only while the room is still as that move left it
-    if (mover == nullptr || mover->station != last.to)
-        return false;
-
-    if (last.otherUid.isNotEmpty())
-        return other != nullptr && other->station == last.from;
-
-    return last.from.isEmpty() || playerAt (last.from) == nullptr;
-}
-
-String Engine::undoMoveName() const
-{
-    if (! canUndoMove())
-        return {};
-
-    const auto& last = moveUndo.back();
-
-    for (auto* m : members)
-        if (last.pictureTo >= 0 ? m->uid == last.uid : (m->ownerId == 0 && m->uid == last.uid))
-            return last.pictureTo >= 0 ? "Undo picture of " + (m->label.isNotEmpty() ? m->label : m->name) : "Undo move " + m->name;
-
-    return {};
-}
-
-bool Engine::undoMove()
-{
-    if (! canUndoMove())
-    {
-        if (! moveUndo.empty() && ! stageUndoIsControl())
-            moveUndo.pop_back();   // (the room has changed since: that move cannot be taken back)
-
-        return false;
-    }
-
-    const auto last = moveUndo.back();
-    moveUndo.pop_back();
-
-    if (last.pictureTo >= 0)
-    {
-        for (auto* m : members)
-            if (m->uid == last.uid)
-                m->model = last.pictureFrom;
-
-        dirty = true;
-        sendChangeMessage();
-        return true;
-    }
-
-    for (auto* m : members)
-        if (m->ownerId == 0)
-        {
-            if (m->uid == last.uid)                                     m->station = last.from;
-            else if (last.otherUid.isNotEmpty() && m->uid == last.otherUid)   m->station = last.to;
-        }
-
-    rememberSeats();
-    seatEveryone();
-    dirty = true;
-    sendChangeMessage();
-    return true;
-}
-
-bool Engine::setPicture (Member& instrument, int model)
-{
-    // The pictures its type has (as pickPicture). The acoustic guitar is another instrument, not another picture of
-    // an electric one: it has no amp and is named for what it is, so neither is offered the other's.
-    const auto has = [&instrument] (int wanted)
-    {
-        switch (instrument.type)
-        {
-            case InstrumentType::guitar:  return wanted >= 0 && wanted < guitarModels && wanted != acousticModel && ! instrument.isAcoustic();
-            case InstrumentType::bass:    return wanted >= 0 && wanted < 3;
-            case InstrumentType::drums:   return wanted >= 0 && wanted < 2;
-            default:                      return wanted == 0;
-        }
-    };
-
-    if (! has (model) || model == instrument.model || ! pluginChangesAllowed())
-        return false;
-
-    moveUndo.push_back ({ instrument.uid, String(), String(), String(), ++stageUndoSerial, instrument.model, model });
-
-    if (moveUndo.size() > 50)
-        moveUndo.erase (moveUndo.begin());
-
-    instrument.model = model;
-    dirty = true;      // (no touch: only a picture, as setStation)
-    sendChangeMessage();
-    return true;
-}
-
-String Engine::wouldStandAt (InstrumentType type, const String& wish) const
-{
-    Array<Member*> players;
-    auto band = bandForSeating (*this, players);
-    stage::Player newcomer;
-    newcomer.key = "(new)";
-    newcomer.kind = type == InstrumentType::drums ? stage::Kind::drum : type == InstrumentType::keys ? stage::Kind::keys
-                  : type == InstrumentType::vocals ? stage::Kind::vocal : stage::Kind::stringed;
-    newcomer.bassFirst = type == InstrumentType::bass;
-    newcomer.wish = wish;
-    band.push_back (newcomer);
-    stage::seat (stage::plan(), band);
-    return band.back().station;
-}
-
-void Engine::standAtIfFree (Member& player, const String& station)
-{
-    auto* s = stage::plan().find (station);
-
-    if (player.ownerId != 0 || s == nullptr || ! stage::accepts (*s, stationKind (player)) || playerAt (station) != nullptr)
-        return;
-
-    player.station = station;
-    rememberSeats();
-    seatEveryone();
-    dirty = true;
-    sendChangeMessage();
+    return count;
 }
 
 void Engine::rememberLevels()
@@ -1728,6 +1435,7 @@ void Engine::removeMember (int id)
     if (auto* m = find (id))
     {
         clearPlugin (*m);
+        dropEffects (*m);   // (each effect's editor, then its plugin: the instrument is going, so nothing is faded)
         pictureFile (*m).deleteFile();
         recordingTaps.removeAllInstancesOf (static_cast<GainProcessor*> (m->gainNode->getProcessor()));
         static_cast<GainProcessor*> (m->gainNode->getProcessor())->tap.stop();
@@ -1858,10 +1566,6 @@ Member* Engine::addSavedMember (const String& uid)
     Member* owner = nullptr;
     Array<Member*> arrivals;
 
-    // Seating waits until all of them is here (readMember reaches touch() through assignPlugin): seated half way, a singer
-    // whose drum kit has not arrived yet would be given a floor place and then moved.
-    ++seatingHeld;
-
     for (auto* e : saved->getChildWithTagNameIterator ("Member"))
     {
         XmlElement copy (*e);
@@ -1896,7 +1600,6 @@ Member* Engine::addSavedMember (const String& uid)
             owner = m;
     }
 
-    --seatingHeld;
     recallLevels (arrivals);
     updateStandby();
     touch();
@@ -2215,59 +1918,79 @@ void Engine::assignPlugin (Member& m, const PluginDescription& desc, MemoryBlock
     const auto serial = ++m.loadSerial;
     const auto id = m.id;
 
-    auto* device = deviceManager.getCurrentAudioDevice();
-    const auto sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
-    const auto blockSize  = device != nullptr ? device->getCurrentBufferSizeSamples() : 512;
+    // A plugin chosen by hand starts a moment later, once its "is loading" is on screen: a VST3 or an AU is made on the
+    // message thread and holds it (a second or two for some), and made at once it held the old screen, the list still
+    // open over it (owner, 2026-12-18). Put back from a band, scene or player: at once, as before.
+    const auto start = [weak = WeakReference<Engine> (this), id, serial, desc]
+    {
+        if (weak == nullptr)
+            return;
 
-    formatManager.createPluginInstanceAsync (desc, sampleRate, blockSize,
-        [weak = WeakReference<Engine> (this), id, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
-        {
-            if (weak == nullptr)
-                return;
+        if (auto* waiting = weak->find (id); waiting == nullptr || waiting->loadSerial != serial)
+            return;   // removed or re-assigned before it started
 
-            auto* member = weak->find (id);
+        auto* device = weak->deviceManager.getCurrentAudioDevice();
+        const auto sampleRate = device != nullptr ? device->getCurrentSampleRate() : 48000.0;
+        const auto blockSize  = device != nullptr ? device->getCurrentBufferSizeSamples() : 512;
 
-            if (member == nullptr || member->loadSerial != serial)
-                return;   // removed or re-assigned while loading
-
-            member->loading = false;
-
-            if (instance == nullptr)
+        weak->formatManager.createPluginInstanceAsync (desc, sampleRate, blockSize,
+            [weak, id, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
             {
-                member->loadError = error.isNotEmpty() ? error : "Couldn't load plugin";
+                if (weak == nullptr)
+                    return;
 
-                // Missing or failed, decided now. A VST3 is a file at a path; anything else is named by an
-                // identifier, and is here if the scan found it. (The settings stay in pendingState either way.)
-                if (const auto& d = *member->plugin; File::isAbsolutePath (d.fileOrIdentifier))
-                    member->loadFailure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+                auto* member = weak->find (id);
+
+                if (member == nullptr || member->loadSerial != serial)
+                {
+                    weak->leaving->keep (std::move (instance));   // removed or re-assigned while loading: not destroyed inside its own creation
+                    return;
+                }
+
+                member->loading = false;
+
+                if (instance == nullptr)
+                {
+                    member->loadError = error.isNotEmpty() ? error : "Couldn't load plugin";
+
+                    // Missing or failed, decided now. A VST3 is a file at a path; anything else is named by an
+                    // identifier, and is here if the scan found it. (The settings stay in pendingState either way.)
+                    if (const auto& d = *member->plugin; File::isAbsolutePath (d.fileOrIdentifier))
+                        member->loadFailure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+                    else
+                        member->loadFailure = weak->knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
+                }
                 else
-                    member->loadFailure = weak->knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
-            }
-            else
-            {
-                const auto bySelf = member->pendingState.isEmpty();   // (no settings given: a plugin newly chosen)
+                {
+                    const auto bySelf = member->pendingState.isEmpty();   // (no settings given: a plugin newly chosen)
 
-                if (! bySelf)
-                    presets::handState (*instance, member->pendingState);   // (the plugin's own "preset changed" mark ends as saved)
+                    if (! bySelf)
+                        presets::handState (*instance, member->pendingState);   // (the plugin's own "preset changed" mark ends as saved)
 
-                member->pendingState.reset();
-                instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
-                member->pluginNode = weak->graph.addNode (std::move (instance));
-                weak->rewire (*member);
-                weak->rebuildVelocityTable (*member);
-                weak->syncDrumSettings (*member, true);   // (Superior Drummer: the member's own curves and hi-hat, whatever the settings held)
+                    member->pendingState.reset();
+                    instance->setPlayHead (&weak->transport);   // so it can follow the band's tempo and play/stop
+                    member->pluginNode = weak->graph.addNode (std::move (instance));
+                    weak->rewire (*member);
+                    weak->rebuildVelocityTable (*member);
+                    weak->syncDrumSettings (*member, true);   // (Superior Drummer: the member's own curves and hi-hat, whatever the settings held)
 
-                // As it is now, with nothing changed by anybody: what Engine::keepEdited compares with before it
-                // keeps a set (Member::arrivedState). After the line above, which may write into Superior Drummer.
-                member->arrivedState.reset();
+                    // As it is now, with nothing changed by anybody: what Engine::keepEdited compares with before it
+                    // keeps a set (Member::arrivedState). After the line above, which may write into Superior Drummer.
+                    member->arrivedState.reset();
 
-                if (bySelf)
-                    if (auto* p = member->processor())
-                        p->getStateInformation (member->arrivedState);
-            }
+                    if (bySelf)
+                        if (auto* p = member->processor())
+                            p->getStateInformation (member->arrivedState);
+                }
 
-            weak->touch();
-        });
+                weak->touch();
+            });
+    };
+
+    if (restoring)
+        start();
+    else
+        Timer::callAfterDelay (60, start);
 
     touch();
 }
@@ -2306,8 +2029,20 @@ Array<PluginDescription> Engine::effectChoices() const
     return found;
 }
 
+Array<PluginDescription> Engine::testEffectChoices() const
+{
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isEmpty())   // (a test copy only: the installed app has no such format)
+        return {};
+
+    return testfx::descriptions();
+}
+
 std::unique_ptr<PluginDescription> Engine::effectNamed (const String& identifier) const
 {
+    for (const auto& d : testEffectChoices())   // (a test copy's song may have one of the test effects on a track)
+        if (d.createIdentifierString() == identifier)
+            return std::make_unique<PluginDescription> (d);
+
     return knownPlugins.getTypeForIdentifierString (identifier);
 }
 
@@ -2316,6 +2051,609 @@ void Engine::loadEffect (const PluginDescription& desc, std::function<void (std:
     auto* device = deviceManager.getCurrentAudioDevice();
     formatManager.createPluginInstanceAsync (desc, device != nullptr ? device->getCurrentSampleRate() : 48000.0,
                                              device != nullptr ? device->getCurrentBufferSizeSamples() : 512, std::move (done));
+}
+
+//==============================================================================
+// An instrument's effects (Member::effects; Engine.h, addEffect)
+
+void Engine::makeStereo (AudioPluginInstance& plugin)
+{
+    auto layout = plugin.getBusesLayout();
+
+    if (! layout.inputBuses.isEmpty())    layout.inputBuses.getReference (0) = AudioChannelSet::stereo();
+    if (! layout.outputBuses.isEmpty())   layout.outputBuses.getReference (0) = AudioChannelSet::stereo();
+
+    if (layout != plugin.getBusesLayout())
+        plugin.setBusesLayout (layout);
+}
+
+Array<PluginDescription> Engine::effectChoicesFor (const Member&) const
+{
+    // (every instrument is offered the same today; the instrument is asked for so that a rule by kind has a place)
+    StringArray made;
+
+    for (const auto type : allInstrumentTypes())
+        made.addArray (pluginsFor (type));
+
+    Array<PluginDescription> found;
+
+    for (const auto& d : effectChoices())   // (by name; never a MIDI instrument, and never the built-in amp, which is not in that list)
+    {
+        auto isMade = d.pluginFormatName != "VST3";   // (Audio Units are for the Studio's track effects only)
+
+        for (const auto& name : made)
+            isMade = isMade || d.name.containsIgnoreCase (name);
+
+        if (! isMade)
+            found.add (d);
+    }
+
+    if (SystemStats::getEnvironmentVariable ("LIVEROOM_DATA_DIR", {}).isNotEmpty())   // (a test copy only: Source/TestEffect.h)
+        found.addArray (testfx::descriptions());
+
+    return found;
+}
+
+bool Engine::effectChangesAllowed() const
+{
+    return pluginChangesAllowed() && (studioPtr == nullptr || ! studioPtr->isExporting());
+}
+
+bool Engine::effectsHeard (const Member& m) const
+{
+    return ! m.pairHeardStraight();
+}
+
+int Engine::claimEffectId (int wanted)
+{
+    const auto taken = [this] (int id)
+    {
+        for (auto* m : members)
+            if (m->effect (id) != nullptr)
+                return true;
+
+        return false;
+    };
+
+    if (wanted <= 0 || taken (wanted))
+    {
+        while (taken (nextEffectId))
+            ++nextEffectId;
+
+        wanted = nextEffectId;
+    }
+
+    nextEffectId = jmax (nextEffectId, wanted + 1);
+    return wanted;
+}
+
+int Engine::placeEffect (Member& m, const PluginDescription& desc, MemoryBlock state, bool on, int at, int wantedId, bool byHand)
+{
+    Member::Effect fx;
+    fx.id = claimEffectId (wantedId);
+    fx.description = desc;
+    fx.state = std::move (state);
+    fx.on = on;
+    const auto id = fx.id;
+    const auto where = at < 0 || at > (int) m.effects.size() ? (int) m.effects.size() : at;
+    m.effects.insert (m.effects.begin() + where, std::move (fx));
+    startEffectLoad (m, id, byHand);
+    return id;
+}
+
+int Engine::addEffect (Member& m, const PluginDescription& desc, int at)
+{
+    if (! effectChangesAllowed() || (int) m.effects.size() >= Member::mostEffects || ! effectsHeard (m)
+        || desc.isInstrument || amp::isAmp (desc))
+        return 0;
+
+    const auto id = placeEffect (m, desc, {}, true, at, 0, true);
+    touch();
+    return id;
+}
+
+void Engine::startEffectLoad (Member& m, int effectId, bool byHand)
+{
+    auto* fx = m.effect (effectId);
+
+    if (fx == nullptr)
+        return;
+
+    fx->loading = true;
+    fx->error.clear();
+    fx->failure = LoadFailure::none;
+    leaving->keep (std::move (fx->arrived));
+    const auto serial = ++fx->loadSerial;
+
+    // (the answer always comes in a later turn of the message thread, never inside this call: JUCE posts it. By
+    //  then the list may have moved, so the effect is found again by its number, and the serial says whether the
+    //  answer is still wanted, as Engine::assignPlugin does for an instrument's plugin.)
+    const auto start = [weak = WeakReference<Engine> (this), memberId = m.id, effectId, serial]
+    {
+        if (weak == nullptr)
+            return;
+
+        auto* member = weak->find (memberId);
+        auto* waiting = member != nullptr ? member->effect (effectId) : nullptr;
+
+        if (waiting == nullptr || waiting->loadSerial != serial)
+            return;   // removed, or asked for again, before it started
+
+        weak->loadEffect (waiting->description, [weak, memberId, effectId, serial] (std::unique_ptr<AudioPluginInstance> instance, const String& error)
+        {
+            if (weak != nullptr)
+                weak->effectLoaded (memberId, effectId, serial, std::move (instance), error);
+        });
+    };
+
+    // Chosen by hand (+, Change..., Load it again, a phone): a moment later, once its "is loading" is on screen. A VST3 is
+    // made on the message thread and holds it, and made at once it held the chooser over the old window (owner,
+    // 2026-12-18; as Engine::assignPlugin). Put back from a band or a scene: at once.
+    if (byHand)
+        Timer::callAfterDelay (60, start);
+    else
+        start();
+}
+
+void Engine::effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance> instance, const String& error)
+{
+    auto* m = find (memberId);
+    auto* fx = m != nullptr ? m->effect (effectId) : nullptr;
+
+    if (fx == nullptr || fx->loadSerial != serial)
+    {
+        leaving->keep (std::move (instance));   // removed, or asked for again, while it loaded: not destroyed inside its own creation
+        return;
+    }
+
+    if (instance == nullptr)
+    {
+        fx->loading = false;
+        fx->error = error.isNotEmpty() ? error : String ("Couldn't load plugin");
+
+        // Missing or failed, decided now, as for an instrument's plugin. (The settings stay in `state` either way.)
+        if (const auto& d = fx->description; File::isAbsolutePath (d.fileOrIdentifier))
+            fx->failure = File (d.fileOrIdentifier).exists() ? LoadFailure::failed : LoadFailure::missing;
+        else
+            fx->failure = knownPlugins.getTypeForIdentifierString (d.createIdentifierString()) != nullptr ? LoadFailure::failed : LoadFailure::missing;
+
+        touch();
+        return;
+    }
+
+    if (! fx->state.isEmpty())
+        instance->setStateInformation (fx->state.getData(), (int) fx->state.getSize());
+
+    instance->setPlayHead (&transport);
+    makeStereo (*instance);
+
+    // A take began while it loaded: it is not wired in under the take (a plugin that arrives changes the wiring
+    // and may change every track's delay: pluginChangesAllowed). It waits, loaded, and goes in when the take is
+    // over (wireArrivedEffects, asked by updateMeters); until then the row still says loading.
+    if (! effectChangesAllowed())
+    {
+        fx->arrived = std::move (instance);
+        effectsWaiting = true;
+        return;
+    }
+
+    wireEffect (*m, *fx, std::move (instance));
+    touch();
+}
+
+void Engine::wireEffect (Member& m, Member::Effect& fx, std::unique_ptr<AudioPluginInstance> instance)
+{
+    // Into the graph first, unconnected, with the instrument still sounding: addNode has the plugin made ready on
+    // this thread (its prepareToPlay), which may take a real reverb a while, and nothing of a plugin's own may run
+    // inside the hold (architect's review, docs/realtime-rules.md 3.9). A node with no wires changes nobody's sound.
+    fx.node = graph.addNode (std::move (instance));
+    fx.loading = false;
+
+    if (fx.node == nullptr)
+    {
+        fx.error = "Couldn't load plugin";
+        fx.failure = LoadFailure::failed;
+        return;
+    }
+
+    fx.state.reset();   // (the plugin has them now)
+    fx.node->setBypassed (! fx.on);
+
+    const auto held = holdChain (m);
+    rewire (m);
+    letChainGo (m, held);
+}
+
+void Engine::wireArrivedEffects()
+{
+    if (! effectsWaiting || ! effectChangesAllowed())
+        return;
+
+    effectsWaiting = false;
+
+    for (auto* m : members)
+        for (auto& fx : m->effects)
+            if (fx.arrived != nullptr)
+                wireEffect (*m, fx, std::move (fx.arrived));
+
+    touch();
+}
+
+/*  An effect is about to leave: whoever shows its editor is told and an editor still there is deleted, a load on its
+    way is disowned, and a copy that loaded during a take and never got wired is let go. All of it is the plugin's own
+    code (an editor's destructor, a plugin's), so it is done before any hold is taken, never inside one (architect's
+    review, docs/realtime-rules.md 3.9). The node stays in the graph: takeOut removes it. */
+void Engine::effectGoing (Member& m, Member::Effect& fx)
+{
+    ++fx.loadSerial;   // (a load on its way is no longer this effect's)
+    leaving->keep (std::move (fx.arrived));
+
+    if (fx.node == nullptr)
+        return;
+
+    const auto node = fx.node;   // (the plugin outlives its editor, whatever the callback does)
+
+    if (onEffectGoing != nullptr)
+        onEffectGoing (m.id, fx.id);
+
+    if (auto* p = node->getProcessor())
+        if (auto* editor = p->getActiveEditor())
+        {
+            jassertfalse;    // whoever shows it did not let it go when told (onEffectGoing): it goes here, before its plugin
+            delete editor;
+        }
+}
+
+/*  Out of the graph, and handed to LeavingPlugins, whose hold is what keeps the plugin's destructor out of a hold on
+    the chain: with the last hold on the node let go inside one, the destructor could run there (in rewire, when JUCE
+    drops an older render sequence), and LeavingPlugins lets go only from its timer, which needs a turn of the run
+    loop that a hold never gives. The node is handed back as well, and the callers that keep it past their hold
+    (removeEffect, readEffects) are a second net, as they were the only one before. */
+AudioProcessorGraph::Node::Ptr Engine::takeOut (Member::Effect& fx)
+{
+    const auto node = std::exchange (fx.node, nullptr);
+
+    if (node != nullptr)
+    {
+        graph.removeNode (node.get());
+        leaving->keep (node);   // (the plugin itself goes later, from the run loop: LeavingPlugins.h)
+    }
+
+    return node;
+}
+
+void Engine::dropEffects (Member& m)
+{
+    for (auto& fx : m.effects)
+    {
+        effectGoing (m, fx);
+        takeOut (fx);
+    }
+
+    m.effects.clear();
+}
+
+bool Engine::removeEffect (Member& m, int effectId)
+{
+    const auto index = m.effectIndex (effectId);
+
+    if (index < 0 || ! effectChangesAllowed())
+        return false;
+
+    effectGoing (m, m.effects[(size_t) index]);   // (its editor: before the hold)
+    const auto wired = m.effects[(size_t) index].node != nullptr;
+    const auto held = wired && holdChain (m);
+    const auto node = takeOut (m.effects[(size_t) index]);   // (kept to the end of this function, past the hold)
+    m.effects.erase (m.effects.begin() + index);
+
+    if (wired)
+        rewire (m);
+
+    letChainGo (m, held);
+    touch();
+    return true;
+}
+
+bool Engine::moveEffect (Member& m, int effectId, int to)
+{
+    const auto from = m.effectIndex (effectId);
+
+    if (from < 0 || ! effectChangesAllowed())
+        return false;
+
+    to = jlimit (0, (int) m.effects.size() - 1, to);
+
+    if (to == from)
+        return true;
+
+    const auto wired = m.effects[(size_t) from].node != nullptr;
+    const auto held = wired && holdChain (m);
+    auto moved = std::move (m.effects[(size_t) from]);
+    m.effects.erase (m.effects.begin() + from);
+    m.effects.insert (m.effects.begin() + to, std::move (moved));
+
+    if (wired)
+        rewire (m);
+
+    letChainGo (m, held);
+    touch();
+    return true;
+}
+
+bool Engine::setEffectOn (Member& m, int effectId, bool on)
+{
+    auto* fx = m.effect (effectId);
+
+    if (fx == nullptr)
+        return false;
+
+    if (fx->on == on)
+        return true;
+
+    // A plugin with a bypass of its own is switched by its own parameter (Node::setBypassed sets it), keeps its
+    // delay while off, as VST3 asks, and smooths the switch itself. One without: the graph passes the sound round
+    // it from one block to the next, undelayed. That is a step in the sound, so this instrument is faded out round
+    // it; and where the plugin reports a delay it is a step in time for the wet take, so it waits for Stop.
+    auto* p = fx->processor();
+    const auto graphPasses = p != nullptr && p->getBypassParameter() == nullptr;
+
+    if (graphPasses && p->getLatencySamples() > 0 && ! pluginChangesAllowed())
+        return false;
+
+    fx->on = on;
+
+    if (fx->node != nullptr)
+    {
+        const auto held = graphPasses && holdChain (m);
+        fx->node->setBypassed (! on);
+        letChainGo (m, held);
+    }
+
+    touch();
+    return true;
+}
+
+bool Engine::loadEffectAgain (Member& m, int effectId)
+{
+    auto* fx = m.effect (effectId);
+
+    if (fx == nullptr || fx->loading || fx->node != nullptr || ! effectChangesAllowed())
+        return false;
+
+    // Not where the band says it is, but the scan found the same plugin elsewhere: that one (as loadPluginAgain).
+    if (File::isAbsolutePath (fx->description.fileOrIdentifier) && ! File (fx->description.fileOrIdentifier).exists())
+        for (const auto& found : knownPlugins.getTypes())
+            if (isSamePlugin (found, fx->description) && ! found.isInstrument && File (found.fileOrIdentifier).exists())
+            {
+                fx->description = found;
+                break;
+            }
+
+    startEffectLoad (m, effectId, true);
+    touch();
+    return true;
+}
+
+std::shared_ptr<AudioProcessor> Engine::effectPlugin (const Member& m, int effectId) const
+{
+    if (const auto* fx = m.effect (effectId); fx != nullptr && fx->node != nullptr)
+        return { fx->node->getProcessor(), [node = fx->node] (AudioProcessor*) {} };   // (the node is held with it, and let go on the thread that lets go of it: the message thread's)
+
+    return {};
+}
+
+/*  The instrument's sound is faded to nothing at its volume stage, and this waits for the audio thread's word that
+    it is there (GainProcessor::chainIsSilent): about holdSeconds and a block. Then the wiring before the stage may
+    change with nothing of it heard, and letChainGo fades the instrument in again. The fade is this instrument's
+    alone. What a rewire does to everybody is not taken away by it, and is older than it: while any chain in the band
+    reports a delay, every render sequence JUCE builds starts its delay lines empty, so each delayed path drops its
+    delay's worth of sound at a rewire, this one included (docs/realtime-rules.md 3.9 and 5).
+    Nothing of a plugin's own may run between this and letChainGo (no prepareToPlay, no editor's or plugin's
+    destructor): the instrument is silent for as long as that takes.
+    With no device playing there is nothing to wait for and nothing heard: no hold is taken. With one that stops
+    making blocks, it gives up after 60 ms without a block, and after half a second whatever happens; the change is
+    then the hard cut it would have been without a hold. False: no hold was taken (no device; one is already held by
+    whoever called earlier; or the instrument's effects are not in its sound), and letChainGo then does nothing.
+    Message thread. */
+bool Engine::holdChain (Member& m)
+{
+    if (m.gainNode == nullptr || ! effectsHeard (m) || ! deviceRunning())
+        return false;
+
+    auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
+
+    if (stage->chainIsHeld())
+        return false;
+
+    stage->holdChainNow();
+    const auto began = Time::getMillisecondCounter();
+    auto lastBlockAt = began;
+    auto blocks = timeline.blocksMade.load (std::memory_order_relaxed);
+
+    while (! stage->chainIsSilent())
+    {
+        const auto now = Time::getMillisecondCounter();
+
+        if (const auto made = timeline.blocksMade.load (std::memory_order_relaxed); made != blocks)
+        {
+            blocks = made;
+            lastBlockAt = now;
+        }
+
+        if (now - lastBlockAt > 60 || now - began > 500)
+            break;
+
+        Thread::sleep (1);
+    }
+
+    return true;
+}
+
+void Engine::letChainGo (Member& m, bool held)
+{
+    if (! held || m.gainNode == nullptr)
+        return;
+
+    // The block being made now may still run the wiring from before (the audio thread takes the new wiring at the
+    // top of a block); it is silent at the stage. The fade in begins with the block after it, on the new wiring.
+    timeline.waitForAudioThread();
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->letChainGoNow();
+}
+
+int Engine::chainLatency (const Member& m) const
+{
+    auto total = m.processor() != nullptr ? m.processor()->getLatencySamples() : 0;
+
+    if (effectsHeard (m) && (m.processor() != nullptr || ! m.plugin))
+        for (const auto& fx : m.effects)
+            if (auto* p = fx.processor(); p != nullptr && p->getTotalNumInputChannels() >= 1 && p->getTotalNumOutputChannels() >= 1)
+                if (fx.on || p->getBypassParameter() != nullptr)   // (off with no bypass of its own: the graph passes the sound round it, undelayed)
+                    total += p->getLatencySamples();
+
+    return jmax (0, total);
+}
+
+AudioProcessor* Engine::lastInChain (const Member& m) const
+{
+    if (effectsHeard (m) && (m.processor() != nullptr || ! m.plugin))
+        for (auto fx = m.effects.rbegin(); fx != m.effects.rend(); ++fx)
+            if (auto* p = fx->processor(); p != nullptr && p->getTotalNumInputChannels() >= 1 && p->getTotalNumOutputChannels() >= 1)
+                return p;
+
+    return m.processor();
+}
+
+/*  An instrument's effects in its saved form: one element each, in order, under the instrument.
+      <Effect id="3" on="1" state="base64"><PLUGIN .../></Effect>
+    The description is a grandchild of the member, as a kept set's is, so a build from before effects, which reads the
+    member's own PLUGIN child, is not misled: it passes the effects over, and writes a file without them. */
+void Engine::writeEffects (const Member& m, XmlElement& e) const
+{
+    for (const auto& fx : m.effects)
+    {
+        auto* x = e.createNewChildElement ("Effect");
+        x->setAttribute ("id", fx.id);
+        x->setAttribute ("on", fx.on);
+        MemoryBlock state;
+
+        if (auto* p = fx.processor())        p->getStateInformation (state);
+        else if (fx.arrived != nullptr)      fx.arrived->getStateInformation (state);
+        else                                 state = fx.state;   // (loading, missing or failed: what it was given)
+
+        x->setAttribute ("state", state.toBase64Encoding());
+        x->addChildElement (fx.description.createXml().release());
+    }
+}
+
+namespace
+{
+struct SavedEffect { PluginDescription description; MemoryBlock state; bool on = true; int id = 0; };
+
+std::vector<SavedEffect> savedEffects (const XmlElement& e)
+{
+    std::vector<SavedEffect> saved;
+
+    for (auto* x : e.getChildWithTagNameIterator ("Effect"))
+    {
+        SavedEffect one;
+        auto* described = x->getChildByName ("PLUGIN");
+
+        if (described == nullptr || ! one.description.loadFromXml (*described) || one.description.isInstrument
+            || amp::isAmp (one.description) || (int) saved.size() >= Member::mostEffects)
+            continue;
+
+        one.state.fromBase64Encoding (x->getStringAttribute ("state"));
+        one.on = x->getBoolAttribute ("on", true);
+        one.id = x->getIntAttribute ("id");
+        saved.push_back (std::move (one));
+    }
+
+    return saved;
+}
+}
+
+/*  Whether the saved form names the chain the instrument has: the same plugins in the same order, none of them
+    missing or failed (one that is would be loaded again). Then a scene only hands settings over and switches
+    effects on and off; otherwise it brings another chain. */
+bool Engine::sameChain (const Member& m, const XmlElement& e)
+{
+    const auto saved = savedEffects (e);
+
+    if (saved.size() != m.effects.size())
+        return false;
+
+    for (size_t i = 0; i < saved.size(); ++i)
+        if (m.effects[i].error.isNotEmpty() || m.effects[i].description.createIdentifierString() != saved[i].description.createIdentifierString())
+            return false;
+
+    return true;
+}
+
+void Engine::readEffects (Member& m, const XmlElement& e)
+{
+    auto saved = savedEffects (e);
+
+    if (sameChain (m, e))
+    {
+        // The chain it has: each effect keeps running and is handed its settings, if they differ, and its switch.
+        for (size_t i = 0; i < saved.size(); ++i)
+        {
+            const auto id = m.effects[i].id;
+
+            if (auto* p = m.effects[i].processor())
+            {
+                MemoryBlock current;
+                p->getStateInformation (current);
+
+                if (! saved[i].state.isEmpty() && current != saved[i].state)
+                    p->setStateInformation (saved[i].state.getData(), (int) saved[i].state.getSize());
+            }
+            else if (auto* waiting = m.effects[i].arrived.get())
+            {
+                if (! saved[i].state.isEmpty())
+                    waiting->setStateInformation (saved[i].state.getData(), (int) saved[i].state.getSize());
+            }
+            else
+            {
+                m.effects[i].state = saved[i].state;   // (still loading: it picks this up when it arrives)
+            }
+
+            if (m.effects[i].on != saved[i].on)
+                setEffectOn (m, id, saved[i].on);
+            else if (auto* fx = m.effect (id); fx != nullptr && fx->node != nullptr && fx->processor()->getBypassParameter() != nullptr)
+                fx->node->setBypassed (! fx->on);   // (its own bypass is a parameter, and may have come with the settings: the switch is ours)
+        }
+
+        return;
+    }
+
+    // Another chain: the one it has goes, and the saved one is loaded. (The editors first, then the hold; the
+    // plugins themselves are kept until the hold is let go: see effectGoing and takeOut.)
+    std::vector<AudioProcessorGraph::Node::Ptr> going;
+
+    for (auto& fx : m.effects)
+        effectGoing (m, fx);
+
+    auto wired = false;
+
+    for (const auto& fx : m.effects)
+        wired = wired || fx.node != nullptr;
+
+    const auto held = wired && holdChain (m);
+
+    for (auto& fx : m.effects)
+        going.push_back (takeOut (fx));
+
+    m.effects.clear();
+
+    if (wired)
+        rewire (m);
+
+    letChainGo (m, held);
+    going.clear();
+
+    for (auto& one : saved)
+        placeEffect (m, one.description, std::move (one.state), one.on, -1, one.id);
 }
 
 void Engine::clearPlugin (Member& m)
@@ -2331,20 +2669,19 @@ void Engine::clearPlugin (Member& m)
     m.arrivedState.reset();
     rebuildHatPedalTable (m);
     rebuildVelocityTable (m);
-    // This must stay before graph.removeNode below: dropPedals ends a gesture on the plugin's parameter and forgets
-    // the parameters it had found by name, and both need the plugin still alive (architect's review of 2645f5d).
-    dropPedals (m);            // a knob being turned on the Stage is let go of first (PluginPedals.cpp)
-    m.nollySource = nullptr;   // its parameters are about to go away
-    m.nollyAmpParam = m.nollyCabParam = m.nollyLinkParam = nullptr;
-    m.darkglassPedalParam = m.darkglassCabParam = nullptr;
 
     if (m.pluginNode != nullptr)
     {
         if (onBandChanging != nullptr)
             onBandChanging (m.id);   // the Studio stops recording through it first
 
+        // The built-in amp leaves the band's count now: kept a moment like any plugin, it must not hold the room
+        // its successor's pedals ask for (amp::Library::room; architect's review, 2026-12-18).
+        if (auto* builtIn = dynamic_cast<amp::Processor*> (m.pluginNode->getProcessor()))
+            builtIn->left();
+
         graph.removeNode (m.pluginNode.get());
-        m.pluginNode = nullptr;
+        leaving->keep (std::exchange (m.pluginNode, nullptr));   // (the plugin itself goes later, from the run loop: LeavingPlugins.h)
     }
 
     if (m.tapNode != nullptr)   // (the Studio has let go of it: it stopped recording above)
@@ -2422,7 +2759,20 @@ void Engine::setInputPair (Member& m, int left, int right)
     m.inputChannel = left;
     m.inputRight = right;
     rewire (m);
+    forgetInputMeter (m);
     touch();
+}
+
+/*  The input meter and its Clip light are about the socket the instrument comes in on: when another is chosen, what
+    the old one showed is forgotten (a light about an input no longer used would send a player to the wrong Gain
+    knob). Message thread, as Engine::updateMeters, the meters' one reader, is.
+*/
+void Engine::forgetInputMeter (Member& m)
+{
+    static_cast<studio::MemberFeed*> (m.feedNode->getProcessor())->readInputPeak();
+    static_cast<GainProcessor*> (m.gainNode->getProcessor())->readInputPeak();
+    m.inputLevel = 0.0f;
+    m.inputClipped = false;
 }
 
 void Engine::setModuleSound (Member& m, bool on)
@@ -2578,6 +2928,7 @@ void Engine::setInput (Member& m, int channel)
     m.inputChannel = channel;
     m.inputRight = -1;
     rewire (m);
+    forgetInputMeter (m);
     touch();
 }
 
@@ -2669,12 +3020,24 @@ void Engine::rewire (Member& m)
     updateMidiRoutes();   // (a plugin just given or taken away changes who is played over MIDI)
     const auto gainId = m.gainNode->nodeID;
     const auto feedId = m.feedNode->nodeID;
+    auto* stage = static_cast<GainProcessor*> (m.gainNode->getProcessor());
+    stage->setMetersInput (false);   // (before the wires change: its input meter is the feed's unless the pair below is wired)
+
+    const auto isEffect = [&m] (Graph::NodeID id)
+    {
+        for (const auto& fx : m.effects)
+            if (fx.node != nullptr && fx.node->nodeID == id)
+                return true;
+
+        return false;
+    };
 
     for (auto& c : graph.getConnections())
         if (c.source.nodeID == gainId || c.destination.nodeID == gainId
             || c.source.nodeID == feedId || c.destination.nodeID == feedId
             || (m.pluginNode != nullptr && (c.source.nodeID == m.pluginNode->nodeID || c.destination.nodeID == m.pluginNode->nodeID))
-            || (m.tapNode != nullptr && c.destination.nodeID == m.tapNode->nodeID))
+            || (m.tapNode != nullptr && c.destination.nodeID == m.tapNode->nodeID)
+            || isEffect (c.source.nodeID) || isEffect (c.destination.nodeID))
             graph.removeConnection (c);
 
     for (int ch = 0; ch < 2; ++ch)   // every member feeds the master stage, which feeds the speakers
@@ -2696,11 +3059,18 @@ void Engine::rewire (Member& m)
     // An audio source given a stereo pair (and no plugin) is heard left and right as it comes: straight into its
     // volume, past the feed, which carries one channel. (The Studio does not record it yet.)
     // (Drums told to play the module's own sound do the same with a plugin loaded: it gets no notes and is not heard.)
-    if (m.takesPair() && m.inputChannel >= 0 && m.inputRight >= 0 && (! m.plugin || m.hearsModule()))
+    // (Its effects, if it has any, stay loaded and are not in the sound: Engine::effectsHeard.)
+    if (m.pairHeardStraight())
     {
         graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
         graph.addConnection ({ from (m.inputChannel), { gainId, 0 } });
         graph.addConnection ({ from (m.inputRight), { gainId, 1 } });
+        // The block being made now may still run the wiring from before (JUCE hands the audio thread the new wiring at
+        // the top of a block): its stage could be given a plugin's output, and one loud block of that would light the
+        // Input page's Clip, which stays lit. So the meter is switched on once that block is done: message thread,
+        // at most one block, and no wait at all when no block is being made. (Architect's review, realtime-rules 3.8.)
+        timeline.waitForAudioThread();
+        stage->setMetersInput (true);
         return;
     }
 
@@ -2709,58 +3079,79 @@ void Engine::rewire (Member& m)
 
     graph.addConnection ({ { midiIn->nodeID, Graph::midiChannelIndex }, { feedId, Graph::midiChannelIndex } });
 
+    // What the volume stage is given: the pairs of outputs that are heard, summed. It passes through the instrument's
+    // effects first, in their order (below); with none it goes straight to the stage, as it always did.
+    struct Heard { Graph::NodeID node; int left, right; };
+    std::vector<Heard> heard;
     auto* p = m.processor();
 
     if (p == nullptr)
     {
-        // No plugin assigned: the instrument goes straight in. Its input feeds its volume control directly,
-        // so it is heard clean. (A plugin that is still loading, or failed to load, stays silent instead.)
+        // No plugin assigned: the instrument goes straight in. Its input feeds its effects, if it has any, and its
+        // volume control, so it is heard clean. (A plugin that is still loading, or failed to load, stays silent
+        // instead, and its effects with it.)
         if (! m.plugin)
-            for (int ch = 0; ch < 2; ++ch)
-                graph.addConnection ({ { feedId, ch }, { gainId, ch } });
-
-        return;
+            heard.push_back ({ feedId, 0, 1 });
     }
-
-    const auto pluginId = m.pluginNode->nodeID;
-    const auto numIns = p->getTotalNumInputChannels();
-    const auto numOuts = p->getTotalNumOutputChannels();
-
-    // Guitar/bass/mic style plugins get the member's input on both sides.
-    if (! m.isInstrumentPlugin())
-        for (int ch = 0; ch < jmin (2, numIns); ++ch)
-            graph.addConnection ({ { feedId, ch }, { pluginId, ch } });
-
-    if (p->acceptsMidi())
-        graph.addConnection ({ { feedId, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
-
-    if (numOuts == 1)
+    else
     {
-        graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
-        graph.addConnection ({ { pluginId, 0 }, { gainId, 1 } });
-    }
-    else if (numOuts >= 2)
-    {
-        graph.addConnection ({ { pluginId, 0 }, { gainId, 0 } });
-        graph.addConnection ({ { pluginId, 1 }, { gainId, 1 } });
-    }
+        const auto pluginId = m.pluginNode->nodeID;
+        const auto numIns = p->getTotalNumInputChannels();
+        const auto numOuts = p->getTotalNumOutputChannels();
 
-    // A drum plugin with an output for each drum: all of them are heard (so the kit is whole however the plugin's
-    // own mixer sends its drums out), and each can be recorded on its own (see OutputTap).
-    if (const auto pairs = m.outputPairs(); pairs > 1)
-    {
-        for (int pair = 1; pair < pairs; ++pair)
+        // Guitar/bass/mic style plugins get the member's input on both sides.
+        if (! m.isInstrumentPlugin())
+            for (int ch = 0; ch < jmin (2, numIns); ++ch)
+                graph.addConnection ({ { feedId, ch }, { pluginId, ch } });
+
+        if (p->acceptsMidi())
+            graph.addConnection ({ { feedId, Graph::midiChannelIndex }, { pluginId, Graph::midiChannelIndex } });
+
+        if (numOuts == 1)        heard.push_back ({ pluginId, 0, 0 });
+        else if (numOuts >= 2)   heard.push_back ({ pluginId, 0, 1 });
+
+        // A drum plugin with an output for each drum: all of them are heard (so the kit is whole however the plugin's
+        // own mixer sends its drums out), and each can be recorded on its own (see OutputTap).
+        if (const auto pairs = m.outputPairs(); pairs > 1)
         {
-            graph.addConnection ({ { pluginId, pair * 2 }, { gainId, 0 } });
-            graph.addConnection ({ { pluginId, pair * 2 + 1 }, { gainId, 1 } });
+            for (int pair = 1; pair < pairs; ++pair)
+                heard.push_back ({ pluginId, pair * 2, pair * 2 + 1 });
+
+            if (m.tapNode == nullptr)
+                m.tapNode = graph.addNode (std::make_unique<OutputTap>());
+
+            if (m.tapNode != nullptr)
+                for (int ch = 0; ch < pairs * 2; ++ch)
+                    graph.addConnection ({ { pluginId, ch }, { m.tapNode->nodeID, ch } });
         }
+    }
 
-        if (m.tapNode == nullptr)
-            m.tapNode = graph.addNode (std::make_unique<OutputTap>());
+    // The effects, in order: each is given what is heard so far on its first two inputs (one input: the left side),
+    // and its first two outputs are what is heard from then on (one output: on both sides). One that is not running
+    // (loading, missing, failed, or waiting for a take to end) is passed over; one that is off is in the chain all
+    // the same, and the graph or the plugin's own bypass passes the sound by it (setEffectOn).
+    if (! heard.empty())
+        for (const auto& fx : m.effects)
+            if (auto* e = fx.processor(); e != nullptr && e->getTotalNumInputChannels() >= 1 && e->getTotalNumOutputChannels() >= 1)
+            {
+                const auto effectId = fx.node->nodeID;
 
-        if (m.tapNode != nullptr)
-            for (int ch = 0; ch < pairs * 2; ++ch)
-                graph.addConnection ({ { pluginId, ch }, { m.tapNode->nodeID, ch } });
+                for (const auto& from : heard)
+                {
+                    graph.addConnection ({ { from.node, from.left }, { effectId, 0 } });
+
+                    if (e->getTotalNumInputChannels() >= 2)
+                        graph.addConnection ({ { from.node, from.right }, { effectId, 1 } });
+                }
+
+                heard.clear();
+                heard.push_back ({ effectId, 0, e->getTotalNumOutputChannels() >= 2 ? 1 : 0 });
+            }
+
+    for (const auto& from : heard)
+    {
+        graph.addConnection ({ { from.node, from.left }, { gainId, 0 } });
+        graph.addConnection ({ { from.node, from.right }, { gainId, 1 } });
     }
 }
 
@@ -2908,8 +3299,6 @@ void Engine::tapTempo()
 
 void Engine::touch()
 {
-    seatEveryone();
-    updateBackline();
     updateMixer();
     dirty = true;
     sendChangeMessage();
@@ -3194,10 +3583,75 @@ void Engine::updateMixer()
     }
 }
 
+studio::StudioMix& Engine::studioMixer()   { return *static_cast<studio::StudioMix*> (studioMix->getProcessor()); }
+
+/*  The interface's inputs into the node that plays the Studio's tracks, so that a track of no one can record and hear
+    an input of its own (docs/track-inputs-plan.md 2.1). Done once for a device, never when a track's input is chosen:
+    that changes only the Studio's snapshot. Each wire is one source into one input, which the graph gives the node
+    as the source's own buffer: nothing is mixed, copied or delayed for it, and the graph's latency is what it was.
+    The inputs come in after the node's two outputs (StudioMix::firstInputChannel): the channels below are wired
+    from nothing, which is why the graph gives the node buffers of its own there and clears them before every block.
+    The node relies on that and clears nothing itself (Timeline.h, THE NODE'S CHANNELS): the two asserts below hold it.
+*/
+void Engine::wireStudioInputs()
+{
+    if (studioMix == nullptr)
+        return;
+
+    using Update = AudioProcessorGraph::UpdateKind;   // (one rebuild of the graph's sequence for all of them, at the end)
+
+    for (auto& c : graph.getConnections())
+        if (c.destination.nodeID == studioMix->nodeID)
+            graph.removeConnection (c, Update::none);
+
+    const auto fromDevice = jmin ((int) studio::StudioMix::mostDeviceInputs, audioIn->getProcessor()->getTotalNumOutputChannels());
+
+    // (the node's inputs come in after its outputs: input n on its channel firstInputChannel + n, so that no input
+    //  shares a channel with an output and none is ever copied for the node. Nothing is ever wired below that.)
+    const auto first = (int) studio::StudioMix::firstInputChannel;
+
+    for (int ch = 0; ch < fromDevice; ++ch)
+        graph.addConnection ({ { audioIn->nodeID, ch }, { studioMix->nodeID, first + ch } }, Update::none);
+
+    for (int ch = 0; ch < jmin ((int) studio::StudioMix::mostSecondInputs, (int) SecondInput::maxChannels); ++ch)
+        graph.addConnection ({ { secondIn->nodeID, ch }, { studioMix->nodeID, first + studio::StudioMix::mostDeviceInputs + ch } }, Update::none);
+
+    // What the graph's clearing of the node's outputs rests on (the comment above): nothing ends at the node below its
+    // first input, and it has at least as many inputs as outputs (a node's outputs beyond its inputs are not cleared).
+    jassert (std::none_of (graph.getConnections().begin(), graph.getConnections().end(), [this, first] (const AudioProcessorGraph::Connection& c)
+                           { return c.destination.nodeID == studioMix->nodeID && c.destination.channelIndex < first; }));
+    jassert (studioMix->getProcessor()->getTotalNumInputChannels() >= studioMix->getProcessor()->getTotalNumOutputChannels());
+
+    graph.rebuild();
+}
+
+int Engine::studioChannelOf (int input) const
+{
+    if (input < 0 || studioMix == nullptr)
+        return -1;
+
+    if (input >= secondInputBase)
+    {
+        const auto index = input - secondInputBase;
+        return secondInput.isOpen() && index < jmin (secondInput.channels(), (int) studio::StudioMix::mostSecondInputs)
+                 ? studio::StudioMix::mostDeviceInputs + index : -1;
+    }
+
+    return input < studio::StudioMix::mostDeviceInputs
+             && graph.isConnected ({ { audioIn->nodeID, input }, { studioMix->nodeID, studio::StudioMix::firstInputChannel + input } }) ? input : -1;
+}
+
+bool Engine::mainMixIsWired() const
+{
+    return master != nullptr && mainOutput >= 0
+        && graph.isConnected ({ { master->nodeID, 0 }, { audioOut->nodeID, firstChannelOf (mainOutput) } });
+}
+
 void Engine::rewireAll()
 {
     mixRouting = "?";   // the outputs may have changed, so wire the monitor mixes up afresh
     updateMixer();
+    wireStudioInputs();
 
     for (auto* m : members)
         rewire (*m);
@@ -3274,6 +3728,7 @@ void Engine::refuseStandIn()
 */
 void Engine::watchDevice()
 {
+    noteListedDevices();
     watchSecondInput();
     refuseStandIn();
 
@@ -3396,6 +3851,372 @@ String Engine::deviceSummary() const
     return "No audio device - open Audio Settings";
 }
 
+//==============================================================================
+// The plain list of audio devices (docs/first-run-plan.md 2.2: E1 and E2). Message thread.
+
+namespace
+{
+/** What a device manager lists, as it has it (JUCE keeps the list current by itself when a device comes or goes).
+    The first asking makes the manager's device types and reads their lists; no device is opened. */
+Array<Engine::SeenDevice> devicesSeenBy (AudioDeviceManager& manager)
+{
+    Array<Engine::SeenDevice> seen;
+    manager.getAvailableDeviceTypes();
+
+    if (auto* type = manager.getCurrentDeviceTypeObject())
+    {
+        const auto inputs = type->getDeviceNames (true), outputs = type->getDeviceNames (false);
+
+        for (auto& name : outputs)
+            seen.add ({ name, inputs.contains (name), true, 0 });
+
+        for (auto& name : inputs)
+            if (! outputs.contains (name))
+                seen.add ({ name, true, false, 0 });
+    }
+
+    return seen;
+}
+
+/** Every name a device manager lists, for input or output; nothing if it has not made its device types yet. */
+StringArray namesListedBy (AudioDeviceManager& manager)
+{
+    StringArray names;
+
+    if (auto* type = manager.getCurrentDeviceTypeObject())
+    {
+        names = type->getDeviceNames (false);
+        names.addArray (type->getDeviceNames (true));
+        names.removeDuplicates (false);
+    }
+
+    return names;
+}
+}
+
+void Engine::DeviceAges::note (const StringArray& listedNow, double nowMs)
+{
+    for (auto it = firstListed.begin(); it != firstListed.end();)
+        it = listedNow.contains (it->first) ? std::next (it) : firstListed.erase (it);
+
+    for (auto& name : listedNow)
+        firstListed.emplace (name, noted ? nowMs : nowMs - settleMs);   // (emplace: a name already there keeps its time)
+
+    noted = true;
+}
+
+bool Engine::DeviceAges::settled (const String& name, double nowMs) const
+{
+    if (! noted)
+        return true;
+
+    const auto it = firstListed.find (name);
+    return it != firstListed.end() && nowMs - it->second >= settleMs;
+}
+
+void Engine::noteListedDevices()
+{
+    deviceAges.note (namesListedBy (deviceManager), Time::getMillisecondCounterHiRes());
+}
+
+Array<Engine::ListedDevice> Engine::listDevices (const Array<SeenDevice>& seen, const String& inputInUse, const String& outputInUse)
+{
+    using Kind = platform::AudioDeviceKind;
+    Array<ListedDevice> interfaces, others;
+    const SeenDevice* ownOut = nullptr;
+    const SeenDevice* ownIn = nullptr;
+
+    for (auto& d : seen)
+    {
+        const auto kind = (Kind) d.kind;
+
+        if (kind == Kind::builtIn && ! (d.input && d.output))
+        {
+            // (the computer's own sound, which the system lists as two devices: one row, below)
+            if (d.output && ownOut == nullptr)   ownOut = &d;
+            if (d.input && ownIn == nullptr)     ownIn = &d;
+            continue;
+        }
+
+        if (! (d.input && d.output))
+            continue;
+
+        ListedDevice row;
+        row.name = row.inputName = row.outputName = d.name;
+        row.ownSound = kind == Kind::builtIn;
+        // An interface: its name does not say otherwise, and the system calls it a box on a cable, or does not say.
+        // (By name alone a meeting or streaming program's device, "NoMachine Audio Adapter", would pass.)
+        row.isInterface = needs::isInterface (d.name) && (kind == Kind::wired || kind == Kind::unknown);
+        row.inUse = outputInUse == d.name && inputInUse == d.name;
+
+        // (a program's device, wireless headphones, a screen with a microphone: not in the plain list. The full panel,
+        //  under More, still chooses them.)
+        if (row.isInterface || row.ownSound)
+            (row.isInterface ? interfaces : others).add (row);
+    }
+
+    if (ownOut != nullptr)
+    {
+        ListedDevice row;
+        row.name = row.outputName = ownOut->name;
+        row.inputName = ownIn != nullptr ? ownIn->name : String();
+        row.ownSound = true;
+        row.inUse = outputInUse == row.outputName && inputInUse == row.inputName;
+        others.add (row);
+    }
+
+    interfaces.addArray (others);
+    return interfaces;
+}
+
+String Engine::firstRunDevice (const Array<ListedDevice>& listed)
+{
+    String only;
+
+    for (auto& d : listed)
+        if (d.isInterface)
+        {
+            if (only.isNotEmpty())
+                return {};   // (two interfaces: which is the band's is not for a guess)
+
+            only = d.name;
+        }
+
+    return only;
+}
+
+Array<Engine::SeenDevice> Engine::seenDevices()
+{
+    auto seen = devicesSeenBy (deviceManager);
+
+    // What each is joined by is asked of the system once for a list of names, not at every reading (Audio settings
+    // reads once a second, the first-run guide four times): a device's kind does not change while it is listed.
+    StringArray names;
+
+    for (auto& d : seen)
+        names.add (d.name);
+
+    if (names != kindsReadFor)
+    {
+        kindsRead.clearQuick();
+
+        for (auto& name : names)
+            kindsRead.add ((int) platform::audioDeviceKind (name));
+
+        kindsReadFor = names;
+    }
+
+    for (int i = 0; i < seen.size(); ++i)
+        seen.getReference (i).kind = kindsRead[i];
+
+    return seen;
+}
+
+Array<Engine::ListedDevice> Engine::listedDevices()
+{
+    const auto open = deviceManager.getCurrentAudioDevice() != nullptr;
+    const auto now = deviceManager.getAudioDeviceSetup();
+    auto listed = listDevices (seenDevices(), open ? now.inputDeviceName : String(), open ? now.outputDeviceName : String());
+    const auto nowMs = Time::getMillisecondCounterHiRes();
+
+    for (auto& d : listed)
+        d.ready = deviceAges.settled (d.outputName, nowMs) && (d.inputName.isEmpty() || deviceAges.settled (d.inputName, nowMs));
+
+    return listed;
+}
+
+bool Engine::currentDeviceIsInterface()
+{
+    if (! deviceRunning())
+        return false;
+
+    for (auto& d : listedDevices())
+        if (d.inUse)
+            return d.isInterface;
+
+    return false;
+}
+
+String Engine::useDevice (const String& name)
+{
+    ListedDevice row;
+
+    for (auto& d : listedDevices())
+        if (d.name == name)
+            row = d;
+
+    if (row.name.isEmpty())
+        return name + " is not connected.";
+
+    if (row.inUse && deviceRunning())
+        return {};
+
+    if (studioPtr != nullptr && studioPtr->isExporting())   return "Not while a song is being exported.";
+    if (studioPtr != nullptr && studioPtr->isRecording())   return "Not while recording: press Stop first.";
+
+    // Never one that has only just appeared (DeviceAges; docs/realtime-rules.md 3.16): it is asked for 48 kHz below.
+    if (! row.ready)
+        return name + " has only just been connected. Try again in a few seconds.";
+
+    const auto wasRunning = deviceRunning();
+    std::unique_ptr<XmlElement> before (wantedDevice != nullptr ? new XmlElement (*wantedDevice) : nullptr);   // (the band's device as the engine remembers it)
+
+    // As a choice in the full panel is: while it is made, the engine neither looks for the old device nor closes the
+    // new one as a stand-in, and what then runs is the band's own (watchDevice). The device manager tells the engine
+    // of the change as it does for the full panel (changeListenerCallback: the routing is built again).
+    const ScopedValueSetter<bool> choosing (choosingDevice, true);
+
+    AudioDeviceManager::AudioDeviceSetup setup;
+    setup.inputDeviceName = row.inputName;
+    setup.outputDeviceName = row.outputName;
+    setup.sampleRate = 48000.0;   // (the device manager takes the nearest rate the device offers)
+    setup.bufferSize = 128;       // (and the nearest size: small, so playing through an amp feels immediate)
+    // every channel, asked for by number: "the default channels" would be as few as were last ticked in the full panel
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
+    setup.inputChannels.setRange (0, 256, true);
+    setup.outputChannels.setRange (0, 256, true);
+
+    const auto error = deviceManager.setAudioDeviceSetup (setup, true);
+
+    if (error.isNotEmpty() || ! deviceRunning())
+    {
+        // The device that played before is closed by now: it is put back at once, as the engine remembers it
+        // (wantedDevice: what ran a moment ago), and not left for watchDevice to find six seconds later. Where that
+        // does not bring it back, watchDevice still looks for it as it did (outside Audio settings; inside, once the
+        // window is closed).
+        auto back = false;
+
+        if (wasRunning && before != nullptr)
+        {
+            deviceManager.closeAudioDevice();
+            deviceManager.initialise (256, 256, before.get(), standInAllowed);
+            const auto now = deviceManager.getAudioDeviceSetup();
+            back = deviceRunning() && now.outputDeviceName == before->getStringAttribute ("audioOutputDeviceName")
+                                   && now.inputDeviceName == before->getStringAttribute ("audioInputDeviceName");
+        }
+
+        return name + " could not be opened." + (back ? " Sound goes through " + deviceManager.getAudioDeviceSetup().outputDeviceName + " as before." : String())
+                    + (error.isNotEmpty() ? " (" + error.upToFirstOccurrenceOf ("\n", false, false).trim() + ")" : String());
+    }
+
+    watchDevice();   // (takes what runs now as the band's device)
+    dirty = true;    // (and the next save writes it to audio.xml)
+    return {};
+}
+
+String Engine::runDeviceListTest (const File& cases, const File& report)
+{
+    const auto asked = JSON::parse (cases);
+
+    if (! asked.isObject())
+        return "the cases could not be read";
+
+    auto rowsOf = [] (const Array<ListedDevice>& listed)
+    {
+        Array<var> rows;
+
+        for (auto& d : listed)
+        {
+            auto* row = new DynamicObject();
+            row->setProperty ("name", d.name);
+            row->setProperty ("inputName", d.inputName);
+            row->setProperty ("outputName", d.outputName);
+            row->setProperty ("isInterface", d.isInterface);
+            row->setProperty ("ownSound", d.ownSound);
+            row->setProperty ("inUse", d.inUse);
+            rows.add (var (row));
+        }
+
+        return var (rows);
+    };
+
+    auto* root = new DynamicObject();
+    const var keep (root);
+    Array<var> answers;
+
+    if (auto* list = asked["cases"].getArray())
+        for (auto& c : *list)
+        {
+            Array<SeenDevice> seen;
+
+            if (auto* devices = c["devices"].getArray())
+                for (auto& d : *devices)
+                    seen.add ({ d["name"].toString(), (bool) d["input"], (bool) d["output"], (int) platform::audioDeviceKindFromWord (d["kind"].toString()) });
+
+            const auto listed = listDevices (seen, c["inputInUse"].toString(), c["outputInUse"].toString());
+            auto* answer = new DynamicObject();
+            answer->setProperty ("name", c["name"]);
+            answer->setProperty ("rows", rowsOf (listed));
+            answer->setProperty ("first", firstRunDevice (listed));
+            answers.add (var (answer));
+        }
+
+    root->setProperty ("cases", var (answers));
+
+    // When a device may be opened (DeviceAges), on a made-up run of lists: "told" the list at those times, then asked.
+    {
+        Array<var> said;
+
+        if (auto* runs = asked["ages"].getArray())
+            for (auto& run : *runs)
+            {
+                DeviceAges ages;
+                Array<var> line;
+
+                if (auto* steps = run.getArray())
+                    for (auto& step : *steps)
+                    {
+                        if (step.hasProperty ("listed"))
+                        {
+                            StringArray names;
+
+                            if (auto* listedNow = step["listed"].getArray())
+                                for (auto& n : *listedNow)
+                                    names.add (n.toString());
+
+                            ages.note (names, (double) step["at"]);
+                        }
+                        else
+                        {
+                            line.add (ages.settled (step["ask"].toString(), (double) step["at"]));
+                        }
+                    }
+
+                said.add (var (line));
+            }
+
+        root->setProperty ("ages", var (said));
+    }
+
+    // What this computer lists now: read from a device manager of its own that is never started, so nothing is opened.
+    {
+        AudioDeviceManager manager;
+        auto seen = devicesSeenBy (manager);
+        Array<var> real;
+
+        for (auto& d : seen)
+            d.kind = (int) platform::audioDeviceKind (d.name);
+
+        for (auto& d : seen)
+        {
+            auto* device = new DynamicObject();
+            device->setProperty ("name", d.name);
+            device->setProperty ("input", d.input);
+            device->setProperty ("output", d.output);
+            device->setProperty ("kind", platform::word ((platform::AudioDeviceKind) d.kind));
+            real.add (var (device));
+        }
+
+        const auto listed = listDevices (seen, {}, {});
+        root->setProperty ("seen", var (real));
+        root->setProperty ("rows", rowsOf (listed));
+        root->setProperty ("first", firstRunDevice (listed));
+        root->setProperty ("opened", manager.getCurrentAudioDevice() != nullptr);
+    }
+
+    return report.replaceWithText (JSON::toString (keep)) ? String() : String ("the report could not be written");
+}
+
 void Engine::playTestNote (int midiNote)
 {
     auto& collector = player.getMidiMessageCollector();
@@ -3423,78 +4244,10 @@ String Engine::describeLevels() const
                 << String (limiterDb, 1) << " dB,  connections: " << (int) graph.getConnections().size();
 }
 
-void Engine::followPluginAmps()
-{
-    auto changed = false;
-
-    for (auto* m : members)
-    {
-        auto* p = (m->followsNolly() || m->followsDarkglass()) ? m->processor() : nullptr;
-
-        if (p != m->nollySource)   // a different plugin instance (or none): look its parameters up afresh
-        {
-            m->nollySource = p;
-            m->nollyAmpParam = m->nollyCabParam = m->nollyLinkParam = nullptr;
-            m->darkglassPedalParam = m->darkglassCabParam = nullptr;
-
-            if (p != nullptr && m->followsDarkglass())
-                for (auto* parameter : p->getParameters())
-                {
-                    const auto name = parameter->getName (64);
-
-                    if (name == "Preamp Model")    m->darkglassPedalParam = parameter;
-                    else if (name == "Cab Type")   m->darkglassCabParam = parameter;
-                }
-
-            if (p != nullptr && m->followsNolly())
-            {
-                for (auto* parameter : p->getParameters())
-                {
-                    const auto name = parameter->getName (64);
-
-                    if (name == "Amp Type")                    m->nollyAmpParam = parameter;
-                    else if (name == "Cab Type (Unlinked)")    m->nollyCabParam = parameter;
-                    else if (name == "Amp/Cab Linked")         m->nollyLinkParam = parameter;
-                }
-            }
-        }
-
-        if (m->darkglassPedalParam != nullptr || m->darkglassCabParam != nullptr)
-        {
-            const auto pedal = m->darkglassPedalParam != nullptr && m->darkglassPedalParam->getValue() > 0.5f ? 1 : 0;
-            const auto cab = m->darkglassCabParam != nullptr && m->darkglassCabParam->getValue() > 0.5f ? 1 : 0;
-
-            if (pedal != m->darkglassPedal || cab != m->darkglassCab)
-            {
-                m->darkglassPedal = pedal;
-                m->darkglassCab = cab;
-                changed = true;
-            }
-        }
-
-        if (m->nollyAmpParam == nullptr)
-            continue;
-
-        const auto head = jlimit (0, 3, roundToInt (m->nollyAmpParam->getValue() * 3.0f));
-        // Despite its name, the plugin's "Amp/Cab Linked" parameter is at its low setting when the cab follows
-        // the amp, and at its high setting when the cab is chosen separately.
-        const auto linked = m->nollyLinkParam == nullptr || m->nollyLinkParam->getValue() < 0.5f;
-        const auto cab = linked || m->nollyCabParam == nullptr ? head : jlimit (0, 3, roundToInt (m->nollyCabParam->getValue() * 3.0f));
-
-        if (head != m->nollyHead || cab != m->nollyCab)
-        {
-            m->nollyHead = head;
-            m->nollyCab = cab;
-            changed = true;
-        }
-    }
-
-    if (changed)
-        sendChangeMessage();
-}
-
 void Engine::updateMeters()
 {
+    wireArrivedEffects();   // (an effect that finished loading during a take goes into the sound once the take is over)
+
     auto* out = static_cast<MasterProcessor*> (master->getProcessor());
     masterLevel = jmax (out->readPeak(), masterLevel * 0.85f);
 
@@ -3542,6 +4295,21 @@ void Engine::updateMeters()
 
         if (m->sendLevel < 0.0005f)
             m->sendLevel = 0.0f;
+
+        // What comes in, before the plugin: the feed's meter, or the volume stage's for an input pair that goes past
+        // the feed (only one of the two is ever given anything; both are taken so that neither keeps an old peak).
+        // The clip light is set from the same reading: a block's peak can only go unread behind a larger one that
+        // was read (realtime-rules 3.1), so a sample at full scale is never missed.
+        const auto fromFeed = finite (static_cast<studio::MemberFeed*> (m->feedNode->getProcessor())->readInputPeak());
+        const auto fromStage = finite (stage->readInputPeak());
+        const auto in = jmax (fromFeed, fromStage);
+        m->inputLevel = jmax (in, m->inputLevel * 0.85f);
+
+        if (m->inputLevel < 0.0005f)
+            m->inputLevel = 0.0f;
+
+        if (in >= Member::inputClipAt && ! m->standby)   // (on standby nothing of it is heard or recorded, and its page shows no level)
+            m->inputClipped = true;
     }
 
     // A Doubler switched since the gains were last pushed (docs/nam-plan.md 5e, section 5): whoever sets the switch
@@ -3655,16 +4423,12 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
         e->setAttribute ("label", m.label);
 
     e->setAttribute ("amp", m.amp);
-    e->setAttribute ("ampX", m.ampX);
     e->setAttribute ("toneKingColour", m.toneKingColour);
-    e->setAttribute ("ampSide", m.ampSide);
     e->setAttribute ("owner", m.ownerId);
     e->setAttribute ("active", m.activeId);
-    e->setAttribute ("x", m.pos.x);
-    e->setAttribute ("y", m.pos.y);
-
-    if (m.ownerId == 0)
-        e->setAttribute ("station", m.station);   // (also when empty: not in the room. Its absence marks a band saved before places)
+    // (x, y, ampX and ampSide, where it and its amp stood in the first room, are no longer written (docs/cleanup-old-stage.md
+    //  step 7), nor station, where a player stood in the rooms (docs/stage-tabs-plan.md c2). An older build that opens
+    //  this file seats everyone again, by its own orders.)
     e->setAttribute ("input", m.inputChannel);
 
     if (m.midiInput.isNotEmpty())
@@ -3705,6 +4469,9 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
                 send->setAttribute ("muted", true);
         }
     }
+
+    // (ampHead, ampCab and ampBoard, how an amp looked in the rooms, are no longer written: they went with the rooms,
+    //  docs/stage-tabs-plan.md c1. A band file that has them still opens: they are passed over.)
 
     // Their velocity curves: one element for each different curve, with the notes that have it.
     //   <Velocity notes="38 40 37" points="0,0 0.5,0.25 1,1"/>
@@ -3809,6 +4576,8 @@ void Engine::writeMember (const Member& m, XmlElement& element, bool withVelocit
             kept->addChildElement (k.plugin.createXml().release());
         }
 
+    writeEffects (m, *e);   // (with a band, a scene and a saved player: a scene is the sound, and the effects are part of it)
+
     if (m.uid.isNotEmpty())
         e->setAttribute ("uid", m.uid);
 }
@@ -3823,7 +4592,6 @@ std::unique_ptr<XmlElement> Engine::createBandXml (const String& tag, bool withV
     band->setAttribute ("bpm", transport.bpm.load());
     band->setAttribute ("beatsPerBar", transport.beatsPerBar.load());
     band->setAttribute ("click", transport.clickOn.load());
-    band->setAttribute ("stageRoom", stage::plan().roomId);   // the room the players' stations belong to
 
     if (secondInputWanted.isNotEmpty())
         band->setAttribute ("secondInput", secondInputWanted);
@@ -3854,14 +4622,15 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     }
 
     m.name = e.getStringAttribute ("name", defaultMemberName (type));
-    m.pos = { (float) e.getDoubleAttribute ("x", 0.5), (float) e.getDoubleAttribute ("y", 0.7) };
-    m.station = e.getStringAttribute ("station");
+    // (an older file's x, y, ampSide and station, where a player stood in the rooms, are passed over)
     m.model = e.getIntAttribute ("model", 0);
+
+    if (type == InstrumentType::bass && m.model == 2)   // (a third bass picture that no room has: it was drawn as the
+        m.model = 0;                                    //  first, and is now read as the first. cleanup-old-stage.md 5.4)
+
     m.label = e.getStringAttribute ("label");
     m.amp = e.getIntAttribute ("amp", 0);
-    m.ampX = (float) e.getDoubleAttribute ("ampX", -1.0);
     m.toneKingColour = jlimit (0, 3, e.getIntAttribute ("toneKingColour", 3));
-    m.ampSide = e.getIntAttribute ("ampSide", 0);
     m.ownerId = e.getIntAttribute ("owner", 0);
     m.activeId = e.getIntAttribute ("active", 0);
     m.inputChannel = e.getIntAttribute ("input", 0);
@@ -3888,10 +4657,16 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
     for (auto* send : e.getChildWithTagNameIterator ("Send"))
     {
         const auto to = send->getIntAttribute ("to");
+
+        if (to <= -10)   // (the part channels of a backing song, -10 to -15, removed 2026-12-23: a band file was never meant to hold one, and one met there is passed over)
+            continue;
+
         m.sends[to] = { (float) send->getDoubleAttribute ("db", 0.0),
                         to == studioChannelId ? 0.0f : clampedPan ((float) send->getDoubleAttribute ("pan", 0.0)),
                         send->getBoolAttribute ("muted") };
     }
+
+    // (ampHead, ampCab and ampBoard in an older band file: how its amp looked in the rooms, which are gone. Passed over.)
 
     if (withVelocityCurves)   // (not from a scene: recalling one leaves the member's curves as they are)
     {
@@ -4025,24 +4800,15 @@ void Engine::readMember (Member& m, const XmlElement& e, const XmlElement& band,
         assignPlugin (m, desc, state, true);   // (as saved: an instrument left on "No input" keeps it)
         m.toneKingColour = savedColour;   // a saved band keeps each member's own amp colour
     }
+
+    readEffects (m, e);   // (a file from before effects has none: the instrument then has none)
 }
 
 /** Makes the band match a snapshot. Members and plugins that are already in place are kept running
     and only have their settings changed, so recalling a scene doesn't reload everything.
 */
-void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool keepPlaces)
+void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves)
 {
-    // Seating waits for the whole band (a half-made band would seat people in places the rest of it holds).
-    ++seatingHeld;
-
-    // Where each player stands belongs to the player, not the scene (plan 1.8): on a recall, those already here keep theirs.
-    std::map<int, std::pair<String, String>> placeBefore;   // id -> (uid, station)
-
-    if (keepPlaces)
-        for (auto* m : members)
-            if (m->ownerId == 0)
-                placeBefore[m->id] = { m->uid, m->station };
-
     setMasterDb ((float) band.getDoubleAttribute ("masterDb", 0.0));
     transport.bpm.store (jlimit (30.0f, 300.0f, (float) band.getDoubleAttribute ("bpm", transport.bpm.load())));
     transport.beatsPerBar.store (jlimit (1, 12, band.getIntAttribute ("beatsPerBar", transport.beatsPerBar.load())));
@@ -4051,6 +4817,10 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
     mainOutput = band.getIntAttribute ("mainOutput", stereoOutput);
 
+    // (A band or a scene from before the player tabs may say stageRoom and roomNotChosen, and its players station and
+    //  ampHead, ampCab, ampBoard: all passed over (docs/stage-tabs-plan.md c2). The old rule that gave a second guitar or
+    //  bass its amp back in a band from before places (no stageRoom) is gone with them: it would fire for every file
+    //  now that stageRoom is not written, and "No amp" must stay (owner, 2026-12-16).)
     Array<int> wanted, unwanted;
 
     for (auto* e : band.getChildWithTagNameIterator ("Member"))
@@ -4088,34 +4858,6 @@ void Engine::applyBandXml (const XmlElement& band, bool withVelocityCurves, bool
 
         nextId = jmax (nextId, id + 1);
         readMember (*m, *e, band, withVelocityCurves);
-    }
-
-    if (keepPlaces)
-    {
-        StringArray kept;
-
-        for (auto* m : members)
-            if (const auto before = placeBefore.find (m->id); m->ownerId == 0 && before != placeBefore.end() && before->second.first == m->uid)
-            {
-                m->station = before->second.second;
-                kept.add (m->station);
-            }
-
-        // a player the scene brings in takes the scene's place if it is free, else the order (an old scene has none: the order)
-        for (auto* m : members)
-            if (const auto before = placeBefore.find (m->id); m->ownerId == 0 && (before == placeBefore.end() || before->second.first != m->uid))
-                if (kept.contains (m->station))
-                    m->station = {};
-    }
-
-    --seatingHeld;
-
-    // Bands saved before amps had their own place in the room: give each guitar and bass an amp and a spot.
-    for (auto* m : members)
-    {
-        if (m->ampX < 0.0f && m->ownerId != 0 && m->amp == noAmp
-            && (m->type == InstrumentType::guitar || m->type == InstrumentType::bass))
-            m->amp = 0;
     }
 
     updateStandby();
@@ -4194,7 +4936,12 @@ String Engine::sceneRefusedNow (int index) const
     if (scene == nullptr || pluginChangesAllowed())
         return {};
 
-    const auto& band = *scene->band;
+    return sceneRefusedByTake (*scene);   // (only a take refuses a scene: the rooms' limit went, docs/stage-tabs-plan.md c2)
+}
+
+String Engine::sceneRefusedByTake (const Scene& scene) const
+{
+    const auto& band = *scene.band;
     const auto saved = [&band] (int id) -> const XmlElement*
     {
         for (auto* e : band.getChildWithTagNameIterator ("Member"))
@@ -4223,6 +4970,22 @@ String Engine::sceneRefusedNow (int index) const
 
         if (hasPlugin ? ! keepsItsPlugin (*m, named) : m->plugin.has_value())
             return "This scene changes " + whose (*m) + "'s plugin. Press Stop first.";
+
+        // Its effects: another chain (a plugin added, removed, moved, or one that is missing and would be loaded) is
+        // a change of wiring, refused like a change of plugin. The same chain with other settings, or with effects
+        // switched on and off, is recalled, with one exception: the switch of an effect that has no bypass of its
+        // own and reports a delay (Engine::setEffectOn refuses that one during a take, and never half a scene).
+        if (! sameChain (*m, *e))
+            return "This scene changes " + whose (*m) + "'s effects. Press Stop first.";
+
+        {
+            const auto saved = savedEffects (*e);   // (as many as the instrument has, in its order: sameChain)
+
+            for (size_t i = 0; i < saved.size() && i < m->effects.size(); ++i)
+                if (auto* p = m->effects[i].processor(); p != nullptr && p->getBypassParameter() == nullptr && p->getLatencySamples() > 0
+                                                         && saved[i].on != m->effects[i].on)
+                    return "This scene changes " + whose (*m) + "'s effects. Press Stop first.";
+        }
 
         // Superior Drummer, kept and running: a scene that gives it another kit, or another drum in one place, would
         // have it read samples from disk while the take runs (the rule of Engine::presetLoadAllowed, here for a
@@ -4296,7 +5059,7 @@ bool Engine::recallScene (int index)
     if (auto* scene = scenes[index])
     {
         currentScene = index;
-        applyBandXml (*scene->band, false, true);
+        applyBandXml (*scene->band, false);
         return true;
     }
 
@@ -4327,6 +5090,7 @@ void Engine::deleteScene (int index)
 {
     if (isPositiveAndBelow (index, scenes.size()))
     {
+        forgetRefusal();   // (a refusal named a scene by its number, which this changes)
         scenes.remove (index);
         currentScene = currentScene == index ? -1 : currentScene > index ? currentScene - 1 : currentScene;
         touch();
@@ -4339,6 +5103,7 @@ void Engine::moveScene (int index, int delta)
 
     if (isPositiveAndBelow (index, scenes.size()) && isPositiveAndBelow (target, scenes.size()))
     {
+        forgetRefusal();   // (a refusal named a scene by its number, which this changes)
         scenes.swap (index, target);
         currentScene = currentScene == index ? target : currentScene == target ? index : currentScene;
         touch();
@@ -4368,8 +5133,8 @@ void Engine::save()
     const auto began = Time::getMillisecondCounterHiRes();
     const ScopeGuard timed { [this, began] { lastSaveMs = Time::getMillisecondCounterHiRes() - began; } };
 
-    // The first save of a band read from before places: the file as it was is kept once, beside it, before it is written over.
-    // An earlier backup is never replaced (the oldest is the one from before places).
+    // The first save of a band read from before the player tabs: the file as it was is kept once, beside it, before it is
+    // written over. An earlier backup is never replaced (the oldest is the one from before the player tabs).
     const auto sessionFile = dataDir.getChildFile ("session.xml");
     auto writeSession = true;
 
@@ -4383,12 +5148,12 @@ void Engine::save()
             writeSession = false;
     }
 
-    if (stationBackupDue.isNotEmpty())
+    if (tabsBackupDue)
     {
-        const auto copy = sessionFile.getSiblingFile (stationBackupDue);
+        const auto copy = sessionFile.getSiblingFile ("session.xml.before-stage-tabs");
 
         if (! sessionFile.existsAsFile() || copy.existsAsFile() || copyWhole (sessionFile, copy))
-            stationBackupDue = {};
+            tabsBackupDue = false;
         else
             writeSession = false;   // (no backup, no write: tried again at the next save)
     }
@@ -4451,6 +5216,32 @@ void Engine::save()
     dirty = ! writeSession;
 }
 
+/** Takes the rooms' attributes out of a band file, its scenes included (stageRoom and roomNotChosen on the band and
+    every Band, station, ampHead, ampCab and ampBoard on every Member): what the rooms and the amp looks kept, gone with
+    them (docs/stage-tabs-plan.md c1, c2). Only the root, Band and Member elements are touched: a plugin's own settings
+    further down may use the same names for something else. Says whether there were any. */
+static bool passOverRoomAttributes (XmlElement& root)
+{
+    static const char* const old[] { "stageRoom", "roomNotChosen", "station", "ampHead", "ampCab", "ampBoard" };
+    auto found = false;
+    std::function<void (XmlElement&)> clean = [&] (XmlElement& e)
+    {
+        if (&e == &root || e.hasTagName ("Band") || e.hasTagName ("Member"))
+            for (auto* name : old)
+                if (e.hasAttribute (name))
+                {
+                    e.removeAttribute (name);
+                    found = true;
+                }
+
+        for (auto* child : e.getChildIterator())
+            clean (*child);
+    };
+
+    clean (root);
+    return found;
+}
+
 void Engine::load()
 {
     if (const auto levels = parseXML (metLevelsFile()))
@@ -4485,16 +5276,11 @@ void Engine::load()
     if (bringStoredVelocityUpToDate (library(), libraryFile()))
         saveLibrary();
 
-    // A band saved before places, or for another room: everyone is seated again (by the orders of preference), and the
-    // file is copied aside before it is first written (see save). Each has its own name, so a band that has come through
-    // both keeps both copies.
-    const auto savedRoom = root->getStringAttribute ("stageRoom");
-    const auto otherRoom = savedRoom.isNotEmpty() && savedRoom != stage::plan().roomId;
-    stationBackupDue = savedRoom.isEmpty() ? "session.xml.before-stations" : otherRoom ? "session.xml.before-" + stage::plan().roomId : String();
-
-    if (otherRoom)
-        for (auto* e : root->getChildWithTagNameIterator ("Member"))
-            e->removeAttribute ("station");
+    // A band saved before the player tabs: its rooms' attributes (the band's room, where each player stood, how each amp
+    // looked) are passed over, here and in its scenes, and never written again. The file as it was is kept once, as
+    // session.xml.before-stage-tabs, before the first write over it (see save), so a devel build from before can still
+    // open the band with its places. Opening alone writes nothing.
+    tabsBackupDue = passOverRoomAttributes (*root);
 
     madeUids = false;
     applyBandXml (*root);
@@ -4514,7 +5300,7 @@ void Engine::load()
     studioColourBy = jlimit (0, 2, root->getIntAttribute ("studioColourBy", 0));
     studioColourScheme = jmax (0, root->getIntAttribute ("studioColourScheme", 0));
     anyPlugin = root->getBoolAttribute ("anyPlugin", false);
-    dirty = madeUids || stationBackupDue.isNotEmpty();   // identities given to members saved before they had them must be written down, or they would change every launch; so must places
+    dirty = madeUids;   // identities given to members saved before they had them must be written down, or they would change every launch
     rememberLevels();
 
     if (broughtUpToDate)

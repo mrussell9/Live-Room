@@ -5,9 +5,9 @@
 #include "Studio/Probe.h"
 #include "SecondInput.h"
 #include "PanLaw.h"
-#include "StagePlaces.h"
-#include "PluginPedals.h"
 #include "PluginEditors.h"
+#include "LeavingPlugins.h"
+#include "Platform.h"   // (what only the system can say or do: captureNativeView, systemReducesMotion, clickNativeView...)
 
 namespace studio { class Studio; }
 namespace amp { class Library; }
@@ -15,8 +15,10 @@ namespace amp { class Library; }
 enum class InstrumentType { drums, guitar, bass, keys, vocals };
 constexpr int noAmp = 3;   // the value of Member::amp that means "show no amp"
 constexpr int guitarModels = 4, acousticModel = 3;   // the acoustic is the last guitar model, and plays without an amp
-constexpr int maxSlots = 24;   // how many instruments and microphones the mixer can carry at once
+constexpr int maxSlots = 24;   // the mixer's slots: 23 for instruments and microphones, and the song's (Engine::studioSlot)
 constexpr int maxMixes = 8;    // how many band members can have a personal monitor mix
+static_assert (2 + maxSlots * 2 <= widestGraphNode && 2 + maxMixes * 2 <= widestGraphNode,   // (MasterProcessor: Main and the sends in, Main and the mixes out)
+               "the master stage is wider than the graph plays without the heap (docs/realtime-rules.md 3.13)");
 
 inline const Array<InstrumentType>& allInstrumentTypes()
 {
@@ -27,13 +29,6 @@ inline const Array<InstrumentType>& allInstrumentTypes()
 
 String instrumentLabel (InstrumentType);   // "Drums", "Guitar", ...
 String defaultMemberName (InstrumentType); // "Drummer", "Guitarist", ...
-
-/** Captures the pixels of a native view (used to grab a plugin's own UI as a member's picture). */
-Image captureNativeView (void* nsView);
-bool systemReducesMotion();                // Accessibility > Display > Reduce motion (Snapshot.mm)
-
-/** Clicks inside a native view at a fraction of its size from the top left (a developer aid). */
-void clickNativeView (void* nsView, float xFraction, float yFraction);
 
 //==============================================================================
 /** Records whatever passes one point in the signal chain to a WAV file. The audio thread only hands
@@ -78,6 +73,38 @@ public:
     float readPeak()              { return peak.exchange (0.0f); }       // after the Main mix volume and pan
     float readSendPeak()          { return sendPeak.exchange (0.0f); }   // what the players' mixes are given: before that volume and pan, after mute
 
+    /*  The input meter of a member whose input pair comes straight to this stage, past the feed and any plugin (a
+        stereo audio source, a kit module's own sound: Engine::rewire). What arrives here is then the interface's own
+        signal, and with this on its largest sample is kept, before the trim and the mute. Everyone else's input meter
+        is the feed's (studio::MemberFeed::readInputPeak) and this stays off: one relaxed load a block, nothing run.
+        Set by Engine::rewire (message thread) and read by the audio thread; the peak is read by Engine::updateMeters.
+    */
+    /*  The chain's hold: while the wiring before this stage is changed (an effect added, removed or moved:
+        Engine::holdChain), what arrives here is faded to nothing over holdSeconds, kept at nothing, and faded in
+        again when the hold is let go. It is the first thing the stage does, so the take's tap, the players' mixes and
+        the Main mix all hear the same fade and none hears the wiring change. A gain like the others: at rest at 1
+        (always, for a stage nobody holds) no sample is touched.
+
+        How the message thread knows the fade has ended. Each hold has a number: holdChainNow stores "closed" and then
+        counts `holdSerial` up. The audio thread reads the number first and "open or closed" second, at the top of
+        every block, so a block that read hold N's number also saw it closed (or saw a later letting go, which only
+        the holder of N can have made, and then nobody waits for N). When such a block leaves the gate at rest at
+        nothing, it stores that number in `silentSerial`. chainIsSilent() is "the number of the hold in force has been
+        stored": from the block after that one, nothing passes until the hold is let go. A plain flag would not do: read
+        just after a letting go and a new hold, it could still say "silent" from the hold before while a block is
+        fading in (plugin-host, found before the review).
+        Message thread: holdChainNow, letChainGoNow, chainIsHeld, chainIsSilent. Audio thread: the rest.
+    */
+    void holdChainNow()           { chainOpen.store (0.0f, std::memory_order_release); holdSerial.fetch_add (1); }
+    void letChainGoNow()          { chainOpen.store (1.0f, std::memory_order_release); }
+    bool chainIsHeld() const      { return chainOpen.load (std::memory_order_acquire) < 0.5f; }
+    bool chainIsSilent() const    { return silentSerial.load (std::memory_order_acquire) == holdSerial.load (std::memory_order_acquire); }
+    static constexpr double holdSeconds = 0.01;
+
+    void setMetersInput (bool on) { metersInput.store (on, std::memory_order_relaxed); }
+    bool isMeteringInput() const  { return metersInput.load (std::memory_order_relaxed); }   // (as last set: tests)
+    float readInputPeak()         { return inputPeak.exchange (0.0f, std::memory_order_relaxed); }
+
     /*  For the Studio. `wetSink` records what comes in (after the plugin, before any volume); `stemSink` takes
         what goes out, when the timeline is exported track by track. The trim is the volume and pan of the
         recorded track that is playing through this member's plugin (1, 1 when none is).
@@ -114,7 +141,13 @@ private:
     std::atomic<float> trimL { 1.0f }, trimR { 1.0f };
     float trimNowL = 1.0f, trimNowR = 1.0f;
     std::atomic<float> mainPlayedSide { 0.0f };    // 0 or 1: what `playedSide` is ramped to
+    std::atomic<bool> metersInput { false };       // setMetersInput
+    std::atomic<float> inputPeak { 0.0f };         // audio thread: load, compare, store; message thread: exchange (readInputPeak)
     SmoothedValue<float> playedSide { 0.0f };      // the audio thread's own
+    std::atomic<float> chainOpen { 1.0f };         // 1 or 0: what `chainGate` is ramped to (holdChainNow, letChainGoNow)
+    std::atomic<uint32> holdSerial { 1 };          // message thread: the number of the latest hold
+    std::atomic<uint32> silentSerial { 0 };        // audio thread: the hold whose fade down has ended (never the number of a hold not yet taken)
+    SmoothedValue<float> chainGate { 1.0f };       // the audio thread's own
 };
 
 //==============================================================================
@@ -126,6 +159,7 @@ class OutputTap final : public AudioProcessor
 {
 public:
     static constexpr int mostPairs = 16;
+    static_assert (mostPairs * 2 <= widestGraphNode, "OutputTap is wider than the graph plays without the heap (docs/realtime-rules.md 3.13)");
 
     OutputTap() : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::discreteChannels (mostPairs * 2))) {}
 
@@ -459,7 +493,7 @@ struct Member
     String name;
     String uid;                          // stays the same for as long as this member exists, in the room or saved away
     String label;                        // what its player calls this instrument ("Tele", "Drop D"); empty for the usual name
-    int model = 0;                       // which picture stands for it in the room (index into art::models for the type): only a picture
+    int model = 0;                       // for a guitar, whether it is the acoustic (isAcoustic); otherwise kept in the files only (it chose the rooms' picture of it, gone 2026-12-17)
     int inputRight = -1;                 // taking a stereo pair: the input for its right side (inputChannel is the left)
     bool takesPair() const   { return source || type == InstrumentType::drums; }   // an audio source, or drums heard as a module's own sound
     bool source = false;                 // an audio source (a tablet, a phone, a player) on a line input: kept like a microphone (always on, beside its
@@ -467,15 +501,11 @@ struct Member
     int ownerId = 0;                     // set on a microphone or extra instrument that belongs to another member
     int activeId = 0;                    // on an owner: which of their instruments is the one being played (-1 = none: all switched off)
     bool standby = false;                // an instrument its owner has switched away from (kept loaded, but silent)
-    float ampX = -1.0f;                  // where this instrument's amp stands across the room (fraction of its width), or -1
-    int ampSide = 0;                     // which side of the room it was placed on (-1 left, 1 right), to notice its owner changing sides
     int amp = 0;                         // noAmp hides this instrument's amp; anything else shows the one its plugin has
-    Point<float> pos { 0.5f, 0.7f };     // where the member stands, as a fraction of the room (the old free-standing room: still drawn from, and carried in the files)
 
-    /*  On a player (ownerId == 0): the place in the room they stand at (a station id from StagePlaces.h: "l2", "d1"),
-        or empty for "not in the room". Only a picture: nothing about the sound, the mixes, the phones or recording
-        depends on it. Set by the engine only (Engine::seatEveryone, Engine::setStation); empty on an instrument. */
-    String station;
+    // (How its amp looked in the rooms (ampHead, ampCab, ampBoard), where its player stood (station; before that x, y,
+    //  ampX, ampSide) and the band's room (stageRoom, roomNotChosen) went with the rooms: docs/stage-tabs-plan.md c1
+    //  and c2. An older file's attributes are passed over when read and not written again.)
 
     std::optional<PluginDescription> plugin;
     bool loading = false;
@@ -509,12 +539,46 @@ struct Member
         by keepEdited and clearPlugin. */
     MemoryBlock arrivedState;
 
+    /*  The effects after the instrument's plugin (a reverb, a delay, a compressor...), in the order the sound passes
+        through them: input -> the plugin, if it has one -> each effect -> its volume (Engine::rewire). At most
+        mostEffects. With no plugin (Direct, "DI") they work on the input itself. An effect that is off stays loaded
+        and in the chain (the graph passes the sound by it); one that is loading, missing or failed is passed over,
+        so it never silences the instrument, and keeps its settings in `state` for the next try and the next save.
+        An instrument whose input pair is heard straight (an audio source on a pair, a kit module's own sound:
+        Engine::effectsHeard) keeps its effects loaded and unheard. Written with a band, a scene and a saved player.
+        Changed only through the Engine (addEffect, removeEffect, moveEffect, setEffectOn, loadEffectAgain,
+        readMember); held by number (`id`, one count for the whole band), never by address: the list moves.
+        Message thread only. */
+    struct Effect
+    {
+        int id = 0;
+        PluginDescription description;
+        MemoryBlock state;                     // its settings while it is not running (loading, missing, failed)
+        AudioProcessorGraph::Node::Ptr node;   // in the graph once it has loaded
+        bool on = true;
+        bool loading = false;
+        String error;
+        LoadFailure failure = LoadFailure::none;   // set with `error`, and cleared with it
+        int loadSerial = 0;
+        std::unique_ptr<AudioPluginInstance> arrived;   // it finished loading while the band was recorded: wired in when the take is over
+        AudioProcessor* processor() const    { return node != nullptr ? node->getProcessor() : nullptr; }
+    };
+    std::vector<Effect> effects;
+    static constexpr int mostEffects = 4;
+    Effect* effect (int effectId)                { for (auto& fx : effects) if (fx.id == effectId) return &fx;  return nullptr; }
+    const Effect* effect (int effectId) const    { for (auto& fx : effects) if (fx.id == effectId) return &fx;  return nullptr; }
+    int effectIndex (int effectId) const         { for (size_t i = 0; i < effects.size(); ++i) if (effects[i].id == effectId) return (int) i;  return -1; }
+
     int inputChannel = 0;                // device input feeding the plugin, -1 for none
     float gainDb = 0.0f;
     float pan = 0.0f;                    // where it sits in the Main mix: -1 left .. 0 centre .. +1 right (see panSides). Set with Engine::setPan
     bool muted = false;
     bool moduleSound = false;            // drums: the kit module's own sound (its stereo input pair) is heard, and the plugin stays loaded but silent
     bool hearsModule() const { return type == InstrumentType::drums && moduleSound && plugin && inputChannel >= 0 && inputRight >= 0; }
+    /*  Its input pair is heard straight: left and right into its volume stage, past its feed, its plugin and its effects
+        (an audio source on a pair of inputs with no plugin; drums told to play the kit module's own sound). The one
+        rule for it: Engine::rewire wires by it, and Engine::effectsHeard is its opposite. */
+    bool pairHeardStraight() const { return takesPair() && inputChannel >= 0 && inputRight >= 0 && (! plugin || hearsModule()); }
 
     Image picture;                       // optional snapshot of the plugin UI shown instead of the drawing
 
@@ -559,39 +623,29 @@ struct Member
     std::unique_ptr<DocumentWindow> window;
     float level = 0.0f;                  // smoothed meter value for the UI: after the Main mix volume and pan
     float sendLevel = 0.0f;              // the same for what the players' mixes are given: before the Main mix volume and pan, after mute
+    /*  The input meter: what comes in on the instrument's input as the interface gives it, before the plugin and before
+        any level or mute (studio::MemberFeed::readInputPeak; for an input pair that goes past the feed,
+        GainProcessor::readInputPeak). Nothing for an instrument with no input. Smoothed as the two above. The clip
+        light is lit by Engine::updateMeters when a sample at inputClipAt or above came in while the instrument was
+        not on standby, and stays lit until whoever shows it puts it out (message thread: the Stage's Input page, on a click).
+    */
+    float inputLevel = 0.0f;
+    bool inputClipped = false;
+    static constexpr float inputClipAt = 0.999f;   // (a converter at full scale gives 1 - 2^-23 at 24 bits, 1 - 2^-15 at 16)
 
     bool isInstrumentPlugin() const      { return plugin && plugin->isInstrument; }
-
-    /** Archetype Nolly has four amps and four cabs of its own. When it is this instrument's plugin (and the
-        instrument is a guitar or bass, acoustic included), the amp in the room is whichever head and cab the plugin is set to.
-    */
-    bool followsNolly() const            { return plugin && plugin->name.containsIgnoreCase ("Nolly"); }
 
     /** The Tone King Imperial plugin is a combo that comes in four colours. Each member chooses their own
         colour for the amp in the room (the plugin itself shares one colour between all its copies).
     */
     bool followsToneKing() const         { return plugin && plugin->name.containsIgnoreCase ("Tone King"); }
-    /** Darkglass Ultimate is a bass rig: one of two cabinets, with one of two preamp pedals. The room shows
-        whichever the plugin is set to, the pedal standing on the cabinet.
-    */
-    bool followsDarkglass() const        { return plugin && plugin->name.containsIgnoreCase ("Darkglass"); }
-    bool followsPlugin() const           { return followsNolly() || followsToneKing() || followsDarkglass(); }
-    int darkglassPedal = 0, darkglassCab = 0;   // 0 B7K / 1 Vintage Ultra; 0 2x10 / 1 8x10: read from the plugin as it changes
-    AudioProcessorParameter* darkglassPedalParam = nullptr;
-    AudioProcessorParameter* darkglassCabParam = nullptr;
     int toneKingColour = 3;              // 0 turquoise, 1 red, 2 brown, 3 cream
 
-    int nollyHead = 2, nollyCab = 2;     // 0 clean, 1 crunch, 2 rhythm, 3 lead: read from the plugin as it changes
-    AudioProcessor* nollySource = nullptr;
-    AudioProcessorParameter* nollyAmpParam = nullptr;
-    AudioProcessorParameter* nollyCabParam = nullptr;
-    AudioProcessorParameter* nollyLinkParam = nullptr;
     bool isAcoustic() const              { return type == InstrumentType::guitar && ((model % guitarModels) + guitarModels) % guitarModels == acousticModel; }
 
-    /** An amp stands in the room only for a guitar or bass whose plugin has amps of its own (Archetype Nolly
-        or Tone King): the amp is the picture of that plugin. Anything else has no amp.
-    */
-    bool usesAmp() const                 { return (type == InstrumentType::guitar || type == InstrumentType::bass) && amp != noAmp && followsPlugin(); }
+    /** An amp stands for a guitar or a bass (an acoustic too) that has a plugin, any plugin, loading or failed
+        included, and is not set to No amp. */
+    bool showsAmp() const                { return (type == InstrumentType::guitar || type == InstrumentType::bass) && plugin.has_value() && amp != noAmp; }
     AudioProcessor* processor() const    { return pluginNode != nullptr ? pluginNode->getProcessor() : nullptr; }
 
     /** Velocity curves: how hard a hit is taken to be, for how hard it arrived. A curve makes up for a pad of
@@ -686,10 +740,19 @@ public:
     studio::Studio& studio()             { return *studioPtr; }
     bool choosingDevice = false;         // the Audio Settings window is open: what is picked there is the band's device
     void doneChoosingDevice()            { watchDevice(); choosingDevice = false; }
-    static constexpr int studioSlot = maxSlots - 1;   // the mixer slot that carries the Studio's recorded tracks to the monitor mixes
+    static constexpr int studioSlot = maxSlots - 1;   // the mixer slot that carries the Studio's recorded tracks to the monitor mixes (instruments have 0..22)
     static constexpr int studioChannelId = -2;        // its "member id" in a monitor mix's send levels
+
     AudioProcessorGraph& audioGraph()    { return graph; }
     MasterProcessor& masterStage()       { return *static_cast<MasterProcessor*> (master->getProcessor()); }
+    /** The node that plays the Studio's tracks, and the interface's inputs as its channels (docs/track-inputs-plan.md
+        2.1): input n of the interface on channel n (the first StudioMix::mostDeviceInputs), the second device's
+        after them. Wired once for each device by wireStudioInputs; choosing a track's input changes no wiring.
+        studioChannelOf: the channel an input number (as Member::inputChannel: the second device's from
+        secondInputBase) arrives on now, or -1 if this device does not have it. Message thread. */
+    studio::StudioMix& studioMixer();
+    int studioChannelOf (int input) const;
+    bool mainMixIsWired() const;         // the Main mix has its way to the interface's outputs (with nobody in the band too). For the tests' state
     /** Called just before a member's plugin or the member itself is taken out of the graph, a scene is
         recalled or the audio device changes (member id 0 = anything might), so a recording can be finished first.
     */
@@ -703,7 +766,11 @@ public:
     OwnedArray<Member> members;
 
     Member* find (int id) const;
-    Member& addMember (InstrumentType, bool acoustic = false);   // a guitar is electric unless told otherwise
+    /** A new player, who plays that (a guitar is electric unless told otherwise). The one door every new player comes
+        through (the Stage's Add player, the phone's addMember). Never refused: the rooms and their limits went on
+        2026-12-17 (docs/stage-tabs-plan.md c2); only the eight player mixes are a limit, and a ninth player plays
+        with no mix of their own. An instrument for a player who is already here is `attach`. */
+    Member* addPlayer (InstrumentType, bool acoustic = false);
     void removeMember (int id);          // also removes any microphone that belongs to them
 
     /*  Saved members. A member can be saved (their instruments, plugins and settings as they are at that
@@ -717,38 +784,7 @@ public:
     Member* addSavedMember (const String& uid);      // brings one back; nullptr if there is no such member
     void forgetSavedMember (const String& uid);
 
-    /*  Places in the room (docs/stage-photoreal-plan.md 1.4 to 1.8, Design/03-stage.md P5 and P6; the rules are in
-        StagePlaces.h). A drummer stands at the drum riser, anyone else at a floor place, or a player is "not in the room" when
-        those are taken: they play, hear and record as normal. A new player takes the next free place by the order of
-        preference; a player who is not in the room takes a place as soon as one comes free. Players are moved only
-        by setStation (Stands at), by a change of kind (someone who takes up the drums, or puts them down) and by that seating. Only the
-        picture: none of these change the sound or the mixes, and phones see only /state's station. Message thread.
-    */
-    stage::Kind stationKind (const Member& player) const;   // from everything they have: a kit, else keys, else a guitar or bass, else a singer
-    bool bassFirst (const Member& player) const;            // a guitar-and-bass player whose main instrument is a bass
-    static bool notInRoom (const Member& player)            { return player.ownerId == 0 && player.station.isEmpty(); }
-    static String placeName (const String& station);        // "Front left"; empty for none
-    Member* playerAt (const String& station) const;
-    /** Whether Stands at can put this player at that place, and who stands there now (nullptr: nobody). */
-    stage::Move canSetStation (const Member& player, const String& station, Member** other = nullptr) const;
-    /** Stands at: moves the player to a free place, or swaps with the player there. Undoable (undoMove). Allowed while
-        a take is recorded: only the picture changes. Returns why not, or ok (same: nothing to do). */
-    stage::Move setStation (Member& player, const String& station);
-    bool canUndoMove() const;
-    String undoMoveName() const;                            // "Undo move Yash"; for a picture "Undo picture of Tele"
-    bool undoMove();
-    /** How an instrument looks in the rooms (Member::model, an index into art::models for its type). Only a picture:
-        no sound, mix, phone or take reads it. Refuses a picture its type does not have (an electric guitar is not
-        given the acoustic's, nor the other way: that is another instrument), and any change while the
-        band is recorded or counted in (the sidebar has one rule for all it offers). Returns whether it changed.
-        Undoable in the same list as Stands at's moves (undoMove, canUndoMove, undoMoveName): Cmd Z on the Stage
-        takes back whichever was done last. A picture step can be taken back while the instrument is still in the
-        band and still has the picture the step gave it. */
-    bool setPicture (Member& instrument, int model);
-    /** Where a new player who plays that would stand, wanting that place if it is free (the Add player sheet's line).
-        Empty: they would not be in the room. */
-    String wouldStandAt (InstrumentType, const String& wish = {}) const;
-    void standAtIfFree (Member& player, const String& station);   // the Add player sheet opened from a free place: no undo, no swap
+    int playerCount() const;                                // players (ownerId == 0): never their instruments, microphones or audio sources
 
     // A member can carry more than their main instrument: a microphone, and extra instruments to switch between.
     // Only one of a member's instruments sounds at a time; their microphone is always live.
@@ -756,7 +792,6 @@ public:
 
     /*  What an instrument is called, for its player: the name they gave it, or else "Electric", "Acoustic",
         "Bass"... with a number from the second of a kind that one person has ("Electric 2").
-        The picture in the room is only a picture, chosen for it at random when it is added.
     */
     String instrumentName (const Member&) const;
     void setInstrumentName (Member&, const String&);   // empty goes back to the usual name
@@ -830,8 +865,65 @@ public:
         of them by the name the plugin list knows it by; and one loaded, ready for the device as it is now.
     */
     Array<PluginDescription> effectChoices() const;
+    Array<PluginDescription> testEffectChoices() const;   // a test copy's own effects (Source/TestEffect.h); none in the installed app
     std::unique_ptr<PluginDescription> effectNamed (const String& identifier) const;
     void loadEffect (const PluginDescription&, std::function<void (std::unique_ptr<AudioPluginInstance>, const String& error)>);
+    //==============================================================================
+    /*  The effects after an instrument's plugin (Member::effects; docs/architecture.md section 6, "An instrument's
+        effects"). All message thread only. An effect is named by its number (Member::Effect::id).
+
+        effectChoicesFor: what an effect slot offers: the VST3 plugins that are not MIDI instruments and are not one
+        of the plugins made for an instrument (the amps, Mantra: pluginsFor), by name. Never the built-in amp. (In a
+        test copy, the test effects of Source/TestEffect.h too.)
+
+        addEffect: at the end of the chain, or before the effect now at `at`. Returns its number, or 0 and nothing
+        done: while the band is recorded or counted in, or a mix is exported (effectChangesAllowed); with mostEffects
+        there already; for an instrument whose input pair is heard straight (effectsHeard). The plugin loads as an
+        instrument's does (Effect::loading, then running, or `error` with `failure`); it is in the list at once and
+        heard when it has loaded. It is chosen by hand, so it starts 60 ms later, once its "is loading" can be drawn
+        (a VST3 is made on the message thread and holds it; as assignPlugin); one put back from a band or scene at once.
+        removeEffect, moveEffect (`to`: its new place in the list, 0 first): false and nothing done under the same
+        rule, or for a number the instrument has not got.
+        loadEffectAgain: one that is missing or failed, tried again with the settings kept for it. Same rule.
+        setEffectOn: allowed during a take too. Off: the sound passes it by and it stays loaded with its settings.
+        False and nothing done only for an effect whose plugin has no bypass of its own and reports a delay, while
+        the band is recorded or counted in (the wet take would move in time: chainLatency).
+
+        What is heard at each: a removal, a move and an arrival fade that one instrument out, change the wiring and
+        fade it in again (one dip, in that instrument's sound, a 10 ms fade each way: holdChain; measured, 16 ms under
+        half level). While any chain in the band reports a delay, the rewire itself also drops that delay's worth of
+        sound from every delayed path, for everybody, as any rewire does. On/off is the plugin's own bypass where it has one; where it has none, the same dip round the graph's
+        switch.
+    */
+    Array<PluginDescription> effectChoicesFor (const Member&) const;
+    int addEffect (Member&, const PluginDescription&, int at = -1);
+    bool removeEffect (Member&, int effectId);
+    bool moveEffect (Member&, int effectId, int to);
+    bool setEffectOn (Member&, int effectId, bool on);
+    bool loadEffectAgain (Member&, int effectId);
+    bool effectChangesAllowed() const;            // pluginChangesAllowed, and no export running
+    bool effectsHeard (const Member&) const;      // false for an input pair heard straight: its effects are not in the sound
+    /** Called just before an effect's plugin leaves the graph (removed, its instrument removed, a scene that brings
+        another chain, the engine closing): whoever shows its editor lets it go first. An editor still there after
+        the call is deleted by the engine, before its plugin. */
+    std::function<void (int memberId, int effectId)> onEffectGoing;
+    /** An effect's plugin for whoever shows its editor: it keeps the plugin alive for as long as it is held (the
+        graph may have let go of it meanwhile). Null while the effect is not running. */
+    std::shared_ptr<AudioProcessor> effectPlugin (const Member&, int effectId) const;
+
+    /** How late, in samples, the instrument's sound is where a take records it wet (the input of its volume stage)
+        against its input: its plugin's own delay and that of every effect the sound really passes through. An
+        effect that is off counts where the plugin bypasses itself (it keeps its delay, as VST3 asks), and not where
+        the graph passes the sound round it (JUCE's default for a plugin with no bypass: straight through, undelayed).
+        The Studio's wet Take::shift and a member stem's skip use it (Studio.cpp). */
+    int chainLatency (const Member&) const;
+    /** The last plugin the instrument's sound passes through: its last running effect, else its own plugin, else
+        null. (How many sides it reaches the mixes with is read from this: Remote.cpp, givesTwoSides.) */
+    AudioProcessor* lastInChain (const Member&) const;
+    /** Stereo in and out on its first buses, where the plugin will have it. Before it is prepared. (The Studio's
+        track effects and the instruments' effects.) */
+    static void makeStereo (AudioPluginInstance&);
+
     /*  Gives an instrument a plugin. An amp or effect plugin chosen by a person for an instrument that has no
         input yet starts on the first input. `restoring` is for a saved band, scene or player being put back:
         the input stays exactly as it was saved, "No input" included.
@@ -906,10 +998,17 @@ public:
     bool showPluginPage (Member&, PluginPage);
     bool pretendTake = false;            // a test copy only (Remote's `pretendTake`): pluginChangesAllowed answers as during a take, with no take and no audio device needed
     double lastSaveMs = 0.0;             // how long the last save() took on the message thread (a test copy's /state says it)
+    String lastEffect;                   // a test copy only (Remote's effectAdd, effectRemove...): what the last of them answered
+    double lastEffectMs = 0.0;           // ...and how long the engine's call held the message thread
     void clearPlugin (Member&);
     /*  The members' plugin editors: in a window of their own, or handed to the Stage. Everything that makes,
         pictures, presses or closes one goes through here (PluginEditors.h). */
     PluginEditors editors { *this };
+
+    /** Plugins on their way out, the instruments', their effects' and the Studio's: each is kept a moment and destroyed
+        from the run loop (LeavingPlugins.h). Shared, so that the Studio's effects can find it from wherever their
+        last holder lets go, and find nothing once the engine is gone. */
+    const std::shared_ptr<LeavingPlugins> leaving = std::make_shared<LeavingPlugins>();
     void openEditor (Member&);           // the plugin's own window (editors.openOwnWindow)
     bool capturePicture (Member&);       // grabs the open plugin editor as the member's picture
     void clickEditor (Member&, float xFraction, float yFraction);   // developer aid: clicks in the open plugin window
@@ -917,6 +1016,7 @@ public:
 
     void setInput (Member&, int channel);
     void setInputPair (Member&, int left, int right);
+    void forgetInputMeter (Member&);   // the input meter and its Clip light start afresh (another socket was chosen)
     void setModuleSound (Member&, bool on);   // drums: the module's own sound in place of the plugin's   // an audio source in stereo: two inputs, heard left and right
 
     /*  A second audio device listened to beside the band's interface (an e-drum module sending its own sound
@@ -1047,53 +1147,72 @@ public:
     StringArray inputChannelNames() const;
     String deviceSummary() const;
 
+    /*  THE PLAIN LIST OF AUDIO DEVICES (docs/first-run-plan.md 2.2, E1 and E2): what Audio settings shows above the
+        full panel, and what a first run picks from. A row is an audio interface (a device that does both input and
+        output by one name, and is one as far as can be told: isInterface below), and one more row for the computer's
+        own speakers with its own microphone, which the system lists as two devices. Anything else (a device that only
+        plays or only listens, a meeting or streaming program's device, wireless headphones, a screen) is not in it:
+        the full panel, under More, still chooses those. Message thread; none of it is for the audio thread.
+    */
+    struct SeenDevice   // a device as the system lists it
+    {
+        String name;
+        bool input = false, output = false;   // listed for input, for output
+        int kind = 0;                         // a platform::AudioDeviceKind (0: the system does not say)
+    };
+
+    struct ListedDevice
+    {
+        String name;                     // what the row says and useDevice takes: the device's own name
+        String inputName, outputName;    // the device opened for each direction (the same one, but for the computer's own sound)
+        bool isInterface = false;        // an audio interface, as far as its name and what joins it to the computer can tell
+        bool ownSound = false;           // the computer's own speakers (and microphone)
+        bool inUse = false;              // sound goes through it now
+        bool ready = true;               // listed long enough to be opened (deviceAges): false for one only just connected
+    };
+
+    /*  WHEN EACH DEVICE WAS FIRST LISTED, by name (docs/realtime-rules.md 3.16, required change 1). An interface that
+        has only just been plugged in is not opened until it has been listed for about six seconds: opened sooner and
+        asked for another sample rate, a UMC1820 stood the app still for a minute (watchDevice's note). What is listed
+        the first time this is told the list (at launch) counts as settled. A name that goes and comes back is new again.
+    */
+    struct DeviceAges
+    {
+        static constexpr double settleMs = 6000.0;
+        void note (const StringArray& listedNow, double nowMs);
+        bool settled (const String& name, double nowMs) const;   // (everything, before the first note)
+
+        std::map<String, double> firstListed;   // (-settleMs for what was there at the first note)
+        bool noted = false;
+    };
+
+    /** The rule alone, on any list (a test gives it made-up ones): interfaces first, then the rest, as listed. */
+    static Array<ListedDevice> listDevices (const Array<SeenDevice>& seen, const String& inputInUse, const String& outputInUse);
+    /** E2: the device a first run opens by itself: the only audio interface listed. Empty with none or several. */
+    static String firstRunDevice (const Array<ListedDevice>&);
+    /** The devices connected now. Only reads the system's list; opens nothing. */
+    Array<SeenDevice> seenDevices();
+    Array<ListedDevice> listedDevices();
+    /** E1: that row's device for input and output, every channel, 48 kHz where it offers it (else the nearest), 128
+        samples; taken as the band's own from then on, as a choice in the full panel is. Nothing happens for the row in
+        use. Returns what went wrong in a sentence, or nothing. Refused while a take is recorded or a song exported. */
+    String useDevice (const String& name);
+    /** Whether sound goes through an audio interface now: `isInterface` of the listed row in use. False with no device
+        running, and for a device the list does not show (docs/realtime-rules.md 3.16: asked of the list, not of
+        needs::isInterface (name) alone). For the first-run guide's step 1. */
+    bool currentDeviceIsInterface();
+    bool deviceIsRunning() const         { return deviceRunning(); }   // (for the setup guide's step 1: message thread)
+    bool sessionWasUnreadable() const    { return unreadableSession != File(); }   // (the setup guide's launch rule: a fault, not a first run)
+    /** For a test copy (`--test-devices <cases.json> <report.json>`, Tests/first_device.py): the two rules on made-up
+        lists, and what this computer lists now. No Engine, no window, and no device is opened. */
+    static String runDeviceListTest (const File& cases, const File& report);
+
     void startScan();
     bool isScanning() const              { return scanner != nullptr || ! unitsToScan.isEmpty(); }
     String scanStatus;
 
     void updateMeters();
-    void followPluginAmps();             // keeps plugin-specific amps in the room matching what the plugin itself shows
 
-    /*  The pedals inside a player's plugin, read and set from the Stage (docs/stage-photoreal-plan.md 9.5,
-        docs/plugin-pedals.md section 9; the code is in PluginPedals.cpp). A control is named by its plugin
-        parameter's name ("Overdrive 1 Drive"). Message thread only. The Stage and the tests are the only callers.
-
-        Reading: controlValue, any time, for any parameter the plugin lets a host set. A control with two jobs is asked
-        for by its first name and answers for whichever it is doing (ControlValue::second, ::parameter).
-
-        Turning: beginControl, setControl as often as wanted, endControl: one gesture, saved once, undone as one.
-        undoName is what Undo is to call it ("Drive", "Overdrive 1 on/off"): the Stage's own label. Each returns false,
-        doing nothing, when there is nothing to turn: no plugin, no such parameter, a control that is idle, or a gesture
-        that was not begun or has been ended for it (its plugin was unloaded or changed in the middle of the drag: the
-        rest of the drag is then ignored). A value is rounded to the control's nearest step. cancelControl ends a gesture
-        by putting back what it began with, and leaves nothing to undo. resetControl is one gesture to the plugin's default.
-
-        Undo: only the last thing done on the Stage, a move to another place or a gesture here, whichever was later
-        (canUndoOnStage and its two neighbours choose; the menu uses those). A gesture can be taken back only while its
-        control still reads what the gesture left it at. Undoing what can no longer be undone forgets it and returns false.
-
-        Lamps: pedalLamps is a plugin's pedals in signal order (empty for a plugin without pedals), each known or not.
-        followPluginPedals, called a few times a second beside followPluginAmps, sends a change message when a lamp has
-        changed by any hand.
-    */
-    ControlValue controlValue (int memberId, const String& parameterName) const;
-    bool beginControl (int memberId, const String& parameterName, const String& undoName = {});
-    bool setControl (int memberId, const String& parameterName, float value01);
-    bool endControl (int memberId, const String& parameterName);
-    bool cancelControl (int memberId, const String& parameterName);
-    bool resetControl (int memberId, const String& parameterName, const String& undoName = {});
-    bool controlHeld (int memberId, const String& parameterName) const;   // between beginControl and its end
-    bool canUndoControl() const;
-    String undoControlName() const;      // "Undo Drive"
-    bool undoControl();
-    bool canUndoOnStage() const;         // a gesture or a move, whichever was the last thing done on the Stage
-    String undoOnStageName() const;
-    bool undoOnStage();
-    PedalLamp pedalLamp (int memberId, const String& switchParameter) const;
-    std::vector<PedalLamp> pedalLamps (int memberId) const;
-    void followPluginPedals();
-    String testPedals (int memberId);    // (a test copy only: Tests/stage_pedals.py)
-    void testPedalCommand (const var&);
     void playTestNote (int midiNote);    // developer aid: sends one note to every instrument plugin
     String describeLevels() const;       // developer aid: each member's output level and the master's
     void saveIfDirty()                   { if (dirty) save(); }
@@ -1115,7 +1234,7 @@ public:
 
     int addScene();                      // snapshots the band as a new scene at the end of the setlist
     void updateScene (int index);        // overwrites a scene with the band as it is now
-    /*  Why this scene cannot be recalled now, or nothing. While the band is recorded or counted in a scene is
+    /*  Why this scene cannot be recalled now, or nothing (never half a scene). While the band is recorded or counted in a scene is
         recalled as at any other time unless the take could not survive it: it would load, change or remove a
         player's plugin (another than the one running, none where there is one, one where there is none, or the same
         one where it is missing or failed and would be loaded), add or remove a player or an instrument (or bring one
@@ -1133,6 +1252,8 @@ public:
     void moveScene (int index, int delta);
 
 private:
+    Member& addMember (InstrumentType, bool acoustic = false);   // the maker of any Member: addPlayer and attach
+    String sceneRefusedByTake (const Scene&) const;         // its reasons that hold only while the band is recorded or counted in (asked only then)
     void load();
     // (a scene is the band without its velocity curves: those are the members' own, whatever scene is recalled)
     std::unique_ptr<XmlElement> createBandXml (const String& tag, bool withVelocityCurves = true) const;
@@ -1155,31 +1276,34 @@ private:
     void rememberLevels();                           // notes every level set in the room as it stands
     void recallLevels (const Array<Member*>& arrivals);   // gives arrivals, and those hearing them, the levels last used
     File metLevelsFile() const           { return dataDir.getChildFile ("levels.xml"); }
-    void applyBandXml (const XmlElement&, bool withVelocityCurves = true, bool keepPlaces = false);   // keepPlaces: a scene recall (players already here keep their places)
-    void seatEveryone();                 // StagePlaces' seat over the band as it is now (from touch); says who was seated without being moved
-    void rememberSeats();
-    struct StationMove { String uid, otherUid, from, to; uint64 serial = 0; int pictureFrom = -1, pictureTo = -1; };   // pictureTo >= 0: a picture step (uid: the instrument's)
-    std::vector<StationMove> moveUndo;   // Stands at's moves and setPicture's steps, the last at the back
-    uint64 stageUndoSerial = 0;          // counts moves and pedal gestures together: the later of the two lists' last is the one Undo offers
-    struct PedalBook;                    // (PluginPedals.cpp) each plugin's parameters by name, the gesture in hand, the gestures to undo
-    mutable std::shared_ptr<PedalBook> pedalBook;
-    PedalBook& pedals() const;
-    void dropPedals (Member&);           // before a member's plugin goes: ends a gesture on it, forgets its parameters and its undo
-    bool stageUndoIsControl() const;     // the last thing done on the Stage was a pedal gesture, not a move
-    std::map<String, String> seatedLast; // uid -> station, as seatEveryone last left it (to notice who it seated)
-    bool seatedOnce = false;
-    int seatingHeld = 0;                 // while a band is being put together (applyBandXml, attach), seating waits for the whole of it
-    String stationBackupDue;             // the saved band is from before places, or for another room: session.xml is copied to this name before it is first written
+    void applyBandXml (const XmlElement&, bool withVelocityCurves = true);
+    bool tabsBackupDue = false;          // the saved band has the rooms' attributes (stageRoom, station, amp looks): session.xml is kept once as session.xml.before-stage-tabs before it is first written
     File unreadableSession;              // a session.xml that could not be read at launch: kept aside under this name before anything writes over it
     bool unreadableKept = true;          // ...false while it could not be kept: then session.xml is not written at all
     int pickPicture (InstrumentType, bool acoustic) const;   // one the band isn't already using, if there is one
     void rewire (Member&);
     void rewireAll();
+
+    // An instrument's effects (see addEffect)
+    int nextEffectId = 1;
+    int claimEffectId (int wanted);                  // `wanted` if no effect in the band has it, else a new one
+    int placeEffect (Member&, const PluginDescription&, MemoryBlock state, bool on, int at, int wantedId, bool byHand = false);
+    void startEffectLoad (Member&, int effectId, bool byHand = false);   // byHand: made 60 ms later, once "is loading" is on screen (as assignPlugin)
+    void effectLoaded (int memberId, int effectId, int serial, std::unique_ptr<AudioPluginInstance>, const String& error);
+    void wireEffect (Member&, Member::Effect&, std::unique_ptr<AudioPluginInstance>);
+    void wireArrivedEffects();                       // those that loaded during a take, once it is over (updateMeters asks)
+    bool effectsWaiting = false;
+    void effectGoing (Member&, Member::Effect&);     // its editor goes (before any hold); the node stays until takeOut
+    AudioProcessorGraph::Node::Ptr takeOut (Member::Effect&);   // out of the graph; the caller keeps the node past its hold
+    void dropEffects (Member&);                      // all of them, with no fade: the instrument is going
+    bool holdChain (Member&);                        // fades the instrument out before its wiring changes; false: nothing to wait for
+    void letChainGo (Member&, bool held);
+    void writeEffects (const Member&, XmlElement&) const;
+    void readEffects (Member&, const XmlElement&);
+    static bool sameChain (const Member&, const XmlElement&);
     void updateMixer();
     void pushMainGain (Member&);         // hands the member's volume stage its Main mix gain for each side
     void rememberSend (const Member& owner, int channelId);
-    void placeAmp (Member&);             // finds a free spot in the backline for a guitar or bass amp
-    void updateBackline();               // gives every amp in use a spot, and frees the spots of amps no longer used
     int freeSlot() const;
     void updateStandby();
     void applyMute (Member&);
@@ -1208,7 +1332,11 @@ private:
         that come with macOS, and any others installed). The band's own plugins stay VST3. Only effect units are
         looked at, one for each tick of the scan, and not one that is already known as a VST3 by the same name.
     */
+   #if JUCE_PLUGINHOST_AU
     AudioUnitPluginFormat* audioUnits = nullptr;
+   #else
+    AudioPluginFormat* audioUnits = nullptr;   // (off Apple there are no Audio Units: never set, so queueAudioUnits finds none)
+   #endif
     StringArray unitsToScan;
     void queueAudioUnits();
     File unitsScannedFile() const        { return dataDir.getChildFile ("audio-units-scanned"); }
@@ -1219,6 +1347,7 @@ private:
     AudioProcessorGraph graph;
     AudioProcessorPlayer player;
     AudioProcessorGraph::Node::Ptr audioIn, audioOut, midiIn, master, studioMix;
+    void wireStudioInputs();             // every interface input into studioMix: at the start and whenever the device changes (rewireAll)
     std::unique_ptr<studio::Studio> studioPtr;
     std::unique_ptr<LiveProbe> probe;    // test copies only: measures the audio path (Studio/Probe.h)
     AudioProcessorGraph::Node::Ptr makeFeed (Member&);
@@ -1245,6 +1374,10 @@ private:
     int64 secondFramesAtWatch = -1;
     void watchSecondInput();
     int deviceListedFor = 0;             // checks in a row that the band's device has been listed while it is looked for
+    DeviceAges deviceAges;               // (told the list at launch and at every watchDevice; names only)
+    void noteListedDevices();
+    StringArray kindsReadFor;            // the names the kinds below were read for: read again only when the list of names changes
+    Array<int> kindsRead;
     int64 blocksAtLastWatch = -1;        // (to notice a device that is open and makes no sound)
     int stalledChecks = 0;
     struct DeviceWatch;

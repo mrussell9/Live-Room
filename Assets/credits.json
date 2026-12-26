@@ -1,0 +1,14 @@
+{
+ "note": "The outside works in Live Room's pictures (the built-in amp's page, Assets/amp; made by art/amp_page.py), with their licences. Written by hand since the rendered rooms and their CC BY models were dropped (owner, 2026-12-18). Read by the Credits window (Source/Credits.cpp).",
+ "pictures": [
+  {
+   "what": "The typeface of the figures printed on the amps and pedals",
+   "title": "Roboto Medium",
+   "author": "Christian Robertson, Google",
+   "licence": "Apache License 2.0",
+   "licenceUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+   "changed": null,
+   "source": "https://fonts.google.com/specimen/Roboto"
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../MainComponent.h"
+#include "../StageLook.h"
 #include "Studio.h"
 
 /** What the Studio tab's screens share: how they read the project, the few colours they add to Live Room's
@@ -15,7 +16,7 @@ inline String textIn (const ValueTree& v, const Identifier& property)    { retur
 
 namespace look
 {
-    const Colour lanes     { 0xff121212 };   // behind the clips: a little darker than the window, so clips stand forward
+    const Colour lanes     = pt::bg1;        // behind the clips: a little darker than the window, so clips stand forward (the Stage's look, 2026-12-17)
     /** THE GRID'S STRENGTHS, one scale for the lanes, the ruler's ticks and the piano roll: 0 the bar, 1 the beat,
         2 the 1/2 beat, 3 the 1/4, and so on, each a step fainter. Chosen to be seen on an ordinary screen over the
         lanes' #121212 at the finest step drawn (1/16 beat), with the bar clearly strongest (the owner's ask, 2026-12-13). */
@@ -31,7 +32,7 @@ namespace look
     const Colour gridBar   = gridLine (0);   // a line at every bar
     const Colour gridBeat  = gridLine (1);   // and a fainter one at every beat
     const Colour playhead  { 0xfff2f2f2 };
-    const Colour mutedLit  { 0xff3f7fe8 };   // a lit Mute button: blue, everywhere in the app
+    const Colour mutedLit  = pt::mute;       // a lit Mute button: blue, everywhere in the app
 
     constexpr int headerWidth = 256;         // the column of track headers
     constexpr int rulerHeight = 30;
@@ -44,7 +45,7 @@ namespace look
         docs/stage4-plan.md (V1 to V10) moves onto these and the old ones go with the last of them. Colours and type
         are the app's own tokens (ui:: in MainComponent.h, one type step up already): nothing here adds a colour of
         its own except where a Studio part needs a name for one of them. There is no amber: a loop, an automated
-        control and a lit toggle are neutral or the track's own colour; selection is only ever a 1 px line in ui::sel,
+        control and a lit toggle are neutral or the track's own colour; selection is only ever a 1 px line in pt::text1,
         a translucent band or a row highlight. */
     namespace stage4
     {
@@ -75,10 +76,10 @@ namespace look
         constexpr int scrollBarBottom = 12, scrollBarRight = 10;
 
         // --- colours that have a Studio name (all of them ui:: tokens)
-        const Colour loopOn = ui::lit, loopOff = ui::tick;       // the loop bar and its edges; the band over the lanes is loopOn at 5 %
-        const Colour punchOn = ui::rec, punchOff = ui::recDim;   // the punch bar along the time row
-        const Colour timeSelection = ui::selFill;                // a stretch of time chosen, edged in ui::sel
-        const Colour selectedHeader = ui::bg4;                   // a selected header's ground (with selectionLine round it)
+        const Colour loopOn = pt::text1, loopOff = pt::tick;       // the loop bar and its edges; the band over the lanes is loopOn at 5 %
+        const Colour punchOn = pt::rec, punchOff = ui::recDim;   // the punch bar along the time row
+        const Colour timeSelection = pt::selFill;                // a stretch of time chosen, edged in pt::text1
+        const Colour selectedHeader = pt::bg4;                   // a selected header's ground (with selectionLine round it)
 
         // --- type (ui::font and ui::numbers add the type step; these are the sizes before it)
         inline Font trackName()     { return ui::font (13.0f, ui::Weight::bold); }     // 14: a track's name in its header
@@ -86,22 +87,22 @@ namespace look
         inline Font counter()       { return ui::numbers (20.0f, ui::Weight::medium); } // 21: the toolbar's two counters only
         inline Font readOut()       { return ui::numbers (11.0f, ui::Weight::medium); } // 12: a level's number in its field
 
-        /** The selection: a 1 px line in ui::sel just inside the area. Never a fill (02 section 3.1). */
+        /** The selection: a 1 px line in pt::text1 just inside the area. Never a fill (02 section 3.1). */
         inline void drawSelectionLine (Graphics& g, Rectangle<int> area)
         {
-            g.setColour (ui::sel);
+            g.setColour (pt::text1);
             g.drawRect (area, 1);
         }
 
-        /** The focused panel (02 section 7): a 1 px ui::sel line along the top edge of its bar. */
+        /** The focused panel (02 section 7): a 1 px pt::text1 line along the top edge of its bar. */
         inline void drawFocusLine (Graphics& g, Rectangle<int> bar)
         {
-            g.setColour (ui::sel);
+            g.setColour (pt::text1);
             g.fillRect (bar.withHeight (1));
         }
 
         /** What an automated control is drawn in, where today's is amber (05 section 7): the track's own colour. */
-        inline Colour automatedColour (Colour identity)   { return identity.isTransparent() ? ui::lit : identity.withAlpha (1.0f); }
+        inline Colour automatedColour (Colour identity)   { return identity.isTransparent() ? pt::text1 : identity.withAlpha (1.0f); }
     }
 
     /** The colour a track is drawn in: by its instrument, by its player or its own, in the scheme chosen in the
@@ -126,9 +127,22 @@ namespace look
         });
     }
 
+    /** A track's thin meter in the Stage's look: two white bars 1 px apart, the clip light at their top (red once
+        clipped), as ChannelStrip::drawThinMeter lays them out. */
+    inline void drawThinMeter (Graphics& g, Rectangle<float> area, float level, float peak, bool clipped, float bar)
+    {
+        auto bars = area.withSizeKeepingCentre (bar * 2.0f + 1.0f, area.getHeight());
+        const auto light = bars.removeFromTop (4.0f);
+        bars.removeFromTop (2.0f);
+        g.setColour (clipped ? pt::rec : pt::bg4);
+        g.fillRect (light);
+        pt::drawMeter (g, bars.withWidth (bar), level, true, peak);
+        pt::drawMeter (g, bars.withLeft (bars.getRight() - bar), level, true, peak);
+    }
+
     inline void drawCaption (Graphics& g, const String& text, Rectangle<int> area, Justification justification = Justification::centredLeft)
     {
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.setFont (ui::caption());
         g.drawText (text, area, justification);
     }
@@ -157,35 +171,45 @@ namespace look
     inline void drawMiniSlider (Graphics& g, Rectangle<float> area, double proportion, bool centred, bool over,
                                 bool automated = false, bool enabled = true)
     {
-        const auto track = area.withSizeKeepingCentre (area.getWidth() - 6.0f, 4.0f);
+        // the Stage's look (2026-12-17): a black slot, the travel to the thumb in white, the lit white cap of its faders
+        const auto track = area.withSizeKeepingCentre (area.getWidth() - 6.0f, 3.0f);
         const auto x = track.getX() + track.getWidth() * (float) jlimit (0.0, 1.0, proportion);
 
-        g.setColour (enabled ? ui::well : ui::bg3);
-        g.fillRoundedRectangle (track, 2.0f);
-        g.setColour (Colours::white.withAlpha (0.06f));
-        g.drawRoundedRectangle (track.expanded (0.5f), 2.5f, 1.0f);
+        g.setColour (enabled ? pt::faderSlot : pt::bg3);
+        g.fillRoundedRectangle (track, 1.5f);
 
-        // the filled part: from the left for a volume, from the middle for a pan
         if (enabled)
         {
             const auto from = centred ? track.getCentreX() : track.getX();
-            g.setColour (ui::dimText.brighter (over ? 0.5f : 0.2f));
-            g.fillRoundedRectangle (jmin (from, x), track.getY(), std::abs (x - from), track.getHeight(), 2.0f);
+            g.setColour (over ? pt::text1 : pt::text2.withAlpha (0.75f));
+            g.fillRoundedRectangle (jmin (from, x), track.getY(), std::abs (x - from), track.getHeight(), 1.5f);
         }
 
         if (centred)
         {
-            g.setColour (ui::line.brighter (0.4f));
-            g.fillRect (track.getCentreX() - 0.5f, track.getY() - 2.0f, 1.0f, track.getHeight() + 4.0f);
+            g.setColour (pt::tick);
+            g.fillRect (track.getCentreX() - 0.5f, track.getY() - 3.0f, 1.0f, track.getHeight() + 6.0f);
         }
 
         if (! enabled)
             return;
 
-        g.setColour (Colours::black.withAlpha (0.5f));
-        g.fillRoundedRectangle (x - 3.0f, area.getCentreY() - 7.0f, 6.0f, 14.0f, 2.0f);
-        g.setColour (automated ? ui::sel : over ? Colours::white : ui::text);
-        g.fillRoundedRectangle (x - 2.0f, area.getCentreY() - 6.0f, 4.0f, 12.0f, 1.5f);
+        const auto cap = Rectangle<float> (5.0f, 12.0f).withCentre ({ x, area.getCentreY() });
+
+        if (over)
+        {
+            g.setColour (Colours::white.withAlpha (0.25f));
+            g.fillRoundedRectangle (cap.expanded (2.5f), 3.0f);
+        }
+
+        g.setColour (automated ? pt::text1 : pt::faderCap);
+        g.fillRoundedRectangle (cap, 2.0f);
+
+        if (automated)   // (an automated control: a dark line across, as the Stage's cap reads)
+        {
+            g.setColour (pt::bg0);
+            g.fillRect (cap.withSizeKeepingCentre (1.0f, cap.getHeight() - 4.0f));
+        }
     }
 }
 
@@ -199,6 +223,19 @@ namespace icons
         PathStrokeType (thickness, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath (out, line);
         return out;
     }
+
+    /** An icon of the mock-ups' 24-unit SVG drawings, outlined as they are (1.5 px at 16), in the 16 x 16 box. */
+    inline Path fromSvg24 (const char* svgPath, float thickness = 1.5f)
+    {
+        auto line = Drawable::parseSVGPath (svgPath);
+        line.applyTransform (AffineTransform::scale (16.0f / 24.0f));
+        return stroked (line, thickness);
+    }
+
+    /** Headphones: a player's own mix (OFF FOR MASON is about headphones, not the track). */
+    inline Path headphones()  { return fromSvg24 ("M4 17v-4a8 8 0 0 1 16 0v4M3 14h4.5v7H3zM16.5 14H21v7h-4.5z"); }
+    /** A note: the imported song's track. */
+    inline Path songNote()    { return fromSvg24 ("M9 18V5l11-2v13M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"); }
 
     inline Path play()
     {
@@ -315,7 +352,7 @@ namespace icons
         under.startNewSubPath (2.6f, 9.4f);
         under.lineTo (8.0f, 12.6f);
         under.lineTo (13.4f, 9.4f);
-        auto p = top;
+        auto p = stroked (top, 1.3f);   // (line drawn, as the Stage's icons)
         p.addPath (stroked (under, 1.3f));
         return p;
     }
@@ -457,8 +494,8 @@ public:
 
     Path icon;
     String label;                 // shown beside the icon (or alone)
-    Colour lit = ui::lit;         // its fill while on
-    Colour litText = ui::textOnLit;
+    Colour lit = pt::text1;         // its fill while on
+    Colour litText = pt::bg0;
     Colour tint;                  // the icon's colour while off, if not the usual
     bool outlined = false;        // a hairline box round it: for buttons that open a menu
     bool chevron = false;         // a little arrow at the right: it opens a menu
@@ -475,27 +512,27 @@ public:
 
         if (on)
         {
-            g.setColour ((quiet ? ui::bg5 : lit).withMultipliedAlpha (alpha).brighter (over ? 0.1f : 0.0f));
-            g.fillRoundedRectangle (area, ui::corner);
+            g.setColour ((quiet ? pt::bg5 : lit).withMultipliedAlpha (alpha).brighter (over ? 0.1f : 0.0f));
+            g.fillRoundedRectangle (area, pt::cornerControl);
         }
         else
         {
             if (outlined)
             {
-                g.setColour (ui::control.withMultipliedAlpha (alpha));
-                g.fillRoundedRectangle (area, ui::corner);
-                g.setColour (ui::lineCtl.withMultipliedAlpha (alpha));
-                g.drawRoundedRectangle (area, ui::corner, 1.0f);
+                g.setColour (pt::bg4.withMultipliedAlpha (alpha));
+                g.fillRoundedRectangle (area, pt::cornerControl);
+                g.setColour (pt::line2.withMultipliedAlpha (alpha));
+                g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
             }
 
             if (isEnabled() && (over || down))
             {
                 g.setColour (Colours::white.withAlpha (down ? 0.12f : 0.06f));
-                g.fillRoundedRectangle (area, ui::corner);
+                g.fillRoundedRectangle (area, pt::cornerControl);
             }
         }
 
-        const auto colour = (on ? (quiet ? lit : litText) : (tint.isTransparent() ? ui::text.withAlpha (over ? 1.0f : 0.8f) : tint)).withMultipliedAlpha (alpha);
+        const auto colour = (on ? (quiet ? lit : litText) : (tint.isTransparent() ? pt::text1.withAlpha (over ? 1.0f : 0.8f) : tint)).withMultipliedAlpha (alpha);
         g.setColour (colour);
         const auto wordOnly = icon.isEmpty() && ! chevron && dot.isTransparent();
         auto content = area.reduced (label.isNotEmpty() && ! wordOnly ? 9.0f : 0.0f, 0.0f);
@@ -528,7 +565,7 @@ public:
         if (label.isNotEmpty())
         {
             if (! on && ! tint.isTransparent())   // (a tint colours the icon only)
-                g.setColour (ui::text.withAlpha (over ? 1.0f : 0.88f).withMultipliedAlpha (alpha));
+                g.setColour (pt::text1.withAlpha (over ? 1.0f : 0.88f).withMultipliedAlpha (alpha));
 
             g.setFont (heading ? ui::font (13.0f, ui::Weight::bold) : wordOnly && getWidth() < 30 ? ui::font (10.5f, ui::Weight::bold) : ui::strong());
             g.drawText (label, content, wordOnly ? Justification::centred : Justification::centredLeft, ! wordOnly);

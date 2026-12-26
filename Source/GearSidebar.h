@@ -25,9 +25,9 @@ public:
     void show (int instrumentId);                // whose (0: nobody). The plugin list stays only for the same instrument
     void showPlugins();                          // the list, its search field ready to type in
     void showPlayer();
-    void startAdding (const String& place);      // "What do they play?"; place: the free place it was asked from, or empty
     void addKind (InstrumentType, bool acoustic);
     bool adding() const                          { return page == Page::add; }
+    Page currentPage() const                     { return page; }
     bool settingUp() const                       { return newId != 0; }   // somebody just added, not yet Done
     void finishAdding();                         // Done, Finish later, or the Stage went elsewhere
     bool escape();                               // the list closes, or the adding. False: there was nothing to close
@@ -44,7 +44,9 @@ public:
 
     // what the Stage does for it
     std::function<void (int instrumentId)> onSelect, onOpenPlugin, onDrumNotes, onAskToRemove;
+    std::function<void (int instrumentId)> onPluginChosen;                           // a plugin chosen from the list (the Stage: the list closes, its window shows it loading)
     std::function<void (int instrumentId)> onAdded;                                  // a new player, already in the band
+    std::function<void (int playerId)> onOpenPlayer;                                  // a full room's "Yash's gear" link: their gear
     std::function<void()> onHatPedal, onFinished, onCancelled, onClosePlugin;         // onClosePlugin: as the back button, while the plugin shows
     std::function<bool()> pluginShown;                                                // the plugin is shown beside the sidebar: Open reads Close (U2)
     /** After a switch (Engine::chooseLive made `nowId` live and put `wasId` on standby): said under the instruments, with a
@@ -69,6 +71,7 @@ public:
     void paint (Graphics&) override;
     void paintOverChildren (Graphics&) override;
     void resized() override;
+    void visibilityChanged() override;           // Gear left: Amp picture folds (nothing is remembered from one visit to the next)
     bool keyPressed (const KeyPress&) override;  // Up and Down in the plugin list
     var describe() const;                        // a test copy: every piece with its words, whether it can be pressed, and where it is
     String test (const StringArray& words);      // a test copy: "press <words of a piece>", "search <text>", "name <text>"
@@ -78,12 +81,11 @@ private:
     class Body;
 
     void lay();                                  // the page, from what the engine says now
-    void layPlayer();
     void layPlugins();
     void layChanged (const Member&);             // "The sound changed: ...", and the way back
+    int wrapped (Rectangle<int> area, const String& before, const String& link, const String& after, Colour, bool draw,
+                 std::function<void (Item&)> press = {}, const String& linkHelp = {}, bool linkEnabled = true);   // grey words that wrap, one phrase a link: the lines used
     String soundNow() const;
-    void layAdd();
-    void layBar();
     void changePlugin (int instrumentId, std::optional<PluginDescription>);   // none: No plugin
     void showHeadphonesMenu (Rectangle<int> screenArea);
     void showRowMenu (int instrumentId);
@@ -99,7 +101,6 @@ private:
     Item& item (const String& key, Rectangle<int> area, const String& words, Look, std::function<void (Item&)> press, const String& help = {});
     void words (Rectangle<int> area, const String&, Font, Colour, Justification = Justification::centredLeft, int lines = 1);
     void ground (Rectangle<int> area, Colour fill, Colour edge = Colours::transparentBlack);
-    void picture (Rectangle<int> area, const String& gearItem);
     void heading (const String&, const String& action = {}, std::function<void (Item&)> press = {}, const String& help = {});
     void menuRow (const String& key, const String& caption, const String& text, Look, std::function<void (Item&)> press, const String& help);
     void rule();
@@ -111,8 +112,11 @@ private:
     String lookSaidFor, changedTo;              // what the sound was when lookSaid was said; the plugin the sound changed to
     int changedId = 0;                           // the instrument whose sound was changed here last, while it is shown
     String switchSaid;                           // "Yash now plays the acoustic. The electric is on standby."
+    String movedSaid;                            // "The band is in the Big room now.", over the tiles until the next press (R4)
+    String savedWanted;                          // the saved player a full room's page is for (empty: a new player)
     int switchBack = 0;                          // the instrument its link makes live again
     String wish, lookSaid, search, opened;       // opened: (a test copy) the field a warning's link opened, last
+    int ampOpenFor = 0;                          // the instrument whose Amp picture is open (V3: folded again on Done, another instrument, or leaving Gear)
     int highlighted = -1;                        // in the plugin list, by the arrow keys
     Array<PluginDescription> listed;             // the list as it is shown
 
@@ -132,13 +136,3 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GearSidebar)
 };
 
-/** The gear's pictures outside the room: a cut-out the art has made, else a plain drawing with no maker on it. */
-namespace gear
-{
-File folder();                                   // the equipment room's pictures; LIVEROOM_EQUIPMENT_ART in a test copy
-void drawCutout (Graphics&, Rectangle<int> area, const String& item);
-String itemForPlugin (const String& pluginName, InstrumentType);   // the picture that stands for a plugin; "unit" for one we do not know
-String itemForSound (const Member&);             // the same for what an instrument has: its amp as the room draws it
-String lookName (InstrumentType, int model);     // "Sunburst", "Black kit": what a picture shows, never a maker
-Array<int> looksFor (const Member&);             // the pictures it can have (an electric never the acoustic)
-}

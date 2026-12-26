@@ -1,1054 +1,1457 @@
 {
- "note": "Design/07-built-in-amp.md A16. Positions in plate pixels (2240 x 1136, x right, y down). Layers with 'at' are laid on their plate at that point; 'feather' px at a layer's edges fade to the plate.",
+ "note": "Design/07-built-in-amp.md A16. Positions in plate pixels (each plate's 'size'; x right, y down); an amp plate's 'cabTop' is the row of the cab's top edge, the same in all of them. Layers with 'at' are laid on their plate at that point; 'feather' px at a layer's edges fade to the plate. A plate's 'alpha' (and a mic layer's) is its cut-out, grey: the picture is drawn with it on the page's own ground (art/amp_page_cutout.py); a cab's 'floor' is the row its feet stand on. A plate's or knob strip's 'pixels' is how many picture pixels one plate pixel is (art/amp_page_ship.py: the amp and cab plates 2, the amp's knob strips 2.5); positions and sizes are always in plate pixels.",
  "plates": {
-  "amp_plain_1x12": {
-   "file": "amp_plain_1x12.jpg",
-   "size": [
-    2240,
-    1136
-   ],
-   "head": "plain",
-   "cab": "1x12",
-   "knobs": [
-    {
-     "name": "Gain",
-     "centre": [
-      593.3,
-      598.1
-     ],
-     "radius": 35.6
-    },
-    {
-     "name": "Bass",
-     "centre": [
-      781.2,
-      598.1
-     ],
-     "radius": 35.6
-    },
-    {
-     "name": "Middle",
-     "centre": [
-      969.1,
-      598.1
-     ],
-     "radius": 35.6
-    },
-    {
-     "name": "Treble",
-     "centre": [
-      1157.0,
-      598.1
-     ],
-     "radius": 35.6
-    },
-    {
-     "name": "Presence",
-     "centre": [
-      1344.9,
-      598.1
-     ],
-     "radius": 35.6
-    },
-    {
-     "name": "Volume",
-     "centre": [
-      1532.8,
-      598.1
-     ],
-     "radius": 35.6
-    }
-   ],
-   "knobStyle": "amp",
-   "on": {
-    "file": "amp_plain_on.png",
-    "at": [
-     1642,
-     488
-    ],
-    "size": [
-     221,
-     221
-    ],
-    "centre": [
-     1752.0,
-     598.1
-    ]
-   },
-   "jack": [
-    374.1,
-    598.1
-   ],
-   "card": "amp_plain_1x12_card.jpg"
-  },
   "amp_plain_2x12": {
-   "file": "amp_plain_2x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "plain",
    "cab": "2x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    696.9
+   ],
+   "switch": [
+    1894.3,
+    696.9
+   ],
+   "pixels": 2,
+   "file": "amp_plain_2x12.jpg",
+   "alpha": "amp_plain_2x12_alpha.png",
    "on": {
     "file": "amp_plain_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     574
     ],
     "size": [
-     221,
-     221
+     246,
+     246
     ],
     "centre": [
      1752.0,
-     598.1
+     696.9
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_plain_lever_up.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_plain_lever_down.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_plain_2x12_card.jpg"
   },
-  "amp_plain_4x12": {
-   "file": "amp_plain_4x12.jpg",
+  "amp_plain_1x12": {
    "size": [
     2240,
-    1136
+    1280
+   ],
+   "head": "plain",
+   "cab": "1x12",
+   "cabTop": 958.7,
+   "knobs": [
+    {
+     "name": "Gain",
+     "centre": [
+      593.3,
+      697.3
+     ],
+     "radius": 40.5
+    },
+    {
+     "name": "Bass",
+     "centre": [
+      781.2,
+      697.3
+     ],
+     "radius": 40.5
+    },
+    {
+     "name": "Middle",
+     "centre": [
+      969.1,
+      697.3
+     ],
+     "radius": 40.5
+    },
+    {
+     "name": "Treble",
+     "centre": [
+      1157.0,
+      697.3
+     ],
+     "radius": 40.5
+    },
+    {
+     "name": "Presence",
+     "centre": [
+      1344.9,
+      697.3
+     ],
+     "radius": 40.5
+    },
+    {
+     "name": "Volume",
+     "centre": [
+      1532.8,
+      697.3
+     ],
+     "radius": 40.5
+    }
+   ],
+   "knobStyle": "amp",
+   "jack": [
+    374.1,
+    697.3
+   ],
+   "switch": [
+    1894.3,
+    697.3
+   ],
+   "pixels": 2,
+   "file": "amp_plain_1x12.jpg",
+   "alpha": "amp_plain_1x12_alpha.png",
+   "on": {
+    "file": "amp_plain_1x12_on.png",
+    "at": [
+     1629,
+     574
+    ],
+    "size": [
+     246,
+     247
+    ],
+    "centre": [
+     1752.0,
+     697.3
+    ]
+   },
+   "lever": {
+    "up": {
+     "file": "amp_plain_1x12_lever_up.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_plain_1x12_lever_down.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
+   "card": "amp_plain_1x12_card.jpg"
+  },
+  "amp_plain_4x12": {
+   "size": [
+    2240,
+    1280
    ],
    "head": "plain",
    "cab": "4x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    695.8
+   ],
+   "switch": [
+    1894.3,
+    695.8
+   ],
+   "pixels": 2,
+   "file": "amp_plain_4x12.jpg",
+   "alpha": "amp_plain_4x12_alpha.png",
    "on": {
-    "file": "amp_plain_on.png",
+    "file": "amp_plain_4x12_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     573
     ],
     "size": [
-     221,
-     221
+     246,
+     246
     ],
     "centre": [
      1752.0,
-     598.1
+     695.8
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_plain_4x12_lever_up.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_plain_4x12_lever_down.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_plain_4x12_card.jpg"
   },
   "amp_plain_4x10": {
-   "file": "amp_plain_4x10.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "plain",
    "cab": "4x10",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    695.4
+   ],
+   "switch": [
+    1894.3,
+    695.4
+   ],
+   "pixels": 2,
+   "file": "amp_plain_4x10.jpg",
+   "alpha": "amp_plain_4x10_alpha.png",
    "on": {
-    "file": "amp_plain_on.png",
+    "file": "amp_plain_4x10_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     572
     ],
     "size": [
-     221,
-     221
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     598.1
+     695.4
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_plain_4x10_lever_up.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_plain_4x10_lever_down.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_plain_4x10_card.jpg"
   },
   "amp_bright_1x12": {
-   "file": "amp_bright_1x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bright",
    "cab": "1x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "cream",
+   "jack": [
+    374.1,
+    697.3
+   ],
+   "switch": [
+    1894.3,
+    697.3
+   ],
+   "pixels": 2,
+   "file": "amp_bright_1x12.jpg",
+   "alpha": "amp_bright_1x12_alpha.png",
    "on": {
-    "file": "amp_bright_on.png",
+    "file": "amp_bright_1x12_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     574
     ],
     "size": [
-     221,
-     221
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     598.1
+     697.3
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bright_1x12_lever_up.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_bright_1x12_lever_down.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_bright_1x12_card.jpg"
   },
   "amp_bright_2x12": {
-   "file": "amp_bright_2x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bright",
    "cab": "2x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "cream",
+   "jack": [
+    374.1,
+    696.9
+   ],
+   "switch": [
+    1894.3,
+    696.9
+   ],
+   "pixels": 2,
+   "file": "amp_bright_2x12.jpg",
+   "alpha": "amp_bright_2x12_alpha.png",
    "on": {
     "file": "amp_bright_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     574
     ],
     "size": [
-     221,
-     221
+     246,
+     246
     ],
     "centre": [
      1752.0,
-     598.1
+     696.9
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bright_lever_up.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_bright_lever_down.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_bright_2x12_card.jpg"
   },
   "amp_bright_4x12": {
-   "file": "amp_bright_4x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bright",
    "cab": "4x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "cream",
+   "jack": [
+    374.1,
+    695.8
+   ],
+   "switch": [
+    1894.3,
+    695.8
+   ],
+   "pixels": 2,
+   "file": "amp_bright_4x12.jpg",
+   "alpha": "amp_bright_4x12_alpha.png",
    "on": {
-    "file": "amp_bright_on.png",
+    "file": "amp_bright_4x12_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     573
     ],
     "size": [
-     221,
-     221
+     246,
+     246
     ],
     "centre": [
      1752.0,
-     598.1
+     695.8
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bright_4x12_lever_up.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_bright_4x12_lever_down.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_bright_4x12_card.jpg"
   },
   "amp_bright_4x10": {
-   "file": "amp_bright_4x10.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bright",
    "cab": "4x10",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "cream",
+   "jack": [
+    374.1,
+    695.4
+   ],
+   "switch": [
+    1894.3,
+    695.4
+   ],
+   "pixels": 2,
+   "file": "amp_bright_4x10.jpg",
+   "alpha": "amp_bright_4x10_alpha.png",
    "on": {
-    "file": "amp_bright_on.png",
+    "file": "amp_bright_4x10_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     572
     ],
     "size": [
-     221,
-     221
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     598.1
+     695.4
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bright_4x10_lever_up.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_bright_4x10_lever_down.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_bright_4x10_card.jpg"
   },
   "amp_dark_1x12": {
-   "file": "amp_dark_1x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "dark",
    "cab": "1x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      697.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    697.3
+   ],
+   "switch": [
+    1894.3,
+    697.3
+   ],
+   "pixels": 2,
+   "file": "amp_dark_1x12.jpg",
+   "alpha": "amp_dark_1x12_alpha.png",
    "on": {
-    "file": "amp_dark_on.png",
+    "file": "amp_dark_1x12_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     574
     ],
     "size": [
-     221,
-     221
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     598.1
+     697.3
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_dark_1x12_lever_up.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_dark_1x12_lever_down.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_dark_1x12_card.jpg"
   },
   "amp_dark_2x12": {
-   "file": "amp_dark_2x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "dark",
    "cab": "2x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      696.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    696.9
+   ],
+   "switch": [
+    1894.3,
+    696.9
+   ],
+   "pixels": 2,
+   "file": "amp_dark_2x12.jpg",
+   "alpha": "amp_dark_2x12_alpha.png",
    "on": {
     "file": "amp_dark_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     574
     ],
     "size": [
-     221,
-     221
+     246,
+     246
     ],
     "centre": [
      1752.0,
-     598.1
+     696.9
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_dark_lever_up.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_dark_lever_down.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_dark_2x12_card.jpg"
   },
   "amp_dark_4x12": {
-   "file": "amp_dark_4x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "dark",
    "cab": "4x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      695.8
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    695.8
+   ],
+   "switch": [
+    1894.3,
+    695.8
+   ],
+   "pixels": 2,
+   "file": "amp_dark_4x12.jpg",
+   "alpha": "amp_dark_4x12_alpha.png",
    "on": {
-    "file": "amp_dark_on.png",
+    "file": "amp_dark_4x12_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     573
     ],
     "size": [
-     221,
-     221
+     246,
+     246
     ],
     "centre": [
      1752.0,
-     598.1
+     695.8
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_dark_4x12_lever_up.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_dark_4x12_lever_down.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_dark_4x12_card.jpg"
   },
   "amp_dark_4x10": {
-   "file": "amp_dark_4x10.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "dark",
    "cab": "4x10",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      598.1
+      695.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    695.4
+   ],
+   "switch": [
+    1894.3,
+    695.4
+   ],
+   "pixels": 2,
+   "file": "amp_dark_4x10.jpg",
+   "alpha": "amp_dark_4x10_alpha.png",
    "on": {
-    "file": "amp_dark_on.png",
+    "file": "amp_dark_4x10_on.png",
     "at": [
-     1642,
-     488
+     1629,
+     572
     ],
     "size": [
-     221,
-     221
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     598.1
+     695.4
     ]
    },
-   "jack": [
-    374.1,
-    598.1
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_dark_4x10_lever_up.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_dark_4x10_lever_down.png",
+     "at": [
+      1811,
+      596
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_dark_4x10_card.jpg"
   },
   "amp_bass_1x12": {
-   "file": "amp_bass_1x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bass",
    "cab": "1x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      697.9
+      698.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      697.9
+      698.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      697.9
+      698.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      697.9
+      698.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      697.9
+      698.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      697.9
+      698.3
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    698.3
+   ],
+   "switch": [
+    1894.3,
+    698.3
+   ],
+   "pixels": 2,
+   "file": "amp_bass_1x12.jpg",
+   "alpha": "amp_bass_1x12_alpha.png",
    "on": {
-    "file": "amp_bass_on.png",
+    "file": "amp_bass_1x12_on.png",
     "at": [
-     1642,
-     588
+     1629,
+     575
     ],
     "size": [
-     221,
-     220
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     697.9
+     698.3
     ]
    },
-   "jack": [
-    374.1,
-    697.9
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bass_1x12_lever_up.png",
+     "at": [
+      1811,
+      599
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_bass_1x12_lever_down.png",
+     "at": [
+      1811,
+      599
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_bass_1x12_card.jpg"
   },
   "amp_bass_2x12": {
-   "file": "amp_bass_2x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bass",
    "cab": "2x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
@@ -1056,7 +1459,7 @@
       593.3,
       697.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
@@ -1064,7 +1467,7 @@
       781.2,
       697.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
@@ -1072,7 +1475,7 @@
       969.1,
       697.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
@@ -1080,7 +1483,7 @@
       1157.0,
       697.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
@@ -1088,7 +1491,7 @@
       1344.9,
       697.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
@@ -1096,216 +1499,306 @@
       1532.8,
       697.9
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    697.9
+   ],
+   "switch": [
+    1894.3,
+    697.9
+   ],
+   "pixels": 2,
+   "file": "amp_bass_2x12.jpg",
+   "alpha": "amp_bass_2x12_alpha.png",
    "on": {
     "file": "amp_bass_on.png",
     "at": [
-     1642,
-     588
+     1629,
+     575
     ],
     "size": [
-     221,
-     220
+     246,
+     246
     ],
     "centre": [
      1752.0,
      697.9
     ]
    },
-   "jack": [
-    374.1,
-    697.9
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bass_lever_up.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_bass_lever_down.png",
+     "at": [
+      1811,
+      598
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_bass_2x12_card.jpg"
   },
   "amp_bass_4x12": {
-   "file": "amp_bass_4x12.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bass",
    "cab": "4x12",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      697.9
+      696.7
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      697.9
+      696.7
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      697.9
+      696.7
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      697.9
+      696.7
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      697.9
+      696.7
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      697.9
+      696.7
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    696.7
+   ],
+   "switch": [
+    1894.3,
+    696.7
+   ],
+   "pixels": 2,
+   "file": "amp_bass_4x12.jpg",
+   "alpha": "amp_bass_4x12_alpha.png",
    "on": {
-    "file": "amp_bass_on.png",
+    "file": "amp_bass_4x12_on.png",
     "at": [
-     1642,
-     588
+     1629,
+     573
     ],
     "size": [
-     221,
-     220
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     697.9
+     696.7
     ]
    },
-   "jack": [
-    374.1,
-    697.9
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bass_4x12_lever_up.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    },
+    "down": {
+     "file": "amp_bass_4x12_lever_down.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      213
+     ]
+    }
+   },
    "card": "amp_bass_4x12_card.jpg"
   },
   "amp_bass_4x10": {
-   "file": "amp_bass_4x10.jpg",
    "size": [
     2240,
-    1136
+    1280
    ],
    "head": "bass",
    "cab": "4x10",
+   "cabTop": 958.7,
    "knobs": [
     {
      "name": "Gain",
      "centre": [
       593.3,
-      697.9
+      696.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Bass",
      "centre": [
       781.2,
-      697.9
+      696.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Middle",
      "centre": [
       969.1,
-      697.9
+      696.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Treble",
      "centre": [
       1157.0,
-      697.9
+      696.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Presence",
      "centre": [
       1344.9,
-      697.9
+      696.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     },
     {
      "name": "Volume",
      "centre": [
       1532.8,
-      697.9
+      696.4
      ],
-     "radius": 35.6
+     "radius": 40.5
     }
    ],
    "knobStyle": "amp",
+   "jack": [
+    374.1,
+    696.4
+   ],
+   "switch": [
+    1894.3,
+    696.4
+   ],
+   "pixels": 2,
+   "file": "amp_bass_4x10.jpg",
+   "alpha": "amp_bass_4x10_alpha.png",
    "on": {
-    "file": "amp_bass_on.png",
+    "file": "amp_bass_4x10_on.png",
     "at": [
-     1642,
-     588
+     1629,
+     573
     ],
     "size": [
-     221,
-     220
+     246,
+     247
     ],
     "centre": [
      1752.0,
-     697.9
+     696.4
     ]
    },
-   "jack": [
-    374.1,
-    697.9
-   ],
+   "lever": {
+    "up": {
+     "file": "amp_bass_4x10_lever_up.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      212
+     ]
+    },
+    "down": {
+     "file": "amp_bass_4x10_lever_down.png",
+     "at": [
+      1811,
+      597
+     ],
+     "size": [
+      173,
+      212
+     ]
+    }
+   },
    "card": "amp_bass_4x10_card.jpg"
   },
   "cab_1x12": {
-   "file": "cab_1x12.jpg",
    "size": [
-    4480,
-    1136
-   ],
-   "view": [
-    1120,
-    0,
     2240,
     1136
    ],
    "cab": "1x12",
    "speaker": {
     "centre": [
-     2240.0,
+     1120.0,
      489.3
     ],
     "radius": 295.3
    },
+   "pixels": 2,
+   "file": "cab_1x12.jpg",
+   "alpha": "cab_1x12_alpha.png",
+   "floor": 958,
    "mics": {
     "Middle": {
      "file": "cab_1x12_mic_middle.jpg",
      "at": [
-      2147,
+      1027,
       384
      ],
      "size": [
@@ -1313,15 +1806,16 @@
       752
      ],
      "dot": [
-      2240.0,
+      1120.0,
       489.3
      ],
+     "alpha": "cab_1x12_mic_middle_alpha.png",
      "feather": 16
     },
     "Halfway": {
      "file": "cab_1x12_mic_halfway.jpg",
      "at": [
-      2013,
+      893,
       384
      ],
      "size": [
@@ -1329,15 +1823,16 @@
       752
      ],
      "dot": [
-      2107.1,
+      987.1,
       489.3
      ],
+     "alpha": "cab_1x12_mic_halfway_alpha.png",
      "feather": 16
     },
     "Edge": {
      "file": "cab_1x12_mic_edge.jpg",
      "at": [
-      1903,
+      783,
       384
      ],
      "size": [
@@ -1345,38 +1840,36 @@
       752
      ],
      "dot": [
-      1997.9,
+      877.9,
       489.3
      ],
+     "alpha": "cab_1x12_mic_edge_alpha.png",
      "feather": 16
     }
    }
   },
   "cab_2x12": {
-   "file": "cab_2x12.jpg",
    "size": [
-    4480,
-    1136
-   ],
-   "view": [
-    1120,
-    0,
     2240,
     1136
    ],
    "cab": "2x12",
    "speaker": {
     "centre": [
-     2546.2,
+     1426.2,
      493.8
     ],
     "radius": 278.4
    },
+   "pixels": 2,
+   "file": "cab_2x12.jpg",
+   "alpha": "cab_2x12_alpha.png",
+   "floor": 973,
    "mics": {
     "Middle": {
      "file": "cab_2x12_mic_middle.jpg",
      "at": [
-      2454,
+      1334,
       390
      ],
      "size": [
@@ -1384,15 +1877,16 @@
       746
      ],
      "dot": [
-      2546.2,
+      1426.2,
       493.8
      ],
+     "alpha": "cab_2x12_mic_middle_alpha.png",
      "feather": 16
     },
     "Halfway": {
      "file": "cab_2x12_mic_halfway.jpg",
      "at": [
-      2328,
+      1208,
       390
      ],
      "size": [
@@ -1400,15 +1894,16 @@
       746
      ],
      "dot": [
-      2421.0,
+      1301.0,
       493.8
      ],
+     "alpha": "cab_2x12_mic_halfway_alpha.png",
      "feather": 16
     },
     "Edge": {
      "file": "cab_2x12_mic_edge.jpg",
      "at": [
-      2224,
+      1104,
       390
      ],
      "size": [
@@ -1416,38 +1911,36 @@
       746
      ],
      "dot": [
-      2318.0,
+      1198.0,
       493.8
      ],
+     "alpha": "cab_2x12_mic_edge_alpha.png",
      "feather": 16
     }
    }
   },
   "cab_4x12": {
-   "file": "cab_4x12.jpg",
    "size": [
-    4480,
-    1136
-   ],
-   "view": [
-    1120,
-    0,
     2240,
     1136
    ],
    "cab": "4x12",
    "speaker": {
     "centre": [
-     2466.0,
+     1346.0,
      737.5
     ],
     "radius": 190.9
    },
+   "pixels": 2,
+   "file": "cab_4x12.jpg",
+   "alpha": "cab_4x12_alpha.png",
+   "floor": 1004,
    "mics": {
     "Middle": {
      "file": "cab_4x12_mic_middle.jpg",
      "at": [
-      2370,
+      1250,
       645
      ],
      "size": [
@@ -1455,15 +1948,16 @@
       491
      ],
      "dot": [
-      2466.0,
+      1346.0,
       737.5
      ],
+     "alpha": "cab_4x12_mic_middle_alpha.png",
      "feather": 16
     },
     "Halfway": {
      "file": "cab_4x12_mic_halfway.jpg",
      "at": [
-      2283,
+      1163,
       645
      ],
      "size": [
@@ -1471,15 +1965,16 @@
       491
      ],
      "dot": [
-      2380.1,
+      1260.1,
       737.5
      ],
+     "alpha": "cab_4x12_mic_halfway_alpha.png",
      "feather": 16
     },
     "Edge": {
      "file": "cab_4x12_mic_edge.jpg",
      "at": [
-      2212,
+      1092,
       645
      ],
      "size": [
@@ -1487,38 +1982,36 @@
       491
      ],
      "dot": [
-      2309.5,
+      1189.5,
       737.5
      ],
+     "alpha": "cab_4x12_mic_edge_alpha.png",
      "feather": 16
     }
    }
   },
   "cab_4x10": {
-   "file": "cab_4x10.jpg",
    "size": [
-    4480,
-    1136
-   ],
-   "view": [
-    1120,
-    0,
     2240,
     1136
    ],
    "cab": "4x10",
    "speaker": {
     "centre": [
-     2471.1,
+     1351.1,
      724.6
     ],
     "radius": 189.4
    },
+   "pixels": 2,
+   "file": "cab_4x10.jpg",
+   "alpha": "cab_4x10_alpha.png",
+   "floor": 997,
    "mics": {
     "Middle": {
      "file": "cab_4x10_mic_middle.jpg",
      "at": [
-      2376,
+      1256,
       629
      ],
      "size": [
@@ -1526,15 +2019,16 @@
       507
      ],
      "dot": [
-      2471.1,
+      1351.1,
       724.6
      ],
+     "alpha": "cab_4x10_mic_middle_alpha.png",
      "feather": 16
     },
     "Halfway": {
      "file": "cab_4x10_mic_halfway.jpg",
      "at": [
-      2290,
+      1170,
       629
      ],
      "size": [
@@ -1542,15 +2036,16 @@
       507
      ],
      "dot": [
-      2385.9,
+      1265.9,
       724.6
      ],
+     "alpha": "cab_4x10_mic_halfway_alpha.png",
      "feather": 16
     },
     "Edge": {
      "file": "cab_4x10_mic_edge.jpg",
      "at": [
-      2220,
+      1100,
       629
      ],
      "size": [
@@ -1558,9 +2053,10 @@
       507
      ],
      "dot": [
-      2315.8,
+      1195.8,
       724.6
      ],
+     "alpha": "cab_4x10_mic_edge_alpha.png",
      "feather": 16
     }
    }
@@ -1645,9 +2141,10 @@
    ],
    "centre": [
     56.10000000000002,
-    56.10000000000002
+    56.89999999999998
    ],
-   "layout": "frames stacked top to bottom, frame 0 (the knob at 0) first",
+   "pixels": 2.5,
+   "layout": "frames stacked top to bottom, frame 0 (the knob at 0) first; size and centre in plate pixels, the frames 'pixels' times that",
    "turn": "0 at 7 o'clock to 10 at 5 o'clock, 300 degrees"
   },
   "cream": {
@@ -1659,9 +2156,10 @@
    ],
    "centre": [
     56.10000000000002,
-    56.10000000000002
+    56.89999999999998
    ],
-   "layout": "frames stacked top to bottom, frame 0 (the knob at 0) first",
+   "pixels": 2.5,
+   "layout": "frames stacked top to bottom, frame 0 (the knob at 0) first; size and centre in plate pixels, the frames 'pixels' times that",
    "turn": "0 at 7 o'clock to 10 at 5 o'clock, 300 degrees"
   },
   "boost": {

@@ -23,6 +23,13 @@
                  height, `open` (shown expanded), and mute and solo, which act on every track inside it. Its
                  tracks are the ones whose `parent` is its id; they always come straight after it in the tree.
                  member        the uid of the band member's instrument this track belongs to (Member::uid), or ""
+                 input         a track of no one (member ""), audio, not a bus: the interface input it records, numbered
+                               as Member::inputChannel is (from 0; the second device's from Engine::secondInputBase, 1000).
+                               Absent: none (a track for files)
+                 inputRight    with input: a stereo pair, `input` its left side. Absent: mono
+                 monitor       a track of no one, audio or MIDI, not a bus: "on" or "off" (hearing its input); absent:
+                               automatic (heard while armed). input, inputRight and monitor are ignored on every other
+                               track and never written there (docs/track-inputs-plan.md section 1)
                  source        "wet"  recorded after the instrument's plugin: plays straight into the mix
                                "dry"  recorded before it (the bare input from the interface): plays straight
                                       into the mix too, as it was recorded, to be built on with effects
@@ -57,6 +64,26 @@
                  entirely, so the whole band changes take at once.
           LEFTOUT  member, name ("Mason's vocals"), why ("No input chosen": Studio::notChosen's words)
                    an instrument in use that this band take left out, and why (written by recordBand)
+        IMPORT   id, name ("Everlong"), file (the Original in media/, at the song's rate), sourceName (the file's own
+                 name, never its path), sourceRate, sourceChannels, lufs, peak (absent when not measured), when (ISO),
+                 gainDb (the starting level the Original was given). A song brought in from outside (Import audio...).
+      TRACK backing   the id of the IMPORT this track plays: its Original. Optional: a song without it is read and
+                      written as before. Otherwise an ordinary audio track.
+
+    RETIRED 2026-12-23  Song splitting and the Clone Hero import were taken out (owner: "Get rid of clone hero imports
+                 and song splitting in this app. it is out of scope"). A song saved with them is opened as ordinary
+                 tracks (retireSplitting in Project.cpp): a clip with GAP children (a stretch moved to another part)
+                 becomes the pieces it played, crossing over as before; clips with `adds` (the moved stretches), and on
+                 a part's track (`stem`) clips of another file, go to a track of their own beside it, "<name> (moved
+                 in)", so that nothing that played together cuts the other; then TRACK part, partWas and stem (with the
+                 backing of a part's track), CLIP adds, PROJECT drumChart, the PARTSENDS node and IMPORT separated are
+                 dropped. What was read is kept once as project.before-parts.xml beside project.xml. The Main mix sounds
+                 as it did, sample for sample, but for these limits: (a) a piece between two gaps closer together than
+                 their half-crossovers: fitFades shortens its fade-out where the old engine let the fades overlap, a dip
+                 of at most one crossover (10 ms), untested; (b) a part's track with a non-linear effect that had
+                 stretches moved in: each "(moved in)" track has a copy of the effect, so the sum differs; (c) the parts
+                 lose `backing`, so an export without "Include the backing song" now holds them, and everyone hears every
+                 part through the Song channel.
 
     THE SONG MASTER  Every song has one (a bus with `master`, named "Song master"): made with the song, given to a song
                  opened without one (not an undo step), never removed and never put in a folder.
@@ -84,8 +111,14 @@ namespace ids
     STUDIO_ID (bus) STUDIO_ID (master) STUDIO_ID (output) STUDIO_ID (SEND) STUDIO_ID (to)
     STUDIO_ID (pluginOut) STUDIO_ID (recordedDb) STUDIO_ID (recordedPan) STUDIO_ID (doubled)
     STUDIO_ID (showCopy) STUDIO_ID (LEFTOUT) STUDIO_ID (why)
+    STUDIO_ID (input) STUDIO_ID (inputRight) STUDIO_ID (monitor)
+    STUDIO_ID (IMPORT) STUDIO_ID (sourceName) STUDIO_ID (sourceRate) STUDIO_ID (sourceChannels) STUDIO_ID (lufs)
+    STUDIO_ID (peak) STUDIO_ID (backing)
     #undef STUDIO_ID
 }
+
+/** When a track of no one plays the input it records (its `monitor`): automatic is while it is armed. */
+enum class Monitor { automatic, on, off };
 
 //==============================================================================
 class Project final
@@ -132,7 +165,8 @@ public:
     void beginEdit (const String& whatItIs);
 
     /** Sets one property of a track, clip, note, point or marker, undoably and checked: a track's name, gainDb,
-        pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only); a clip's name, gainDb
+        pan, mute, solo, armed, height, colour, member or source (wet/dry, audio tracks only), input, inputRight or
+        monitor (see setInput), backing (an IMPORT's id, 0 for none); a clip's name, gainDb
         or mute; a marker's name or t. Anything
         that has its own function below (a clip's start, length, offset, fades, take...) is refused here, as is
         any property the node doesn't have. Returns false if refused.
@@ -199,6 +233,24 @@ public:
     ValueTree addOutputTrack (const String& name, const String& memberUid, int pair, int atIndex = -1);
     Array<ValueTree> outputTracksFor (const String& memberUid) const;
     Array<ValueTree> foldersAbove (const ValueTree& track) const;            // the folder it is in, the one that is in, ... outermost last
+
+    // ---- a track's own input (docs/track-inputs-plan.md). A track of no one (member "") records an interface input of
+    //      its own, as in Pro Tools or Logic: `input` (and `inputRight` for a pair) on an audio track that is not a bus,
+    //      `monitor` on an audio or MIDI track that is not a bus. On any other track they are refused, read as none and
+    //      dropped when a song is opened; set() giving a track a player drops them too, in the same step. Numbers are
+    //      inputs as Member::inputChannel counts them (0..; the second device's from 1000). Whether the interface has the
+    //      input is not asked here: a number it lacks is kept (a song opened on another interface), the engine leaves
+    //      it out. Each is one undoable change (the caller's beginEdit), and set() takes the three properties as well:
+    //      input (-1: none, and no pair), inputRight (-1: mono; needs an input and another number), monitor ("on",
+    //      "off", "automatic").
+    static constexpr int highestInput = 1999;
+    bool takesInput (const ValueTree& track) const;                          // an audio track of no one, not a bus
+    bool takesMonitor (const ValueTree& track) const;                        // an audio or MIDI track of no one, not a bus
+    bool setInput (const ValueTree& track, int left, int right = -1);        // left -1: none. False if refused (right == left, out of range, not such a track)
+    int inputOf (const ValueTree& track) const;                              // -1: none
+    int inputRightOf (const ValueTree& track) const;                         // -1: mono or none
+    bool setMonitor (const ValueTree& track, Monitor);                       // automatic removes the property
+    Monitor monitorOf (const ValueTree& track) const;                        // automatic on a track that takes none
 
     // ---- the level a recording took. What is recorded is taken before the player's Main mix level and pan, so a
     //      wet track (and a track of one output pair) is given them as its OWN level and pan when it is made, and
@@ -282,6 +334,22 @@ public:
     // ---- markers
     ValueTree addMarker (int64 t, const String& name);
     void removeMarker (const ValueTree& marker);
+
+    // ---- an imported song (see IMPORT above). Each change is undoable (the caller's beginEdit). Studio.h has the
+    //      calls the screens use; these are the model's own rules.
+    struct ImportInfo
+    {
+        String name, file, sourceName;                                       // file: a plain name in media/
+        double sourceRate = 0.0, lufs = std::numeric_limits<double>::quiet_NaN(), peak = std::numeric_limits<double>::quiet_NaN();
+        int sourceChannels = 0;
+        double gainDb = 0.0;
+    };
+    ValueTree addImport (const ImportInfo&);                                 // invalid if the name or file is not usable
+    Array<ValueTree> imports() const;
+    ValueTree importWithId (int id) const;
+    ValueTree importOf (const ValueTree& track) const;                       // the IMPORT its `backing` names, or invalid
+    ValueTree originalOf (const ValueTree& import) const;                    // its track (the first with its `backing`), or invalid
+    bool hasBacking (const ValueTree& track) const;                          // it came from an IMPORT (its `backing`)
 
 private:
     int takeId();

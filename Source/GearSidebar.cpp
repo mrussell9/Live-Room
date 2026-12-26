@@ -1,5 +1,4 @@
 #include "GearSidebar.h"
-#include "StageArt.h"
 #include "PluginParameters.h"
 #include "Studio/Studio.h"
 #include "AmpPage.h"
@@ -8,16 +7,10 @@ namespace
 {
 const String dot = String::fromUTF8 (" \xc2\xb7 "), angle = String::fromUTF8 ("\xe2\x80\xb9 ");
 const String notWhileRecording = "Not while recording: press Stop first.";
-const Colour amber { 0xfff0a24c }, amberGround { 0xff3a2a16 };
+const Colour amber { 0xfff0a24c };
 constexpr int margin = 12, inner = GearSidebar::width - 1 - 2 * margin;
 
 int widthOf (const String& text, const Font& font)   { return GlyphArrangement::getStringWidthInt (font, text) + 1; }
-
-/** Whether it makes no sound worth playing until a plugin is chosen: a guitar or bass has no amp, keys and drums nothing at all. */
-bool wantsPlugin (const Member& m)
-{
-    return ! m.plugin && m.type != InstrumentType::vocals && ! m.isAcoustic();
-}
 
 var boxOf (Rectangle<int> r)
 {
@@ -30,162 +23,6 @@ var boxOf (Rectangle<int> r)
 }
 }
 
-//==============================================================================
-namespace gear
-{
-File folder()
-{
-    return stage::artFolder (stage::Room::equipment);
-}
-
-String itemForPlugin (const String& name, InstrumentType type)
-{
-    if (name.containsIgnoreCase ("Tone King"))          return "toneking_cream";
-    if (name.containsIgnoreCase ("Nolly"))              return "nolly_crunch_crunch";
-    if (name.containsIgnoreCase ("Darkglass"))          return "darkglass_2x10";
-    if (name.containsIgnoreCase ("Superior Drummer") && type == InstrumentType::drums)   return "drums_black";
-    return "unit";
-}
-
-String itemForSound (const Member& m)
-{
-    if (! m.plugin)
-        return "unit";
-
-    if (const auto amp = stage::ampItemFor (m); amp.isNotEmpty())   // (its colour, its head and its cabinet, as it stands in the room)
-        return amp;
-
-    return itemForPlugin (m.plugin->name, m.type);
-}
-
-/** A cut-out of its own, or the amp's picture in the equipment room (every head and cabinet has one, not every one a cut-out). */
-static File pictureOf (const String& item)
-{
-    if (folder() == File())
-        return {};
-
-    const auto cutout = folder().getChildFile ("cutouts").getChildFile (item + ".png");
-    return cutout.existsAsFile() ? cutout : folder().getChildFile ("layers/eq.amp").getChildFile (item + ".png");
-}
-
-String lookName (InstrumentType type, int model)
-{
-    static const StringArray guitars { "Sunburst", "Black", "Red", "Natural" }, basses { "White", "Green" }, kits { "Blue", "Black" };
-    const auto& names = type == InstrumentType::guitar ? guitars : type == InstrumentType::bass ? basses : kits;
-    return names[jlimit (0, names.size() - 1, model)];
-}
-
-Array<int> looksFor (const Member& m)
-{
-    if (m.type == InstrumentType::guitar)   return m.isAcoustic() ? Array<int>() : Array<int> { 0, 1, 2 };
-    if (m.type == InstrumentType::bass)     return { 0, 1 };   // (a third bass has no picture in the room)
-    if (m.type == InstrumentType::drums)    return { 0, 1 };
-    return {};
-}
-
-/** The part of a small picture that tells one thing from another at 40 to 80 wide: a guitar's body, a microphone's head,
-    all of anything else; as wide as the place it is for. */
-static Rectangle<int> partShown (const Image& image, const String& item, float aspect)
-{
-    static std::map<String, Rectangle<int>> found;   // (message thread; the gear without the empty ground around it)
-
-    if (found.count (item) == 0)
-    {
-        auto box = image.getBounds();
-        const Image::BitmapData data (image, Image::BitmapData::readOnly);
-        int left = box.getWidth(), top = box.getHeight(), right = 0, bottom = 0;
-
-        for (int y = 0; y < data.height; ++y)
-            for (int x = 0; x < data.width; ++x)
-                if (data.getPixelColour (x, y).getAlpha() > 24)
-                {
-                    left = jmin (left, x);    right = jmax (right, x + 1);
-                    top = jmin (top, y);      bottom = jmax (bottom, y + 1);
-                }
-
-        found[item] = right > left ? Rectangle<int>::leftTopRightBottom (left, top, right, bottom) : box;
-    }
-
-    auto r = found[item].toFloat();
-
-    if (StringArray { "strat", "lespaul", "es335", "acoustic", "pbass", "pjbass" }.contains (item))   // (the neck runs on out of the top, the stand out of the foot)
-        r = r.withTop (r.getY() + r.getHeight() * 0.40f).withHeight (r.getHeight() * 0.42f);
-    else if (item == "mic")
-        r = r.withHeight (r.getHeight() * 0.36f);
-
-    r = r.getWidth() < r.getHeight() * aspect ? r.withSizeKeepingCentre (r.getHeight() * aspect, r.getHeight()) : r.withSizeKeepingCentre (r.getWidth(), r.getWidth() / aspect);
-    return r.expanded (r.getWidth() * 0.03f, r.getHeight() * 0.03f).getSmallestIntegerContainer();
-}
-
-void drawCutout (Graphics& g, Rectangle<int> area, const String& item)
-{
-    g.setColour (ui::bg3);
-    g.fillRoundedRectangle (area.toFloat(), ui::corner);
-
-    if (const auto file = pictureOf (item); file.existsAsFile())
-        if (const auto image = ImageCache::getFromFile (file); image.isValid())
-        {
-            const auto place = area.reduced (1);
-            const auto part = partShown (image, item, (float) place.getWidth() / (float) jmax (1, place.getHeight()));
-            Graphics::ScopedSaveState state (g);
-            g.setColour (ui::bg5);   // (black gear must be seen on it)
-            g.fillRoundedRectangle (area.toFloat(), ui::corner);
-            g.reduceClipRegion (place);
-            g.setImageResamplingQuality (Graphics::highResamplingQuality);
-            const auto k = (float) place.getWidth() / (float) part.getWidth();
-            g.drawImageTransformed (image, AffineTransform::translation ((float) -part.getX(), (float) -part.getY()).scaled (k).translated ((float) place.getX(), (float) place.getY()));
-            return;
-        }
-
-    // no picture yet: an outline of the kind of thing it is
-    const auto b = area.toFloat().withSizeKeepingCentre ((float) jmin (area.getWidth(), area.getHeight() * 4 / 3) * 0.8f, (float) jmin (area.getHeight(), area.getWidth() * 3 / 4) * 0.8f);
-    const auto at = [&b] (float x, float yy, float w, float h) { return Rectangle<float> (b.getX() + x * b.getWidth(), b.getY() + yy * b.getHeight(), w * b.getWidth(), h * b.getHeight()); };
-    g.setColour (ui::text3);
-
-    if (item.startsWith ("drums"))
-    {
-        g.drawEllipse (at (0.32f, 0.4f, 0.36f, 0.55f), 1.4f);
-        g.drawEllipse (at (0.12f, 0.42f, 0.18f, 0.2f), 1.4f);
-        g.drawEllipse (at (0.36f, 0.16f, 0.14f, 0.2f), 1.4f);
-        g.drawEllipse (at (0.52f, 0.16f, 0.14f, 0.2f), 1.4f);
-        g.drawEllipse (at (0.7f, 0.42f, 0.18f, 0.2f), 1.4f);
-    }
-    else if (item == "keys")
-    {
-        g.drawRect (at (0.08f, 0.36f, 0.84f, 0.26f), 1.4f);
-
-        for (int i = 1; i < 8; ++i)
-            g.fillRect (at (0.08f + 0.105f * (float) i, 0.36f, 0.008f, 0.26f));
-    }
-    else if (item == "mic")
-    {
-        g.drawEllipse (at (0.42f, 0.06f, 0.16f, 0.26f), 1.4f);
-        g.fillRect (at (0.49f, 0.32f, 0.02f, 0.58f));
-        g.fillRect (at (0.36f, 0.88f, 0.28f, 0.04f));
-    }
-    else if (StringArray { "strat", "lespaul", "es335", "acoustic", "pbass", "pjbass" }.contains (item))
-    {
-        g.drawEllipse (at (0.34f, 0.62f, 0.32f, 0.34f), 1.4f);
-        g.drawEllipse (at (0.38f, 0.46f, 0.24f, 0.24f), 1.4f);
-        g.fillRect (at (0.485f, 0.06f, 0.03f, 0.42f));
-    }
-    else if (item == "unit")
-    {
-        g.drawRect (at (0.06f, 0.36f, 0.88f, 0.28f), 1.4f);
-
-        for (int i = 0; i < 3; ++i)
-            g.fillEllipse (at (0.14f + 0.14f * (float) i, 0.44f, 0.08f, 0.12f));
-    }
-    else if (item.isNotEmpty())   // an amp
-    {
-        g.drawRect (at (0.2f, 0.08f, 0.6f, 0.84f), 1.4f);
-        g.fillRect (at (0.2f, 0.3f, 0.6f, 0.02f));
-
-        for (int i = 0; i < 4; ++i)
-            g.fillEllipse (at (0.28f + 0.12f * (float) i, 0.16f, 0.05f, 0.07f));
-    }
-}
-}
 
 //==============================================================================
 /** Something that can be pressed. A Button, so VoiceOver reads and presses it; a click never takes the keyboard. */
@@ -343,6 +180,9 @@ void GearSidebar::show (int instrumentId)
         changedId = 0;
     }
 
+    if (ampOpenFor != shownId)   // (Amp picture folds when another instrument is chosen: V3)
+        ampOpenFor = 0;
+
     if (auto* now = player(); before != now)
         switchSaid.clear();
 
@@ -390,15 +230,6 @@ void GearSidebar::showPlugins()
         searchField.grabKeyboardFocus();
 }
 
-void GearSidebar::startAdding (const String& place)
-{
-    page = Page::add;
-    wish = place;
-    shownId = newId = 0;
-    port.setViewPosition (0, 0);
-    lay();
-}
-
 void GearSidebar::finishAdding()
 {
     commitName();
@@ -434,10 +265,12 @@ void GearSidebar::addKind (InstrumentType type, bool acoustic)
     }
 
     // in the band at once, with nothing chosen for them that they would not notice (T7): the bar asks for the rest
-    auto& m = engine.addMember (type, acoustic);
+    auto* added = engine.addPlayer (type, acoustic);
 
-    if (wish.isNotEmpty())
-        engine.standAtIfFree (m, wish);
+    if (added == nullptr)
+        return;
+
+    auto& m = *added;
 
     wish.clear();
     newId = shownId = m.id;
@@ -559,7 +392,13 @@ void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted)
     const auto gone = c->plugin ? c->plugin->name : String();
 
     if (! engine.choosePlugin (*c, wanted ? &*wanted : nullptr))
+    {
+        // the one in use, chosen again: nothing changes, and the list closes all the same (it stayed open: 2026-12-18)
+        if (wanted && c->plugin && isSamePlugin (*c->plugin, *wanted) && onPluginChosen != nullptr)
+            onPluginChosen (c->id);
+
         return;
+    }
 
     const auto whose = needs::possessive (engine, *c);
 
@@ -594,6 +433,9 @@ void GearSidebar::changePlugin (int id, std::optional<PluginDescription> wanted)
     }
 
     lay();
+
+    if (wanted && onPluginChosen != nullptr)
+        onPluginChosen (c->id);
 }
 
 void GearSidebar::showHeadphonesMenu (Rectangle<int> screenArea)
@@ -755,9 +597,10 @@ void GearSidebar::lay()
 
         switch (page)
         {
-            case Page::player:    layPlayer(); break;
             case Page::plugins:   layPlugins(); break;
-            case Page::add:       layAdd(); break;
+            case Page::player:    // (the player's own page and Add player's went with the old Stage: the player tabs have
+            case Page::add:       //  their own, docs/stage-tabs-plan.md c1; the sidebar is now the plugin list only)
+                break;
         }
     };
 
@@ -809,6 +652,7 @@ GearSidebar::Item& GearSidebar::item (const String& key, Rectangle<int> area, co
             name.giveAwayKeyboardFocus();
 
         switchSaid.clear();   // (the switch notice stays until the next action: U2)
+        movedSaid.clear();    // (and the move's line on the adding page: R4)
         press (pressed);
     });
     i->setEnabled (look.enabled);
@@ -849,13 +693,6 @@ void GearSidebar::ground (Rectangle<int> area, Colour fill, Colour edge)
         });
 }
 
-void GearSidebar::picture (Rectangle<int> area, const String& gearItem)
-{
-    writing << "p" << gearItem << "\n";
-
-    if (making)
-        drawn.push_back ([=] (Graphics& g) { gear::drawCutout (g, area, gearItem); });
-}
 
 void GearSidebar::rule()
 {
@@ -897,86 +734,6 @@ void GearSidebar::menuRow (const String& key, const String& caption, const Strin
     y += ui::controlHeight + 6;
 }
 
-/** The same words as the warning line's link (PlayerNeeds): a drum kit, a keyboard, an input. */
-static String chooseWhat (const Member& m)
-{
-    return ! m.isInstrumentPlugin() ? "Choose an input" : m.type == InstrumentType::drums ? "Choose your electronic kit" : m.type == InstrumentType::keys ? "Choose your keyboard" : "Choose a MIDI device";
-}
-
-/** The bar at the top: recording, what a new player still lacks (each word goes to its field), or that they are ready. */
-void GearSidebar::layBar()
-{
-    auto* p = player();
-    auto* m = instrument();
-
-    if (recording())
-    {
-        ground ({ 0, 0, width - 1, 30 }, ui::bg4);
-        words ({ margin, 0, inner, 30 }, "Recording. Press Stop to change gear.", ui::body(), ui::text1);
-        y = 38;
-        return;
-    }
-
-    if (! settingUp() || p == nullptr || m == nullptr)
-    {
-        y = 10;
-        return;
-    }
-
-    struct Part { String text; needs::Fix fix; };
-    std::vector<Part> lacks;
-
-    if (wantsPlugin (*m))                                                       lacks.push_back ({ "a plugin", needs::Fix::plugin });
-    if (studio::Studio::notChosen (*m).isNotEmpty() && ! (wantsPlugin (*m) && (m->type == InstrumentType::drums || m->type == InstrumentType::keys)))
-        lacks.push_back ({ chooseWhat (*m).fromFirstOccurrenceOf (" ", false, false), needs::Fix::input });
-    if (needs::ears (engine, *p) != needs::Ears::fine)                          lacks.push_back ({ "headphones", needs::Fix::headphones });
-
-    const auto ready = lacks.empty() && heard;
-    const auto tall = 62;
-    ground ({ 0, 0, width - 1, tall }, ready ? Colour (0xff1d3324) : amberGround);
-
-    if (! lacks.empty())
-    {
-        // "Choose a plugin, an input and headphones.": the last three are links
-        auto x = margin;
-        const auto font = ui::body();
-        const auto put = [&] (const String& text) { const auto w = widthOf (text, font); words ({ x, 6, w + 4, 22 }, text, font, amber); x += w; };
-        put ("Choose ");
-
-        for (size_t i = 0; i < lacks.size(); ++i)
-        {
-            if (i > 0)
-                put (i + 1 == lacks.size() ? " and " : ", ");
-
-            const auto w = widthOf (lacks[i].text, font);
-            Look look;
-            look.link = look.warn = true;
-            auto& link = item ("lacks " + lacks[i].text, { x, 6, w, 22 }, lacks[i].text, look, [this, fix = lacks[i].fix] (Item&) { openMenu (fix); }, "Click: go to it");
-            link.font = font;
-            x += w;
-        }
-
-        put (".");
-    }
-    else
-    {
-        words ({ margin, 6, inner, 22 }, ready ? p->name + " is ready to play." : String ("Play something: the bar should move."), ui::body(), ready ? ui::text1 : amber);
-    }
-
-    Look look;
-    look.primary = ready;
-    const String text = ready ? "Done" : "Finish later";
-    const auto w = widthOf (text, ui::strong()) + 24;
-    item ("finish", { margin, 32, w, ui::controlHeight }, text, look, [this] (Item&)
-    {
-        finishAdding();
-
-        if (onFinished != nullptr)
-            onFinished();
-    }, ready ? "Back to the live room." : p->name + " stays in the band. What is missing is shown in orange until it is chosen.");
-    y = tall + 10;
-}
-
 /** "The sound changed: Archetype Nolly X.", and the way back with what it brings back, all in sight. The list says it only after
     a change; the card offers the way back for as long as there is one. */
 void GearSidebar::layChanged (const Member& m)
@@ -1004,451 +761,6 @@ void GearSidebar::layChanged (const Member& m)
     {
         y += 5;
     }
-}
-
-void GearSidebar::layPlayer()
-{
-    auto* m = instrument();
-    auto* p = player();
-
-    if (m == nullptr || p == nullptr)
-        return;
-
-    const auto id = m->id, playerId = p->id;
-    const auto free = ! recording();
-    layBar();
-
-    const auto nameField = [this]
-    {
-        words ({ margin, y, 78, ui::controlHeight }, "Name", ui::body(), ui::text2);
-
-        if (making)
-        {
-            name.setBounds (margin + 84, y, inner - 84, ui::controlHeight);
-            nameShown = true;
-        }
-
-        y += ui::controlHeight + 6;
-    };
-
-    if (settingUp())
-    {
-        nameField();
-        rule();
-    }
-
-    // --- Instruments
-    heading ("Instruments", "+ Add instrument", [this, playerId] (Item& i) { if (onAddInstrumentMenu != nullptr) onAddInstrumentMenu (playerId, i); },
-             "A microphone, an audio source or another instrument for " + p->name + "." + dot + "Click: choose");
-
-    for (auto* c : engine.members)
-        if (c->id == playerId || c->ownerId == playerId)
-        {
-            const auto cid = c->id;
-            const auto chosen = cid == id;
-            const auto top = y;
-            const auto looks = chosen ? gear::looksFor (*c) : Array<int>();
-            const auto amp = chosen && ampText != nullptr ? ampText (*c) : String();
-            const auto hasLooks = looks.size() > 1;
-            const auto note = chosen && notShownNote != nullptr ? notShownNote (*c) : String();
-            const auto tall = 44 + (hasLooks ? 22 + 62 + 6 : 0) + (hasLooks && lookSaid.isNotEmpty() ? 20 : 0) + (amp.isNotEmpty() ? 30 : 0) + (note.isNotEmpty() ? 36 : 0);
-            const Rectangle<int> box { margin - 4, top, inner + 8, tall };
-
-            if (chosen)
-                ground (box, ui::selRow, ui::sel.withAlpha (0.45f));
-
-            const auto title = engine.instrumentName (*c);
-            const auto why = needs::shortWords (engine, *c);
-            const auto under = c->standby ? String ("standby") : why.isNotEmpty() ? why : needs::soundName (*c);
-            const auto state = c->standby ? String ("Make live") : String ("Live");   // (a click on the row makes it live: Engine::chooseLive; U2's link)
-            const auto stateWidth = widthOf (state, ui::small());
-            const auto art = stage::itemFor (*c);
-            const auto wrong = needs::isProblem (needs::whatIsWrong (engine, *c)) && ! c->standby;
-            Look look;
-            look.on = chosen;
-            auto& row = item ("instrument " + String (cid), box.withHeight (44), title, look,
-                              [this, cid] (Item&) { if (onSelect != nullptr) onSelect (cid); },
-                              under + (c->standby ? ", on standby." : ", live.") + (chosen ? String() : c->standby ? dot + "Click: make it live (the others go to standby)" : dot + "Click: show its gear")
-                                  + dot + "Right-click: rename, standby, remove");
-            row.menu = [this, cid] { showRowMenu (cid); };
-            row.paintIt = [title, under, state, stateWidth, art, chosen, wrong, standby = c->standby] (Graphics& g, Rectangle<int> r, bool over)
-            {
-                if (over && ! chosen)
-                {
-                    g.setColour (ui::bg3);
-                    g.fillRoundedRectangle (r.toFloat(), ui::corner);
-                }
-
-                r = r.reduced (5, 4);
-                gear::drawCutout (g, r.removeFromLeft (48), art);
-                r.removeFromLeft (10);
-
-                g.setFont (ui::small());
-                g.setColour (standby ? ui::text1 : ui::text2);
-                auto stateArea = r.removeFromRight (stateWidth + 4);
-                g.drawText (state, stateArea, Justification::centredRight, false);
-
-                if (standby)   // (Make live, underlined as a link: the whole row does it)
-                    g.fillRect (stateArea.getRight() - stateWidth, stateArea.getCentreY() + 7, stateWidth, 1);
-
-                if (! standby)
-                {
-                    g.setColour (wrong ? ui::warn : ui::mon);
-                    g.fillEllipse (r.removeFromRight (12).toFloat().withSizeKeepingCentre (7.0f, 7.0f));
-                }
-
-                g.setColour (standby ? ui::text2 : ui::text1);
-                g.setFont (ui::body());
-                g.drawText (title, r.removeFromTop (19), Justification::centredLeft, true);
-                g.setFont (ui::small());
-                g.setColour (wrong ? amber : ui::text3);
-                g.drawText (under, r, Justification::centredLeft, true);
-            };
-            writing << under << state << (wrong ? 1 : 0) << art << "\n";
-
-            y = top + 44;
-
-            if (hasLooks)
-            {
-                words ({ margin + 4, y, inner - 8, 18 }, "How it looks (picture only)", ui::small(), ui::text2);
-                y += 22;
-                const auto each = (inner - 8 - 6 * (looks.size() - 1)) / looks.size();
-                auto x = margin + 4;
-
-                for (const auto model : looks)
-                {
-                    Look one;
-                    one.enabled = free;
-                    one.on = model == c->model;
-                    Member shown;
-                    shown.type = c->type;
-                    shown.model = model;
-                    const auto look_ = gear::lookName (c->type, model);
-                    auto& b = item ("look " + String (model), { x, y, each, 62 }, look_, one, [this, cid, model] (Item&)
-                    {
-                        if (auto* t = engine.find (cid); t != nullptr && t->model != model)
-                        {
-                            engine.setPicture (*t, model);
-                            lookSaid = "Only the picture changed. The sound is the same.";
-                            lookSaidFor = soundNow();
-                            changedId = 0;
-
-                            if (say != nullptr)
-                                say (needs::possessive (engine, *t) + " looks different in the room. The sound is the same.");
-
-                            lay();
-                        }
-                    }, "How it looks in the room. The sound does not change.");
-                    b.paintIt = [art = stage::itemFor (shown), on = one.on] (Graphics& g, Rectangle<int> r, bool over)
-                    {
-                        gear::drawCutout (g, r, art);
-
-                        if (on || over)
-                        {
-                            g.setColour (on ? ui::sel : ui::text3);
-                            g.drawRoundedRectangle (r.toFloat().reduced (1.0f), ui::corner, on ? 2.0f : 1.0f);
-                        }
-                    };
-                    x += each + 6;
-                }
-
-                y += 62 + 6;
-
-                if (lookSaid.isNotEmpty())
-                {
-                    words ({ margin + 4, y - 2, inner - 8, 18 }, lookSaid, ui::small(), ui::text2);
-                    y += 20;
-                }
-            }
-
-            if (amp.isNotEmpty())
-            {
-                words ({ margin + 4, y, 76, ui::controlHeight }, c->followsToneKing() ? "Amp colour" : "Amp shown", ui::body(), ui::text2);
-                Look menu;
-                menu.menu = true;
-                item ("amp", { margin + 84, y, inner - 88, ui::controlHeight }, amp, menu, [this, cid] (Item& i) { if (onAmpMenu != nullptr) onAmpMenu (cid, i.getScreenBounds()); },
-                      "How the amp looks in the room. The sound does not change." + dot + "Click: choose");
-                y += 30;
-            }
-
-            if (note.isNotEmpty())
-            {
-                words ({ margin + 4, y, inner - 8, 34 }, note, ui::small(), ui::text3, Justification::topLeft, 2);
-                y += 36;
-            }
-
-            y = top + tall + 4;
-        }
-
-    if (switchSaid.isNotEmpty())
-    {
-        const auto two = widthOf (switchSaid, ui::small()) > inner;
-        words ({ margin, y, inner, two ? 34 : 18 }, switchSaid, ui::small(), ui::text2, Justification::topLeft, 2);
-        y += two ? 36 : 22;
-
-        if (auto* back = engine.find (switchBack))
-        {
-            const auto text = "Back to the " + needs::instrumentWords (engine, *back);
-            Look link;
-            link.link = true;
-            link.enabled = free;
-            item ("switch back", { margin, y - 2, jmin (inner, widthOf (text, ui::small())), 18 }, text, link, [this, id = switchBack] (Item&) { if (onSelect != nullptr) onSelect (id); },
-                  "Makes it live again; the other goes to standby.");
-            y += 22;
-        }
-    }
-
-    rule();
-
-    const auto whose = needs::possessive (engine, *m), are = needs::isOrAre (engine, *m);
-
-    // --- Input, and Headphones directly under it, before Sound, so that the smallest window shows both
-    const auto onlyForModule = ! m->plugin && (m->type == InstrumentType::drums || m->type == InstrumentType::keys);
-    const auto notChosen = studio::Studio::notChosen (*m);
-    const auto away = m->isInstrumentPlugin() && engine.midiInputAway (*m);
-    const auto source = notChosen.isNotEmpty() ? (onlyForModule ? String ("None") : chooseWhat (*m))
-                      : m->isInstrumentPlugin() ? (m->midiInput == Member::everyMidiDevice ? String ("All MIDI devices") : m->midiInput + (away ? " is not connected" : ""))
-                      : engine.inputName (m->inputChannel) + (m->takesPair() && m->inputRight >= 0 ? " + " + String (m->inputRight % Engine::secondInputBase + 1) : String());
-    Look in;
-    in.enabled = free;
-    in.warn = free && ! m->standby && ! onlyForModule && (notChosen.isNotEmpty() || away);
-
-    menuRow ("input", "Input", source, in, [this, id] (Item& i) { if (onInputMenu != nullptr) onInputMenu (id, i.getScreenBounds()); },
-             m->isInstrumentPlugin() ? "The MIDI device " + whose + " " + are + " played from." + dot + "Click: choose"
-                                     : "Where " + whose + " " + (are == "are" ? "plug" : "plugs") + " in: the number on the interface's front." + dot + "Click: choose");
-    meterAt = y - 2;
-    y += 10;
-
-    const auto hears = needs::ears (engine, *p);
-    Look ears;
-    ears.warn = hears != needs::Ears::fine;
-    ears.enabled = p->mixIndex >= 0;   // (past the eighth player: no mix to send anywhere)
-    menuRow ("headphones", "Headphones", p->mixIndex < 0 ? String ("No mix of their own") : hears == needs::Ears::notChosen ? String ("Choose headphones") : hears == needs::Ears::noOutputs ? needs::earsWords (engine, *p) : Engine::outputName (p->mixOutput), ears, [this] (Item& i) { showHeadphonesMenu (i.getScreenBounds()); },
-             p->mixIndex < 0 ? "Live Room can carry eight player mixes, and they are all taken. " + p->name + " hears another player's mix or the Main mix."
-             : hears == needs::Ears::noOutputs ? p->name + " hears nothing: " + needs::earsReason (engine, *p) + " choose other headphones." + dot + "Click: choose"
-                                             : "The output " + p->name + "'s headphones are plugged into." + dot + "Click: choose");
-
-    if (m->isInstrumentPlugin())
-    {
-        const String text = "MIDI monitor...";
-        Look link;
-        link.link = true;
-        item (text, { margin + 84, y - 2, widthOf (text, ui::small()), 18 }, text, link, [this] (Item& i) { if (onMidiMonitor != nullptr) onMidiMonitor (i); }, "Shows every MIDI message that arrives.");
-        y += 20;
-    }
-
-    rule();
-
-
-    // --- Sound: the plugin
-    const auto failed = m->plugin && ! m->loading && m->processor() == nullptr && m->loadError.isNotEmpty();
-    const auto missing = failed && m->loadFailure == LoadFailure::missing;
-    heading ("Sound");
-    picture ({ margin, y, 76, 56 }, gear::itemForSound (*m));
-    words ({ margin + 86, y + 8, inner - 86, 20 }, needs::soundName (*m), ui::strong(), ui::text1);
-    auto* builtIn = dynamic_cast<amp::Processor*> (m->processor());
-    const auto soundName = [this] (const amp::Processor::Chosen& c) { const auto s = engine.ampSounds().find (c.id); return s ? s->name : c.name; };
-
-    // Neural Amp Modeler: where other plugins have their maker, what is loaded ("Crunch · 2 x 12"), or that there is
-    // nothing yet, in grey: it plays, and nothing is broken (Design/07 A6, A10)
-    const auto second = builtIn == nullptr ? String()
-                      : builtIn->ampSound().id.isEmpty() ? String (engine.ampSounds().sounds (false).isEmpty() ? "No amp sound yet" : "No amp sound chosen")
-                      : soundName (builtIn->ampSound()) + (builtIn->cab().id.isNotEmpty() ? dot + soundName (builtIn->cab()) : String());
-    words ({ margin + 86, y + 28, inner - 86, 18 }, m->loading ? "Loading" : builtIn != nullptr ? second : m->plugin ? m->plugin->manufacturerName
-                                                    : needs::isDirect (*m) ? needs::directLine : "No sound yet", ui::small(), ui::text3);
-    y += 64;
-
-    if (builtIn != nullptr && ! m->loading && (builtIn->ampSound().missing || builtIn->cab().missing))
-    {
-        // A9: a sound the band file names that this computer does not have. The amp sound: silent, said in orange.
-        // The cab: it plays without it, said in grey. Either way the file can be found.
-        const auto ampGone = builtIn->ampSound().missing;
-        const auto text = ampGone ? whose + " " + are + " silent: the amp sound " + soundName (builtIn->ampSound()) + " is not on this computer."
-                                  : "The cab " + soundName (builtIn->cab()) + " is not on this computer. Playing without its cab until it is found.";
-        words ({ margin, y, inner, 34 }, text, ui::small(), ampGone ? amber : ui::text3, Justification::topLeft, 2);
-        y += 36;
-        const String find = "Find the file...";
-        Look link;
-        link.link = true;
-        item ("find file", { margin, y - 2, widthOf (find, ui::small()), 18 }, find, link, [this, id, ampGone] (Item&)
-        {
-            if (auto* c = engine.find (id))
-                if (auto* a = dynamic_cast<amp::Processor*> (c->processor()))
-                    amp::findMissing (*a, ! ampGone, [safe = Component::SafePointer<GearSidebar> (this)] (const String& said)
-                    {
-                        if (safe != nullptr && safe->say != nullptr && said.isNotEmpty())
-                            safe->say (said);
-                        if (safe != nullptr)
-                            safe->lay();
-                    });
-        }, "Choose the file on this computer. It is recognised by what is in it, whatever it is called.");
-        y += 24;
-    }
-
-    if (m->loading)
-    {
-        words ({ margin, y, inner, 18 }, whose + " " + are + " silent until it is ready.", ui::small(), ui::text2);
-        y += 22;
-    }
-    else if (failed)
-    {
-        words ({ margin, y, inner, 34 }, whose + " " + are + " silent: " + m->plugin->name + (missing ? " is not installed on this Mac." : " could not be loaded."), ui::small(), amber, Justification::topLeft, 2);
-        y += 38;
-    }
-
-    {
-        Look main, other;
-        main.primary = true;
-        other.enabled = free;
-        const auto choose = [this] (Item&) { showPlugins(); };
-
-        if (! m->plugin)
-        {
-            item ("choose", { margin, y, inner, ui::largeHeight }, "Choose a plugin...", other, choose, "The amp, the effects or the instrument " + p->name + " plays through.");
-        }
-        else
-        {
-            const auto again = failed && ! missing;
-            main.enabled = again ? free : m->processor() != nullptr;
-            const auto side = widthOf ("Change...", ui::strong()) + 18;
-            const auto shown = pluginShown != nullptr && pluginShown();   // (beside the plugin: Close, as the back button. U2)
-            const auto byName = (shown ? "Close " : "Open ") + m->plugin->name;
-            const auto open = widthOf (byName, ui::strong()) + 14 <= inner - side - 8 ? byName : String (shown ? "Close plugin" : "Open plugin");
-
-            if (! missing)
-                item (again ? "again" : "open", { margin, y, inner - side - 8, ui::largeHeight }, again ? "Load it again" : open, main, [this, id, again] (Item&)
-                {
-                    if (! again)
-                    {
-                        if (pluginShown != nullptr && pluginShown())
-                        {
-                            if (onClosePlugin != nullptr)
-                                onClosePlugin();
-                        }
-                        else if (onOpenPlugin != nullptr)
-                        {
-                            onOpenPlugin (id);
-                        }
-                    }
-                    else if (auto* c = engine.find (id))
-                    {
-                        engine.loadPluginAgain (*c);
-                        lay();
-                    }
-                }, again ? m->loadError : pluginShown != nullptr && pluginShown() ? String ("Back to the equipment room, as the back button.") : m->plugin->name + ", with all its controls.");
-
-            item ("choose", missing ? Rectangle<int> (margin, y, inner, ui::largeHeight) : Rectangle<int> (margin + inner - side, y, side, ui::largeHeight), missing ? "Choose another..." : "Change...", other, choose,
-                  "Another plugin in its place." + dot + "Click: see them");
-        }
-
-        y += ui::largeHeight + 8;
-    }
-
-    layChanged (*m);
-
-    if (const auto preset = presetOf != nullptr ? presetOf (*m) : Preset(); preset.shown && m->plugin && ! failed)
-    {
-        // During a take an amp or effect preset may change (verse to chorus); a drum kit may not (its samples load)
-        const auto kitDuringTake = ! engine.presetLoadAllowed (*m) || (! free && isSuperior (*m));   // (! free: a picture's pretended take too)
-        Look look;
-        look.enabled = ! kitDuringTake && m->processor() != nullptr;
-
-        if (builtIn != nullptr)
-        {
-            // Neural Amp Modeler (07 A8): the band's presets, with < > at the row's right to step through them, and while
-            // the row reads edited, Save as a new preset... under it
-            const auto top = y;
-            words ({ margin, y, 78, ui::controlHeight }, "Preset", ui::body(), ui::text2);
-            const auto arrows = 2 * 26 + 4;
-            item ("preset", { margin + 84, y, inner - 84 - arrows - 6, ui::controlHeight }, (preset.name.isEmpty() ? String ("No preset") : preset.name) + (preset.edited && preset.name.isNotEmpty() ? ", edited" : ""),
-                  [look] { auto l = look; l.menu = true; return l; }(),
-                  [this, id] (Item& i) { if (onPresetMenu != nullptr) onPresetMenu (id, i.getScreenBounds()); },
-                  "Everything on the amp's three pages, saved. The band's presets: every player can use them." + dot + "Click: choose another");
-            item ("preset previous", { margin + inner - arrows, top, 26, ui::controlHeight }, String::fromUTF8 ("\xe2\x80\xb9"), look,
-                  [this, id] (Item&) { if (onPresetStep != nullptr) onPresetStep (id, -1); }, "The band's preset before this one.");
-            item ("preset next", { margin + inner - 26, top, 26, ui::controlHeight }, String::fromUTF8 ("\xe2\x80\xba"), look,
-                  [this, id] (Item&) { if (onPresetStep != nullptr) onPresetStep (id, 1); }, "The band's preset after this one.");
-            y += ui::controlHeight + 6;
-
-            if (preset.edited || preset.name.isEmpty())
-            {
-                const String text = "Save as a new preset...";
-                Look link;
-                link.link = true;
-                link.enabled = m->processor() != nullptr;
-                item ("save preset", { margin + 84, y - 2, widthOf (text, ui::small()), 18 }, text, link, [this, id] (Item&) { if (onSaveNewPreset != nullptr) onSaveNewPreset (id); },
-                      "Keeps these settings under a name of their own, for every player.");
-                y += 22;
-            }
-        }
-        else
-        menuRow ("preset", "Preset", (preset.name.isEmpty() ? String ("None") : preset.name) + (preset.edited && preset.name.isNotEmpty() ? ", edited" : ""), look,
-                 [this, id] (Item& i) { if (onPresetMenu != nullptr) onPresetMenu (id, i.getScreenBounds()); },
-                 kitDuringTake ? notWhileRecording : "A saved sound of the plugin's." + dot + "Click: choose another");
-
-        if (preset.kept.isNotEmpty())   // (an edited one another preset was loaded over)
-        {
-            Look link;
-            link.link = true;
-            link.enabled = look.enabled;
-            item ("edited back", { margin + 84, y - 2, jmin (inner - 84, widthOf (preset.kept, ui::small())), 18 }, preset.kept, link, [this, id] (Item&) { if (onEditedBack != nullptr) onEditedBack (id); },
-                  "The settings as they were before the last preset was chosen.");
-            y += 22;
-        }
-    }
-
-    if (m->type == InstrumentType::drums && isSuperior (*m))
-    {
-        const auto half = (inner - 8) / 2;
-        item ("pads", { margin, y, half, ui::controlHeight }, "Drum pads...", {}, [this, id] (Item&) { if (onDrumNotes != nullptr) onDrumNotes (id); }, "Which sound each pad of your kit plays.");
-        item ("hat", { margin + half + 8, y, half, ui::controlHeight }, "Hi-hat pedal...", {}, [this] (Item&) { if (onHatPedal != nullptr) onHatPedal(); }, "How far the hi-hat opens as the pedal moves.");
-        y += ui::controlHeight + 6;
-    }
-
-    rule();
-
-    // --- the player
-    if (! settingUp())
-    {
-        heading (p->name);
-        nameField();
-    }
-
-    // (no "Stands at": a drag in the live room moves a player, with undo; the owner's word of 2026-12-11. A player with
-    //  no place keeps the note why)
-    if (const auto note = standsAtNote != nullptr ? standsAtNote (*p) : String(); note.isNotEmpty())
-    {
-        words ({ margin, y, inner, 48 }, note, ui::small(), ui::text3, Justification::topLeft, 3);
-        y += 50;
-    }
-
-    // Out of the way, as a link: a copy in Add player's list (changes are kept by themselves; the owner's word of 2026-12-11)
-    const auto keepText = (engine.isSaved (*p) ? "Keep a new copy of " : "Keep a copy of ") + p->name + " for later";
-    Look keepLook;
-    keepLook.link = true;
-    y += 2;
-    item ("save", { margin, y, jmin (inner, widthOf (keepText, ui::small())), 18 }, keepText, keepLook, [this, playerId] (Item&)
-    {
-        if (auto* c = engine.find (playerId))
-        {
-            engine.saveMember (playerId);
-
-            if (say != nullptr)
-                say ("A copy of " + c->name + " is in Add player's list, to add back later.");
-
-            lay();
-        }
-    }, "Puts " + p->name + ", with all their gear and sounds, in Add player's list, to add back later. Your changes are kept by themselves: you never need this to keep them.");
-    y += 18 + 12;
-
-    Look removing;
-    removing.enabled = free;
-    removing.danger = true;
-    const auto removeText = "Remove " + p->name + "...";
-    const auto removeWidth = jmin (inner, widthOf (removeText, ui::strong()) + 18);
-    item ("remove", { margin, y, removeWidth, ui::controlHeight }, removeText, removing, [this, playerId] (Item&) { if (onAskToRemove != nullptr) onAskToRemove (playerId); },
-          "Takes " + p->name + " out of the band. Asks first.");
-    y += ui::controlHeight + 12;
 }
 
 void GearSidebar::saySwitched (int nowId, int wasId)
@@ -1515,7 +827,7 @@ void GearSidebar::layPlugins()
         {
             choosePlugin (d);
         }, sub + (inUse ? String (". In use.") : "." + dot + "Click: choose it"));
-        row.paintIt = [name = d.name, sub, inUse, art = inUse ? gear::itemForSound (*m) : gear::itemForPlugin (d.name, m->type), lit = index == highlighted, loading = inUse && m->loading] (Graphics& g, Rectangle<int> r, bool over)
+        row.paintIt = [name = d.name, sub, inUse, lit = index == highlighted, loading = inUse && m->loading] (Graphics& g, Rectangle<int> r, bool over)
         {
             g.setColour (inUse ? ui::selRow : over || lit ? ui::bg3 : Colours::transparentBlack);
             g.fillRoundedRectangle (r.toFloat(), ui::corner);
@@ -1526,9 +838,7 @@ void GearSidebar::layPlugins()
                 g.drawRoundedRectangle (r.toFloat().reduced (0.5f), ui::corner, 1.0f);
             }
 
-            r = r.reduced (4, 4);
-            gear::drawCutout (g, r.removeFromLeft (60), art);
-            r.removeFromLeft (10);
+            r = r.reduced (12, 4);   // (no pictures of gear: they went with the old Stage, docs/stage-tabs-plan.md c1)
             g.setFont (ui::small());
             g.setColour (ui::text2);
 
@@ -1543,7 +853,7 @@ void GearSidebar::layPlugins()
             g.setColour (ui::text3);
             g.drawText (sub, r, Justification::centredLeft, true);
         };
-        writing << (index == highlighted ? 1 : 0) << (m->loading ? 1 : 0) << (inUse ? gear::itemForSound (*m) : String()) << "\n";
+        writing << (index == highlighted ? 1 : 0) << (m->loading ? 1 : 0) << (inUse ? 1 : 0) << "\n";
         y += 54;
     }
 
@@ -1620,90 +930,11 @@ void GearSidebar::layPlugins()
     y += 8;
 }
 
-void GearSidebar::layAdd()
-{
-    y = 10;
-    heading ("What do they play?");
-    struct Tile { const char* text; InstrumentType type; bool acoustic; const char* art; };
-    static const Tile tiles[] { { "Electric", InstrumentType::guitar, false, "strat" }, { "Acoustic", InstrumentType::guitar, true, "acoustic" }, { "Bass", InstrumentType::bass, false, "pjbass" },
-                                { "Drums", InstrumentType::drums, false, "drums_blue" }, { "Keys", InstrumentType::keys, false, "keys" }, { "Vocals", InstrumentType::vocals, false, "mic" } };
-    const auto each = (inner - 12) / 3;
 
-    for (int i = 0; i < 6; ++i)
-    {
-        const auto& t = tiles[i];
-        auto& b = item (String ("kind ") + t.text, { margin + (i % 3) * (each + 6), y + (i / 3) * 98, each, 92 }, t.text, {}, [this, type = t.type, acoustic = t.acoustic] (Item&) { addKind (type, acoustic); },
-                        "A new player. Their name, plugin, input and headphones come next.");
-        b.paintIt = [text = String (t.text), art = String (t.art)] (Graphics& g, Rectangle<int> r, bool over)
-        {
-            g.setColour (over ? ui::bg5 : ui::bg4);
-            g.fillRoundedRectangle (r.toFloat(), ui::corner);
-            g.setColour (ui::text1);
-            g.setFont (ui::body());
-            g.drawText (text, r.removeFromBottom (24), Justification::centred, false);
-            gear::drawCutout (g, r.reduced (6, 4), art);
-        };
-    }
 
-    y += 2 * 98 + 2;
-    words ({ margin, y, inner, 18 }, "They can have more than one instrument: add those next.", ui::small(), ui::text3);
-    y += 22;
-    const auto saved = engine.savedMembers();
 
-    if (saved.isEmpty())
-        return;
 
-    rule();
-    heading ("Saved players");
 
-    for (const auto& s : saved)
-    {
-        const auto forget = widthOf ("Forget", ui::small());
-        auto& row = item ("saved " + s.name, { margin - 4, y, inner + 8 - forget - 12, 42 }, s.name, {}, [this, uid = s.uid] (Item&)
-        {
-            if (auto* m = recording() ? nullptr : engine.addSavedMember (uid))
-            {
-                newId = shownId = m->id;
-                heard = false;
-                page = Page::player;
-
-                if (onAdded != nullptr)
-                    onAdded (newId);
-
-                lay();
-            }
-        }, s.summary + "." + dot + "Click: add them as they were saved");
-        row.paintIt = [name = s.name, summary = s.summary] (Graphics& g, Rectangle<int> r, bool over)
-        {
-            g.setColour (over ? ui::bg3 : Colours::transparentBlack);
-            g.fillRoundedRectangle (r.toFloat(), ui::corner);
-            r = r.reduced (6, 3);
-            g.setColour (ui::text1);
-            g.setFont (ui::body());
-            g.drawText (name, r.removeFromTop (19), Justification::centredLeft, true);
-            g.setColour (ui::text3);
-            g.setFont (ui::small());
-            g.drawText (summary, r, Justification::centredLeft, true);
-        };
-        Look link;
-        link.link = true;
-        item ("forget " + s.name, { margin + inner - forget, y + 11, forget, 20 }, "Forget", link, [this, s] (Item&)
-        {
-            if (onAsk != nullptr)
-                onAsk ("Forget " + s.name + "?", "The saved copy is deleted. This can't be undone.", "Forget", [safe = SafePointer<GearSidebar> (this), uid = s.uid]
-                {
-                    if (safe != nullptr)
-                    {
-                        safe->engine.forgetSavedMember (uid);
-                        safe->lay();
-                    }
-                });
-        }, "Deletes the saved copy of " + s.name + ". Asks first.");
-        y += 46;
-    }
-
-    y += 8;
-}
 
 bool GearSidebar::keyPressed (const KeyPress& key)
 {
@@ -1754,6 +985,12 @@ void GearSidebar::paintOverChildren (Graphics& g)
     g.setColour (ui::text3);
     g.setFont (ui::body());
     g.drawText ("Search", searchField.getBounds().reduced (9, 0), Justification::centredLeft, false);
+}
+
+void GearSidebar::visibilityChanged()
+{
+    if (! isVisible())
+        ampOpenFor = 0;
 }
 
 void GearSidebar::resized()

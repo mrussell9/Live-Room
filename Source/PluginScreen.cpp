@@ -100,15 +100,17 @@ PluginScreen::PluginScreen (Engine& e) : engine (e)
     if (screens.size() == 1)
     {
         // one callback per place: a member's editor is the Stage's place's, an effect's the Studio's
-        const auto tell = [] (int id, bool effect)
+        // (and an instrument's effect the Stage's effect place's: kind 0 a member, 1 the Studio's effect, 2 the chain's)
+        const auto tell = [] (int id, int kind)
         {
             for (auto* s : std::vector<PluginScreen*> (screens))   // (a copy: a screen told may tell others)
-                if (std::find (screens.begin(), screens.end(), s) != screens.end() && s->effects == effect)
+                if (std::find (screens.begin(), screens.end(), s) != screens.end() && (s->effects ? (s->chain ? 2 : 1) : 0) == kind)
                     s->editorLeavingStage (id);
         };
 
-        engine.editors.onLeavingStage  = [tell] (int id)   { tell (id, false); };
-        engine.editors.onLeavingStudio = [tell] (int id)   { tell (id, true); };
+        engine.editors.onLeavingStage  = [tell] (int id)   { tell (id, 0); };
+        engine.editors.onLeavingStudio = [tell] (int id)   { tell (id, 1); };
+        engine.editors.onLeavingChain  = [tell] (int id)   { tell (id, 2); };
     }
 
     setInterceptsMouseClicks (true, false);   // (a near miss of a knob, on the picture or beside it, does nothing and goes nowhere)
@@ -124,6 +126,7 @@ PluginScreen::~PluginScreen()
     {
         engine.editors.onLeavingStage = nullptr;
         engine.editors.onLeavingStudio = nullptr;
+        engine.editors.onLeavingChain = nullptr;
     }
 
     closing = true;   // (the window may be going too: the keyboard is left to it)
@@ -157,7 +160,7 @@ PluginScreen::Subject PluginScreen::subject (int id) const
         {
             s.there = true;
             s.processor = effectProcessor.get();
-            s.elsewhere = effectProcessor->getActiveEditor() != nullptr && ! engine.editors.inStudio (id);
+            s.elsewhere = effectProcessor->getActiveEditor() != nullptr && ! (chain ? engine.editors.inChain (id) : engine.editors.inStudio (id));
             s.pluginName = effectProcessor->getName();
         }
     }
@@ -175,7 +178,7 @@ PluginScreen::Subject PluginScreen::subject (int id) const
 AudioProcessorEditor* PluginScreen::takeEditor (int id)
 {
     if (effects)
-        return id == shownId && effectProcessor != nullptr ? engine.editors.takeForStudio (id, effectProcessor) : nullptr;
+        return id == shownId && effectProcessor != nullptr ? (chain ? engine.editors.takeForChain (id, effectProcessor) : engine.editors.takeForStudio (id, effectProcessor)) : nullptr;
 
     auto* m = engine.find (id);
     return m != nullptr ? engine.editors.takeForStage (*m) : nullptr;
@@ -183,7 +186,7 @@ AudioProcessorEditor* PluginScreen::takeEditor (int id)
 
 void PluginScreen::handBack (int id)
 {
-    if (effects)   engine.editors.leaveStudio (id);
+    if (effects)   chain ? engine.editors.leaveChain (id) : engine.editors.leaveStudio (id);
     else           engine.editors.leaveStage (id);
 }
 
@@ -322,6 +325,9 @@ void PluginScreen::setEffect (std::shared_ptr<AudioProcessor> p, const String& k
     JUCE_ASSERT_MESSAGE_THREAD
     jassert (shownId == 0 || effects);
     effects = true;
+
+    if (key.startsWith ("chain "))   // an instrument's effect, on the Stage (Engine's numbers): the chain's kind of key
+        chain = true;
 
     const auto id = p != nullptr ? key.getTrailingIntValue() : 0;
     jassert (p == nullptr || id != 0);
@@ -1022,6 +1028,7 @@ var PluginScreen::describe() const
     const auto s = state();
     o->setProperty ("member", shownId);
     o->setProperty ("effects", effects);
+    o->setProperty ("chain", chain);
     o->setProperty ("effect", effects && shownId != 0 ? "effect " + String (shownId) : String());   // (as the Studio names it)
     o->setProperty ("scrolled", String (scrolled().x) + " " + String (scrolled().y));
     o->setProperty ("mostScroll", String (mostScroll().x) + " " + String (mostScroll().y));

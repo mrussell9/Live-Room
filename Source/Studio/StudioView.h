@@ -46,6 +46,7 @@ class HeaderEdge;
 
 class StudioView final : public Component,
                          public DragAndDropContainer,       // the browser's drags (effects, song files)
+                         public FileDragAndDropTarget,      // a song file from the Finder: the import sheet (U2)
                          private ChangeListener,
                          private Timer,
                          private ScrollBar::Listener
@@ -65,6 +66,16 @@ public:
     // the panels that open over the view
     void showExport();
     void showSettings();
+
+    // IMPORT (Design/05-studio.md Revision U)
+    void chooseImportFile();             // File > Import audio...: the chooser, then the import sheet
+    void showImport (const File&);       // the import sheet for that file
+    void chooseMidiFile();               // File > Import MIDI file...: the chooser, then who plays it
+    void importMidi (const File&);       // a MIDI file onto a player's MIDI track (asks who, when more than one plays MIDI)
+    bool isInterestedInFileDrag (const StringArray&) override;
+    void fileDragEnter (const StringArray&, int, int) override;
+    void fileDragExit (const StringArray&) override;
+    void filesDropped (const StringArray&, int, int) override;
     void closeSheet();
     bool sheetOpen() const                        { return sheet != nullptr; }
     bool textFieldOpen() const;                   // something in the Studio is being typed into
@@ -119,14 +130,20 @@ private:
     void showAddMenu();
 
 public:
-    /** Adds an empty track: "audio", "midi", "bus", "folder" or "master". */
+    /** Adds an empty track: "audio", "midi", "bus", "folder" or "master". An audio track is an audio track of no one on
+        the first input no live player uses, armed (addAudioTrack). */
     void addTrack (const String& kind);
+    /** An audio track of no one (Design/05-studio.md T1, T2) on an input or pair (-1: none, for files; Studio::firstFree:
+        the first input no live player uses), armed when it can record; chosen, and with `openInput` the lower zone opens
+        on its INPUT block. The help line says what to do next. */
+    void addAudioTrack (int left, int right, bool openInput);
     std::function<void (const String& left, const String& right)> onStatus;   // the app's help line shows these
     bool drawOwnStatus = true;           // (read by nothing since V1: the Studio has no status line of its own; the help line says it)
 
 private:
     void projectSwitched();
     void showSheet (std::unique_ptr<Component> card);
+    bool fileOver = false;               // a song file is being dragged over the Studio: its selection outline
 
     IconButton addButton { "Add track", icons::plus(), "A player's tracks, an empty track, a folder, a bus" },
                shorterButton { "Shorter tracks", icons::minus(), "Every track shorter. Alt Cmd scroll" },
@@ -163,6 +180,10 @@ private:
     void mouseExit (const MouseEvent&) override;
     std::pair<int, int> auditionShown;
     bool recordingSeen = false;
+    // a take of armed tracks (not the band's): its tracks and the newest clip before it, for T7's line after it
+    std::vector<int> takeTracks;
+    int clipBeforeTake = 0, afterTakeTicks = 0;
+    void sayAfterTake();
     int redoneAtSay = 0;                 // how many steps could be redone when the status line last spoke          // recording at the last tick   // the take heard alone when the headers were last painted
     bool songEmpty();                    // no track but the Song master
     String shownFolder;

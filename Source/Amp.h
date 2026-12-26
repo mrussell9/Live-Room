@@ -350,6 +350,11 @@ public:
     explicit Processor (Library&);
     ~Processor() override;
 
+    /** Out of the band, though not destroyed yet (Engine::clearPlugin: a plugin that leaves is kept a moment,
+        LeavingPlugins.h): the library no longer counts it in the band's room, lists it among a pedal's users or tells
+        it of changes. Message thread. The destructor does the same. */
+    void left();
+
     //==============================================================================
     // Message thread.
 
@@ -455,6 +460,10 @@ public:
     int boardsPassedBy() const   { return boardsPassed.load(); }
     int pedalPiecesRun() const   { return pedalPieces.load(); }
 
+    /** Tests: in how many pieces the amp sound was not run at all, because the head is switched off (`ampOn`) and
+        the sound has come to rest (docs/realtime-rules.md 3.10). */
+    int ampPiecesPassed() const   { return ampPassed.load(); }
+
     /** How far behind the newest sample Transpose's read tap stood at the last piece, in samples; 0 when Transpose
         is off (tests). It moves with what is played, and none of it is reported as latency (docs/nam-plan.md 5c.6). */
     float transposeDelay() const   { return transposeTap.load (std::memory_order_relaxed); }
@@ -550,7 +559,7 @@ private:
         for (auto& h : heldIn)  h = std::max (h, in);
         for (auto& h : heldOut) h = std::max (h, out);
     }
-    std::atomic<int> bad { 0 }, swaps { 0 }, dips { 0 }, boards { 0 }, boardsPassed { 0 }, pedalPieces { 0 };
+    std::atomic<int> bad { 0 }, swaps { 0 }, dips { 0 }, boards { 0 }, boardsPassed { 0 }, pedalPieces { 0 }, ampPassed { 0 };
     std::atomic<float> transposeTap { 0.0f };   // (audio thread writes, once a piece while Transpose runs)
     std::atomic<int> doublerAttacksNow { 0 }, doublerTurnsNow { 0 };   // (audio thread writes, once a piece while the Doubler runs)
     std::atomic<float> doublerDistanceNow { 0.0f };

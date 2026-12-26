@@ -91,6 +91,14 @@ PianoRoll::PianoRoll (Arrange& arrange)  : a (arrange)
     };
 
     quantiseButton.label = "Quantise";
+    {
+        Path p;   // notes pulled onto grid lines
+        for (const auto x : { 3.0f, 8.0f, 13.0f })   { p.startNewSubPath (x, 2.5f); p.lineTo (x, 13.5f); }
+        p.startNewSubPath (1.5f, 6.0f); p.lineTo (4.5f, 6.0f);
+        p.startNewSubPath (6.5f, 10.0f); p.lineTo (9.5f, 10.0f);
+        p.startNewSubPath (11.5f, 5.0f); p.lineTo (14.5f, 5.0f);
+        quantiseButton.icon = icons::stroked (p, 1.4f);
+    }
     quantiseButton.outlined = true;
     strengthButton.outlined = true;
     strengthButton.chevron = true;
@@ -415,12 +423,12 @@ int PianoRoll::noteAt (Point<int> p, bool* onEdge) const
 void PianoRoll::resized()
 {
     // the tool bar, from the left as the mockup has it: Quantise and its strength, then for a kit All drums
-    auto strip = getLocalBounds().removeFromTop (stripHeight).reduced (8, 3);
-    quantiseButton.setBounds (strip.removeFromLeft (78));
-    strip.removeFromLeft (4);
-    strengthButton.setBounds (strip.removeFromLeft (70));
+    auto strip = getLocalBounds().removeFromTop (stripHeight).reduced (10, 5).withTrimmedBottom (1);
+    quantiseButton.setBounds (strip.removeFromLeft (104));
+    strip.removeFromLeft (6);
+    strengthButton.setBounds (strip.removeFromLeft (76));
     strip.removeFromLeft (14);
-    foldButton.setBounds (strip.removeFromLeft (84));
+    foldButton.setBounds (strip.removeFromLeft (92));
     setScroll (scrollY);
     layOutDetails();
 }
@@ -442,12 +450,12 @@ void PianoRoll::paint (Graphics& g)
 
     syncSelection();
     const auto clipBounds = g.getClipBounds();
-    g.fillAll (ui::panel);
+    g.fillAll (pt::bg3);
 
     // the tool bar along the top (no title and no close: the zone's bar has those)
-    g.setColour (ui::bg2);
+    g.setColour (pt::bg2);
     g.fillRect (0, 0, getWidth(), stripHeight);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (0, stripHeight - 1, getWidth(), 1);
 
     if (! clip.isValid())
@@ -456,8 +464,8 @@ void PianoRoll::paint (Graphics& g)
     const auto colour = look::colourOf (track);
     {
         const auto x = (foldButton.isVisible() ? foldButton.getRight() : strengthButton.getRight()) + 14;
-        g.setColour (ui::text3);
-        g.setFont (ui::font (12.0f));
+        g.setColour (pt::text3);
+        g.setFont (pt::font (13.0f));
         g.drawText (drums ? (namesFrom.endsWith ("kit") ? "Names from " + namesFrom : String ("Standard drum names: your kit may name them differently"))
                           : String ("Double-click to add a note"),
                     x, 0, jmax (0, getWidth() - x - 8), stripHeight, Justification::centredLeft, true);
@@ -498,18 +506,31 @@ void PianoRoll::paint (Graphics& g)
 
             if (drums)
             {
-                g.setColour (row % 2 == 1 ? ui::panel.darker (0.12f) : ui::panel);
+                g.setColour (row % 2 == 1 ? pt::bg3.darker (0.12f) : pt::bg3);
                 g.fillRect (key);
                 // (the note number is in the hover help: mouseMove)
                 const auto found = names.find (note);
-                g.setColour (found != names.end() ? ui::text.withAlpha (0.92f) : ui::dimText);
+                g.setColour (found != names.end() ? pt::text1.withAlpha (0.92f) : pt::text3);
                 g.setFont (ui::font (10.5f, ui::Weight::medium));
                 g.drawText (found != names.end() ? found->second : "Note " + String (note), key.withTrimmedLeft (8).withTrimmedRight (6), Justification::centredLeft, true);
             }
             else
             {
-                g.setColour (isBlackKey (note) ? Colour (0xff1a1a1a) : Colour (0xffd2d2d2));
-                g.fillRect (key.withTrimmedLeft (jmax (0, key.getWidth() - 70)).withTrimmedBottom (1));
+                // a keyboard (Revision S1): ivory keys, the black ones shorter over them, a line where two white keys meet
+                const auto keys = key.withTrimmedLeft (jmax (0, key.getWidth() - 70));
+                g.setColour (Colour (0xffe4e4e2));
+                g.fillRect (keys);
+
+                if (isBlackKey (note))
+                {
+                    g.setColour (Colour (0xff161616));
+                    g.fillRoundedRectangle (keys.withWidth (keys.getWidth() * 62 / 100).toFloat().withTrimmedTop (1.0f).withTrimmedBottom (1.0f), 1.5f);
+                }
+                else if (note % 12 == 0 || note % 12 == 5)
+                {
+                    g.setColour (Colour (0xff9a9a98));
+                    g.fillRect (keys.withTop (keys.getBottom() - 1));
+                }
 
                 if (note % 12 == 0)
                 {
@@ -599,9 +620,9 @@ void PianoRoll::paint (Graphics& g)
 
         if (drag == Drag::band && ! band.isEmpty())
         {
-            g.setColour (ui::text.withAlpha (0.07f));
+            g.setColour (pt::text1.withAlpha (0.07f));
             g.fillRect (band);
-            g.setColour (ui::text.withAlpha (0.55f));
+            g.setColour (pt::text1.withAlpha (0.55f));
             g.drawRect (band, 1);
         }
     }
@@ -610,17 +631,19 @@ void PianoRoll::paint (Graphics& g)
     const auto velocity = velocityArea();
     g.setColour (Colours::black.withAlpha (0.25f));
     g.fillRect (velocity);
-    g.setColour (ui::panel);
+    g.setColour (pt::bg3);
     g.fillRect (0, velocity.getY(), left - 1, getHeight() - velocity.getY());
     g.setColour (Colours::black.withAlpha (0.5f));
     g.fillRect (0, velocity.getY(), velocity.getRight(), 1);
-    look::drawCaption (g, "Velocity", { infoWidth() + 6, velocity.getY(), left - infoWidth() - 8, velocity.getHeight() });
+    pt::drawLabel (g, "Velocity", Rectangle<int> (8, velocity.getY(), left - 14, velocity.getHeight()), pt::text3, Justification::centredLeft,
+                   pt::font (10.5f, ui::Weight::bold).withExtraKerningFactor (0.10f));
 
     {
         Graphics::ScopedSaveState save (g);
         g.reduceClipRegion (velocity);
         const auto room = (float) velocity.getHeight() - 10.0f;
         RectangleList<float> stems, chosenStems;
+        std::vector<Point<float>> heads, chosenHeads;
         std::vector<int> hardest ((size_t) jmax (1, velocity.getWidth() + 16), 0);   // per pixel across: the hardest hit there, x2, +1 if selected
 
         // (one stem at each pixel across, the hardest hit that falls there: see the notes above)
@@ -640,14 +663,22 @@ void PianoRoll::paint (Graphics& g)
                 const auto isSel = (hardest[i] & 1) != 0;
                 const auto top = (float) velocity.getBottom() - 3.0f - room * (float) (hardest[i] / 2) / 127.0f;
                 auto& list = isSel ? chosenStems : stems;
-                list.addWithoutMerging ({ x, top, isSel ? 2.0f : 1.5f, (float) velocity.getBottom() - top });
-                list.addWithoutMerging ({ x - 2.0f, top - 2.5f, 5.5f, 5.0f });   // the head to take hold of
+                list.addWithoutMerging ({ x, top, 2.0f, (float) velocity.getBottom() - top });
+                (isSel ? chosenHeads : heads).push_back ({ x + 1.0f, top });   // the round head to take hold of
             }
 
-        g.setColour (colour.interpolatedWith (Colours::white, 0.2f).withAlpha (0.85f));
+        const auto ink = colour.interpolatedWith (Colours::white, 0.25f);
+        g.setColour (ink.withAlpha (0.85f));
         g.fillRectList (stems);
+
+        for (const auto& h : heads)
+            g.fillEllipse (Rectangle<float> (7.0f, 7.0f).withCentre (h));
+
         g.setColour (Colours::white);
         g.fillRectList (chosenStems);
+
+        for (const auto& h : chosenHeads)
+            g.fillEllipse (Rectangle<float> (8.0f, 8.0f).withCentre (h));
     }
 
     // chokes and controllers
@@ -675,7 +706,7 @@ void PianoRoll::paint (Graphics& g)
 
             const auto area = eventArea (e.lane).toFloat();
             const auto isSel = e.node == selectedEvent;
-            g.setColour (isSel ? Colours::white : eventLanes[(size_t) e.lane].choke ? ui::warn : colour.interpolatedWith (Colours::white, 0.3f));
+            g.setColour (isSel ? Colours::white : eventLanes[(size_t) e.lane].choke ? pt::warn : colour.interpolatedWith (Colours::white, 0.3f));
 
             if (eventLanes[(size_t) e.lane].choke)
             {
@@ -1410,9 +1441,9 @@ void PianoRoll::setLeftWidth (int width)
 void PianoRoll::paintRuler (Graphics& g)
 {
     const Rectangle<int> area (0, stripHeight, getWidth(), rulerHeight);
-    g.setColour (ui::bg3);
+    g.setColour (pt::bg3);
     g.fillRect (area);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (area.withTop (area.getBottom() - 1));
 
     const auto time = area.withLeft (left).withWidth (jmax (0, a.viewWidth));
@@ -1440,13 +1471,13 @@ void PianoRoll::paintRuler (Graphics& g)
     for (; (double) bar * perBar <= a.scrollX + (double) time.getWidth() * a.samplesPerPixel(); bar += step)
     {
         const auto x = time.getX() + roundToInt (a.xOf ((int64) std::llround ((double) bar * perBar)));
-        g.setColour (ui::text3);
+        g.setColour (pt::text3);
         g.fillRect (x, area.getY() + 2, 1, rulerHeight - 3);
         g.drawText (String (bar + 1), x + 3, area.getY(), 40, rulerHeight - 1, Justification::centredLeft, false);
 
         if (step == 1 && beatPixels >= 6.0)
         {
-            g.setColour (ui::text3.withAlpha (0.6f));
+            g.setColour (pt::text3.withAlpha (0.6f));
 
             for (int beat = 1; beat < lines.beatsPerBar; ++beat)
                 g.fillRect (time.getX() + roundToInt (a.xOf ((int64) std::llround (((double) bar * lines.beatsPerBar + beat) * lines.samplesPerBeat))),
@@ -1625,14 +1656,16 @@ void PianoRoll::updateFields()
 
     detailRows.clear();
     const auto add = [this] (const String& label, TextEditor* field = nullptr, const String& text = {}) { detailRows.push_back ({ label, field, text, {}, {} }); };
-    add ("Clip", &clipField);
-    add ("Track", nullptr, textIn (track, ids::name));
+    add ("Track", nullptr, textIn (track, ids::name));   // (Revision S1: drawn as a heading, the track's NAME and what it is)
 
     if (! drums)
     {
         add ("Plays through", nullptr, playsThrough);
-        detailRows.back().wide = GlyphArrangement::getStringWidthInt (ui::font (12.0f), playsThrough) > infoWidth() - 14 - 78;
+        detailRows.back().wide = GlyphArrangement::getStringWidthInt (ui::font (12.0f), playsThrough) > infoWidth() - 14 - 78
+                              || playsThrough.containsIgnoreCase ("silent");   // (a warning: across the column, orange)
     }
+
+    add ("Clip", &clipField);
 
     add ({});   // (a line between the clip's and the selection's)
     add ("Selected", nullptr, any ? String ((int) chosen.size()) + " " + word : String ("none"));
@@ -1675,7 +1708,8 @@ void PianoRoll::layOutDetails()
             continue;
         }
 
-        const Rectangle<int> row (8, y, infoWidth() - 14, d.wide ? 13 + 32 : rowH);
+        const auto heading = d.label == "Track" && ! stacked;
+        const Rectangle<int> row (8, y, infoWidth() - 14, heading ? 30 : d.wide ? 13 + 32 : rowH);
         y += row.getHeight();
         const auto fits = row.getBottom() <= bottom && clip.isValid();
         d.labelArea = stacked || d.wide ? row.withHeight (13) : row.withWidth (labelW);
@@ -1696,9 +1730,9 @@ void PianoRoll::layOutDetails()
 void PianoRoll::paintDetails (Graphics& g)
 {
     const Rectangle<int> column (0, stripHeight, infoWidth(), getHeight() - stripHeight);
-    g.setColour (ui::bg2);
+    g.setColour (pt::bg3);
     g.fillRect (column);
-    g.setColour (ui::lineDark);
+    g.setColour (pt::bg0);
     g.fillRect (column.getRight() - 1, column.getY(), 1, column.getHeight());
 
     for (const auto& d : detailRows)
@@ -1708,18 +1742,50 @@ void PianoRoll::paintDetails (Graphics& g)
 
         if (d.label.isEmpty())
         {
-            g.setColour (ui::lineSoft);
+            g.setColour (pt::line);
             g.fillRect (d.labelArea);
             continue;
         }
 
-        g.setColour (ui::text3);
+        if (d.label == "Track" && ! drums)   // the heading: the track's colour, its NAME, whose and what kind
+        {
+            const auto row = d.labelArea.getUnion (d.valueArea);
+            g.setColour (look::colourOf (track));
+            g.fillRect (row.getX(), row.getY() + 6, 3, 18);
+            g.setColour (pt::text1);
+            g.setFont (pt::font (14.0f, ui::Weight::bold).withExtraKerningFactor (0.05f));
+            const auto name = d.text.toUpperCase();
+            const auto w = jmin (row.getWidth() - 12, GlyphArrangement::getStringWidthInt (g.getCurrentFont(), name) + 2);
+            g.drawText (name, row.withTrimmedLeft (11).withWidth (w), Justification::centredLeft, true);
+            g.setColour (pt::text3);
+            g.setFont (pt::font (12.0f));
+            String who;
+
+            for (auto* m : a.engine.members)
+                if (m->uid == textIn (track, ids::member) && m->uid.isNotEmpty())
+                    who = m->name + String::fromUTF8 (" \xc2\xb7 ");
+
+            g.drawText (who + "MIDI", row.withTrimmedLeft (11 + w + 6), Justification::centredLeft, true);
+            continue;
+        }
+
+        if (d.label == "Plays through" && d.text.containsIgnoreCase ("silent"))   // a warning, as on the track's header
+        {
+            const auto row = d.labelArea.getUnion (d.valueArea);
+            g.setColour (pt::warn);
+            g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ (float) row.getX() + 4.0f, (float) row.getY() + 9.0f }));
+            g.setFont (pt::font (12.5f, ui::Weight::medium));
+            g.drawFittedText (d.text, row.withTrimmedLeft (13), Justification::topLeft, 3, 1.0f);
+            continue;
+        }
+
+        g.setColour (pt::text3);
         g.setFont (ui::font (11.0f));
         g.drawText (d.label, d.labelArea, Justification::centredLeft, true);
 
         if (d.field == nullptr)
         {
-            g.setColour (ui::text1);
+            g.setColour (pt::text1);
             g.setFont (ui::font (12.0f));
             if (d.wide)   g.drawFittedText (d.text, d.valueArea, Justification::topLeft, 2, 1.0f);
             else          g.drawText (d.text, d.valueArea, Justification::centredLeft, true);

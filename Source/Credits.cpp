@@ -1,15 +1,16 @@
 #include "MainComponent.h"
 #include "BinaryData.h"
 
-/*  CREDITS (Design/03-stage.md P10): the free models and pictures the room is built from, their makers and licences,
-    read from Assets/stage/credits.json (written by art/stage_catalogue.py from art/items.json, built into the app).
+/*  CREDITS (Design/03-stage.md P10): the outside works in Live Room's pictures, their makers and licences, read from
+    Assets/credits.json (built into the app). Since the rendered rooms went (owner, 2026-12-18) that is only the typeface
+    on the built-in amp's pictures; the software notices follow.
     A window of its own, 520 x 560, taller if wanted; not modal; Escape or Cmd W closes it. Links open in the browser.
     Text is copied with Cmd C (all of it, as plain text): JUCE has no selectable text with links in it.
 */
 namespace
 {
-const String intro = "The room and its gear are built from these free models and pictures. Thank you to the people who made them.";
-const String closing = "Everything else in the room was made for Live Room.";
+const String intro = "Live Room's pictures of amps and pedals use this free typeface. Thank you to the people who made it.";
+const String closing = "Everything else in the pictures was made for Live Room.";
 
 class CreditsContent final : public Component
 {
@@ -22,7 +23,7 @@ public:
         addText (intro, ui::body(), ui::text2, 36);
         y += 8;
 
-        for (auto [key, title] : { std::pair<const char*, const char*> { "instruments", "Instruments" }, { "room", "Room" } })
+        for (auto [key, title] : { std::pair<const char*, const char*> { "pictures", "Pictures" } })
         {
             auto* list = json[key].getArray();
 
@@ -58,7 +59,7 @@ public:
         plain = intro + "\n\n" + plain + closing + "\n";
 
         // Software built in whose licences ask for their notice to be shown (Assets/software_credits.json): the
-        // Neural Amp Modeler engine and what it is made with (Design/07-built-in-amp.md A10). After the room's
+        // Neural Amp Modeler engine and what it is made with (Design/07-built-in-amp.md A10). After the pictures'
         // credits, with each notice in full (the spec's disclosure for the licence text is the ux-designer's to add).
         const auto software = JSON::parse (String::createStringFromData (BinaryData::software_credits_json, BinaryData::software_credits_jsonSize));
 

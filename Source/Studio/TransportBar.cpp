@@ -10,6 +10,11 @@ String countInWords (int bars)
     return bars == 0 ? String ("No count-in") : "Count-in: " + String (bars) + (bars == 1 ? " bar" : " bars");
 }
 
+String countInLabel (int bars)   // the toolbar's: its icon says "count-in" (Revision S1: words only where a value shows)
+{
+    return bars == 0 ? String ("No count-in") : String (bars) + (bars == 1 ? " bar" : " bars");
+}
+
 String tempoString (double bpm)
 {
     return String (bpm, 1);   // "120.0": always a tenth, as it can be dragged in tenths
@@ -81,6 +86,56 @@ Path overflowIcon()
     return icons::stroked (line, 1.4f);
 }
 
+Path countInIcon()   // an arrow into a post: bars of click, then in
+{
+    Path line;
+    line.startNewSubPath (2.0f, 8.0f);
+    line.lineTo (9.0f, 8.0f);
+    line.startNewSubPath (6.2f, 5.0f);
+    line.lineTo (9.2f, 8.0f);
+    line.lineTo (6.2f, 11.0f);
+    auto p = icons::stroked (line, 1.3f);
+    p.addRoundedRectangle (11.6f, 3.0f, 1.3f, 10.0f, 0.6f);
+    p.addRoundedRectangle (14.0f, 3.0f, 1.3f, 10.0f, 0.6f);
+    return p;
+}
+
+Path lensIcon (bool in)   // a magnifier with a minus or a plus
+{
+    Path ring;
+    ring.addEllipse (2.0f, 2.0f, 9.0f, 9.0f);
+    ring.startNewSubPath (9.8f, 9.8f);
+    ring.lineTo (14.0f, 14.0f);
+    Path marks;
+    marks.startNewSubPath (4.3f, 6.5f);
+    marks.lineTo (8.7f, 6.5f);
+
+    if (in)
+    {
+        marks.startNewSubPath (6.5f, 4.3f);
+        marks.lineTo (6.5f, 8.7f);
+    }
+
+    auto p = icons::stroked (ring, 1.4f);
+    p.addPath (icons::stroked (marks, 1.3f));
+    return p;
+}
+
+Path exportIcon()   // a tray with an arrow out of it
+{
+    Path line;
+    line.startNewSubPath (2.5f, 9.0f);
+    line.lineTo (2.5f, 13.5f);
+    line.lineTo (13.5f, 13.5f);
+    line.lineTo (13.5f, 9.0f);
+    line.startNewSubPath (8.0f, 10.0f);
+    line.lineTo (8.0f, 2.0f);
+    line.startNewSubPath (5.0f, 5.0f);
+    line.lineTo (8.0f, 2.0f);
+    line.lineTo (11.0f, 5.0f);
+    return icons::stroked (line, 1.4f);
+}
+
 String lowerFirst (const String& s)   { return s.isEmpty() ? s : s.substring (0, 1).toLowerCase() + s.substring (1); }
 
 String listed (const StringArray& names)   // "Electric solo", "Electric solo and Vocals", "A, B and C"
@@ -111,9 +166,20 @@ public:
     bool dotShown = true;                // (blinks during the count-in)
     bool warn;
 
+    // "Record take · Band": RECORD TAKE in the label type, "· BAND" dim after it; the sign: "● 7 NOT RECORDED" in orange
+    static Font mainFont()   { return pt::font (13.0f, ui::Weight::bold).withExtraKerningFactor (0.10f); }
+    static Font restFont()   { return pt::font (11.0f, ui::Weight::bold).withExtraKerningFactor (0.08f); }
+
+    static std::pair<String, String> split (const String& text)
+    {
+        const auto dotAt = text.indexOf (String::fromUTF8 (" \xc2\xb7 "));
+        return dotAt < 0 ? std::pair (text, String()) : std::pair (text.substring (0, dotAt), text.substring (dotAt));
+    }
+
     int widthFor (const String& text) const
     {
-        return 10 + 7 + 6 + GlyphArrangement::getStringWidthInt (ui::strong(), text) + 10;
+        const auto [main, rest] = split (text);
+        return 14 + 9 + 9 + pt::width (mainFont(), main.toUpperCase()) + (rest.isNotEmpty() ? 4 + pt::width (restFont(), rest.toUpperCase()) : 0) + 16;
     }
 
     void paintButton (Graphics& g, bool over, bool down) override
@@ -122,19 +188,20 @@ public:
         const auto on = getToggleState();
         const auto alpha = isEnabled() ? 1.0f : 0.4f;
 
-        g.setColour ((on ? ui::rec : ui::bg4).withMultipliedAlpha (alpha));
-        g.fillRoundedRectangle (area, ui::corner);
-        g.setColour ((warn ? ui::warn.withAlpha (0.7f) : on ? ui::rec : ui::lineCtl).withMultipliedAlpha (alpha));
-        g.drawRoundedRectangle (area, ui::corner, 1.0f);
-
-        if (isEnabled() && (over || down) && ! on)
+        if (! warn || over || down)
         {
-            g.setColour (Colours::white.withAlpha (down ? 0.12f : 0.06f));
-            g.fillRoundedRectangle (area, ui::corner);
+            g.setColour ((on ? pt::rec : warn ? pt::bg4 : pt::bg4).withMultipliedAlpha (alpha));
+            g.fillRoundedRectangle (area, pt::cornerControl);
+
+            if (isEnabled() && (over || down) && ! on)
+            {
+                g.setColour (Colours::white.withAlpha (down ? 0.12f : 0.06f));
+                g.fillRoundedRectangle (area, pt::cornerControl);
+            }
         }
 
-        auto content = getLocalBounds().reduced (10, 0);
-        const auto light = content.removeFromLeft (7).toFloat().withSizeKeepingCentre (7.0f, 7.0f);
+        auto content = getLocalBounds().reduced (14, 0);
+        const auto light = content.removeFromLeft (9).toFloat().withSizeKeepingCentre (warn ? 7.0f : 9.0f, warn ? 7.0f : 9.0f);
 
         if (dotShown)
         {
@@ -142,10 +209,14 @@ public:
             g.fillEllipse (light);
         }
 
-        content.removeFromLeft (6);
-        g.setColour ((warn ? ui::warn : on ? Colours::white : ui::text1).withMultipliedAlpha (alpha));
-        g.setFont (ui::strong());
-        g.drawText (label, content, Justification::centredLeft, true);
+        content.removeFromLeft (9);
+        const auto [main, rest] = split (label);
+        const auto colour = (warn ? pt::warn : on ? Colours::white : pt::text1).withMultipliedAlpha (alpha);
+        pt::drawLabel (g, main, content, colour, Justification::centredLeft, mainFont());
+
+        if (rest.isNotEmpty())
+            pt::drawLabel (g, rest, content.withTrimmedLeft (pt::width (mainFont(), main.toUpperCase()) + 4).translated (0, 1),
+                           on ? Colours::white.withAlpha (0.8f) : pt::text3.withMultipliedAlpha (alpha), Justification::centredLeft, restFont());
     }
 };
 
@@ -190,12 +261,12 @@ void PositionDisplay::resized()
 void PositionDisplay::paint (Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (ui::well);
-    g.fillRoundedRectangle (area, ui::corner);
-    g.setColour (ui::lineCtl);
-    g.drawRoundedRectangle (area, ui::corner, 1.0f);
+    g.setColour (pt::bg0);
+    g.fillRoundedRectangle (area, pt::cornerControl);
+    g.setColour (pt::line2);
+    g.drawRoundedRectangle (area, pt::cornerControl, 1.0f);
 
-    const auto digits = state == 2 ? ui::rec : ui::text1;
+    const auto digits = state == 2 ? pt::rec : pt::text1;
     const auto draw = [&] (Rectangle<int> r, const String& value, Font font, Colour colour, const String& unit = {})
     {
         if (r.isEmpty() || ! g.getClipBounds().intersects (r))
@@ -210,7 +281,7 @@ void PositionDisplay::paint (Graphics& g)
 
         if (unit.isNotEmpty())
         {
-            g.setColour (ui::text3);
+            g.setColour (pt::text3);
             g.setFont (ui::small());
             g.drawText (unit, text.withTrimmedLeft (3).translated (0, 1), Justification::centredLeft, false);
         }
@@ -219,10 +290,10 @@ void PositionDisplay::paint (Graphics& g)
     const auto locked = state >= 2;
     draw (barCell, showsTimeInBars() ? timeText : barText, look::stage4::counter(), digits);
     draw (timeCell, timeText, look::stage4::counter(), digits);
-    draw (tempoCell, tempoText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1, showUnit ? "bpm" : "");
-    draw (signatureCell, signatureText, ui::numbers (14.0f, ui::Weight::medium), locked ? ui::textOff : ui::text1);
+    draw (tempoCell, tempoText, ui::numbers (14.0f, ui::Weight::medium), locked ? pt::textOff : pt::text1, showUnit ? "bpm" : "");
+    draw (signatureCell, signatureText, ui::numbers (14.0f, ui::Weight::medium), locked ? pt::textOff : pt::text1);
 
-    g.setColour (ui::lineSoft);
+    g.setColour (pt::line);
 
     for (const auto& r : { timeCell, tempoCell, signatureCell })
         if (! r.isEmpty())
@@ -498,8 +569,8 @@ var PositionDisplay::describe (Point<int> offset) const
 //==============================================================================
 TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
 {
-    recordButton = std::make_unique<WordButton> ("Record take", ui::rec, false);
-    leftOutButton = std::make_unique<WordButton> ("Left out", ui::warn, true);
+    recordButton = std::make_unique<WordButton> ("Record take", pt::rec, false);
+    leftOutButton = std::make_unique<WordButton> ("Left out", pt::warn, true);
 
     for (auto* b : { &startButton, &stopButton, &playButton, &loopButton, &punchButton, &clickButton, &countInButton,
                      &pointerButton, &splitButton, &snapButton, &gridButton, &followButton, &zoomOutButton, &zoomFitButton,
@@ -510,13 +581,24 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
     addChildComponent (*leftOutButton);
     addAndMakeVisible (display);
 
-    playButton.lit = ui::mon;
-    playButton.litText = ui::textOnLit;
+    setInterceptsMouseClicks (false, true);   // (it covers the top bar and the toolbar row: what is between its buttons is others')
+    playButton.lit = pt::ok;
+    playButton.litText = pt::bg0;
 
     for (auto* b : { &startButton, &stopButton, &playButton })
-        b->iconSize = 15.0f;
+        b->iconSize = 18.0f;
 
-    punchButton.lit = ui::rec;
+    // switches and tools: while on only raised, the icon lit (the mock-up's quiet toolbar); Punch's icon red
+    for (auto* b : { &loopButton, &punchButton, &clickButton, &pointerButton, &splitButton, &snapButton, &followButton,
+                     &inspectorButton, &zoneButton, &browserButton })
+        b->quiet = true;
+
+    countInButton.icon = countInIcon();
+    zoomOutButton.icon = lensIcon (false);
+    zoomInButton.icon = lensIcon (true);
+    exportButton.icon = exportIcon();
+
+    punchButton.lit = pt::rec;
     punchButton.litText = Colours::white;
     pointerButton.icon = pointerIcon();
     splitButton.icon = splitIcon();
@@ -525,14 +607,12 @@ TransportBar::TransportBar (Arrange& arrange)  : a (arrange), display (arrange)
     browserButton.icon = panelIcon (2);
     overflowButton.icon = overflowIcon();
 
-    for (auto* b : { &countInButton, &gridButton })
-    {
-        b->outlined = true;
-        b->chevron = true;
-    }
+    countInButton.outlined = true;
+    gridButton.outlined = true;
+    gridButton.chevron = true;
 
     for (auto* b : { &zoomOutButton, &zoomFitButton, &zoomInButton })
-        b->iconSize = 13.0f;
+        b->iconSize = 16.0f;
 
     exportButton.outlined = true;
     exportButton.label = "Export";
@@ -739,7 +819,7 @@ void TransportBar::showLeftOut()
     // who a band take leaves out and why, each with the way to the Stage
     const auto target = a.daw.recordTarget();
     PopupMenu menu;
-    menu.addSectionHeader (target.leftOut.size() == 1 ? String ("Left out of a band take") : String ((int) target.leftOut.size()) + " left out of a band take");
+    menu.addSectionHeader (target.leftOut.size() == 1 ? String ("Not recorded in a band take") : String ((int) target.leftOut.size()) + " not recorded in a band take");
     std::vector<int> memberIds;
 
     for (const auto& out : target.leftOut)
@@ -790,6 +870,12 @@ void TransportBar::showOverflow()
 
 String TransportBar::recordHelp (const Studio::RecordTarget& target) const
 {
+    if (target.nobody)
+        return "Nothing to record yet: add a track (+ Track) or add the band on the Stage";
+
+    if (! target.band && a.engine.members.isEmpty())
+        return "Records " + listed (target.tracks) + ". R";
+
     if (! target.band)
         return "Records only " + listed (target.tracks) + ". Turn " + (target.tracks.size() == 1 ? "its" : "their") + " R off to record the whole band. R";
 
@@ -821,8 +907,10 @@ void TransportBar::refresh()
     for (auto* b : { &countInButton, &pointerButton, &splitButton, &exportButton })
         b->setEnabled (! recording);
 
+    ui::setHelp (countInButton, countInWords (a.daw.countInBars()), "Bars of click before recording starts. Click to choose");
+
     const auto bars = a.daw.countInBars();
-    const auto countWords = countInWords (bars);
+    const auto countWords = countInLabel (bars);
     const auto countChanged = std::exchange (countInButton.label, countWords) != countWords;
     const auto gridWords = a.grid == Arrange::Grid::automatic ? "Auto" + dot() + Arrange::gridName (a.gridInForce())
                                                               : Arrange::gridName (a.grid);
@@ -846,7 +934,16 @@ void TransportBar::refresh()
     recordButton->label = recordTakeWords (target, ! given.longRecord);   // (the empty song's words: StudioEmpty.h)
     ui::setHelp (*recordButton, recordTakeWords (target), recording ? String ("Recording. Space or R stops") : recordHelp (target));
 
-    leftOutButton->label = leftOutWords (target);   // (empty when no one is left out, or when armed tracks are the target)
+    // (nobody in the band and nothing armed: a grey dot, nothing to record yet; Design/05-studio.md T1)
+    if (const auto dotColour = target.nobody ? pt::text3 : pt::rec; recordButton->dot != dotColour)
+    {
+        recordButton->dot = dotColour;
+        recordButton->repaint();
+    }
+
+    const auto signWords = leftOutWords (target);   // (empty when no one is left out, or when armed tracks are the target)
+    // (short of room, with Record take's short words, the sign is its number alone: "2 not recorded" in its help)
+    leftOutButton->label = given.longRecord ? signWords : signWords.upToFirstOccurrenceOf (" ", false, false);
     const auto out = recording || leftOutButton->label.isEmpty() ? 0 : (int) target.leftOut.size();
     leftOutButton->setVisible (out > 0);
 
@@ -858,7 +955,7 @@ void TransportBar::refresh()
         if (out > 1)
             text = String (out) + " instruments will not be recorded: " + first.name + " and others.";
 
-        ui::setHelp (*leftOutButton, leftOutButton->label, text + " Click see who, and why");
+        ui::setHelp (*leftOutButton, signWords, text + " Click see who, and why");
     }
 
     if (std::exchange (recordWords, words) != words || std::exchange (leftOutCount, out) != out)
@@ -898,9 +995,15 @@ void TransportBar::tick (int64 position)
 }
 
 //==============================================================================
-int TransportBar::widthFor (GiveWay g) const
+int TransportBar::widthFor (GiveWay g, int songsWidth, bool topBar) const
 {
-    return const_cast<TransportBar*> (this)->layOut (g, 100000, false);
+    auto* self = const_cast<TransportBar*> (this);
+    const auto keep = std::tuple (self->songsRight, self->topWanted, self->toolWanted);
+    self->songsRight = songsWidth;
+    self->layOut (g, 100000, false);
+    const auto wanted = topBar ? self->topWanted : self->toolWanted;
+    std::tie (self->songsRight, self->topWanted, self->toolWanted) = keep;
+    return wanted;
 }
 
 void TransportBar::setGiveWay (GiveWay g)
@@ -911,79 +1014,107 @@ void TransportBar::setGiveWay (GiveWay g)
     if (changed)
     {
         recordButton->label = recordTakeWords (a.daw.recordTarget(), ! given.longRecord);
+        const auto signWords = leftOutWords (a.daw.recordTarget());
+        leftOutButton->label = given.longRecord ? signWords : signWords.upToFirstOccurrenceOf (" ", false, false);
         resized();
     }
 }
 
 int TransportBar::layOut (GiveWay g, int width, bool apply)
 {
-    // left to right from the left edge, and the panels, Export and the overflow from the right edge
-    auto x = 6, right = width - 4;
-    const auto place = [&] (Component& c, int w, int h = ui::controlHeight)
-    {
-        if (apply)
-            c.setBounds (x, (getHeight() - h) / 2, w, h);
-
-        x += w;
-    };
-    const auto placeRight = [&] (Component& c, int w, int h = ui::controlHeight)
-    {
-        right -= w;
-
-        if (apply)
-            c.setBounds (right, (getHeight() - h) / 2, w, h);
-    };
-    const auto divide = [&] (bool atLeft)
-    {
-        if (atLeft)   { x += 5; if (apply) dividers.add (x); x += 6; }
-        else          { right -= 5; if (apply) dividers.add (right); right -= 6; }
-    };
+    // Returns the window width it needs: the wider of its two rows.
+    constexpr int big = 34, icon = 32, control = pt::controlHeight;
 
     if (apply)
         dividers.clear();
 
-    place (startButton, 26, transportSize);   x += 2;
-    place (stopButton, 26, transportSize);    x += 2;
-    place (playButton, 26, transportSize);    x += 6;
+    // THE TOP BAR: the transport, centred in the window where it can be, between the window's own things at each end;
+    // the "n not recorded" sign at its right end
     const auto recordText = recordTakeWords (a.daw.recordTarget(), ! g.longRecord);
-    place (*recordButton, recordButton->widthFor (recordText), transportSize);
-
-    if (leftOutButton->isVisible())
-    {
-        x += 4;
-        place (*leftOutButton, leftOutButton->widthFor (leftOutButton->label), ui::controlHeight + 2);
-    }
-
-    divide (true);
-    place (display, PositionDisplay::widthFor (g.time, g.tempoUnit), transportSize);
+    const auto recordWidth = recordButton->widthFor (recordText);
+    const auto displayWidth = PositionDisplay::widthFor (g.time, g.tempoUnit);
+    const auto group = icon + 2 + icon + 2 + icon + 10 + recordWidth + 12 + displayWidth;
+    const auto signWords = leftOutWords (a.daw.recordTarget());
+    const auto signWidth = leftOutButton->isVisible() ? leftOutButton->widthFor (g.longRecord ? signWords : signWords.upToFirstOccurrenceOf (" ", false, false)) : 0;
+    topWanted = leftReserve + 16 + group + 16 + signWidth + (signWidth > 0 ? 8 : 0) + rightReserve;
 
     if (apply)
     {
+        const auto topY = [] (int h) { return (topRow - h) / 2; };
+        auto signRight = width - rightReserve - 12;
+
+        if (signWidth > 0)
+        {
+            leftOutButton->setBounds (signRight - signWidth, topY (control), signWidth, control);
+            signRight -= signWidth + 8;
+        }
+
+        auto x = jlimit (leftReserve + 16, jmax (leftReserve + 16, signRight - group), (width - group) / 2);
+        const auto put = [&] (Component& c, int w, int h, int gap) { c.setBounds (x, topY (h), w, h); x += w + gap; };
+        put (startButton, icon, big, 2);
+        put (stopButton, icon, big, 2);
+        put (playButton, icon, big, 10);
+        put (*recordButton, recordWidth, big, 12);
+        put (display, displayWidth, big, 0);
         display.setShowTime (g.time);
         display.setShowUnit (g.tempoUnit);
     }
 
-    divide (true);
-    place (loopButton, 24);   x += 2;
-    place (punchButton, 24);  x += 2;
-    place (clickButton, 24);  x += 4;
-    // ("Count-in: 2 bars" or "No count-in": IconButton's 9 each side, the chevron's 12, and room)
-    place (countInButton, GlyphArrangement::getStringWidthInt (ui::strong(), countInWords (a.daw.countInBars())) + 18 + 12 + 8);
-    divide (true);
-    place (pointerButton, 24);   x += 2;
-    place (splitButton, 24);
-    divide (true);
-    place (snapButton, 24);   x += 4;
-    // (wide enough for "Auto · 1/4 beat": the label, the chevron and the button's insets)
-    place (gridButton, jlimit (84, 176, GlyphArrangement::getStringWidthInt (ui::strong(), gridButton.label) + 18 + 12 + 8));   x += 4;
-    place (followButton, 24);
+    // THE TOOLBAR ROW: after the song tabs, the switches and tools; from the right Export, the panels and zoom
+    auto x = songsRight + 6, right = width - 8;
+    const auto rowY = topRow + (toolRow - control) / 2;
+    const auto place = [&] (Component& c, int w)
+    {
+        if (apply)
+            c.setBounds (x, rowY, w, control);
 
-    placeRight (overflowButton, 22);   right -= 4;
-    placeRight (exportButton, 56);
+        x += w;
+    };
+    const auto placeRight = [&] (Component& c, int w)
+    {
+        right -= w;
+
+        if (apply)
+            c.setBounds (right, rowY, w, control);
+    };
+    const auto divide = [&] (bool atLeft)
+    {
+        if (atLeft)   { x += 7; if (apply) dividers.add (x); x += 8; }
+        else          { right -= 7; if (apply) dividers.add (right); right -= 8; }
+    };
+
+    divide (true);
+    place (loopButton, icon);    x += 4;
+    place (punchButton, icon);   x += 4;
+    place (clickButton, icon);   x += 6;
+    // (the count-in: its icon and "1 bar"; IconButton's 9 each side, the icon's 16 and 6, the words)
+    place (countInButton, GlyphArrangement::getStringWidthInt (ui::strong(), countInLabel (a.daw.countInBars())) + 9 + 16 + 6 + 9 + 4);
+    divide (true);
+    place (pointerButton, icon);   x += 4;
+    place (splitButton, icon);
+    divide (true);
+    place (snapButton, icon);   x += 6;
+    // (wide enough for "Auto · 1/4 beat": the label, the chevron and the button's insets)
+    place (gridButton, jlimit (70, 176, GlyphArrangement::getStringWidthInt (ui::strong(), gridButton.label) + 18 + 12 + 8));   x += 6;
+    place (followButton, icon);
+
+    // Export, the three panels and zoom; the overflow (zoom by menu) only once zoom has given way
+    placeRight (exportButton, GlyphArrangement::getStringWidthInt (ui::strong(), "Export") + 9 + 16 + 6 + 9 + 6);
+    right -= 6;
+
     divide (false);
-    placeRight (browserButton, 24);    right -= 2;
-    placeRight (zoneButton, 24);       right -= 2;
-    placeRight (inspectorButton, 24);
+    placeRight (browserButton, icon);     right -= 4;
+    placeRight (zoneButton, icon);        right -= 4;
+    placeRight (inspectorButton, icon);
+
+    if (apply)
+        overflowButton.setVisible (! g.zoom);
+
+    if (! g.zoom)
+    {
+        divide (false);
+        placeRight (overflowButton, 26);
+    }
 
     for (auto* b : { &zoomInButton, &zoomFitButton, &zoomOutButton })
     {
@@ -994,12 +1125,15 @@ int TransportBar::layOut (GiveWay g, int width, bool apply)
         {
             if (b == &zoomInButton)
                 divide (false);
+            else
+                right -= 4;
 
-            placeRight (*b, 22);
+            placeRight (*b, icon);
         }
     }
 
-    return x + 12 + (width - right);   // (at least 12 between the two ends)
+    toolWanted = x + 16 + (width - right);
+    return jmax (topWanted, toolWanted);
 }
 
 void TransportBar::resized()
@@ -1009,13 +1143,21 @@ void TransportBar::resized()
 
 void TransportBar::paint (Graphics& g)
 {
-    g.fillAll (ui::bg3);
-    g.setColour (ui::lineSoft);
+    // the top bar, as the Stage's (the window's LIVE ROOM, pills and Output master stand over it), and the toolbar row
+    g.setColour (pt::bg2);
+    g.fillRect (0, 0, getWidth(), topRow);
+    g.setColour (pt::line);
+    g.fillRect (0, topRow - 1, getWidth(), 1);
+    pt::drawLabel (g, "Live Room", Rectangle<int> (16, 0, 120, topRow), pt::text1, Justification::centredLeft,
+                   pt::font (13.0f, ui::Weight::bold).withExtraKerningFactor (0.30f));
+
+    g.setColour (pt::bg2);
+    g.fillRect (songsRight, topRow, getWidth() - songsRight, toolRow);
+    g.setColour (pt::line);
 
     for (const auto x : dividers)
-        g.fillRect (x, 8, 1, getHeight() - 16);
+        g.fillRect (x, topRow + 11, 1, toolRow - 22);
 
-    g.setColour (ui::lineDark);
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
 }
 
