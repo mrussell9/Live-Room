@@ -17,17 +17,29 @@ Live Room is a macOS app that runs a whole band through one computer and one aud
 - **E-drums.** Choose kits and drums, set levels, map pads to notes, and edit velocity curves and hi-hat positions. Live Room keeps a copy of the curves and hi-hat settings and puts them back when the kit changes.
 - **Other audio.** A second audio device (for example an e-drum module's own sound over USB) and line-in sources such as a tablet or phone, in mono or stereo.
 
-| A player's own mix |
-|---|
-| ![A player's own headphone mix](docs/images/desktop-mixer.png) |
+## What it looks like
 
-| The Studio |
-|---|
-| ![The Studio tab](docs/images/desktop-studio.png) |
+**The band.** Everyone on one screen: what they play, what it runs through, their headphone level and "More me".
 
-| Phone: pick yourself | Phone: your sound and mix |
-|---|---|
-| <img src="docs/images/phone-home.png" width="280" alt="Choosing who you are on the phone"> | <img src="docs/images/phone-player.png" width="280" alt="A player's page on the phone"> |
+![The Band tab with four players](docs/images/desktop-band.png)
+
+**A player.** Their signal chain down the left, and the part you click opens beside it. Here, the built-in amp.
+
+![A guitarist's tab with the built-in amp open](docs/images/desktop-player.png)
+
+**A player's own headphone mix.** Changing it changes nobody else's.
+
+![A player's headphone mix](docs/images/desktop-mixer.png)
+
+**The Studio.** Tracks, markers and clips, with the song's mixer below.
+
+![The Studio with the song mixer open](docs/images/desktop-studio-mixer.png)
+
+**On the phone.** Pick yourself, then control your own sound and what you hear.
+
+| Pick yourself | Your sound | What you hear |
+|---|---|---|
+| <img src="docs/images/phone-home.png" width="260" alt="Choosing who you are on the phone"> | <img src="docs/images/phone-player.png" width="260" alt="A player's instruments on the phone"> | <img src="docs/images/phone-mix.png" width="260" alt="A player's headphone mix on the phone"> |
 
 ## Download
 
