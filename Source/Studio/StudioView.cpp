@@ -301,7 +301,7 @@ StudioView::StudioView (Engine& e)  : engine (e), arrange (e)
     emptyState = std::make_unique<StudioEmpty> (arrange);
     emptyState->onAddEmptyTrack = [this] { showAddMenu(); };
     emptyState->onNewAudioTrack = [this] { addAudioTrack (Studio::firstFree, -1, true); };
-    emptyState->onImport = [this] { chooseImportFile(); };
+    emptyState->onImport = [this] { showImport(); };
     addChildComponent (*emptyState);
 
     bar.onExport = [this] { showExport(); };
@@ -1765,113 +1765,6 @@ void StudioView::setAllHeights (int height)
 // IMPORT (Design/05-studio.md Revision U; docs/architecture.md, "Importing a song")
 namespace studio
 {
-namespace
-{
-bool isSongFile (const String& path)
-{
-    return File (path).hasFileExtension ("wav;wave;aif;aiff;aifc;flac;ogg;mp3;m4a;mp4;aac;caf");
-}
-
-bool isMidiFile (const String& path)
-{
-    return File (path).hasFileExtension ("mid;midi;smf");
-}
-
-bool isLogicProject (const String& path)
-{
-    return File (path).hasFileExtension ("zip;logicx");
-}
-}
-
-void StudioView::chooseImportFile()
-{
-    if (! arrange.daw.canImport())
-    {
-        arrange.say ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
-        return;
-    }
-
-    auto chooser = std::make_shared<FileChooser> ("Import audio", File::getSpecialLocation (File::userMusicDirectory),
-                                                  "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.ogg;*.mp3;*.m4a;*.mp4;*.aac;*.caf");
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
-    {
-        if (safe != nullptr && fc.getResult().existsAsFile())
-            safe->showImport (fc.getResult());
-    });
-}
-
-void StudioView::chooseMidiFile()
-{
-    auto chooser = std::make_shared<FileChooser> ("Import MIDI file", File::getSpecialLocation (File::userMusicDirectory), "*.mid;*.midi;*.smf");
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
-    {
-        if (safe != nullptr && fc.getResult().existsAsFile())
-            safe->importMidi (fc.getResult());
-    });
-}
-
-void StudioView::importMidi (const File& file)
-{
-    const auto players = arrange.daw.midiPlayers();
-    auto go = [safe = SafePointer<StudioView> (this), file] (int memberId)
-    {
-        if (safe == nullptr)
-            return;
-
-        String said;
-        safe->arrange.daw.importMidi (file, memberId, said);
-        safe->arrange.say (said);
-    };
-
-    if (players.empty())
-    {
-        arrange.say ("Nobody in the band plays MIDI yet: add a drummer or keys on the Stage first.");
-        return;
-    }
-
-    if (players.size() == 1)
-    {
-        go (players.front().first);
-        return;
-    }
-
-    // (who plays it: their instrument is what is heard. A drum part goes to the drummer's kit)
-    PopupMenu menu;
-    menu.addSectionHeader ("Who plays " + file.getFileName() + "?");
-
-    for (const auto& [id, words] : players)
-        menu.addItem (id + 1, words);
-
-    menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [go] (int result) { if (result > 0) go (result - 1); });
-}
-
-void StudioView::chooseLogicProject()
-{
-    if (! arrange.daw.canImport())
-    {
-        arrange.say ("Importing isn't set up on this Mac. Ask whoever installed Live Room.");
-        return;
-    }
-
-    // (a .logicx is a folder: one file to a Mac that has Logic, an ordinary folder to one that has not, so folders can be chosen
-    //  too. The helper finds the project in an ordinary folder that holds one)
-    auto chooser = std::make_shared<FileChooser> ("Import Logic project", File::getSpecialLocation (File::userMusicDirectory), "*.zip;*.logicx");
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectDirectories,
-                          [safe = SafePointer<StudioView> (this), chooser] (const FileChooser& fc)
-    {
-        if (safe != nullptr && fc.getResult().exists())
-            safe->importLogic (fc.getResult());
-    });
-}
-
-void StudioView::importLogic (const File& file)
-{
-    if (! arrange.daw.importLogic (file))
-        arrange.say (arrange.daw.message());
-}
-
 void StudioView::showImport (const File& file)
 {
     if (arrange.daw.isRecording())
@@ -1880,21 +1773,24 @@ void StudioView::showImport (const File& file)
         return;
     }
 
+    if (sheet != nullptr && file == File())
+        return;   // (Shift Cmd I while a sheet is open. A file dropped on the open import window goes into it)
+
     showSheet (makeImportCard (arrange, file, [this] { closeSheet(); }));
 }
 
 bool StudioView::isInterestedInFileDrag (const StringArray& files)
 {
-    return files.size() == 1 && (isSongFile (files[0]) || isMidiFile (files[0]) || isLogicProject (files[0]))
-        && ! arrange.daw.isRecording();
+    return files.size() == 1 && importTypeOf (File (files[0])) != ImportType::none && ! arrange.daw.isRecording();
 }
 
 void StudioView::fileDragEnter (const StringArray& files, int, int)
 {
     fileOver = true;
     const auto name = File (files[0]).getFileName();
-    arrange.say (isLogicProject (files[0]) ? "Drop to open " + name + " as a new song"
-                                           : (isMidiFile (files[0]) ? "Drop to play " : "Drop to play along to ") + name);
+    const auto type = importTypeOf (File (files[0]));
+    arrange.say (type == ImportType::logic ? "Drop to open " + name + " as a new song"
+                                           : (type == ImportType::midi ? "Drop to play " : "Drop to play along to ") + name);
     repaint();
 }
 
@@ -1908,13 +1804,31 @@ void StudioView::fileDragExit (const StringArray&)
 void StudioView::filesDropped (const StringArray& files, int, int)
 {
     fileOver = false;
+    arrange.say ({});   // ("Drop to..." has been done)
     repaint();
 
-    if (! files.isEmpty() && isLogicProject (files[0]))
-        importLogic (File (files[0]));
-    else if (! files.isEmpty() && isMidiFile (files[0]))
-        importMidi (File (files[0]));
-    else if (! files.isEmpty())
-        showImport (File (files[0]));
+    if (files.isEmpty())
+        return;
+
+    const File file (files[0]);
+    const auto type = importTypeOf (file);
+    auto& daw = arrange.daw;
+
+    // dropped with nothing left to choose: it goes straight in. Otherwise the import window opens with the file in it
+    if (type == ImportType::logic)
+    {
+        if (! daw.importLogic (file))
+            arrange.say (daw.message());
+    }
+    else if (const auto players = daw.midiPlayers(); type == ImportType::midi && players.size() == 1)
+    {
+        String said;
+        daw.importMidi (file, players.front().first, said);
+        arrange.say (said);
+    }
+    else
+    {
+        showImport (file);
+    }
 }
 }

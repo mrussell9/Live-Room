@@ -1520,7 +1520,7 @@ enum Commands : CommandID
     cmdSettings, cmdAudioSettings, cmdCredits, cmdPhones, cmdMidiMonitor, cmdHatPedal, cmdDrumNotes, cmdMinimise, cmdZoomWindow,
     cmdCut, cmdCopy, cmdPaste, cmdPointer, cmdMuteTrack, cmdSoloTrack, cmdAddMarker, cmdInspector, cmdBrowser, cmdEditor,
     cmdMixerWhole, cmdEditorWhole, cmdEffectsWhole, cmdAppearance, cmdHearInput,
-    cmdImportAudio, cmdImportMidi, cmdSetUpRoom, cmdImportLogic,
+    cmdImport, cmdSetUpRoom,
     firstOpenSong = 0x3000, firstCountIn = 0x3400, firstSavedPlayer = 0x3500
 };
 
@@ -1547,9 +1547,7 @@ const std::vector<CommandRow>& commandRows()
         { cmdNewSong,       "New song",                 "File", KeyPress ('n', cmd, 0),           false, false, "A fresh song, in a tab of its own" },
         { cmdRenameSong,    "Rename song...",           "File", {},                               false, false, "Give the open song another name" },
         { cmdCloseSong,     "Put song away",            "File", KeyPress ('w', cmd, 0),           false, false, "Take the open song's tab away. The song is kept, and opens again from Open song" },
-        { cmdImportAudio,   "Import audio...",          "File", KeyPress ('i', cmd | shift, 0),   false, false, "A song to play along to" },
-        { cmdImportMidi,    "Import MIDI file...",      "File", KeyPress(),                       false, false, "Notes to play through a player's instrument: a song's drum part heard through the drummer's own kit" },
-        { cmdImportLogic,   "Import Logic project...",  "File", KeyPress(),                       false, false, "A Logic Pro project, or a .zip of one, as a new song: its tracks and recordings, each where it was" },
+        { cmdImport,        "Import...",                "File", KeyPress ('i', cmd | shift, 0),   false, false, "A song to play along to, MIDI notes or a Logic project" },
         { cmdExport,        "Export...",                "File", KeyPress ('e', cmd, 0),           true,  true,  "Export the mix, or every track, as audio files" },
         { cmdShowSongFiles, "Show song files in Finder", "File", {},                              false, false, "The folder the open song's recordings are kept in" },
         { cmdAddPlayer,     "Add player...",            "File", KeyPress ('n', cmd | shift, 0),   false, false, "Add a drummer, guitarist, bassist, keyboard player or singer" },
@@ -3271,9 +3269,7 @@ void MainComponent::getCommandInfo (CommandID id, ApplicationCommandInfo& info)
 
             break;
         }
-        case cmdImportAudio:    active = ! recording && song.canImport(); break;
-        case cmdImportMidi:     active = ! recording; break;
-        case cmdImportLogic:    active = ! recording && song.canImport(); break;
+        case cmdImport:         active = ! recording; break;
         case cmdPrevScene:      active = engine.currentScene > 0; break;
         case cmdNextScene:      active = ! engine.scenes.isEmpty() && engine.currentScene < engine.scenes.size() - 1; break;
         case cmdUpdateScene:    active = isPositiveAndBelow (engine.currentScene, engine.scenes.size()); break;
@@ -3339,7 +3335,7 @@ PopupMenu MainComponent::getMenuForIndex (int, const String& name)
         }
 
         menu.addSubMenu ("Open song", songs);
-        add ({ cmdCloseSong, cmdRenameSong, 0, cmdImportAudio, cmdImportMidi, cmdImportLogic, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
+        add ({ cmdCloseSong, cmdRenameSong, 0, cmdImport, cmdExport, cmdShowSongFiles, 0, cmdAddPlayer });
 
         if (const auto saved = engine.savedMembers(); ! saved.isEmpty())
         {
@@ -3492,9 +3488,7 @@ bool MainComponent::perform (const InvocationInfo& info)
         case cmdCloseSong:      song.closeSongTab (song.currentSong()); break;
         case cmdShowSongFiles:  song.project().folder().revealToUser(); break;
         case cmdAddPlayer:      showStage(); stage->showAddSheet(); break;
-        case cmdImportAudio:    showStudio(); studioTab_().chooseImportFile(); break;
-        case cmdImportMidi:     showStudio(); studioTab_().chooseMidiFile(); break;
-        case cmdImportLogic:    showStudio(); studioTab_().chooseLogicProject(); break;
+        case cmdImport:         showStudio(); studioTab_().showImport(); break;
 
         case cmdStage:          showStage(); break;
         case cmdMixer:          showMixer (true); break;   // View > Main mix: the Stage on its Main mix tab

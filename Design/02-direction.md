@@ -40,7 +40,7 @@ A real macOS menu bar. Every command in the app appears in it with its shortcut;
 | Menu | Items (shortcut) |
 |---|---|
 | **Live Room** | About · Settings... (Cmd ,) · Hide (Cmd H) · Quit (Cmd Q) |
-| **File** | New song (Cmd N) · Open song... (Cmd O) · Open recent > · Put song away (Cmd W) · Rename song... · Import audio or MIDI... (Shift Cmd I) · Export... (Cmd E) · Show song files in Finder · Add player... (Shift Cmd N) · Saved players > |
+| **File** | New song (Cmd N) · Open song... (Cmd O) · Open recent > · Put song away (Cmd W) · Rename song... · Import... (Shift Cmd I) · Export... (Cmd E) · Show song files in Finder · Add player... (Shift Cmd N) · Saved players > |
 | **Edit** | Undo *action* (Cmd Z) · Redo (Shift Cmd Z) · Undo history... (Opt Cmd Z) · Cut / Copy / Paste (Cmd X / C / V) · Duplicate (Cmd D) · Delete (Del) · Select all (Cmd A) · Split at playhead (Cmd T) · Mute clip (0) · Clip gain > · Remove fades · Quantise (Q) · Tool > Smart pointer (1), Range (2), Pencil (3), Split (4), Eraser (5) · Snap (N) · Grid > |
 | **View** | Stage (Cmd 1) · Mixes (Cmd 2) · Studio (Cmd 3) · Inspector (I) · Browser (B) · Mixer in lower zone (X) · Editor in lower zone (E) · Hover help (?) · Zoom in / out (Cmd = / Cmd -) · Zoom to selection (Z) · Zoom to fit (Shift Z) · Taller / shorter tracks (Opt Cmd = / -) · Follow playhead (F) · Enter full screen (Ctrl Cmd F) |
 | **Track** | New audio track (Shift Cmd T) · New MIDI track (Opt Cmd T) · New bus · New folder · Add tracks for player > · Arm (Shift R) · Mute (M) · Solo (S) · Monitor input (Shift I) · Clear all solos (Opt S) · Colour > · Output > · Show automation (A) · Show take lanes (Shift A) · Flatten takes · Rename... (Return on a selected name) · Delete track (Cmd Del) |

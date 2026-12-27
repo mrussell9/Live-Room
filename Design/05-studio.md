@@ -1091,6 +1091,24 @@ Built 2026-12-21 for importing a song as a backing track (with splitting, now go
 
 ### U2. Import (the empty song, the import sheet)
 
+**Revised 2026-12-26 (owner: "we don't need to have an import _ for every file type we can import"). Built.** One menu item, **File > Import...** (Shift Cmd I), opens one window for every type. It replaces Import audio..., Import MIDI file... and Import Logic project....
+
+```
+ IMPORT                                      4:10 · 44.1 kHz · stereo
+ Type        [Audio]   MIDI   Logic project
+ File        Everlong.mp3                               [Choose...]
+ Put it in    This song   Tuesday jam
+             [New song]  [Everlong       ]
+ A song to play along to. Never in a take.            Cancel  [Import]
+```
+
+- **Type** decides which files Choose... offers and what is asked under it: Audio asks **Put it in** (below); MIDI asks **Played by** (a player with drums or keys); a Logic project asks nothing and says what comes in and what stays behind. Changing the type takes the file out. The window is one size for all three.
+- **File** says which kinds work until one is chosen. Import cannot be pressed until there is one; Return then opens the chooser.
+- **Dropped on the Studio:** the type is told from the name. A sound file, or a .mid when several play MIDI, opens the window with the file in it (or goes into the window already open). A Logic project, or a .mid when one player plays MIDI, leaves nothing to choose and goes straight in.
+- **The empty song's line** has the same button, **Import...**.
+
+What follows is the audio type, as built 2026-12-21; read "Import audio..." as this window.
+
 **Two doors, one sheet.**
 - **File > Import audio...** (Shift Cmd I). The macOS chooser, then the import sheet.
 - **A file dropped anywhere on the Studio** (a lane, the empty song, the song tabs) opens the same sheet. While dragging, the help line reads "Drop to play along to Everlong.mp3". A song to play along to always goes on a track of its own at bar 1 (where Record take starts), so the drop point does not matter. Placing a file at a point on a lane (a loop, a sample) is not this feature.

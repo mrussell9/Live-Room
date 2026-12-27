@@ -21,7 +21,7 @@ The owner, 2026-12-26: "I have a .zip folder that was created with logic. I want
 
 ## As built (2026-12-26, branch `logic-import`)
 
-**Asked for.** File > Import Logic project..., or a `.zip` or `.logicx` dropped on the Studio. The chooser takes folders too: a `.logicx` is one file to a Mac that has Logic and an ordinary folder to one that has not. An ordinary folder with one `.logicx` in it is taken for that project. Nothing is asked first: it is always a new song, named after the project ("Demo 2" when there is a "Demo"), and the open song is not changed.
+**Asked for.** File > Import..., Type: Logic project (one window for every type since 2026-12-26), or a `.zip` or `.logicx` dropped on the Studio. The chooser takes folders too: a `.logicx` is one file to a Mac that has Logic and an ordinary folder to one that has not. An ordinary folder with one `.logicx` in it is taken for that project. Nothing is asked first: it is always a new song, named after the project ("Demo 2" when there is a "Demo"), and the open song is not changed.
 
 **Who does what.**
 - *The helper reads everything* (`liveroom-media`, `"what": "logic"`): the zip, the plists, ProjectData and the recordings. So the app never opens a stranger's file at all, a file that crashes a reader ends only the helper, and progress, Cancel and the hold during a take are Import audio's own. `Source/Media/Archive` (the zip or the folder), `LogicProject` (ProjectData, bytes in and a list out), `LogicImport` (which recordings, where each clip goes).

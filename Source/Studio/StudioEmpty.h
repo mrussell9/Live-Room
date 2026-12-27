@@ -50,7 +50,7 @@ public:
 
     std::function<void()> onAddEmptyTrack;   // "New track...": the view opens its add menu
     std::function<void()> onNewAudioTrack;   // nobody in the band: ON YOUR OWN's New track
-    std::function<void()> onImport;          // "Play along to a song: Import audio... or drop it here" (U2)
+    std::function<void()> onImport;          // "Play along to a song: Import... or drop it here" (U2)
 
     void resized() override;
     void paint (Graphics&) override;
@@ -94,7 +94,7 @@ private:
                countInButton { "Count-in", {}, "Bars of click before recording starts. Click to choose" };
     std::vector<Card> cards;
     Rectangle<int> tempoArea, importArea;
-    IconButton importButton { "Import audio...", {} };
+    IconButton importButton { "Import...", {} };
     int overLink = -1;
     String shown { "?" };
     bool nobody = false, saved = false, recorded = false;

@@ -68,12 +68,7 @@ public:
     void showSettings();
 
     // IMPORT (Design/05-studio.md Revision U)
-    void chooseImportFile();             // File > Import audio...: the chooser, then the import sheet
-    void showImport (const File&);       // the import sheet for that file
-    void chooseMidiFile();               // File > Import MIDI file...: the chooser, then who plays it
-    void importMidi (const File&);       // a MIDI file onto a player's MIDI track (asks who, when more than one plays MIDI)
-    void chooseLogicProject();           // File > Import Logic project...: the chooser, then the import (no sheet: always a new song)
-    void importLogic (const File&);
+    void showImport (const File& = {});   // File > Import...: the import window, with a file in it already or none
     bool isInterestedInFileDrag (const StringArray&) override;
     void fileDragEnter (const StringArray&, int, int) override;
     void fileDragExit (const StringArray&) override;

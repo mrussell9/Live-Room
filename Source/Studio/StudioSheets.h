@@ -30,8 +30,13 @@ std::unique_ptr<Component> makeConfirmCard (const String& title, const String& t
 /** Says what has happened, with one button to put it away (Return and Escape do too). */
 std::unique_ptr<Component> makeNoteCard (const String& title, const String& text, std::function<void()> close);
 
-/** IMPORT AUDIO (Design/05-studio.md U2): what the file is (read by the helper), where it goes (this song or a new one,
-    named after the file). Return imports, Escape cancels; Cancel leaves nothing behind. */
+/** What File > Import... takes, told by a file's name. */
+enum class ImportType { none, audio, midi, logic };
+ImportType importTypeOf (const File&);
+
+/** IMPORT (Design/05-studio.md U2; one window for every type, owner 2026-12-26): the type, the file, and what that type
+    asks. Audio: this song or a new one. MIDI: who plays it. A Logic project: nothing, it is always a new song. `file` may
+    be none. Return imports, Escape cancels; Cancel leaves nothing behind. */
 std::unique_ptr<Component> makeImportCard (Arrange&, const File& file, std::function<void()> close);
 
 /** A sheet's background: a flat panel with a 1 px line. */

@@ -863,6 +863,10 @@ namespace
 {
 const String sep = String::fromUTF8 (" \xc2\xb7 ");
 
+const char* const audioFiles = "*.wav;*.wave;*.aif;*.aiff;*.aifc;*.flac;*.ogg;*.mp3;*.m4a;*.mp4;*.aac;*.caf";
+const char* const midiFiles  = "*.mid;*.midi;*.smf";
+const char* const logicFiles = "*.zip;*.logicx";
+
 /** "4:10 · 44.1 kHz · stereo" */
 String factsWords (const FileFacts& f)
 {
@@ -883,24 +887,31 @@ String cantImport (const File& file, const FileFacts& f)
     return {};
 }
 
-/** An orange dot and the words: something to know before going on (U7). */
-void drawCaution (Graphics& g, const String& text, Rectangle<int> area)
-{
-    g.setColour (pt::warn);
-    g.fillEllipse ((float) area.getX(), (float) area.getY() + 5.0f, 6.0f, 6.0f);
-    g.setColour (pt::text2);
-    g.setFont (ui::body());
-    g.drawFittedText (text, area.withTrimmedLeft (12), Justification::topLeft, 2, 1.0f);
-}
-
 //==============================================================================
 class ImportCard final : public Component
 {
 public:
-    ImportCard (Arrange& arrange, const File& f, std::function<void()> closeIt)  : a (arrange), file (f), close (std::move (closeIt))
+    ImportCard (Arrange& arrange, const File& f, std::function<void()> closeIt)  : a (arrange), close (std::move (closeIt))
     {
-        for (auto* c : std::initializer_list<Component*> { &thisSong, &newSong, &nameBox, &cancelButton, &importButton })
+        for (auto* c : std::initializer_list<Component*> { &audioType, &midiType, &logicType, &chooseButton, &thisSong, &newSong, &nameBox, &playerBox, &cancelButton, &importButton })
             addAndMakeVisible (c);
+
+        for (auto* b : { &audioType, &midiType, &logicType })
+        {
+            ui::setStyle (*b, "pill");
+            b->setRadioGroupId (8);
+            b->setClickingTogglesState (true);
+        }
+
+        audioType.onClick = [this] { setType (ImportType::audio); };
+        midiType.onClick  = [this] { setType (ImportType::midi); };
+        logicType.onClick = [this] { setType (ImportType::logic); };
+        ui::setHelp (audioType, "Audio", "A song to play along to");
+        ui::setHelp (midiType, "MIDI", "Notes to play through a player's instrument, such as a song's drum part");
+        ui::setHelp (logicType, "Logic project", "A Logic Pro project, or a .zip of one, as a new song");
+        ui::setStyle (chooseButton, "ghost");
+        ui::setHelp (chooseButton, "Choose...", "Pick the file to import");
+        chooseButton.onClick = [this] { choose(); };
 
         ui::setStyle (thisSong, "pill");
         ui::setStyle (newSong, "pill");
@@ -913,8 +924,8 @@ public:
         ui::setHelp (thisSong, "This song", "On a track of its own at bar 1");
         ui::setHelp (newSong, "New song", "A song named after the file");
 
-        // where it goes: a new song when the open one has something in it; this one when it is empty. An empty song with its
-        // automatic name is not asked about: the file goes there and the song takes its name (U2, U12 1)
+        // where audio goes: a new song when the open one has something in it; this one when it is empty. An empty song with
+        // its automatic name is not asked about: the file goes there and the song takes its name (U2, U12 1)
         for (const auto& t : a.project.tree)
             if (t.hasType (ids::TRACK) && ! a.project.isMaster (t))
                 empty = false;
@@ -922,34 +933,30 @@ public:
         const auto songName = a.daw.currentSong();
         askWhere = ! (empty && (songName.isEmpty() || songName.matchesWildcard ("Song *", false) || songName.startsWith ("Practice ")));
         (empty ? thisSong : newSong).setToggleState (true, dontSendNotification);
-        thisSong.setVisible (askWhere);
-        newSong.setVisible (askWhere);
-        nameBox.setVisible (askWhere);
         nameBox.setFont (ui::body());
-        nameBox.setText (file.getFileNameWithoutExtension(), false);
         nameBox.onReturnKey = [this] { go(); };
         nameBox.onEscapeKey = [this] { close(); };
         ui::setHelp (nameBox, "New song", "Its name: the file's, unless you type another");
+
+        // who plays MIDI: their instrument is what is heard. A drum part goes to the drummer's kit
+        for (const auto& [id, words] : a.daw.midiPlayers())
+            playerBox.addItem (words, id + 1);
+
+        playerBox.setSelectedItemIndex (0, dontSendNotification);
+        playerBox.setWantsKeyboardFocus (false);
+        ui::setHelp (playerBox, "Played by", "Whose instrument plays the notes");
 
         ui::setStyle (cancelButton, "ghost");
         ui::setStyle (importButton, "primary");
         cancelButton.onClick = [this] { close(); };
         importButton.onClick = [this] { go(); };
         setWantsKeyboardFocus (true);
-        setSize (580, askWhere ? 212 : 156);
+        setSize (580, 284);   // (one size for every type, so that nothing moves when the type is changed)
 
-        const SafePointer<ImportCard> safe (this);
-        a.daw.readFileFacts (file, [safe] (FileFacts facts)
-        {
-            if (safe != nullptr)
-            {
-                safe->facts = facts;
-                safe->read = true;
-                safe->refresh();
-            }
-        });
-
-        refresh();
+        const auto given = importTypeOf (f);
+        type = given == ImportType::none ? ImportType::audio : given;
+        (type == ImportType::midi ? midiType : type == ImportType::logic ? logicType : audioType).setToggleState (true, dontSendNotification);
+        setFile (f);
     }
 
     void parentHierarchyChanged() override
@@ -964,7 +971,14 @@ public:
 
     bool keyPressed (const KeyPress& key) override
     {
-        if (key == KeyPress::returnKey)   { go(); return true; }
+        if (key == KeyPress::returnKey)
+        {
+            if (file == File())   choose();
+            else                  go();
+
+            return true;
+        }
+
         if (key == KeyPress::escapeKey)   { close(); return true; }
         return false;
     }
@@ -974,25 +988,32 @@ public:
         auto area = getLocalBounds().reduced (pad);
         titleArea = area.removeFromTop (24);
         area.removeFromTop (12);
-        whereRow = area.removeFromTop (ui::controlHeight);
 
-        if (askWhere)
-        {
-            auto row = whereRow.withTrimmedLeft (labelWidth);
-            thisSong.setBounds (row.removeFromLeft (100));
-            row.removeFromLeft (10);
-            thisSongName = row;
-            area.removeFromTop (6);
-            auto row2 = area.removeFromTop (ui::controlHeight).withTrimmedLeft (labelWidth);
-            newSong.setBounds (row2.removeFromLeft (100));
-            row2.removeFromLeft (10);
-            nameBox.setBounds (row2.removeFromLeft (220));
-            area.removeFromTop (rowGap);
-        }
-        else
-        {
-            area.removeFromTop (rowGap - 4);
-        }
+        typeRow = area.removeFromTop (ui::controlHeight);
+        auto types = typeRow.withTrimmedLeft (labelWidth);
+        audioType.setBounds (types.removeFromLeft (92));   types.removeFromLeft (8);
+        midiType.setBounds (types.removeFromLeft (92));    types.removeFromLeft (8);
+        logicType.setBounds (types.removeFromLeft (128));
+        area.removeFromTop (rowGap);
+
+        fileRow = area.removeFromTop (ui::controlHeight);
+        fileWords = fileRow.withTrimmedLeft (labelWidth);
+        chooseButton.setBounds (fileWords.removeFromRight (100));
+        fileWords.removeFromRight (10);
+        area.removeFromTop (rowGap);
+
+        optionRow = area.removeFromTop (ui::controlHeight);
+        auto row = optionRow.withTrimmedLeft (labelWidth);
+        playerBox.setBounds (row.withWidth (260));
+        thisSong.setBounds (row.removeFromLeft (100));
+        row.removeFromLeft (10);
+        thisSongName = row;
+        area.removeFromTop (6);
+        auto row2 = area.removeFromTop (ui::controlHeight).withTrimmedLeft (labelWidth);
+        newSong.setBounds (row2.removeFromLeft (100));
+        row2.removeFromLeft (10);
+        nameBox.setBounds (row2.removeFromLeft (220));
+        area.removeFromTop (rowGap);
 
         problemArea = area.removeFromTop (36).withTrimmedLeft (labelWidth);
 
@@ -1007,43 +1028,120 @@ public:
     void paint (Graphics& g) override
     {
         paintCard (g, getLocalBounds());
-        drawTitle (g, "Import " + file.getFileName(), titleArea.withTrimmedRight (190));
+        drawTitle (g, "Import", titleArea.withTrimmedRight (190));
         g.setColour (pt::text3);
         g.setFont (ui::body());
-        g.drawText (! read ? String ("Reading " + file.getFileName() + "...") : facts.error.isEmpty() ? factsWords (facts) : String(),
-                    titleArea, Justification::centredRight, true);
 
-        if (askWhere)
+        if (type == ImportType::audio && file != File())
+            g.drawText (! read ? String ("Reading...") : facts.error.isEmpty() ? factsWords (facts) : String(), titleArea, Justification::centredRight, true);
+
+        drawRowLabel (g, "Type", typeRow);
+        drawRowLabel (g, "File", fileRow);
+        g.setColour (file == File() ? pt::text3 : pt::text1);
+        g.setFont (ui::body());
+        g.drawText (file == File() ? kinds() : file.getFileName(), fileWords, Justification::centredLeft, true);
+
+        const auto line = optionRow.withTrimmedLeft (labelWidth);
+        g.setColour (pt::text2);
+
+        if (type == ImportType::midi)
         {
-            drawRowLabel (g, "Put it in", whereRow);
+            if (playerBox.getNumItems() > 0)
+                drawRowLabel (g, "Played by", optionRow);
+        }
+        else if (type == ImportType::logic)
+        {
+            g.drawFittedText ("Opens as a new song: its tracks, recordings and tempo. Volume, pan, plugins, fades and automation stay behind.",
+                              line.withHeight (ui::controlHeight + 16).translated (0, 4), Justification::topLeft, 2, 1.0f);
+        }
+        else if (askWhere)
+        {
+            drawRowLabel (g, "Put it in", optionRow);
             g.setColour (pt::text2);
             g.setFont (ui::body());
             g.drawText (a.daw.currentSong(), thisSongName, Justification::centredLeft, true);
         }
         else
         {
-            g.setColour (pt::text2);
-            g.setFont (ui::body());
-            g.drawText ("Into this empty song, which takes its name.", whereRow.withTrimmedLeft (labelWidth), Justification::centredLeft, true);
+            g.drawText ("Into this empty song, which takes its name.", line, Justification::centredLeft, true);
         }
 
         if (problem.isNotEmpty())
             drawProblem (g, problem, problemArea);
-        else if (caution.isNotEmpty())
-            drawCaution (g, caution, problemArea);
 
         g.setColour (pt::text3);
         g.setFont (ui::body());
-        g.drawText ("A song to play along to. Never in a take.", footArea, Justification::centredLeft, true);
+        g.drawText (type == ImportType::audio ? "A song to play along to. Never in a take." : String(), footArea, Justification::centredLeft, true);
     }
 
 private:
+    String kinds() const
+    {
+        return type == ImportType::midi ? "A .mid file" : type == ImportType::logic ? "A .logicx project, or a .zip of one" : "WAV, AIFF, FLAC, MP3 or M4A";
+    }
+
+    void setType (ImportType t)
+    {
+        if (t == type)
+            return;
+
+        type = t;
+        setFile ({});   // (a file is of one type)
+    }
+
+    void setFile (const File& f)
+    {
+        file = f;
+        facts = {};
+        read = type != ImportType::audio;   // (only audio is looked at before it is imported)
+        nameBox.setText (file.getFileNameWithoutExtension(), false);
+
+        if (type == ImportType::audio && file != File())
+            a.daw.readFileFacts (file, [safe = SafePointer<ImportCard> (this), f] (FileFacts found)
+            {
+                if (safe != nullptr && safe->file == f)
+                {
+                    safe->facts = found;
+                    safe->read = true;
+                    safe->refresh();
+                }
+            });
+
+        refresh();
+    }
+
+    void choose()
+    {
+        // (a .logicx is a folder: one file to a Mac that has Logic, an ordinary folder to one that has not, so folders can be
+        //  chosen too. The helper finds the project in an ordinary folder that holds one)
+        const auto wanted = type;
+        chooser = std::make_unique<FileChooser> ("Import", file != File() ? file.getParentDirectory() : File::getSpecialLocation (File::userMusicDirectory),
+                                                 wanted == ImportType::midi ? midiFiles : wanted == ImportType::logic ? logicFiles : audioFiles);
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles
+                                  | (wanted == ImportType::logic ? FileBrowserComponent::canSelectDirectories : 0),
+                              [safe = SafePointer<ImportCard> (this), wanted] (const FileChooser& fc)
+        {
+            if (safe != nullptr && safe->type == wanted && fc.getResult().exists())
+            {
+                safe->setFile (fc.getResult());
+                safe->grabKeyboardFocus();
+            }
+        });
+    }
+
     void refresh()
     {
-        problem = read ? cantImport (file, facts) : String();
-        caution.clear();
+        const auto audio = type == ImportType::audio, midi = type == ImportType::midi;
+        problem = midi ? (playerBox.getNumItems() == 0 ? "Nobody in the band plays MIDI yet: add a drummer or keys on the Stage first." : "")
+                : ! a.daw.canImport() ? String ("Importing isn't set up on this Mac. Ask whoever installed Live Room.")
+                : audio && file != File() && read ? cantImport (file, facts) : String();
+
+        thisSong.setVisible (audio && askWhere);
+        newSong.setVisible (audio && askWhere);
+        nameBox.setVisible (audio && askWhere);
         nameBox.setEnabled (newSong.getToggleState());
-        importButton.setEnabled (read && problem.isEmpty());
+        playerBox.setVisible (midi && playerBox.getNumItems() > 0);
+        importButton.setEnabled (file != File() && read && problem.isEmpty());
         resized();
         repaint();
         describeForTest();
@@ -1056,39 +1154,69 @@ private:
 
         const auto intoNew = askWhere && newSong.getToggleState();
         const auto typed = intoNew ? nameBox.getText().trim() : String();
-        auto& daw = a.daw;
+        const auto player = playerBox.getSelectedId() - 1;
+        const auto t = type;
+        auto& arrange = a;
         const auto f = file;
         auto closeIt = close;
-        closeIt();   // (this card is gone after this line)
-        daw.importAudio (f, intoNew, typed.isNotEmpty() ? typed : f.getFileNameWithoutExtension());
+        closeIt();   // (this card is not to be used after this line)
+
+        if (t == ImportType::midi)
+        {
+            String said;
+            arrange.daw.importMidi (f, player, said);
+            arrange.say (said);
+        }
+        else if (t == ImportType::logic)
+        {
+            if (! arrange.daw.importLogic (f))
+                arrange.say (arrange.daw.message());
+        }
+        else
+        {
+            arrange.daw.importAudio (f, intoNew, typed.isNotEmpty() ? typed : f.getFileNameWithoutExtension());
+        }
     }
 
     void describeForTest()
     {
         auto* o = new DynamicObject();
         o->setProperty ("sheet", "import");
+        o->setProperty ("type", type == ImportType::midi ? "midi" : type == ImportType::logic ? "logic" : "audio");
         o->setProperty ("file", file.getFileName());
         o->setProperty ("read", read);
-        o->setProperty ("facts", read && facts.error.isEmpty() ? factsWords (facts) : String());
+        o->setProperty ("facts", read && facts.error.isEmpty() && facts.seconds > 0.0 ? factsWords (facts) : String());
         o->setProperty ("askWhere", askWhere);
         o->setProperty ("newSong", newSong.getToggleState());
         o->setProperty ("name", nameBox.getText());
+        o->setProperty ("player", playerBox.isVisible() ? playerBox.getText() : String());
         o->setProperty ("problem", problem);
-        o->setProperty ("caution", caution);
-        writeForTest (*this, o, { &thisSong, &newSong, &cancelButton, &importButton });
+        writeForTest (*this, o, { &audioType, &midiType, &logicType, &chooseButton, &thisSong, &newSong, &cancelButton, &importButton });
     }
 
     Arrange& a;
+    ImportType type = ImportType::audio;
     File file;
     std::function<void()> close;
+    TextButton audioType { "Audio" }, midiType { "MIDI" }, logicType { "Logic project" }, chooseButton { "Choose..." };
     TextButton thisSong { "This song" }, newSong { "New song" };
     TextEditor nameBox;
+    ComboBox playerBox;
     TextButton cancelButton { "Cancel" }, importButton { "Import" };
-    Rectangle<int> titleArea, whereRow, thisSongName, problemArea, footArea;
+    std::unique_ptr<FileChooser> chooser;
+    Rectangle<int> titleArea, typeRow, fileRow, fileWords, optionRow, thisSongName, problemArea, footArea;
     FileFacts facts;
     bool read = false, empty = true, askWhere = true;
-    String problem, caution;
+    String problem;
 };
+}
+
+ImportType importTypeOf (const File& file)
+{
+    const auto isOneOf = [&file] (const char* patterns) { return file != File() && file.hasFileExtension (String (patterns).removeCharacters ("*.")); };
+    return isOneOf (audioFiles) ? ImportType::audio
+         : isOneOf (midiFiles)  ? ImportType::midi
+         : isOneOf (logicFiles) ? ImportType::logic : ImportType::none;
 }
 
 std::unique_ptr<Component> makeImportCard (Arrange& a, const File& file, std::function<void()> close)

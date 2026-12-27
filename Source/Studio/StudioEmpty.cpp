@@ -91,8 +91,9 @@ StudioEmpty::StudioEmpty (Arrange& arrange)  : a (arrange)
     addChildComponent (clickButton);
     addChildComponent (importButton);
     importButton.quiet = true;
+    importButton.label = importButton.getName();
     importButton.onClick = [this] { if (onImport != nullptr) onImport(); };
-    ui::setHelp (importButton, "Import audio", "A song to play along to. Shift Cmd I");
+    ui::setHelp (importButton, "Import", "A song to play along to, MIDI notes or a Logic project. Shift Cmd I");
     clickButton.quiet = true;
     clickButton.setClickingTogglesState (false);
     clickButton.onClick = [this] { a.engine.setClick (! a.engine.transport.clickOn.load()); refresh(); };
@@ -401,13 +402,13 @@ void StudioEmpty::resized()
         planArea = { left, y, width, controls };
     }
 
-    // under them, one quiet line: "Play along to a song: Import audio... or drop it here" (U2; a plain, unlit button)
+    // under them, one quiet line: "Play along to a song: Import... or drop it here" (U2; a plain, unlit button)
     importArea = {};
 
     if (importButton.isVisible())
     {
         y += (controls > 0 ? controls : 0) + 12;
-        const auto before = widthOf (ui::body(), "Play along to a song:") + 6, after = widthOf (ui::body(), "or drop it here") + 6;
+        const auto before = widthOf (ui::body(), "Play along to a song:") + 14, after = widthOf (ui::body(), "or drop it here") + 14;   // (room to spare: drawn a little wider than measured)
         const auto buttonWidth = widthOf (ui::strong(), importButton.label) + 20;
         auto x = (getWidth() - (before + buttonWidth + after)) / 2;
         importArea = { x, y, before + buttonWidth + after, 26 };

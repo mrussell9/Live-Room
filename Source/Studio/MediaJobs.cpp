@@ -75,7 +75,7 @@ String listed (const var& names)
     return all.joinIntoString (", ") + " and " + last;
 }
 
-const char* const exportFromLogic = "In Logic, choose File > Export > All Tracks as Audio Files, then bring those in with Import audio.";
+const char* const exportFromLogic = "In Logic, choose File > Export > All Tracks as Audio Files, then bring those in with File > Import.";
 
 /** Why nothing came of it. Empty: not one of Logic's own reasons. */
 String logicRefused (const String& code, const String& file, const var& said)
