@@ -75,7 +75,7 @@ public:
         drawKnob (g, r.toFloat().reduced (2.0f), positionOf (value), positionOf (zeroDb), enabled, isMouseOver());
 
         if (showValue)
-            drawValue (g, (value > 0.05f ? "+" : "") + ChannelStrip::decibels (value, false), "dB", valueRow, Justification::centred,
+            drawValue (g, ChannelStrip::decibels (value, false), "dB", valueRow, Justification::centred,
                        getHeight() > 120 ? big() : pt::numbers (14.0f, ui::Weight::medium), enabled ? text1 : textOff);
     }
 
